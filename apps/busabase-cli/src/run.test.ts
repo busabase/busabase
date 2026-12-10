@@ -298,6 +298,55 @@ describe("busabase-cli commands", () => {
     expect(output.join("\n")).toContain("http://localhost:15419/api/v1/nodes/change-requests");
   });
 
+  it("renames a node through a Change Request, keeping the slug unless one is given", async () => {
+    const calls: Array<{ body: unknown; url: string }> = [];
+    global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      calls.push({ body: await requestBody(request), url: request.url });
+      return jsonResponse({ id: "crq_1", status: "merged" });
+    }) as typeof fetch;
+
+    const base = ["--base-url", "http://localhost:15419", "nodes", "rename", "--node-id", "nod_1"];
+    expect(await runCli([...base, "--name", "Q3 Campaign"])).toBe(0);
+    expect(
+      await runCli([...base, "--name", "Q3", "--slug", "q3", "--message", "Rename for Q3"]),
+    ).toBe(0);
+    expect(calls).toEqual([
+      {
+        url: "http://localhost:15419/api/v1/nodes/change-requests",
+        body: { operations: [{ kind: "rename", nodeId: "nod_1", name: "Q3 Campaign" }] },
+      },
+      {
+        url: "http://localhost:15419/api/v1/nodes/change-requests",
+        body: {
+          operations: [{ kind: "rename", nodeId: "nod_1", name: "Q3", slug: "q3" }],
+          message: "Rename for Q3",
+        },
+      },
+    ]);
+  });
+
+  it("rejects a rename with nothing to change or an invalid slug before any request", async () => {
+    global.fetch = vi.fn() as typeof fetch;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const base = ["--base-url", "http://localhost:15419", "nodes", "rename", "--node-id", "nod_1"];
+    expect(await runCli(base)).not.toBe(0);
+    expect(await runCli([...base, "--slug", "Q3 Campaign"])).not.toBe(0);
+    expect(await runCli([...base, "--name", "  "])).not.toBe(0);
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it("points agents at nodes rename from nodes --help", async () => {
+    const output: string[] = [];
+    vi.spyOn(process.stdout, "write").mockImplementation((chunk: unknown) => {
+      output.push(String(chunk));
+      return true;
+    });
+    expect(await runCli(["nodes", "--help"])).toBe(0);
+    expect(output.join("")).toMatch(/rename \[options\]/);
+    expect(output.join("")).toContain("busabase-cli nodes rename --node-id");
+  });
+
   it("documents the node description command", async () => {
     const output: string[] = [];
     vi.spyOn(process.stdout, "write").mockImplementation((chunk: unknown) => {

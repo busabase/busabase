@@ -545,7 +545,18 @@ describe("describeBusabaseAirAppRuntime", () => {
       knownRuntime: null,
       hosted: false,
       devProxy: false,
+      nodeId: null,
     });
+  });
+
+  it("reports the AirApp node the host is running, so the app can find its own install", () => {
+    expect(
+      describeBusabaseAirAppRuntime({
+        BUSABASE_AIRAPP_RUNTIME: "browser",
+        BUSABASE_AIRAPP_NODE_ID: " node_abc ",
+      }).nodeId,
+    ).toBe("node_abc");
+    expect(describeBusabaseAirAppRuntime({ BUSABASE_AIRAPP_NODE_ID: "" }).nodeId).toBeNull();
   });
 
   it("reports a known engine both verbatim and narrowed", () => {

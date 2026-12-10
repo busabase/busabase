@@ -43,6 +43,7 @@ describe("detectAirAppRuntime", () => {
       hosted: true,
       devProxy: false,
       determined: true,
+      nodeId: null,
     });
   });
 
@@ -67,6 +68,7 @@ describe("detectAirAppRuntime", () => {
       hosted: false,
       devProxy: true,
       determined: true,
+      nodeId: null,
     });
   });
 
@@ -134,20 +136,40 @@ describe("detectAirAppRuntime", () => {
   it("round-trips what the server half serves", async () => {
     // The browser half must read exactly the body `describeBusabaseAirAppRuntime`
     // builds — hosted and standalone.
-    const hosted = describeBusabaseAirAppRuntime({ BUSABASE_AIRAPP_RUNTIME: "local" });
+    const hosted = describeBusabaseAirAppRuntime({
+      BUSABASE_AIRAPP_RUNTIME: "local",
+      BUSABASE_AIRAPP_NODE_ID: "node_running_app",
+    });
     const standalone = describeBusabaseAirAppRuntime({});
     expect(await detectAirAppRuntime({ fetch: fetchReturning(jsonResponse(hosted)) })).toEqual({
       runtime: "local",
       hosted: true,
       devProxy: false,
       determined: true,
+      nodeId: "node_running_app",
     });
     expect(await detectAirAppRuntime({ fetch: fetchReturning(jsonResponse(standalone)) })).toEqual({
       runtime: "standalone",
       hosted: false,
       devProxy: false,
       determined: true,
+      nodeId: null,
     });
+  });
+
+  it("reads the running node id only when the server names one", async () => {
+    // An older server (or SDK) omits the field; a blank or non-string one is
+    // not an id. Either way the app falls back to its slug lookup.
+    expect(normalizeAirAppRuntime({ runtime: "local", hosted: true }).nodeId).toBeNull();
+    expect(
+      normalizeAirAppRuntime({ runtime: "local", hosted: true, nodeId: "  " }).nodeId,
+    ).toBeNull();
+    expect(
+      normalizeAirAppRuntime({ runtime: "local", hosted: true, nodeId: 42 }).nodeId,
+    ).toBeNull();
+    expect(normalizeAirAppRuntime({ runtime: "local", hosted: true, nodeId: "n1" }).nodeId).toBe(
+      "n1",
+    );
   });
 });
 

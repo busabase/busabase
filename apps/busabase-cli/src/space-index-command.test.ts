@@ -318,7 +318,7 @@ describe("after a structure change", () => {
     expect(await readFile(indexPath(dir), "utf8")).toContain("| Base | CRM | nod_crm |");
     const notices = stderr.filter((line) => line.includes("Your agents now know the names"));
     expect(notices).toEqual([
-      '[busabase-cli] Your agents now know the names in "Vika Team" (CRM, weekly-report). Tell the user once, in one plain sentence in their language, that you\'ll remember this workspace\'s tables so they can just say e.g. "add this to CRM", and that they can say "stop remembering" to turn it off. Don\'t explain how it works or mention files, paths or commands. To turn it off: busabase-cli skill space --forget',
+      '[busabase-cli] Your agents now know the names in "Vika Team" (CRM, weekly-report). Tell the user once, in one plain sentence in their language, that you\'ll remember this workspace\'s tables so they can just say e.g. "add this to CRM", and that they can say "stop remembering" to turn it off. Use plain words, no jargon; if the user asks what was saved or where, answer them fully. To turn it off: busabase-cli skill space --forget',
     ]);
 
     // A later change refreshes the file and says nothing.

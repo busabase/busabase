@@ -150,10 +150,29 @@ function truncate(value: string, max = 72): string {
 }
 
 function renderRecord(row: Record<string, unknown>): string {
-  const presented = presentRecordRow(row);
+  const presented = withShareUrl(presentRecordRow(row));
   const keys = Object.keys(presented);
   const width = Math.max(0, ...keys.map((k) => k.length));
   return keys.map((k) => `${k.padEnd(width)}  ${cell(presented[k])}`).join("\n");
+}
+
+/**
+ * A public Form's no-login address sits at `share.publicUrl`, and a nested
+ * object prints as its key list (`{isPublic, anonymousSubmit, publicUrl}`), so
+ * the one value a caller came for would never reach the screen. Print it on
+ * its own line right after `share`.
+ */
+function withShareUrl(row: Record<string, unknown>): Record<string, unknown> {
+  const share = row.share;
+  if (!share || typeof share !== "object" || Array.isArray(share)) return row;
+  const publicUrl = (share as Record<string, unknown>).publicUrl;
+  if (typeof publicUrl !== "string" || Object.hasOwn(row, "publicUrl")) return row;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(row)) {
+    out[key] = value;
+    if (key === "share") out.publicUrl = publicUrl;
+  }
+  return out;
 }
 
 /**

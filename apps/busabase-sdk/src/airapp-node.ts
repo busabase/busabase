@@ -29,6 +29,26 @@ const DEFAULT_TIMEOUT_MS = 8_000;
 export const BUSABASE_AIRAPP_RUNTIME_ENV = "BUSABASE_AIRAPP_RUNTIME";
 
 /**
+ * The id of the AirApp node Busabase is running, injected next to
+ * {@link BUSABASE_AIRAPP_RUNTIME_ENV} by every engine that knows it.
+ *
+ * It is how an app finds ITS OWN data. An app installed from the Template
+ * Center lands in a Folder with a generated slug (and Bases/Drives that may be
+ * renamed to avoid collisions), and the same template can be installed twice in
+ * one Space — so looking a Folder up by the template's declared slug finds the
+ * wrong copy, or a stranger's. The node id is a fact only the host knows; from
+ * it the app reads its parent Folder and the resources stamped as its own.
+ * Absent for a standalone run and on hosts that predate it — callers fall back
+ * to the slug lookup then.
+ */
+export const BUSABASE_AIRAPP_NODE_ID_ENV = "BUSABASE_AIRAPP_NODE_ID";
+
+/** Read the injected AirApp node id, or `null` when the host did not provide one. */
+export const readBusabaseAirAppNodeId = (
+  env: Record<string, string | undefined> = process.env,
+): string | null => (env[BUSABASE_AIRAPP_NODE_ID_ENV] || "").trim() || null;
+
+/**
  * Every runtime Busabase hosts an AirApp in, as known to *this* SDK version.
  *
  * **Informational. Not what decides whether an app is hosted.** That separation
@@ -119,6 +139,13 @@ export interface BusabaseAirAppRuntimeReport {
   hosted: boolean;
   /** Whether a standalone run is proxying to a Busabase base URL. A separate axis. */
   devProxy: boolean;
+  /**
+   * The AirApp node this process runs as ({@link BUSABASE_AIRAPP_NODE_ID_ENV}),
+   * or `null` for a standalone run or a host that predates the variable. Lets
+   * the browser half resolve the app's own install Folder instead of guessing
+   * by slug.
+   */
+  nodeId: string | null;
 }
 
 /**
@@ -142,6 +169,7 @@ export const describeBusabaseAirAppRuntime = (
     knownRuntime: asKnownBusabaseAirAppRuntime(runtime),
     hosted: isBusabaseAirAppHosted(runtime),
     devProxy: (env.BUSABASE_BASE_URL || "").trim() !== "",
+    nodeId: readBusabaseAirAppNodeId(env),
   };
 };
 
