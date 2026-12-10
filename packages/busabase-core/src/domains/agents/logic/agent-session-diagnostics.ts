@@ -92,6 +92,13 @@ const numericFields = new Set([
   "retryAttempt",
   "ttlSeconds",
   "rowCount",
+  "probeCount",
+  "emptyProbeCount",
+  "retryCount",
+  "subscriberCount",
+  "cacheBytes",
+  "replayedEventCount",
+  "liveEventCount",
 ]);
 
 function safeRead(value: object, key: string): unknown {
@@ -205,6 +212,19 @@ export function logAgentSessionDiagnostic(
 ): void {
   try {
     const level = options.level ?? "info";
+    // Polling is observation, not progress. Keep routine read successes out of
+    // the default diagnostic budget so an idle tab cannot crowd out lifecycle
+    // evidence. Explicit debugging still uses the bounded success sampler.
+    if (
+      level === "info" &&
+      options.error === undefined &&
+      options.force !== true &&
+      event === "store_operation_completed" &&
+      safeRead(fields, "stage") === "session_runtime_read" &&
+      safeRead(fields, "outcome") === "loaded" &&
+      process.env.BUSABASE_AGENT_SESSION_DEBUG_READS !== "true"
+    )
+      return;
     const force = options.force === true || level !== "info" || options.error !== undefined;
     const now = Date.now();
     if (now < diagnosticState.successWindowAt || now - diagnosticState.successWindowAt >= 1_000) {

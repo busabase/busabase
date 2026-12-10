@@ -146,7 +146,7 @@ export function SidePanelEmptyState({
 
       {recents.length > 0 ? (
         <div className="space-y-1.5">
-          <p className="px-1 font-medium text-muted-foreground text-xs uppercase tracking-wide">
+          <p className="px-1 font-medium text-muted-foreground text-xs">
             {messages.sidePanel.recent}
           </p>
           <div className="flex flex-col">

@@ -31,6 +31,14 @@ import type {
 import { flattenViewFilters, isViewFilterGroup } from "busabase-contract/types";
 import { useReducedMotion } from "framer-motion";
 import { Dialog, DialogTitle } from "kui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "kui/dropdown-menu";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "kui/select";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "kui/tooltip";
 import {
   AlignLeft,
@@ -41,6 +49,7 @@ import {
   Binoculars,
   Braces,
   CalendarDays,
+  ChevronDown,
   CircleDot,
   Code2,
   Columns3,
@@ -105,7 +114,10 @@ import { DialogContent } from "./localized-dialog-content";
 import { useSpaceMemberRoster } from "./member-field";
 import { RecordTitleBadge } from "./record-title-badge";
 import { SplitSubmitButton } from "./split-submit-button";
-import { ACTIVE_VIEW_CONTROL_CLASS_NAME } from "./view-control-styles";
+import {
+  ACTIVE_VIEW_CONTROL_CLASS_NAME,
+  INACTIVE_VIEW_CONTROL_CLASS_NAME,
+} from "./view-control-styles";
 
 export type ViewConfigEditorSection = "fields" | "filters" | "sorts";
 export type ViewConfigEditorSource = "header" | "toolbar";
@@ -149,6 +161,81 @@ export const FIELD_TYPE_ICONS: Record<FieldType, LucideIcon> = {
   updated_by: UserRound,
   auto_number: ListOrdered,
 };
+
+/**
+ * The one picker used for every filter / sort condition control. It replaces the
+ * native `<select>`s that were the last un-styled controls in the dialog: same
+ * trigger as the rest of the view controls, options can carry a field-type icon,
+ * and the popover follows the theme. `data-view-select` marks the trigger so
+ * focus restoration and automation can find it; `data-value` mirrors the value.
+ */
+interface ViewSelectOption {
+  value: string;
+  label: string;
+  icon?: LucideIcon;
+}
+
+const VIEW_SELECT_EMPTY = "__view_select_empty__";
+
+function ViewSelect({
+  ariaLabel,
+  className = "",
+  onChange,
+  options,
+  placeholder,
+  value,
+}: {
+  ariaLabel: string;
+  className?: string;
+  onChange: (value: string) => void;
+  options: ViewSelectOption[];
+  /** Label of the "no value" choice; when set, "" is a selectable value. */
+  placeholder?: string;
+  value: string;
+}) {
+  // Radix Select reserves "" for "no selection", so the empty choice travels
+  // through a sentinel and comes back out as "".
+  const items =
+    placeholder === undefined
+      ? options
+      : [{ value: VIEW_SELECT_EMPTY, label: placeholder }, ...options];
+  const selected = value === "" && placeholder !== undefined ? VIEW_SELECT_EMPTY : value;
+  return (
+    <Select
+      onValueChange={(next) => onChange(next === VIEW_SELECT_EMPTY ? "" : next)}
+      value={selected}
+    >
+      <SelectTrigger
+        aria-label={ariaLabel}
+        className={`h-8 w-full min-w-0 gap-1 rounded-md border-border/70 bg-card px-2 text-xs shadow-none focus:ring-0 focus:ring-offset-0 focus-visible:ring-1 focus-visible:ring-ring [&>span]:min-w-0 [&>span]:truncate ${className}`}
+        data-value={value}
+        data-view-select=""
+      >
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      <SelectContent className="max-h-72">
+        {items.map((option) => {
+          const Icon = option.icon;
+          return (
+            <SelectItem
+              className="text-xs"
+              data-value={option.value === VIEW_SELECT_EMPTY ? "" : option.value}
+              key={option.value}
+              value={option.value}
+            >
+              <span className="flex min-w-0 items-center gap-1.5">
+                {Icon ? (
+                  <Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+                ) : null}
+                <span className="truncate">{option.label}</span>
+              </span>
+            </SelectItem>
+          );
+        })}
+      </SelectContent>
+    </Select>
+  );
+}
 
 const FILTER_OPERATORS_BY_KIND = {
   checkbox: ["is_true", "is_false", "is_empty", "not_empty"],
@@ -205,6 +292,8 @@ export function ViewConfigToolbar({
     {
       active: visible.length < fields.length || widthCount > 0 || customOrder,
       count: `${visible.length}/${fields.length}`,
+      // "7/7" says nothing; the badge only appears once some fields are hidden.
+      showCount: visible.length < fields.length,
       icon: Columns3,
       label: messages.base.viewFields,
       section: "fields" as const,
@@ -212,6 +301,7 @@ export function ViewConfigToolbar({
     {
       active: flattenViewFilters(config.filters).length > 0,
       count: String(flattenViewFilters(config.filters).length),
+      showCount: flattenViewFilters(config.filters).length > 0,
       icon: Filter,
       label: messages.base.viewFilters,
       section: "filters" as const,
@@ -219,6 +309,7 @@ export function ViewConfigToolbar({
     {
       active: config.sorts.length > 0,
       count: String(config.sorts.length),
+      showCount: config.sorts.length > 0,
       icon: ArrowUpDown,
       label: messages.base.viewSorts,
       section: "sorts" as const,
@@ -238,8 +329,8 @@ export function ViewConfigToolbar({
             aria-label={`${item.label}: ${item.count}`}
             className={`inline-flex size-7 shrink-0 items-center justify-center gap-1.5 rounded-md border font-medium text-xs transition-colors @min-[640px]/view-controls:w-auto @min-[640px]/view-controls:px-2 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11 ${
               item.active
-                ? `${ACTIVE_VIEW_CONTROL_CLASS_NAME} hover:bg-muted`
-                : "border-border/70 bg-card text-muted-foreground hover:bg-accent hover:text-foreground"
+                ? `${ACTIVE_VIEW_CONTROL_CLASS_NAME} hover:bg-accent`
+                : INACTIVE_VIEW_CONTROL_CLASS_NAME
             }`}
             data-testid={`view-control-${item.section}`}
             key={item.section}
@@ -249,9 +340,11 @@ export function ViewConfigToolbar({
           >
             <item.icon aria-hidden className="size-3.5" />
             <span className="hidden @min-[640px]/view-controls:inline">{item.label}</span>
-            <span className="hidden min-w-4 rounded bg-muted/70 px-1 text-center text-[10px] leading-4 text-muted-foreground @min-[640px]/view-controls:inline">
-              {item.count}
-            </span>
+            {item.showCount ? (
+              <span className="hidden min-w-4 rounded bg-background/80 px-1 text-center text-[10px] leading-4 text-muted-foreground tabular-nums @min-[640px]/view-controls:inline">
+                {item.count}
+              </span>
+            ) : null}
           </button>
         ))}
         {children}
@@ -689,7 +782,9 @@ export function ViewConfigEditorDialog({
     }
     const frame = requestAnimationFrame(() => {
       const editor = document.querySelector('[data-testid="shared-view-config-editor"]');
-      const control = editor?.querySelector<HTMLElement>('[data-focused-condition="true"] select');
+      const control = editor?.querySelector<HTMLElement>(
+        '[data-focused-condition="true"] [data-view-select]',
+      );
       control?.focus();
     });
     return () => cancelAnimationFrame(frame);
@@ -783,16 +878,31 @@ export function ViewConfigEditorDialog({
         <div className="grid grid-cols-3 border-border/60 border-b p-1" role="group">
           {(
             [
-              ["fields", messages.base.viewFields, `${visibleCount}/${fields.length}`],
+              [
+                "fields",
+                messages.base.viewFields,
+                `${visibleCount}/${fields.length}`,
+                visibleCount < fields.length,
+              ],
               [
                 "filters",
                 messages.base.viewFilters,
                 String(flattenViewFilters(draft.filters).length),
+                flattenViewFilters(draft.filters).length > 0,
               ],
-              ["sorts", messages.base.viewSorts, String(draft.sorts.length)],
+              [
+                "sorts",
+                messages.base.viewSorts,
+                String(draft.sorts.length),
+                draft.sorts.length > 0,
+              ],
             ] as const
-          ).map(([value, label, count]) => (
+          ).map(([value, label, count, showCount]) => (
+            // Same rule as the toolbar: the count only shows when it says
+            // something (filters/sorts > 0, some fields hidden); the accessible
+            // name always carries it.
             <button
+              aria-label={`${label}: ${count}`}
               aria-pressed={section === value}
               className={`flex h-9 items-center justify-center gap-1.5 rounded text-xs transition-colors ${
                 section === value
@@ -804,7 +914,11 @@ export function ViewConfigEditorDialog({
               type="button"
             >
               {label}
-              <span className="text-[10px]">{count}</span>
+              {showCount ? (
+                <span aria-hidden="true" className="text-[10px]">
+                  {count}
+                </span>
+              ) : null}
             </button>
           ))}
         </div>
@@ -882,6 +996,58 @@ const findField = (fields: BaseFieldVO[], condition: { fieldId?: string; fieldSl
     condition.fieldId ? field.id === condition.fieldId : field.slug === condition.fieldSlug,
   );
 
+/**
+ * "Match: All conditions (AND) / Any condition (OR)" as a kui dropdown rather
+ * than a native `<select>`, so it reads like the rest of the view controls.
+ * The trigger carries the current value in `data-value` and in its accessible
+ * name ("Condition combination: All conditions (AND)").
+ */
+function FilterConjunctionMenu({
+  value,
+  onChange,
+}: {
+  value: ViewFilterConjunction;
+  onChange: (next: ViewFilterConjunction) => void;
+}) {
+  const messages = useCoreI18n();
+  const options: Array<[ViewFilterConjunction, string]> = [
+    ["and", messages.base.filterMatchAll],
+    ["or", messages.base.filterMatchAny],
+  ];
+  const current = options.find(([option]) => option === value)?.[1] ?? messages.base.filterMatchAll;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={`${messages.base.filterConjunction}: ${current}`}
+        className="inline-flex h-8 items-center gap-1 rounded-md border border-border/70 bg-card px-2 text-xs transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring data-[state=open]:bg-accent"
+        data-testid="view-filter-conjunction"
+        data-value={value}
+        type="button"
+      >
+        {current}
+        <ChevronDown aria-hidden className="size-3.5 text-muted-foreground" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="min-w-48">
+        <DropdownMenuRadioGroup
+          onValueChange={(next) => onChange(next as ViewFilterConjunction)}
+          value={value}
+        >
+          {options.map(([option, label]) => (
+            <DropdownMenuRadioItem
+              className="text-xs"
+              data-value={option}
+              key={option}
+              value={option}
+            >
+              {label}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 export function ViewFiltersEditor({
   client,
   config,
@@ -921,14 +1087,10 @@ export function ViewFiltersEditor({
   };
   const groupControls = (conjunction: ViewFilterConjunction, path: number[]) => (
     <div className="flex flex-wrap items-center gap-2 px-3 py-2 text-xs">
-      <label className="flex items-center gap-2">
-        <span>{messages.base.filterMatch}</span>
-        <select
-          aria-label={messages.base.filterConjunction}
-          className="h-8 rounded-md border border-border/70 bg-card px-2 text-xs"
-          value={conjunction}
-          onChange={(event) => {
-            const next = event.target.value as ViewFilterConjunction;
+      <div className="flex items-center gap-2">
+        <span aria-hidden="true">{messages.base.filterMatch}</span>
+        <FilterConjunctionMenu
+          onChange={(next) => {
             onChange(
               path.length
                 ? updateViewFilterPath(config, path, (current) =>
@@ -937,11 +1099,9 @@ export function ViewFiltersEditor({
                 : { ...config, filterConjunction: next },
             );
           }}
-        >
-          <option value="and">{messages.base.filterMatchAll}</option>
-          <option value="or">{messages.base.filterMatchAny}</option>
-        </select>
-      </label>
+          value={conjunction}
+        />
+      </div>
       <button
         className="rounded px-2 py-1 hover:bg-accent disabled:opacity-50"
         disabled={!fields.length || count >= 100}
@@ -1018,15 +1178,11 @@ export function ViewFiltersEditor({
           data-focused-condition={focused ? "true" : undefined}
           key={`${filter.fieldId ?? filter.fieldSlug}-${index}`}
         >
-          <label className="min-w-0">
-            <span className="sr-only">
-              {fmt(messages.base.filterFieldAt, { index: index + 1 })}
-            </span>
-            <select
-              aria-label={fmt(messages.base.filterFieldAt, { index: index + 1 })}
-              className="h-8 w-full rounded-md border border-border/70 bg-card px-2 text-xs"
-              onChange={(event) => {
-                const nextField = fields.find((item) => item.id === event.target.value);
+          <div className="min-w-0">
+            <ViewSelect
+              ariaLabel={fmt(messages.base.filterFieldAt, { index: index + 1 })}
+              onChange={(nextId) => {
+                const nextField = fields.find((item) => item.id === nextId);
                 if (nextField) {
                   onChange(
                     updateViewFilterPath(config, path, () => ({
@@ -1037,26 +1193,24 @@ export function ViewFiltersEditor({
                   );
                 }
               }}
+              options={fields.map((item) => ({
+                value: item.id,
+                label: resolveIString(item.name),
+                icon: FIELD_TYPE_ICONS[item.type],
+              }))}
               value={field.id}
-            >
-              {fields.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {resolveIString(item.name)}
-                </option>
-              ))}
-            </select>
+            />
             {!visibleSet.has(field.slug) ? (
               <span className="mt-1 flex items-center gap-1 text-muted-foreground text-[10px]">
                 <EyeOff className="size-3" />
                 {messages.base.hiddenField}
               </span>
             ) : null}
-          </label>
-          <select
-            aria-label={fmt(messages.base.filterOperatorAt, { index: index + 1 })}
-            className="h-8 w-full rounded-md border border-border/70 bg-card px-2 text-xs"
-            onChange={(event) => {
-              const nextOperator = event.target.value as ViewFilterOperator;
+          </div>
+          <ViewSelect
+            ariaLabel={fmt(messages.base.filterOperatorAt, { index: index + 1 })}
+            onChange={(next) => {
+              const nextOperator = next as ViewFilterOperator;
               onChange(
                 updateViewFilterPath(config, path, () => ({
                   fieldId: field.id,
@@ -1068,14 +1222,12 @@ export function ViewFiltersEditor({
                 })),
               );
             }}
+            options={operators.map((item) => ({
+              value: item,
+              label: messages.base.filterOperators[item],
+            }))}
             value={operator}
-          >
-            {operators.map((item) => (
-              <option key={item} value={item}>
-                {messages.base.filterOperators[item]}
-              </option>
-            ))}
-          </select>
+          />
           <button
             aria-label={fmt(messages.base.removeFilterAt, { index: index + 1 })}
             className="inline-flex size-8 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-destructive"
@@ -1155,22 +1307,21 @@ function MemberFilterValueControl({
   const hasSelected = !selected || roster.some((user) => user.id === selected);
 
   return (
-    <select
-      aria-label={label}
-      className="h-8 w-full rounded-md border border-border/70 bg-card px-2 text-xs"
-      onChange={(event) => onChange(event.target.value)}
+    <ViewSelect
+      ariaLabel={label}
+      onChange={onChange}
+      options={[
+        ...(hasSelected
+          ? []
+          : [{ value: selected, label: formatUserRefLabel(undefined, selected, messages) }]),
+        ...roster.map((user) => ({
+          value: user.id,
+          label: formatUserRefLabel(user, user.id, messages),
+        })),
+      ]}
+      placeholder={messages.base.chooseFilterValue}
       value={selected}
-    >
-      <option value="">{messages.base.chooseFilterValue}</option>
-      {hasSelected ? null : (
-        <option value={selected}>{formatUserRefLabel(undefined, selected, messages)}</option>
-      )}
-      {roster.map((user) => (
-        <option key={user.id} value={user.id}>
-          {formatUserRefLabel(user, user.id, messages)}
-        </option>
-      ))}
-    </select>
+    />
   );
 }
 
@@ -1199,19 +1350,16 @@ function FilterValueControl({
   }
   if (field.type === "select" || field.type === "multiselect") {
     return (
-      <select
-        aria-label={label}
-        className="h-8 w-full rounded-md border border-border/70 bg-card px-2 text-xs"
-        onChange={(event) => onChange(event.target.value)}
+      <ViewSelect
+        ariaLabel={label}
+        onChange={onChange}
+        options={(field.options.choices ?? []).map((choice) => ({
+          value: choice.id,
+          label: choice.name,
+        }))}
+        placeholder={messages.base.chooseFilterValue}
         value={value === undefined || value === null ? "" : String(value)}
-      >
-        <option value="">{messages.base.chooseFilterValue}</option>
-        {(field.options.choices ?? []).map((choice) => (
-          <option key={choice.id} value={choice.id}>
-            {choice.name}
-          </option>
-        ))}
-      </select>
+      />
     );
   }
   return (
@@ -1291,11 +1439,10 @@ function ViewSortsEditor({ config, fields, focusedFieldId, onChange }: SectionEd
                   {index + 1}
                 </span>
                 <div className="min-w-0">
-                  <select
-                    aria-label={fmt(messages.base.sortFieldAt, { index: index + 1 })}
-                    className="h-8 w-full min-w-0 rounded-md border border-border/70 bg-card px-2 text-xs"
-                    onChange={(event) => {
-                      const nextField = fields.find((item) => item.id === event.target.value);
+                  <ViewSelect
+                    ariaLabel={fmt(messages.base.sortFieldAt, { index: index + 1 })}
+                    onChange={(nextId) => {
+                      const nextField = fields.find((item) => item.id === nextId);
                       if (nextField) {
                         onChange(
                           updateViewSortAt(config, index, {
@@ -1306,14 +1453,13 @@ function ViewSortsEditor({ config, fields, focusedFieldId, onChange }: SectionEd
                         );
                       }
                     }}
+                    options={fields.map((item) => ({
+                      value: item.id,
+                      label: resolveIString(item.name),
+                      icon: FIELD_TYPE_ICONS[item.type],
+                    }))}
                     value={field.id}
-                  >
-                    {fields.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {resolveIString(item.name)}
-                      </option>
-                    ))}
-                  </select>
+                  />
                   {!visibleSet.has(field.slug) ? (
                     <span className="mt-1 flex items-center gap-1 text-muted-foreground text-[10px]">
                       <EyeOff className="size-3" />
@@ -1321,22 +1467,22 @@ function ViewSortsEditor({ config, fields, focusedFieldId, onChange }: SectionEd
                     </span>
                   ) : null}
                 </div>
-                <select
-                  aria-label={fmt(messages.base.sortDirectionAt, { index: index + 1 })}
-                  className="h-8 min-w-0 rounded-md border border-border/70 bg-card px-2 text-xs"
-                  onChange={(event) =>
+                <ViewSelect
+                  ariaLabel={fmt(messages.base.sortDirectionAt, { index: index + 1 })}
+                  onChange={(next) =>
                     onChange(
                       updateViewSortAt(config, index, {
                         ...sort,
-                        direction: event.target.value as "asc" | "desc",
+                        direction: next as "asc" | "desc",
                       }),
                     )
                   }
+                  options={[
+                    { value: "asc", label: messages.base.sortAscending },
+                    { value: "desc", label: messages.base.sortDescending },
+                  ]}
                   value={sort.direction}
-                >
-                  <option value="asc">{messages.base.sortAscending}</option>
-                  <option value="desc">{messages.base.sortDescending}</option>
-                </select>
+                />
                 <div className="flex">
                   <button
                     aria-label={fmt(messages.base.moveSortUpAt, { index: index + 1 })}

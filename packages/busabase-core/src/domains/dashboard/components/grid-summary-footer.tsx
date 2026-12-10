@@ -25,33 +25,41 @@ import {
 import { useDashboardOrpc } from "../orpc-context";
 
 /** Sticky classes shared with the grid's frozen primary column (see base-table.tsx). */
-const footerStickyCellClassName = "sticky z-10 border-border/70 border-r bg-muted shadow-sm";
+const footerStickyCellClassName = "sticky z-10 border-border/60 border-r bg-muted";
 
 /** One summary's label + value, as a footer or group-header cell renders it. */
 export function SummaryValueText({
   summary,
   bucket,
   state = "ready",
+  keepWhole = false,
+  missingAggregateIsError = false,
 }: {
   summary: ResolvedFieldSummary;
   bucket: SummaryBucket | undefined;
   state?: "ready" | "loading" | "error";
+  /** Group summaries may be unavailable while the group rows remain usable. */
+  missingAggregateIsError?: boolean;
+  /** Never shrink: something else in the cell gives way first. */
+  keepWhole?: boolean;
 }) {
   const locale = useCoreLocale();
   const messages = useCoreI18n();
   const copy = gridGroupSummaryMessages[locale];
+  const effectiveState =
+    state === "ready" && missingAggregateIsError && bucket && !bucket.aggregates ? "error" : state;
   const text =
-    state === "loading"
+    effectiveState === "loading"
       ? "…"
-      : state === "error"
+      : effectiveState === "error"
         ? "—"
         : formatSummaryValue(summary, computeSummaryValue(summary, bucket), locale, messages);
   return (
     <span
-      className="ml-auto inline-flex min-w-0 items-baseline gap-1.5 truncate"
+      className={`ml-auto inline-flex items-baseline gap-1.5 ${keepWhole ? "shrink-0" : "min-w-0 truncate"}`}
       data-summary-fn={summary.fn}
-      data-summary-value={state === "ready" ? text : undefined}
-      title={state === "error" ? copy.summaryUnavailable : undefined}
+      data-summary-value={effectiveState === "ready" ? text : undefined}
+      title={effectiveState === "error" ? copy.summaryUnavailable : undefined}
     >
       <span className="shrink-0 text-muted-foreground">{shortSummaryLabel(copy, summary.fn)}</span>
       <span className="truncate font-medium text-foreground tabular-nums">{text}</span>
@@ -244,10 +252,20 @@ function GridSummaryFooterRow({
   const messages = useCoreI18n();
   const copy = gridGroupSummaryMessages[useCoreLocale()];
   const footerRef = useRef<HTMLDivElement>(null);
-  const [feedback, setFeedback] = useState<{
-    slug: string;
-    kind: "pending" | "error";
-  } | null>(null);
+  // Per column: a proposer can have several proposals waiting at once, and each
+  // column keeps saying so until its own one is merged.
+  const [feedback, setFeedback] = useState<
+    Record<
+      string,
+      {
+        kind: "pending" | "error";
+        /** What a pending proposal asks for (null = remove the summary). */
+        proposed?: ViewSummaryFunction | null;
+      }
+    >
+  >({});
+  // The latest outcome, announced to screen readers.
+  const [announcement, setAnnouncement] = useState<"pending" | "error" | null>(null);
 
   // Keep the footer and the table on one horizontal position. The footer lives
   // outside the table's scroller so it can stick to the bottom of the page's
@@ -275,26 +293,50 @@ function GridSummaryFooterRow({
     };
   }, [scrollSourceRef]);
 
-  // A pending proposal clears once the merged view carries it.
+  // A pending proposal clears once the merged view carries what it asked for.
+  // "The column has a summary" is not enough: proposing Average on a column
+  // that already shows Sum would otherwise clear the note at once.
   useEffect(() => {
-    if (feedback?.kind === "pending" && config.fieldSummaries?.[feedback.slug] !== undefined)
-      setFeedback(null);
-  }, [config.fieldSummaries, feedback]);
+    setFeedback((current) => {
+      const merged = Object.entries(current).filter(
+        ([slug, entry]) =>
+          entry.kind === "pending" &&
+          (config.fieldSummaries?.[slug] ?? null) === (entry.proposed ?? null),
+      );
+      if (merged.length === 0) return current;
+      const next = { ...current };
+      for (const [slug] of merged) delete next[slug];
+      return next;
+    });
+  }, [config.fieldSummaries]);
+
+  const setColumnFeedback = (
+    slug: string,
+    entry: { kind: "pending" | "error"; proposed?: ViewSummaryFunction | null } | null,
+  ) => {
+    setFeedback((current) => {
+      const next = { ...current };
+      if (entry) next[slug] = entry;
+      else delete next[slug];
+      return next;
+    });
+    if (entry) setAnnouncement(entry.kind);
+  };
 
   const choose = async (field: BaseFieldVO, fn: ViewSummaryFunction | null) => {
-    setFeedback(null);
+    setColumnFeedback(field.slug, null);
     try {
       await submitSummary(field.slug, fn);
-      if (!canMerge) setFeedback({ slug: field.slug, kind: "pending" });
+      if (!canMerge) setColumnFeedback(field.slug, { kind: "pending", proposed: fn });
     } catch {
-      setFeedback({ slug: field.slug, kind: "error" });
+      setColumnFeedback(field.slug, { kind: "error" });
     }
   };
 
   return (
     <div
       aria-label={copy.summaries}
-      className="sticky bottom-0 z-30 mb-5 overflow-hidden border-border/50 border-t bg-background"
+      className="overflow-hidden border-border/50 border-t bg-background"
       data-testid="grid-summary-footer"
       ref={footerRef}
       role="group"
@@ -309,7 +351,7 @@ function GridSummaryFooterRow({
         {fields.map((field, index) => (
           <GridSummaryCell
             canEdit={canEdit}
-            feedback={feedback?.slug === field.slug ? feedback.kind : null}
+            feedback={feedback[field.slug]?.kind ?? null}
             field={field}
             key={field.id}
             leading={
@@ -335,9 +377,9 @@ function GridSummaryFooterRow({
           />
         ))}
       </div>
-      {feedback ? (
-        <span className="sr-only" role={feedback.kind === "error" ? "alert" : "status"}>
-          {feedback.kind === "error" ? copy.summaryFailed : copy.summaryPending}
+      {announcement ? (
+        <span className="sr-only" role={announcement === "error" ? "alert" : "status"}>
+          {announcement === "error" ? copy.summaryFailed : copy.summaryPending}
         </span>
       ) : null}
     </div>
@@ -378,25 +420,47 @@ function GridSummaryCell({
     <>
       {leading}
       {summary ? (
-        <SummaryValueText bucket={bucket} state={state} summary={summary} />
-      ) : editable ? (
+        <SummaryValueText
+          bucket={bucket}
+          keepWhole={Boolean(feedback)}
+          state={state}
+          summary={summary}
+        />
+      ) : editable && !feedback ? (
         <span className="ml-auto inline-flex items-center gap-0.5 text-muted-foreground opacity-0 transition-opacity group-hover/summary:opacity-100 group-focus-visible/summary:opacity-100">
           {messages.summarize}
           <ChevronDown aria-hidden className="size-3" />
         </span>
       ) : null}
       {feedback ? (
+        // Visible words, not an icon alone: someone who may only propose has to
+        // see that the choice went to review (or failed), or they click again
+        // and queue a duplicate. The title keeps the full sentence.
         <span
-          aria-hidden
-          className={feedback === "error" ? "text-destructive" : "text-muted-foreground"}
+          className={`inline-flex shrink items-center gap-1 ${summary ? "min-w-3" : "ml-auto min-w-0"} ${
+            feedback === "error" ? "text-destructive" : "text-muted-foreground"
+          }`}
+          data-summary-feedback={feedback}
           title={feedback === "error" ? messages.summaryFailed : messages.summaryPending}
         >
-          {feedback === "error" ? <CircleAlert size={11} /> : <Clock3 size={11} />}
+          {feedback === "error" ? (
+            <CircleAlert aria-hidden className="shrink-0" size={11} />
+          ) : (
+            <Clock3 aria-hidden className="shrink-0" size={11} />
+          )}
+          {/* Beside a value the words appear only where the cell has room: the
+              value is what everyone reads, and a cut-off "$3,30…" is worse than
+              an icon. An empty cell always has room. */}
+          <span
+            className={summary ? "hidden truncate @min-[16rem]/summary-cell:inline" : "truncate"}
+          >
+            {feedback === "error" ? messages.notSaved : messages.pendingReview}
+          </span>
         </span>
       ) : null}
     </>
   );
-  const cellClassName = `flex min-w-0 items-center gap-2 border-border/40 border-r px-2 ${stickyClassName}`;
+  const cellClassName = `@container/summary-cell flex min-w-0 items-center gap-2 px-2 ${stickyClassName}`;
   if (!editable) {
     return (
       <div className={cellClassName} data-summary-field={field.slug}>

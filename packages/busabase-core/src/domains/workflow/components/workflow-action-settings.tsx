@@ -15,7 +15,7 @@ import { Button } from "kui/button";
 import { Input } from "kui/input";
 import { Textarea } from "kui/textarea";
 import { Check, Copy } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { type CoreI18nMessages, fmt, useCoreI18n } from "../../../i18n";
 import { workflowStepReference } from "../utils/run-view";
 import { WorkflowTriggerBasePicker } from "./workflow-trigger-base-picker";
@@ -51,15 +51,21 @@ const KNOWN_ACTIONS: readonly string[] = [
 function FieldsJsonEditor({
   fields,
   onChange,
+  onInvalidChange,
 }: {
   fields: Record<string, unknown>;
   onChange: (fields: Record<string, unknown>) => void;
+  onInvalidChange?: (invalid: boolean) => void;
 }) {
   const messages = useCoreI18n();
   const [text, setText] = useState(() =>
     Object.keys(fields).length ? JSON.stringify(fields, null, 2) : "",
   );
   const [invalid, setInvalid] = useState(false);
+  useEffect(() => {
+    onInvalidChange?.(invalid);
+    return () => onInvalidChange?.(false);
+  }, [invalid, onInvalidChange]);
   const update = (next: string) => {
     setText(next);
     if (!next.trim()) {
@@ -82,7 +88,7 @@ function FieldsJsonEditor({
       <Textarea
         aria-describedby="rich-node-action-fields-hint"
         aria-invalid={invalid}
-        className="font-mono text-xs"
+        className="resize-y font-mono text-xs"
         data-workflow-action-fields=""
         id="rich-node-action-fields"
         onChange={(event) => update(event.target.value)}
@@ -121,6 +127,7 @@ export interface WorkflowFindRecordsSettings {
 }
 
 interface WorkflowActionSettingsProps {
+  onInvalidFieldsChange?: (invalid: boolean) => void;
   orpc: BusabaseQueryUtils;
   stepId: string;
   actionName: string;
@@ -260,6 +267,7 @@ function FindRecordsSettings({
 
 /** What an action step does, and the settings that action needs. */
 export function WorkflowActionSettings({
+  onInvalidFieldsChange,
   orpc,
   stepId,
   actionName,
@@ -351,6 +359,7 @@ export function WorkflowActionSettings({
           fields={fields}
           key={stepId}
           onChange={(next) => onChange({ fields: next })}
+          onInvalidChange={onInvalidFieldsChange}
         />
       ) : null}
     </>

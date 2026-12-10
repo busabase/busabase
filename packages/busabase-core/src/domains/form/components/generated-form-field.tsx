@@ -11,8 +11,11 @@ import { ChevronLeft, ChevronRight, Paperclip, Plus, Search, X } from "lucide-re
 import { useEffect, useRef, useState } from "react";
 import { type FieldInputKind, fieldInputKind } from "../../base/field-types";
 import { withDrivePaths } from "../../base/utils/drive-field-value";
+import { AttachmentFieldEditor } from "../../dashboard/components/attachment-field-editor";
+import { ChoiceFieldEditor } from "../../dashboard/components/choice-field";
 import { DateFieldInput } from "../../dashboard/components/date-field";
 import { FieldHelp, hasFieldHelp } from "../../dashboard/components/field-help";
+import { RichTextareaFieldEditor } from "../../dashboard/components/rich-textarea-field-editor";
 
 interface GeneratedFormFieldProps {
   binding: FormFieldBindingVO;
@@ -468,6 +471,9 @@ export function GeneratedFormField({
   orpc,
   value,
 }: GeneratedFormFieldProps) {
+  // Legacy bindings may outlive a policy or Base type change. Never turn a
+  // structured whiteboard value into a plain text input.
+  if (field?.type === "whiteboard") return null;
   const controlKind = generatedFormControlKind(field);
   const inputId = `form-field-${binding.inputName}`;
   const help = {
@@ -480,6 +486,12 @@ export function GeneratedFormField({
     "data-input-name": binding.inputName,
     id: inputId,
   };
+  const sharedControl =
+    controlKind === "attachment" ||
+    controlKind === "select" ||
+    controlKind === "multiselect" ||
+    field?.type === "longtext" ||
+    field?.type === "markdown";
   const control =
     controlKind === "relation" && field ? (
       <FormRelationField
@@ -501,13 +513,55 @@ export function GeneratedFormField({
         orpc={orpc}
         value={value}
       />
-    ) : (controlKind === "attachment" || controlKind === "drive") && field ? (
+    ) : controlKind === "attachment" && field ? (
+      <AttachmentFieldEditor
+        ariaDescribedBy={helpId}
+        dataAttributes={{ "data-input-name": binding.inputName }}
+        field={{ options: field.attachment ? { attachment: field.attachment } : {} }}
+        inputId={inputId}
+        label={label}
+        onChange={onChange}
+        onUploadAttachment={onUploadAttachment}
+        value={value}
+      />
+    ) : controlKind === "drive" && field ? (
       <FormAttachmentField
         field={field}
         inputId={inputId}
         label={label}
         onChange={onChange}
         onUploadAttachment={onUploadAttachment}
+        value={value}
+      />
+    ) : controlKind === "select" || controlKind === "multiselect" ? (
+      <ChoiceFieldEditor
+        ariaDescribedBy={helpId}
+        dataAttributes={{ "data-input-name": binding.inputName }}
+        field={{
+          slug: field?.slug ?? binding.fieldSlug,
+          type: controlKind,
+          required: binding.required === true || field?.required === true,
+          options: {
+            choices: (field?.choices ?? []).map((choice) => ({
+              id: choice.id,
+              name: choice.name,
+              ...(choice.color ? { color: choice.color } : {}),
+            })),
+          },
+        }}
+        fieldName={label}
+        inputId={inputId}
+        onChange={onChange}
+        value={value}
+      />
+    ) : controlKind === "textarea" && (field?.type === "longtext" || field?.type === "markdown") ? (
+      <RichTextareaFieldEditor
+        ariaDescribedBy={helpId}
+        dataAttributes={{ "data-input-name": binding.inputName }}
+        field={{ type: field.type, options: { help } }}
+        inputId={inputId}
+        label={label}
+        onChange={onChange}
         value={value}
       />
     ) : controlKind === "textarea" ? (
@@ -529,38 +583,6 @@ export function GeneratedFormField({
           type="checkbox"
         />
       </div>
-    ) : controlKind === "select" ? (
-      <select
-        {...sharedProps}
-        aria-label={label}
-        className={`${controlClassName} h-9`}
-        onChange={(event) => onChange(event.target.value)}
-        value={stringValue(value)}
-      >
-        <option value="">-</option>
-        {(field?.choices ?? []).map((choice) => (
-          <option key={choice.id} value={choice.id}>
-            {choice.name}
-          </option>
-        ))}
-      </select>
-    ) : controlKind === "multiselect" ? (
-      <select
-        {...sharedProps}
-        aria-label={label}
-        className={`${controlClassName} min-h-20 py-2`}
-        multiple
-        onChange={(event) =>
-          onChange(Array.from(event.currentTarget.selectedOptions).map((option) => option.value))
-        }
-        value={stringIds(value)}
-      >
-        {(field?.choices ?? []).map((choice) => (
-          <option key={choice.id} value={choice.id}>
-            {choice.name}
-          </option>
-        ))}
-      </select>
     ) : controlKind === "date" ? (
       <DateFieldInput
         ariaDescribedBy={helpId}
@@ -599,10 +621,12 @@ export function GeneratedFormField({
     <div className="min-w-0">
       <label className="block font-medium text-foreground text-sm" htmlFor={inputId}>
         {label}
-        {binding.required ? <span className="ml-0.5 text-rejected-strong">*</span> : null}
+        {binding.required || field?.required ? (
+          <span className="ml-0.5 text-rejected-strong">*</span>
+        ) : null}
       </label>
       <FieldHelp help={help} id={helpId} />
-      {control}
+      {sharedControl ? <div className="mt-1.5">{control}</div> : control}
     </div>
   );
 }

@@ -53,9 +53,9 @@ export const assertViewPresentationConfig = (
       }
       continue;
     }
-    if (!isViewSummaryFunctionAllowed(field.type, fn)) {
+    if (!isViewSummaryFunctionAllowed(field, fn)) {
       throw new ORPCError("BAD_REQUEST", {
-        message: `Cannot summarize a ${field.type} field with ${fn}: ${slug}. Supported for ${field.type}: ${getViewSummaryFunctions(field.type).join(", ") || "none"}.`,
+        message: `Cannot summarize a ${field.type} field with ${fn}: ${slug}. Supported for this field: ${getViewSummaryFunctions(field).join(", ") || "none"}.`,
       });
     }
   }

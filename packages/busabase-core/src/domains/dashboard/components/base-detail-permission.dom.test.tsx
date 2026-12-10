@@ -1,6 +1,14 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import type { ApiKeyPermissionLevel } from "busabase-contract/access-control/api-key-level";
 import type { BusabaseDashboardApiClient } from "busabase-contract/api-client";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
@@ -10,6 +18,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Link, Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 import { CoreI18nProvider } from "../../../i18n";
+import { useLocalViewGrouping } from "../hooks/use-local-view-grouping";
 import { SubmitPermissionProvider } from "./split-submit-button";
 
 // The Base page's write affordances follow the viewer's NODE level on the Base
@@ -34,6 +43,11 @@ vi.mock("../hooks/use-register-topbar-node-info", () => ({
 }));
 // jsdom has no layout; the table scrolls the active tab into view on mount.
 Element.prototype.scrollIntoView = () => {};
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
 const { BaseDetailView } = await import("./base-views");
 
 const titleField: BaseFieldVO = {
@@ -213,5 +227,103 @@ describe("Base page affordances follow the viewer's node level", () => {
     renderDetail({});
     expect(newRecordLink()).toBeTruthy();
     expect(sortableTabs().length).toBeGreaterThan(0);
+  });
+});
+
+describe("read-only temporary grouping", () => {
+  it("allows anonymous local grouping even when the permission context grants writes", () => {
+    const saved = view("grid", 0);
+    const { result, rerender } = renderHook(
+      ({ anonymous, baseId }) => useLocalViewGrouping(saved, baseId, "manage", anonymous),
+      { initialProps: { anonymous: true, baseId: "bas_tasks" as string | undefined } },
+    );
+    expect(result.current.canGroupLocally).toBe(true);
+    act(() => result.current.setGrouping([{ fieldSlug: "done", direction: "asc" }]));
+    expect(result.current.effectiveView?.config.groupBy).toEqual([
+      { fieldSlug: "done", direction: "asc" },
+    ]);
+    rerender({ anonymous: false, baseId: "bas_tasks" });
+    expect(result.current.canGroupLocally).toBe(false);
+    expect(result.current.effectiveView).toBe(saved);
+    rerender({ anonymous: true, baseId: undefined });
+    expect(result.current.canGroupLocally).toBe(false);
+  });
+  it("restores the saved view when switching views or gaining write access", async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const location = memoryLocation({ path: "/base/tasks/grid" });
+    const onUpdateView = vi.fn();
+    const client = {
+      groupRecords: vi.fn(async () => ({ groups: [], total: 0 })),
+      listRecordsPage: vi.fn(async () => ({ records: [], total: 0, page: 1, totalPages: 0 })),
+    } as unknown as BusabaseDashboardApiClient;
+    const Detail = ({
+      activeView,
+      permission,
+    }: {
+      activeView: ViewVO;
+      permission: ApiKeyPermissionLevel;
+    }) => {
+      const { effectiveView, setGrouping } = useLocalViewGrouping(
+        activeView,
+        "bas_tasks",
+        permission,
+      );
+      const base = makeBase(permission);
+      base.fields.push({
+        ...titleField,
+        id: "fld_done",
+        slug: "done",
+        name: "Done",
+        type: "checkbox",
+        required: false,
+        position: 2,
+      });
+      return (
+        <QueryClientProvider client={queryClient}>
+          <CoreI18nProvider locale="en">
+            <Router hook={location.hook}>
+              <BaseDetailView
+                activeView={effectiveView}
+                onLocalGroupingChange={setGrouping}
+                base={base}
+                client={client}
+                onCreateView={vi.fn()}
+                onDeleteView={vi.fn()}
+                onUpdateView={onUpdateView}
+                orpc={{} as BusabaseQueryUtils}
+                records={[record(base)]}
+                views={views}
+              />
+            </Router>
+          </CoreI18nProvider>
+        </QueryClientProvider>
+      );
+    };
+    const makePage = (activeView: ViewVO, permission: ApiKeyPermissionLevel) => (
+      <Detail activeView={activeView} permission={permission} />
+    );
+    const firstView = view("grid", 0);
+    const secondView = view("other", 1);
+    const rendered = render(makePage(firstView, "read"));
+    const groupLocally = async () => {
+      fireEvent.click(screen.getByTestId("group-control"));
+      fireEvent.click(screen.getByTestId("group-option-done"));
+      fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+      await waitFor(() =>
+        expect(screen.getByTestId("group-control").getAttribute("data-grouped")).toBe("true"),
+      );
+      expect(onUpdateView).not.toHaveBeenCalled();
+    };
+    await groupLocally();
+    rendered.rerender(makePage(secondView, "read"));
+    expect(screen.getByTestId("group-control").getAttribute("data-grouped")).toBeNull();
+    rendered.rerender(makePage(firstView, "read"));
+    expect(screen.getByTestId("group-control").getAttribute("data-grouped")).toBeNull();
+    await groupLocally();
+    rendered.rerender(makePage(firstView, "write"));
+    expect(screen.getByTestId("group-control").getAttribute("data-grouped")).toBeNull();
+    rendered.rerender(makePage(firstView, "read"));
+    expect(screen.getByTestId("group-control").getAttribute("data-grouped")).toBeNull();
+    expect(onUpdateView).not.toHaveBeenCalled();
   });
 });

@@ -264,6 +264,9 @@ export const dashboardEs: CoreI18nMessages = {
     filePreviewPoweredBy: "Vista previa de PreviewFile",
     filePreviewUnavailable: "La vista previa no está disponible",
     filePreviewRetry: "Reintentar",
+    filePreviewRefreshPage: "Actualizar página",
+    filePreviewRecoveryHint:
+      "Reintenta la vista previa. Si sigue fallando, actualiza la página; los cambios sin guardar pueden perderse.",
     filePreviewUseBuiltin: "Usar la vista previa integrada",
     parsedText: "Texto extraído",
     parsedTextMissing: "Aún no se ha proporcionado texto extraído para este archivo.",
@@ -398,6 +401,7 @@ export const dashboardEs: CoreI18nMessages = {
     couldNotCreateChangeRequest: "No se pudo crear la solicitud de cambio",
     docBody: "Cuerpo del documento",
     tableOfContents: "En esta página",
+    exportPdf: "Exportar PDF",
     writePlaceholder: "Escribe…",
     emptyDoc: "Este documento está vacío. Haz clic en Editar para empezar a escribir.",
     emptyFolderTitle: "Carpeta vacía",
@@ -498,6 +502,20 @@ export const dashboardEs: CoreI18nMessages = {
     shareToWebAirAppHint:
       "Los visitantes pueden ejecutar esta AirApp. Sus archivos se envían a su navegador y puede leer los demás nodos compartidos públicamente de este espacio de trabajo.",
     capabilitySubmit: "Permitir envíos",
+    submissionModeLabel: "Después del envío",
+    submissionModeDirect: "Guardar directamente en la Base (predeterminado)",
+    submissionModeDirectHint:
+      "La información enviada se guarda inmediatamente en la Base vinculada, sin revisión.",
+    submissionModeReview: "Guardar después de revisar",
+    submissionModeReviewHint:
+      "La información enviada se convierte en una solicitud de cambio y se guarda en la Base vinculada después de aprobarla y fusionarla.",
+    submissionModeScope:
+      "Solo se aplica a envíos mediante enlaces públicos, incluida la vista previa como visitante.",
+    submissionModeSaving: "Guardando la configuración de envío…",
+    submissionModeFailed:
+      "No se pudo guardar este ajuste. Selecciona una opción para volver a intentarlo.",
+    formPreviewSubmitHint:
+      "Los envíos realizados en la vista previa también se guardan según el ajuste actual.",
     requireSignInLabel: "Exigir iniciar sesión para enviar",
     requireSignInHint:
       "Cualquiera con el enlace puede seguir abriendo el formulario; solo los visitantes que hayan iniciado sesión pueden enviarlo.",
@@ -898,6 +916,8 @@ export const dashboardEs: CoreI18nMessages = {
         previewTitle: "Vista previa web privada",
         publishConsent:
           "Cualquiera con la dirección del Site puede acceder a esta versión y a los datos y acciones que ofrece.",
+        ownerOrAdminRequired:
+          "Solo un propietario o administrador del espacio puede publicar este sitio. Aún puedes preparar la vista previa.",
       },
       statusNotLive: "Sin publicar",
       statusLive: "Publicado",
@@ -1160,6 +1180,23 @@ export const dashboardEs: CoreI18nMessages = {
     composerWaitingPlaceholder: "Responde a la solicitud de arriba para continuar…",
     composerDefaultPlaceholder: "Escribe a {name}…",
     thinkingLevel: "Nivel de razonamiento",
+    modelPicker: {
+      model: "Modelo",
+      reasoning: "Razonamiento",
+      context: "Contexto",
+      contextValue: "Contexto: {value}",
+      maxOutput: "Salida máxima: {value}",
+      contextTitle: "Contexto: {value}",
+      contextWindow: "Ventana de contexto: {value}",
+      reportedContext: "Último contexto informado: {value} tokens",
+      contextCapacity: "Ventana de contexto: {value} tokens",
+      contextUnreported: "Ventana de contexto no informada",
+      sessionCost: "Costo de la sesión: {value}",
+      notReported: "No informado",
+      summary: "Modelo actual: {model}. Ventana de contexto: {context}.",
+      summaryWithReasoning:
+        "Modelo actual: {model}. Razonamiento: {reasoning}. Ventana de contexto: {context}.",
+    },
     mode: "Modo",
     continueConversationFailed: "No se pudo continuar esta conversación.",
     sessionActions: "Acciones de la sesión",
@@ -1230,6 +1267,42 @@ export const dashboardEs: CoreI18nMessages = {
     screenshot: "Captura de la plantilla {number}",
   },
   form: {
+    submissionChanged:
+      "Esta respuesta ya se recibió con otros datos. Vuelve a abrir el formulario para enviar otra respuesta.",
+    poweredBy: "Con tecnología de {brand}",
+    submissionSettings: "Configuración de envíos",
+    showSubmitAnother: "Mostrar «Enviar otra respuesta» después del envío",
+    showSubmitAnotherHint:
+      "Añade un botón para empezar otra respuesta. Ocultarlo no impide volver a abrir el formulario y enviarlo de nuevo.",
+    submissionLimit: "Límite total de envíos",
+    submissionsUnlimited: "Sin límite",
+    submissionsLimited: "Limitar el número de envíos",
+    submissionLimitCount: "Máximo de envíos",
+    submissionLimitRange: "De 1 a {max} envíos, solo números enteros.",
+    submissionLimitInvalid: "Introduce un número entero entre 1 y {max}.",
+    submissionLimitHint:
+      "Todos los participantes comparten este límite. Cuentan los envíos aceptados, incluidos los pendientes de revisión.",
+    submissionsReceived: "{count} envíos recibidos",
+    submissionSettingsFailed: "No se pudo guardar la configuración de envíos.",
+    saveSubmissionSettings: "Guardar configuración de envíos",
+    submitAnother: "Enviar otra respuesta",
+    collectionClosed: "Este formulario ya no acepta envíos",
+    collectionClosedBody: "Se ha alcanzado el límite de envíos.",
+    collectionClosedDuringFill:
+      "Se alcanzó el límite mientras rellenabas el formulario. Tus respuestas siguen en esta página.",
+    signInRequired: "Debes iniciar sesión para completar y enviar este formulario.",
+    signInAndFill: "Iniciar sesión y completar",
+    sessionExpired: "Tu sesión ha caducado. Inicia sesión de nuevo para enviar este formulario.",
+    signInAgain: "Volver a iniciar sesión",
+    setUpLoadFailed:
+      "No se pudo cargar la información necesaria para configurar este formulario. Inténtalo de nuevo.",
+    tabSettings: "Configuración",
+    title: "Título del formulario",
+    description: "Descripción del formulario (opcional)",
+    detailsHint:
+      "El formulario predeterminado muestra el título y la descripción sobre los campos. Las páginas personalizadas definen su propio encabezado.",
+    saveDetails: "Guardar título y descripción",
+    detailsSaveFailed: "No se pudieron guardar el título y la descripción del formulario.",
     alreadyExists:
       "Ya existe un formulario para este nodo. Actualiza el formulario existente en lugar de crear otro.",
     invalidCursor:
@@ -1260,6 +1333,10 @@ export const dashboardEs: CoreI18nMessages = {
     setUpSubmit: "Guardar formulario",
     setUpSaving: "Guardando…",
     setUpFailed: "No se pudo configurar este formulario.",
+    whiteboardUnsupported:
+      "Los formularios no recopilan pizarras. Pide al administrador que quite la vinculación antes de aceptar envíos.",
+    requiredWhiteboard:
+      "Este Base requiere una pizarra que el formulario no puede recopilar. Pide que sea opcional o elige otro Base.",
     setUpNeedsManage:
       "Configurar un formulario requiere acceso de administrador a la Base en la que escribe. Pídeselo a un administrador del espacio de trabajo o a un agente.",
     targetBase: "Escribe en",
@@ -2156,6 +2233,25 @@ export const dashboardEs: CoreI18nMessages = {
     relationTargetRequired: "Los campos de relación necesitan una Base de destino.",
     failedAddField: "No se pudo añadir el campo",
     failedRenameField: "No se pudo cambiar el nombre del campo",
+    choiceColorNames: {
+      slate: "Slate",
+      gray: "Gray",
+      red: "Red",
+      rose: "Rose",
+      orange: "Orange",
+      amber: "Amber",
+      yellow: "Yellow",
+      emerald: "Emerald",
+      green: "Green",
+      teal: "Teal",
+      cyan: "Cyan",
+      blue: "Blue",
+      indigo: "Indigo",
+      violet: "Violet",
+      purple: "Purple",
+      pink: "Pink",
+    },
+    choiceColor: "Change color of choice “{name}”",
     choices: "Opciones",
     addChoice: "Añadir opción",
     choiceNamePlaceholder: "Nombre de la opción",
@@ -3012,7 +3108,7 @@ export const dashboardEs: CoreI18nMessages = {
     days: "Días",
     approver: "Aprobador",
     approverHint:
-      "Correos de miembros, separados por comas. Solo ellos (y los administradores del espacio) pueden aprobar o rechazar este paso, aunque no puedan editar el flujo de trabajo. Sin correo, decide cualquiera que pueda editar el flujo; un nombre sin correo es solo una etiqueta.",
+      "Correos de miembros, separados por comas. Solo ellos (y los administradores del espacio) pueden aprobar o rechazar este paso, aunque no puedan editar el flujo de trabajo. Sin correo, decide cualquiera que pueda editar el flujo; un nombre sin correo es solo una etiqueta. Cualquiera de las personas designadas puede decidir.",
     allowAgents: "Permitir que decidan los agentes",
     allowAgentsHint:
       "Desactivado: solo las personas pueden aprobar o rechazar este paso. Activado: también un agente con una clave de API de escritura, si su propietario cumple la regla anterior.",
@@ -3108,6 +3204,14 @@ export const dashboardEs: CoreI18nMessages = {
   },
   workflowRuns: {
     runWorkflow: "Ejecutar flujo de trabajo",
+    deleteStepTitle: "¿Eliminar la selección?",
+    deleteStepBody: "Al eliminar un paso también se eliminan sus conexiones. ¿Quieres continuar?",
+    deleteEdgeBody: "¿Eliminar esta conexión?",
+    selectRunHint: "Selecciona una ejecución para ver sus detalles.",
+    unsavedWorkflowTitle: "El flujo de trabajo tiene cambios sin guardar",
+    confirmSwitch: "Confirmar",
+    confirmSwitchUnsavedStep:
+      "Este flujo tiene cambios sin guardar. ¿Salir y descartar los cambios?",
     startTitle: "Iniciar una ejecución",
     startHint: "Se ejecuta en el servidor con la última versión guardada de este flujo de trabajo.",
     recordId: "ID del registro (opcional)",

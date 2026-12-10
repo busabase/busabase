@@ -129,6 +129,27 @@ describe("resolveRequiredLevel", () => {
     );
   });
 
+  it("asks for manage to change what a website shows the public, like a public share", () => {
+    for (const procedure of [
+      "siteGoLive",
+      "siteRepublish",
+      "siteRollback",
+      "siteBindDomain",
+      "siteSetPrimaryDomain",
+    ]) {
+      expect(resolveRequiredLevel(["workbench", "airapps", procedure], "POST"), procedure).toBe(
+        "manage",
+      );
+    }
+    expect(resolveRequiredLevel(["workbench", "nodes", "share", "set"], "POST")).toBe("manage");
+    // Preview and taking a site or domain down stay with every editor.
+    for (const procedure of ["siteDeployPreview", "siteUnpublish", "siteUnbindDomain"]) {
+      expect(resolveRequiredLevel(["workbench", "airapps", procedure], "POST"), procedure).toBe(
+        "write",
+      );
+    }
+  });
+
   it("requires manage credentials for saving a Buda ACP API token", () => {
     const level = resolveRequiredLevel(["agents", "connections", "connectBuda"], "POST");
     expect(level).toBe("manage");
@@ -230,7 +251,7 @@ describe("procedure permission policy", () => {
   });
 
   it.each(
-    ["respondToInput", "snapshot", "resolveResource"].flatMap((procedure) => [
+    ["observation", "respondToInput", "snapshot", "resolveResource"].flatMap((procedure) => [
       `agents.sessions.${procedure}`,
       `workbench.agents.sessions.${procedure}`,
     ]),

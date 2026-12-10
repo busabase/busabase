@@ -265,6 +265,9 @@ export const dashboardDe: CoreI18nMessages = {
     filePreviewPoweredBy: "Vorschau von PreviewFile",
     filePreviewUnavailable: "Vorschau nicht verfügbar",
     filePreviewRetry: "Erneut versuchen",
+    filePreviewRefreshPage: "Seite neu laden",
+    filePreviewRecoveryHint:
+      "Versuchen Sie die Vorschau erneut. Falls sie weiterhin fehlschlägt, laden Sie die Seite neu; ungespeicherte Änderungen können verloren gehen.",
     filePreviewUseBuiltin: "Integrierte Vorschau verwenden",
     parsedText: "Extrahierter Text",
     parsedTextMissing: "Für diese Datei wurde noch kein extrahierter Text bereitgestellt.",
@@ -404,6 +407,7 @@ export const dashboardDe: CoreI18nMessages = {
     couldNotCreateChangeRequest: "Change Request konnte nicht erstellt werden",
     docBody: "Dokumentinhalt",
     tableOfContents: "Auf dieser Seite",
+    exportPdf: "Als PDF exportieren",
     writePlaceholder: "Schreiben…",
     emptyDoc: "Dieses Dokument ist leer. Klicken Sie auf Bearbeiten, um zu schreiben.",
     emptyFolderTitle: "Leerer Ordner",
@@ -504,6 +508,20 @@ export const dashboardDe: CoreI18nMessages = {
     shareToWebAirAppHint:
       "Besucher können diese AirApp ausführen. Ihre Dateien werden an deren Browser gesendet, und sie kann die anderen öffentlich geteilten Knoten dieses Arbeitsbereichs lesen.",
     capabilitySubmit: "Einsendungen erlauben",
+    submissionModeLabel: "Nach dem Absenden",
+    submissionModeDirect: "Direkt in der Base speichern (Standard)",
+    submissionModeDirectHint:
+      "Eingereichte Informationen werden sofort und ohne Prüfung in der verknüpften Base gespeichert.",
+    submissionModeReview: "Nach Prüfung speichern",
+    submissionModeReviewHint:
+      "Eingereichte Informationen werden als Change Request angelegt und nach Genehmigung und Zusammenführung in der verknüpften Base gespeichert.",
+    submissionModeScope:
+      "Gilt nur für Einreichungen über öffentliche Links, einschließlich „Als Besucher ansehen“.",
+    submissionModeSaving: "Einreichungseinstellung wird gespeichert…",
+    submissionModeFailed:
+      "Die Einstellung konnte nicht gespeichert werden. Wählen Sie eine Option, um es erneut zu versuchen.",
+    formPreviewSubmitHint:
+      "Auch Einreichungen in der Vorschau werden gemäß der aktuellen Einstellung gespeichert.",
     requireSignInLabel: "Anmeldung zum Einsenden erforderlich",
     requireSignInHint:
       "Jeder mit dem Link kann das Formular weiterhin öffnen; nur angemeldete Besucher können es einsenden.",
@@ -911,6 +929,8 @@ export const dashboardDe: CoreI18nMessages = {
         previewTitle: "Private Website-Vorschau",
         publishConsent:
           "Jeder mit der Site-Adresse kann auf diese Version und die darin freigegebenen Daten und Aktionen zugreifen.",
+        ownerOrAdminRequired:
+          "Nur Space-Inhaber oder Admins können diese Website veröffentlichen. Die Vorschau kannst du trotzdem vorbereiten.",
       },
       statusNotLive: "Nicht online",
       statusLive: "Online",
@@ -1178,6 +1198,23 @@ export const dashboardDe: CoreI18nMessages = {
     composerWaitingPlaceholder: "Beantworten Sie die Anfrage oben, um fortzufahren…",
     composerDefaultPlaceholder: "Nachricht an {name}…",
     thinkingLevel: "Denktiefe",
+    modelPicker: {
+      model: "Modell",
+      reasoning: "Denktiefe",
+      context: "Kontext",
+      contextValue: "Kontext: {value}",
+      maxOutput: "Maximale Ausgabe: {value}",
+      contextTitle: "Kontext: {value}",
+      contextWindow: "Kontextfenster: {value}",
+      reportedContext: "Zuletzt gemeldeter Kontext: {value} Tokens",
+      contextCapacity: "Kontextfenster: {value} Tokens",
+      contextUnreported: "Kontextfenster nicht gemeldet",
+      sessionCost: "Sitzungskosten: {value}",
+      notReported: "Nicht gemeldet",
+      summary: "Aktuelles Modell: {model}. Kontextfenster: {context}.",
+      summaryWithReasoning:
+        "Aktuelles Modell: {model}. Denktiefe: {reasoning}. Kontextfenster: {context}.",
+    },
     mode: "Modus",
     continueConversationFailed: "Dieses Gespräch konnte nicht fortgesetzt werden.",
     sessionActions: "Sitzungsaktionen",
@@ -1250,6 +1287,43 @@ export const dashboardDe: CoreI18nMessages = {
     screenshot: "Vorlagen-Screenshot {number}",
   },
   form: {
+    submissionChanged:
+      "Diese Antwort wurde bereits mit anderen Angaben empfangen. Öffne das Formular erneut, um eine weitere Antwort zu senden.",
+    poweredBy: "Bereitgestellt von {brand}",
+    submissionSettings: "Einstellungen zur Einreichung",
+    showSubmitAnother: "Nach dem Absenden „Weitere Antwort senden“ anzeigen",
+    showSubmitAnotherHint:
+      "Zeigt eine Schaltfläche für eine neue Antwort. Ohne diese können Personen das Formular weiterhin erneut öffnen und absenden.",
+    submissionLimit: "Gesamtzahl der Einreichungen",
+    submissionsUnlimited: "Unbegrenzt",
+    submissionsLimited: "Anzahl begrenzen",
+    submissionLimitCount: "Maximale Einreichungen",
+    submissionLimitRange: "1–{max} Einreichungen, nur ganze Zahlen.",
+    submissionLimitInvalid: "Gib eine ganze Zahl zwischen 1 und {max} ein.",
+    submissionLimitHint:
+      "Das Limit gilt für alle Antwortenden zusammen. Angenommene Einreichungen einschließlich ausstehender Prüfungen werden gezählt.",
+    submissionsReceived: "{count} Einreichungen erhalten",
+    submissionSettingsFailed: "Die Einstellungen konnten nicht gespeichert werden.",
+    saveSubmissionSettings: "Einreichungseinstellungen speichern",
+    submitAnother: "Weitere Antwort senden",
+    collectionClosed: "Dieses Formular nimmt keine Einreichungen mehr an",
+    collectionClosedBody: "Das Einreichungslimit wurde erreicht.",
+    collectionClosedDuringFill:
+      "Das Limit wurde während der Eingabe erreicht. Deine Antworten bleiben auf dieser Seite erhalten.",
+    signInRequired: "Melde dich an, um dieses Formular auszufüllen und abzusenden.",
+    signInAndFill: "Anmelden und ausfüllen",
+    sessionExpired:
+      "Deine Sitzung ist abgelaufen. Melde dich erneut an, um das Formular abzusenden.",
+    signInAgain: "Erneut anmelden",
+    setUpLoadFailed:
+      "Die zum Einrichten dieses Formulars benötigten Informationen konnten nicht geladen werden. Versuche es erneut.",
+    tabSettings: "Einstellungen",
+    title: "Formulartitel",
+    description: "Formularbeschreibung (optional)",
+    detailsHint:
+      "Das Standardformular zeigt Titel und Beschreibung über den Feldern an. Eine benutzerdefinierte Seite bestimmt ihre eigene Überschrift.",
+    saveDetails: "Titel und Beschreibung speichern",
+    detailsSaveFailed: "Formulartitel und Beschreibung konnten nicht gespeichert werden.",
     alreadyExists:
       "Für diesen Knoten existiert bereits ein Formular. Aktualisieren Sie das bestehende Formular, statt ein weiteres zu erstellen.",
     invalidCursor:
@@ -1279,6 +1353,10 @@ export const dashboardDe: CoreI18nMessages = {
     setUpSubmit: "Formular speichern",
     setUpSaving: "Wird gespeichert…",
     setUpFailed: "Dieses Formular konnte nicht eingerichtet werden.",
+    whiteboardUnsupported:
+      "Formulare erfassen keine Whiteboards. Bitten Sie die Verwaltung, die Whiteboard-Verknüpfung vor weiteren Einsendungen zu entfernen.",
+    requiredWhiteboard:
+      "Diese Base erfordert ein Whiteboard, das Formulare nicht erfassen können. Machen Sie es optional oder wählen Sie eine andere Base.",
     setUpNeedsManage:
       "Zum Einrichten eines Formulars ist Admin-Zugriff auf die Base erforderlich, in die es schreibt. Fragen Sie einen Arbeitsbereich-Admin oder einen Agent.",
     targetBase: "Schreibt in",
@@ -2179,6 +2257,25 @@ export const dashboardDe: CoreI18nMessages = {
     relationTargetRequired: "Relationsfelder benötigen eine Ziel-Base.",
     failedAddField: "Feld konnte nicht hinzugefügt werden",
     failedRenameField: "Feld konnte nicht umbenannt werden",
+    choiceColorNames: {
+      slate: "Slate",
+      gray: "Gray",
+      red: "Red",
+      rose: "Rose",
+      orange: "Orange",
+      amber: "Amber",
+      yellow: "Yellow",
+      emerald: "Emerald",
+      green: "Green",
+      teal: "Teal",
+      cyan: "Cyan",
+      blue: "Blue",
+      indigo: "Indigo",
+      violet: "Violet",
+      purple: "Purple",
+      pink: "Pink",
+    },
+    choiceColor: "Change color of choice “{name}”",
     choices: "Optionen",
     addChoice: "Option hinzufügen",
     choiceNamePlaceholder: "Name der Option",
@@ -3037,7 +3134,7 @@ export const dashboardDe: CoreI18nMessages = {
     days: "Tage",
     approver: "Genehmiger",
     approverHint:
-      "E-Mail-Adressen von Mitgliedern, durch Kommas getrennt. Nur sie (und Space-Admins) können diesen Schritt freigeben oder ablehnen – auch ohne Bearbeitungsrechte für den Workflow. Steht hier keine E-Mail, entscheiden alle, die den Workflow bearbeiten dürfen; ein bloßer Name ist nur eine Beschriftung.",
+      "E-Mail-Adressen von Mitgliedern, durch Kommas getrennt. Nur sie (und Space-Admins) können diesen Schritt freigeben oder ablehnen – auch ohne Bearbeitungsrechte für den Workflow. Steht hier keine E-Mail, entscheiden alle, die den Workflow bearbeiten dürfen; ein bloßer Name ist nur eine Beschriftung. Eine der benannten Personen kann entscheiden.",
     allowAgents: "Agenten entscheiden lassen",
     allowAgentsHint:
       "Aus: Nur Personen können diesen Schritt freigeben oder ablehnen. An: Auch ein Agent mit API-Schlüssel mit Schreibrechten kann es, wenn der Besitzer des Schlüssels die Regel oben erfüllt.",
@@ -3132,6 +3229,15 @@ export const dashboardDe: CoreI18nMessages = {
   },
   workflowRuns: {
     runWorkflow: "Workflow ausführen",
+    deleteStepTitle: "Auswahl löschen?",
+    deleteStepBody:
+      "Beim Löschen eines Schritts werden auch seine Verbindungen entfernt. Möchten Sie ihn wirklich löschen?",
+    deleteEdgeBody: "Diese Verbindung löschen?",
+    selectRunHint: "Wähle einen Lauf aus, um Details anzuzeigen.",
+    unsavedWorkflowTitle: "Der Workflow enthält ungespeicherte Änderungen",
+    confirmSwitch: "Bestätigen",
+    confirmSwitchUnsavedStep:
+      "Dieser Workflow enthält ungespeicherte Änderungen. Verlassen und Änderungen verwerfen?",
     startTitle: "Lauf starten",
     startHint: "Läuft auf dem Server mit der zuletzt gespeicherten Version dieses Workflows.",
     recordId: "Datensatz-ID (optional)",

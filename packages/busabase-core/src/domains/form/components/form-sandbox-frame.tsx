@@ -66,18 +66,18 @@ export const buildFormSrcDoc = (page: { code?: string }) => {
   ].join("");
 };
 
+/**
+ * Always fills its container: the host decides the frame's size, so the page
+ * scrolls like an ordinary document instead of inside a fixed-height box.
+ */
 export function FormSandboxFrame({
   className,
-  fill = false,
   page,
   onSubmit,
-  height = 560,
 }: {
   className?: string;
-  fill?: boolean;
   page: { code?: string };
   onSubmit: (values: Record<string, unknown>) => void;
-  height?: number;
 }) {
   const messages = useCoreI18n();
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -101,15 +101,10 @@ export function FormSandboxFrame({
 
   return (
     <iframe
-      className={cn(
-        "w-full bg-card",
-        fill ? "h-full border-0" : "rounded-lg border border-border/60",
-        className,
-      )}
+      className={cn("h-full w-full border-0 bg-card", className)}
       title={messages.form.tabForm}
       sandbox="allow-scripts allow-forms"
       srcDoc={buildFormSrcDoc(page)}
-      style={fill ? undefined : { height }}
       ref={frameRef}
     />
   );

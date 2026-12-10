@@ -6,6 +6,7 @@ import type {
   FormBoundFieldVO,
   FormFieldBindingVO,
 } from "busabase-contract/types";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GeneratedFormField } from "./generated-form-field";
 
@@ -130,5 +131,110 @@ describe("generated form filling guidance", () => {
       ["ast_old", "quote.pdf"],
       ["ast_quote.pdf", "quote (2).pdf"],
     ]);
+  });
+});
+
+describe("shared generated form inputs", () => {
+  it("uses the shared multi picker, preserves color and emits choice IDs", () => {
+    const changed = vi.fn();
+    function Harness() {
+      const [value, setValue] = useState<unknown>([]);
+      return (
+        <GeneratedFormField
+          binding={binding}
+          field={{
+            ...field,
+            type: "multiselect",
+            choices: [
+              { id: "alpha", name: "Alpha", color: "blue" },
+              { id: "beta", name: "Beta", color: "green" },
+            ],
+          }}
+          label="Teams"
+          onChange={(next) => {
+            changed(next);
+            setValue(next);
+          }}
+          value={value}
+        />
+      );
+    }
+    const { container } = render(<Harness />);
+    expect(container.querySelector("select")).toBeNull();
+    const trigger = screen.getByRole("button", { name: "Teams" });
+    expect(trigger.getAttribute("data-input-name")).toBe("delivery");
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("option", { name: "Alpha" }));
+    fireEvent.click(screen.getByRole("option", { name: "Beta" }));
+    expect(changed).toHaveBeenLastCalledWith(["alpha", "beta"]);
+    fireEvent.click(screen.getByRole("button", { name: "Remove Alpha" }));
+    expect(changed).toHaveBeenLastCalledWith(["beta"]);
+  });
+
+  it("keeps required Base choices required and passes Form help to the shared picker", () => {
+    render(
+      <GeneratedFormField
+        binding={{ ...binding, help: "Choose your team." }}
+        field={{ ...field, type: "select", required: true, choices: [{ id: "a", name: "Alpha" }] }}
+        label="Team"
+        onChange={vi.fn()}
+        value="a"
+      />,
+    );
+    const trigger = screen.getByRole("button", { name: "Team" });
+    expect(trigger.getAttribute("aria-describedby")).toContain("form-field-delivery-help");
+    fireEvent.click(trigger);
+    expect(screen.queryByRole("button", { name: "Clear selection" })).toBeNull();
+    expect(screen.getByText("Choose your team.")).not.toBeNull();
+  });
+
+  it("offers Markdown preview and preserves the draft across preview/edit switches", () => {
+    render(
+      <GeneratedFormField
+        binding={binding}
+        field={{ ...field, type: "markdown" }}
+        label="Notes"
+        onChange={vi.fn()}
+        value="**Important**"
+      />,
+    );
+    const preview = screen.getByRole("button", { name: "Preview" });
+    fireEvent.click(preview);
+    expect(screen.getByText("Important", { selector: "strong" })).not.toBeNull();
+    fireEvent.click(preview);
+    expect((screen.getByRole("textbox", { name: "Notes" }) as HTMLTextAreaElement).value).toBe(
+      "**Important**",
+    );
+  });
+
+  it.each(["html", "code", "json", "yaml"] as const)(
+    "keeps %s as a raw textarea without a preview or execution surface",
+    (type) => {
+      const { container } = render(
+        <GeneratedFormField
+          binding={binding}
+          field={{ ...field, type }}
+          label="Raw content"
+          onChange={vi.fn()}
+          value="<script>window.executed = true</script>"
+        />,
+      );
+      expect(screen.getByRole("textbox", { name: "Raw content" }).tagName).toBe("TEXTAREA");
+      expect(screen.queryByRole("button", { name: "Preview" })).toBeNull();
+      expect(container.querySelector("iframe,script")).toBeNull();
+    },
+  );
+
+  it("renders no text input or canvas for a legacy whiteboard binding", () => {
+    const { container } = render(
+      <GeneratedFormField
+        binding={binding}
+        field={{ ...field, type: "whiteboard" }}
+        label="Drawing"
+        onChange={vi.fn()}
+        value=""
+      />,
+    );
+    expect(container.childElementCount).toBe(0);
   });
 });

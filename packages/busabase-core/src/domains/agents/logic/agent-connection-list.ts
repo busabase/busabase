@@ -43,7 +43,10 @@ export async function listAgentConnections(
   const budaConnections = await listBudaConnections(scope);
   await Promise.all(
     budaConnections
-      .filter((connection) => connection.legacy && connection.ownedByCurrentUser)
+      .filter(
+        (connection) =>
+          connection.legacy && connection.ownedByCurrentUser && !connection.connectionIssue,
+      )
       .map((connection) => normalizeLegacyBudaSessions(connection.slug)),
   );
   const sessions = await listAgentSessions();
@@ -54,7 +57,8 @@ export async function listAgentConnections(
     transport: "remote-websocket" as const,
     sessionCount: sessions.filter((session) => session.slug === connection.slug).length,
     latest: sessions.find((session) => session.slug === connection.slug) ?? null,
-    connected: true,
+    connected: !connection.connectionIssue,
+    ...(connection.connectionIssue ? { connectionIssue: connection.connectionIssue } : {}),
     ownedByCurrentUser: connection.ownedByCurrentUser,
   }));
   if (getContextActorId() !== undefined) {

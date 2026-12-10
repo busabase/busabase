@@ -53,36 +53,63 @@ export const getChoiceLabel = (field: BaseFieldVO, value: unknown) => {
 };
 
 // Static (Tailwind-scannable) class strings per named choice color, dark-mode aware.
+// Borderless soft pills: a 10% tint of the 500 shade carries the hue, the text
+// carries the contrast. Text shade is 700 where that clears WCAG AA on the tint
+// (incl. the hovered-row ground) and 800 for the light hues (orange → cyan)
+// where 700 sits at ~4.4–4.6. Measured (Tailwind sRGB approximations, at a
+// stricter 12% tint, on white and on the hovered-row ground): every pair ≥ 5.0:1.
+// `border-transparent` keeps callers' `border` box size without drawing a line.
 export const CHOICE_BADGE_CLASS: Record<string, string> = {
   slate:
-    "border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-200",
-  gray: "border-gray-200 bg-gray-50 text-gray-700 dark:border-gray-700 dark:bg-gray-800/50 dark:text-gray-200",
-  red: "border-red-200 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300",
-  rose: "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300",
+    "border-transparent bg-slate-500/10 text-slate-700 dark:bg-slate-400/15 dark:text-slate-300",
+  gray: "border-transparent bg-gray-500/10 text-gray-700 dark:bg-gray-400/15 dark:text-gray-300",
+  red: "border-transparent bg-red-500/10 text-red-700 dark:bg-red-400/15 dark:text-red-300",
+  rose: "border-transparent bg-rose-500/10 text-rose-700 dark:bg-rose-400/15 dark:text-rose-300",
   orange:
-    "border-orange-200 bg-orange-50 text-orange-700 dark:border-orange-900 dark:bg-orange-950/40 dark:text-orange-300",
+    "border-transparent bg-orange-500/10 text-orange-800 dark:bg-orange-400/15 dark:text-orange-300",
   amber:
-    "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300",
+    "border-transparent bg-amber-500/10 text-amber-800 dark:bg-amber-400/15 dark:text-amber-300",
   yellow:
-    "border-yellow-200 bg-yellow-50 text-yellow-700 dark:border-yellow-900 dark:bg-yellow-950/40 dark:text-yellow-300",
+    "border-transparent bg-yellow-500/10 text-yellow-800 dark:bg-yellow-400/15 dark:text-yellow-300",
   emerald:
-    "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300",
+    "border-transparent bg-emerald-500/10 text-emerald-800 dark:bg-emerald-400/15 dark:text-emerald-300",
   green:
-    "border-green-200 bg-green-50 text-green-700 dark:border-green-900 dark:bg-green-950/40 dark:text-green-300",
-  teal: "border-teal-200 bg-teal-50 text-teal-700 dark:border-teal-900 dark:bg-teal-950/40 dark:text-teal-300",
-  cyan: "border-cyan-200 bg-cyan-50 text-cyan-700 dark:border-cyan-900 dark:bg-cyan-950/40 dark:text-cyan-300",
-  blue: "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-300",
+    "border-transparent bg-green-500/10 text-green-800 dark:bg-green-400/15 dark:text-green-300",
+  teal: "border-transparent bg-teal-500/10 text-teal-800 dark:bg-teal-400/15 dark:text-teal-300",
+  cyan: "border-transparent bg-cyan-500/10 text-cyan-800 dark:bg-cyan-400/15 dark:text-cyan-300",
+  blue: "border-transparent bg-blue-500/10 text-blue-700 dark:bg-blue-400/15 dark:text-blue-300",
   indigo:
-    "border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-300",
+    "border-transparent bg-indigo-500/10 text-indigo-700 dark:bg-indigo-400/15 dark:text-indigo-300",
   violet:
-    "border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-900 dark:bg-violet-950/40 dark:text-violet-300",
+    "border-transparent bg-violet-500/10 text-violet-700 dark:bg-violet-400/15 dark:text-violet-300",
   purple:
-    "border-purple-200 bg-purple-50 text-purple-700 dark:border-purple-900 dark:bg-purple-950/40 dark:text-purple-300",
-  pink: "border-pink-200 bg-pink-50 text-pink-700 dark:border-pink-900 dark:bg-pink-950/40 dark:text-pink-300",
+    "border-transparent bg-purple-500/10 text-purple-700 dark:bg-purple-400/15 dark:text-purple-300",
+  pink: "border-transparent bg-pink-500/10 text-pink-700 dark:bg-pink-400/15 dark:text-pink-300",
 };
 
 export const getChoiceBadgeClass = (color?: string) =>
   (color ? CHOICE_BADGE_CLASS[color] : undefined) ?? CHOICE_BADGE_CLASS.slate;
+
+const GRID_MULTISELECT_COLORS: Record<string, string> = {
+  slate: "bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-100",
+  gray: "bg-gray-200 text-gray-800 dark:bg-gray-700 dark:text-gray-100",
+  red: "bg-red-200 text-red-900 dark:bg-red-900 dark:text-red-100",
+  rose: "bg-rose-200 text-rose-900 dark:bg-rose-900 dark:text-rose-100",
+  orange: "bg-orange-200 text-orange-900 dark:bg-orange-900 dark:text-orange-100",
+  amber: "bg-amber-200 text-amber-900 dark:bg-amber-900 dark:text-amber-100",
+  yellow: "bg-yellow-200 text-yellow-900 dark:bg-yellow-900 dark:text-yellow-100",
+  emerald: "bg-emerald-200 text-emerald-900 dark:bg-emerald-900 dark:text-emerald-100",
+  green: "bg-green-200 text-green-900 dark:bg-green-900 dark:text-green-100",
+  teal: "bg-teal-200 text-teal-900 dark:bg-teal-900 dark:text-teal-100",
+  cyan: "bg-cyan-200 text-cyan-900 dark:bg-cyan-900 dark:text-cyan-100",
+  blue: "bg-blue-200 text-blue-900 dark:bg-blue-900 dark:text-blue-100",
+  indigo: "bg-indigo-200 text-indigo-900 dark:bg-indigo-900 dark:text-indigo-100",
+  violet: "bg-violet-200 text-violet-900 dark:bg-violet-900 dark:text-violet-100",
+  purple: "bg-purple-200 text-purple-900 dark:bg-purple-900 dark:text-purple-100",
+  pink: "bg-pink-200 text-pink-900 dark:bg-pink-900 dark:text-pink-100",
+};
+export const getGridMultiselectClass = (color?: string) =>
+  (color ? GRID_MULTISELECT_COLORS[color] : undefined) ?? GRID_MULTISELECT_COLORS.slate;
 
 // Chip-able fields (select / multiselect / ai_tags) → labelled, color-tagged chips.
 export const getFieldChipEntries = (field: BaseFieldVO, value: unknown): FieldChip[] => {

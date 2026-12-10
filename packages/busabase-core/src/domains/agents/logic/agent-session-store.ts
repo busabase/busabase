@@ -38,6 +38,7 @@ import {
   agentSessionScopeReferences,
   logAgentSessionDiagnostic,
 } from "./agent-session-diagnostics";
+import { publishAgentSessionObservationHint } from "./agent-session-observation-signals";
 
 /**
  * Persistence for agent sessions — the only place in this domain that touches
@@ -146,6 +147,7 @@ export async function persistSessionCreated(
       lastActivityAt: new Date(session.lastActivityAt),
     });
     storeOutcome("session_created", "committed", startedAt, fields);
+    publishAgentSessionObservationHint(database, scope, session.id, 0);
   } catch (error) {
     warn("session_created", error, fields);
     throw error;
@@ -260,6 +262,7 @@ export async function acquireSessionLease(
     ...fields,
     fencingToken: claimed.leaseFencingToken,
   });
+  publishAgentSessionObservationHint(database, scope, sessionId);
   return {
     sessionId,
     ownerId,
@@ -354,6 +357,7 @@ export async function releaseSessionLease(
       startedAt,
       fields,
     );
+    if (released.length === 1) publishAgentSessionObservationHint(database, scope, sessionId);
     return released.length === 1;
   } catch (error) {
     warn("lease_release", error, fields);
@@ -391,6 +395,7 @@ export async function endRemoteSession(
       ),
     )
     .returning();
+  if (ended.length === 1) publishAgentSessionObservationHint(database, scope, sessionId);
   return ended.length === 1;
 }
 
@@ -454,6 +459,7 @@ export async function persistSessionState(
       startedAt,
       fields,
     );
+    if (updated.length === 1) publishAgentSessionObservationHint(database, scope, session.id);
     return updated.length === 1;
   } catch (error) {
     warn("session_state", error, fields);
@@ -621,6 +627,13 @@ export async function persistSessionEvents(
       await tx.insert(busabaseAgentSessionEvents).values(rows);
     });
     storeOutcome("event_commit", fenced ? "committed" : "ownership_rejected", startedAt, fields);
+    if (fenced)
+      publishAgentSessionObservationHint(
+        database,
+        scope,
+        sessionId,
+        events.reduce((head, event) => Math.max(head, event.seq), 0),
+      );
     return fenced;
   } catch (error) {
     warn("event_commit", error, fields);
@@ -939,6 +952,12 @@ export async function deleteSessionsBySlug(slug: string): Promise<number> {
     .delete(busabaseAgentSessions)
     .where(and(scopeCondition(currentScope()), eq(busabaseAgentSessions.slug, slug)))
     .returning();
+  for (const row of deleted)
+    publishAgentSessionObservationHint(
+      database,
+      { spaceId: row.spaceId, actorId: row.actorId },
+      row.id,
+    );
   return deleted.length;
 }
 
@@ -960,6 +979,12 @@ export async function endSessionsBySlug(slug: string): Promise<string[]> {
       ),
     )
     .returning();
+  for (const row of ended)
+    publishAgentSessionObservationHint(
+      database,
+      { spaceId: row.spaceId, actorId: row.actorId },
+      row.id,
+    );
   return ended.map((row) => row.id);
 }
 
@@ -978,6 +1003,7 @@ export async function endSessionById(sessionId: string): Promise<boolean> {
       ),
     )
     .returning();
+  if (ended.length) publishAgentSessionObservationHint(database, currentScope(), sessionId);
   return ended.length > 0;
 }
 
@@ -1105,6 +1131,12 @@ export async function pruneExpiredSessions(): Promise<number> {
         ),
       )
       .returning();
+    for (const row of deleted)
+      publishAgentSessionObservationHint(
+        database,
+        { spaceId: row.spaceId, actorId: row.actorId },
+        row.id,
+      );
     return deleted.length;
   } catch (error) {
     warn("pruning expired agent sessions", error);
@@ -1156,6 +1188,12 @@ export async function endOrphanedLocalSessions(): Promise<number> {
         ),
       )
       .returning();
+    for (const row of ended)
+      publishAgentSessionObservationHint(
+        database,
+        { spaceId: row.spaceId, actorId: row.actorId },
+        row.id,
+      );
     return ended.length;
   } catch (error) {
     warn("reconciling agent sessions on boot", error);

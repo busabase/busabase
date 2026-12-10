@@ -42,6 +42,7 @@ import {
   statusTone,
 } from "../helpers/change-request";
 import { formatDetailTime } from "../helpers/format";
+import { getOperationPillClass } from "../helpers/operation-tone";
 import { resolveSubmissionIdentity } from "../helpers/source-attribution";
 import { useDashboardOrpc } from "../orpc-context";
 import { useIsAnonymousVisitor } from "../visitor-context";
@@ -61,6 +62,7 @@ import {
   SidebarRow,
 } from "./primitives";
 import { SourceAttributionInline } from "./source-attribution";
+import { INACTIVE_VIEW_CONTROL_CLASS_NAME } from "./view-control-styles";
 
 export function ReviewConflictPanel({ message }: { message: string }) {
   const messages = useCoreI18n();
@@ -432,7 +434,9 @@ export function OperationReviewSection({
             className={`shrink-0 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`}
             size={16}
           />
-          <span className={`shrink-0 rounded-md border px-2 py-0.5 text-xs ${meta.tone}`}>
+          <span
+            className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${getOperationPillClass(meta.tone)}`}
+          >
             {operation.position + 1}. {getOperationLabel(operation, messages)}
           </span>
           <span className="min-w-0 truncate font-medium text-sm">
@@ -459,7 +463,7 @@ export function OperationReviewSection({
         )}
         {canRevise && !editing ? (
           <button
-            className="inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 font-medium text-xs transition-colors hover:bg-accent/40"
+            className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-md border px-2 font-medium text-xs transition-colors ${INACTIVE_VIEW_CONTROL_CLASS_NAME}`}
             onClick={() => {
               setOpen(true);
               setEditing(true);
@@ -962,7 +966,7 @@ export function FinishReviewComposer({
       </div>
       <textarea
         aria-label={messages.review.reviewSummary}
-        className="min-h-20 w-full resize-y rounded-md border border-border/70 bg-card px-2.5 py-2 text-sm leading-6 outline-none transition-colors focus:border-primary disabled:cursor-not-allowed disabled:opacity-60"
+        className="max-h-64 min-h-20 w-full resize-none field-sizing-content rounded-md border border-border/70 bg-card px-2.5 py-2 text-sm leading-6 outline-none transition-colors focus:border-primary disabled:cursor-not-allowed disabled:opacity-60"
         disabled={isPending}
         onChange={(event) => setSummary(event.target.value)}
         placeholder={
@@ -1249,13 +1253,13 @@ export function ChangeRequestReviewLayout({
           <div className="mt-5 max-w-4xl rounded-lg border bg-background/60 px-4 py-3">
             <div className="flex flex-wrap items-center gap-2">
               <span
-                className={`rounded-md border px-2 py-0.5 font-medium text-xs ${statusTone(changeRequest.status)}`}
+                className={`rounded-full px-2 py-0.5 font-medium text-xs ${statusTone(changeRequest.status)}`}
               >
                 {changeRequestStatusLabel(changeRequest.status, messages)}
               </span>
               {getChangeRequestRiskHints(changeRequest, messages).map((risk) => (
                 <span
-                  className="rounded-md border border-review/35 bg-review/17 px-2 py-0.5 font-medium text-[11px] text-review-strong dark:text-review-soft"
+                  className="rounded-full bg-review/17 px-2 py-0.5 font-medium text-[11px] text-review-strong dark:text-review-soft"
                   key={risk}
                 >
                   {risk}

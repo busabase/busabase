@@ -151,6 +151,14 @@ const table = (
 };
 
 beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
   Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
     configurable: true,
     value: vi.fn(),
@@ -161,6 +169,35 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   measure.mockClear();
+  vi.unstubAllGlobals();
+});
+
+describe("table horizontal scrollbar", () => {
+  it("identifies the table scroller as the element controlled by the scrollbar", () => {
+    const rendered = render(table());
+    const bar = screen.getByTestId("grid-horizontal-scrollbar");
+    const source = rendered.container.querySelector("[data-base-table-scroll]");
+    expect(source).not.toBeNull();
+    expect(bar.getAttribute("aria-controls")).toBe(source?.id);
+    expect(source?.id).toBeTruthy();
+    expect(document.getElementById(source?.id ?? "")).toBe(source);
+  });
+});
+
+describe("table header scroll binding", () => {
+  it("binds to the ancestor even before the parent scroll ref is attached", () => {
+    const requestFrame = vi.spyOn(window, "requestAnimationFrame");
+    const rendered = render(<div data-base-detail-scroll>{table()}</div>);
+    const scroller = rendered.container.querySelector("[data-base-detail-scroll]");
+    const header = screen
+      .getByTestId("base-records-grid")
+      .querySelector('[aria-rowindex="1"]') as HTMLElement;
+    expect(header.style.transform).toBe("translateY(0px)");
+    expect(scroller).not.toBeNull();
+    fireEvent.scroll(scroller as HTMLElement);
+    expect(requestFrame).toHaveBeenCalled();
+    requestFrame.mockRestore();
+  });
 });
 
 describe("table density geometry", () => {
@@ -188,11 +225,11 @@ describe("table density geometry", () => {
     },
   );
 
-  it("keeps legacy rows at 48px and changes normal and archived rows together", () => {
+  it("renders legacy rows at the 40px medium default and changes normal and archived rows together", () => {
     const rendered = render(table());
     expect(
       (rendered.container.querySelector('[data-record-id="record"]') as HTMLElement).style.height,
-    ).toBe("48px");
+    ).toBe("40px");
     rendered.rerender(table("tall"));
     expect(
       (rendered.container.querySelector('[data-record-id="record"]') as HTMLElement).style.height,

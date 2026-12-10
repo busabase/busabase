@@ -53,6 +53,11 @@ export const formContract = {
       path: "/forms/{nodeId}",
       tags: ["Forms"],
       summary: "Update a form's config (owner-managed, not a change request)",
+      description:
+        "Setting `share.isPublic` to true also publishes the form node's public link (accepting " +
+        "submissions when the node had no link yet), so anonymous visitors can open it. While the " +
+        "form is reachable, the response carries `share.publicUrl`: the full no-login address, " +
+        "`<origin>/dashboard/<spaceId>/form/<nodeSlug>`.",
       successDescription: "The updated form.",
     })
     .input(UpdateFormInputSchema.extend({ nodeId: z.string() }))
@@ -64,7 +69,7 @@ export const formContract = {
       tags: ["Forms"],
       summary: "Submit a filled-in form",
       successDescription:
-        'Creates a record-create ChangeRequest on the target Base. Merged in the same call when the submitter holds write access on that Base (`status: "merged"`); otherwise it waits for a reviewer (`status: "pending_review"`). A visitor arriving through the form\'s public link is capped at read and therefore always waits.',
+        'Creates a record-create ChangeRequest on the target Base. Public responses are saved immediately by default (`status: "merged"`); forms configured for review return `status: "pending_review"`. Member submissions follow their write access on the target Base. Public responses never grant access to that Base.',
     })
     .input(SubmitFormInputSchema.extend({ nodeId: z.string() }))
     .output(FormSubmitResultSchema),

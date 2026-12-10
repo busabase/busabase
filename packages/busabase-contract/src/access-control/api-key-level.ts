@@ -349,19 +349,25 @@ export const PROCEDURE_PERMISSION_POLICY: Record<string, ProcedurePermissionPoli
   "airapps.previewStart": node("write"),
   "airapps.previewState": node("read"),
   "airapps.previewStop": node("write"),
+  // Website actions that change what the PUBLIC sees — go live, turn the site
+  // back on, roll the live address back, bind a domain or make one primary —
+  // need `manage`, the level `nodes.share.set` needs: a live site is at least
+  // as public as a share link. Preview, logs, environment and the two ways of
+  // taking a site down (unpublish, unbind) stay at `write`. Mirrors
+  // `SITE_PUBLISH_LEVEL` in busabase-core's site-engine.
   "airapps.siteState": node("write"),
   "airapps.siteEnvironment": node("write"),
   "airapps.siteSaveEnvironment": node("write"),
   "airapps.siteReleases": node("write"),
   "airapps.siteLogs": node("write"),
-  "airapps.siteRollback": node("write"),
+  "airapps.siteRollback": node("manage"),
   "airapps.siteDomains": node("write"),
-  "airapps.siteBindDomain": node("write"),
+  "airapps.siteBindDomain": node("manage"),
   "airapps.siteUnbindDomain": node("write"),
-  "airapps.siteSetPrimaryDomain": node("write"),
+  "airapps.siteSetPrimaryDomain": node("manage"),
   "airapps.siteDeployPreview": node("write"),
-  "airapps.siteGoLive": node("write"),
-  "airapps.siteRepublish": node("write"),
+  "airapps.siteGoLive": node("manage"),
+  "airapps.siteRepublish": node("manage"),
   "airapps.siteUnpublish": node("write"),
   // Reading a run is a lookup. Starting or resuming one can execute a
   // sandboxed `run_function` rule or a webhook step (outbound requests), so
@@ -459,6 +465,7 @@ export const PROCEDURE_PERMISSION_POLICY: Record<string, ProcedurePermissionPoli
   "agents.routerEnrollment.complete": workspace("manage"),
   "agents.routerEnrollment.cancel": workspace("manage"),
   "agents.sessions.list": workspace("manage"),
+  "agents.sessions.observation": workspace("manage"),
   "agents.sessions.listPaged": workspace("manage"),
   "agents.sessions.create": workspace("manage"),
   "agents.sessions.prompt": workspace("manage"),

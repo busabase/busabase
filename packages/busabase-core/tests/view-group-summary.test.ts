@@ -9,6 +9,7 @@ import { collectPackageTree, findSourceNode } from "busabase-package/collect";
 import { type PackageFiles, readPackageTree } from "busabase-package/layout-read";
 import { writePackageTree } from "busabase-package/layout-write";
 import { buildInstallPlan, resolveTargetState } from "busabase-package/plan";
+import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runWithBusabaseContext } from "../src/context";
 import { getDb } from "../src/db";
@@ -488,6 +489,108 @@ describe("table summaries and grouping (real PGLite)", () => {
       ).total,
     ).toBe(1);
   });
+
+  it("summarizes live reverse relations on create and update", async () => {
+    const company = (await client.bases.get({ baseId: dealsId })).fields.find(
+      (field) => field.slug === "company",
+    );
+    if (!company) throw new Error("Missing forward relation");
+    await client.bases.fieldChangeRequest({
+      operation: "create",
+      baseId: companiesId,
+      slug: "linked_deals",
+      name: "Linked deals",
+      type: "relation",
+      options: { reverseOfFieldId: company.id },
+      autoMerge: true,
+    });
+    const reverse = (await client.bases.get({ baseId: companiesId })).fields.find(
+      (field) => field.slug === "linked_deals",
+    );
+    if (!reverse) throw new Error("Missing reverse relation");
+    try {
+      const view = await client.views.changeRequest({
+        operation: "create",
+        baseId: companiesId,
+        name: "Company summaries",
+        config: { fieldSummaries: { name: "filled" } },
+        autoMerge: true,
+      });
+      if (!view.materialized) throw new Error("Expected a materialized view");
+      for (const fn of ["filled", "empty", "percent_filled"] as const) {
+        await client.views.changeRequest({
+          operation: "update",
+          viewId: view.id,
+          config: { fieldSummaries: { name: "filled", linked_deals: fn } },
+          autoMerge: true,
+        });
+      }
+      const saved = (await client.bases.listViews({ baseId: companiesId })).find(
+        (candidate) => candidate.id === view.id,
+      );
+      expect(saved?.config.fieldSummaries?.linked_deals).toBe("percent_filled");
+      await expect(
+        client.records.groupBy({
+          baseId: companiesId,
+          viewId: view.id,
+          aggregates: [{ fn: "filled", fieldSlug: "linked_deals" }],
+        }),
+      ).resolves.toMatchObject({
+        total: 2,
+        groups: [{ aggregates: { "filled:linked_deals": 2 } }],
+      });
+      // Each record has its own head commit: this exceeds the PostgreSQL bind limit
+      // and exercises the real hydrated reverse-relation aggregate path.
+      const db = await getDb();
+      await db.execute(sql`insert into busabase_commits (id, space_id, base_id, payload, author)
+        select 'reviewbigcommit' || n, r.space_id, r.base_id, '{"name":"Synthetic"}'::jsonb, r.created_by
+        from busabase_records r cross join generate_series(1, 65536) n where r.id = ${acmeId}`);
+      try {
+        await db.execute(sql`insert into busabase_records (id, space_id, base_id, head_commit_id, created_by)
+          select 'reviewbigrecord' || n, r.space_id, r.base_id, 'reviewbigcommit' || n, r.created_by
+          from busabase_records r cross join generate_series(1, 65536) n where r.id = ${acmeId}`);
+        await expect(
+          client.records.groupBy({
+            baseId: companiesId,
+            aggregates: [{ fn: "filled", fieldSlug: "name" }],
+          }),
+        ).resolves.toMatchObject({
+          total: 65538,
+          groups: [{ aggregates: { "filled:name": 65538 } }],
+        });
+        await expect(
+          client.records.groupBy({
+            baseId: companiesId,
+            aggregates: [{ fn: "filled", fieldSlug: "linked_deals" }],
+          }),
+        ).resolves.toMatchObject({
+          total: 65538,
+          groups: [{ aggregates: { "filled:linked_deals": 2 } }],
+        });
+      } finally {
+        await db.execute(
+          sql`delete from busabase_records where base_id = ${companiesId} and id like 'reviewbigrecord%'`,
+        );
+        await db.execute(
+          sql`delete from busabase_commits where base_id = ${companiesId} and id like 'reviewbigcommit%'`,
+        );
+      }
+      // The forward relation remains queryable after pairing it with a reverse column.
+      await expect(
+        client.records.groupBy({
+          baseId: dealsId,
+          aggregates: [{ fn: "filled", fieldSlug: "company" }],
+        }),
+      ).resolves.toMatchObject({ groups: [{ aggregates: { "filled:company": 3 } }] });
+    } finally {
+      await client.bases.fieldChangeRequest({
+        operation: "delete",
+        baseId: companiesId,
+        fieldId: reverse.id,
+        autoMerge: true,
+      });
+    }
+  }, 180_000);
 
   it("validates grouping and summaries on write and round-trips them", async () => {
     const created = await client.views.changeRequest({

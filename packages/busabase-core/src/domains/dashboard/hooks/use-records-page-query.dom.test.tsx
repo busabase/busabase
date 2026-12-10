@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import type { BaseFieldVO, BaseVO, ViewVO } from "busabase-contract/types";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useLocalViewGrouping } from "./use-local-view-grouping";
 import { useRecordsPageQuery, viewReadsOwnRecords } from "./use-records-page-query";
 
 const fields = [
@@ -67,6 +68,48 @@ beforeEach(() => {
   listPage.mockResolvedValue({ records: [], total: 0, totalPages: 0, page: 1 });
 });
 afterEach(cleanup);
+
+describe("a reader temporarily ungroups a saved grouped view", () => {
+  it("loads the ordinary page and restores the saved grouping when context changes", async () => {
+    const saved = view("table", { groupBy: [{ fieldSlug: "stage", direction: "asc" }] });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+    const { result, rerender } = renderHook(
+      ({ permission }: { permission: "read" | "write" }) => {
+        const { effectiveView, setGrouping } = useLocalViewGrouping(saved, base.id, permission);
+        const page = useRecordsPageQuery({
+          orpc,
+          base,
+          view: effectiveView,
+          blocked: false,
+          input: {
+            baseId: base.id,
+            viewId: saved.id,
+            find: undefined,
+            listMode: "table",
+            page: 1,
+            pageSize: 50,
+          },
+        });
+        return { ...page, setGrouping };
+      },
+      { wrapper, initialProps: { permission: "read" as "read" | "write" } },
+    );
+    await settle();
+    expect(result.current.readsOwnRecords).toBe(true);
+    expect(listPage).not.toHaveBeenCalled();
+    act(() => result.current.setGrouping([]));
+    await waitFor(() => expect(listPage).toHaveBeenCalledTimes(1));
+    expect(result.current.readsOwnRecords).toBe(false);
+    await waitFor(() => expect(result.current.query.data?.total).toBe(0));
+    rerender({ permission: "write" });
+    expect(result.current.readsOwnRecords).toBe(true);
+    rerender({ permission: "read" });
+    expect(result.current.readsOwnRecords).toBe(true);
+  });
+});
 
 describe("the Base page's records.listPage read", () => {
   it("runs for an ungrouped table", async () => {

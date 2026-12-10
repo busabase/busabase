@@ -7,6 +7,10 @@ import { gridGroupSummaryMessages } from "../../../i18n/grid-group-summary";
 import { buildViewGroupBy, type ResolvedViewGrouping } from "../helpers/view-grouping";
 import { SplitSubmitButton } from "./split-submit-button";
 import { FIELD_TYPE_ICONS } from "./view-config-editor";
+import {
+  ACTIVE_VIEW_CONTROL_CLASS_NAME,
+  INACTIVE_VIEW_CONTROL_CLASS_NAME,
+} from "./view-control-styles";
 
 interface GroupDraft {
   fieldId: string | null;
@@ -29,6 +33,7 @@ export function GridGroupControl({
   fields,
   onSubmit,
   disabled = false,
+  localOnly = false,
 }: {
   /** The grouping currently rendered (null = ungrouped or a stale config). */
   value: ResolvedViewGrouping | null;
@@ -38,6 +43,7 @@ export function GridGroupControl({
   fields: BaseFieldVO[];
   onSubmit: (groupBy: ViewGroupByVO[], mergeImmediately: boolean) => Promise<void>;
   disabled?: boolean;
+  localOnly?: boolean;
 }) {
   const copy = gridGroupSummaryMessages[useCoreLocale()];
   const resolveIString = useIString();
@@ -108,9 +114,7 @@ export function GridGroupControl({
             aria-describedby={feedback ? feedbackId : undefined}
             aria-label={currentLabel}
             className={`relative inline-flex size-7 shrink-0 items-center justify-center gap-1.5 rounded-md border font-medium text-xs transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 @min-[640px]/view-controls:w-auto @min-[640px]/view-controls:max-w-48 @min-[640px]/view-controls:px-2 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11 ${
-              value
-                ? "border-primary/40 bg-primary/10 text-foreground"
-                : "border-border/70 bg-card text-muted-foreground"
+              value ? ACTIVE_VIEW_CONTROL_CLASS_NAME : INACTIVE_VIEW_CONTROL_CLASS_NAME
             }`}
             data-grouped={value ? "true" : undefined}
             data-testid="group-control"
@@ -211,20 +215,31 @@ export function GridGroupControl({
               {copy.groupFailed}
             </p>
           ) : null}
-          <SplitSubmitButton
-            changeRequestAction={{
-              label: copy.propose,
-              isLoading: saving === "changeRequest",
-              onSubmit: () => void submit(false),
-            }}
-            disabled={unchanged || Boolean(saving)}
-            dropdownPosition="below"
-            immediateAction={{
-              label: copy.apply,
-              isLoading: saving === "immediate",
-              onSubmit: () => void submit(true),
-            }}
-          />
+          {localOnly ? (
+            <button
+              type="button"
+              disabled={unchanged || Boolean(saving)}
+              onClick={() => void submit(true)}
+              className="rounded-md bg-foreground px-3 py-1.5 font-medium text-background text-xs transition-colors hover:bg-foreground/85 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {copy.apply}
+            </button>
+          ) : (
+            <SplitSubmitButton
+              changeRequestAction={{
+                label: copy.propose,
+                isLoading: saving === "changeRequest",
+                onSubmit: () => void submit(false),
+              }}
+              disabled={unchanged || Boolean(saving)}
+              dropdownPosition="below"
+              immediateAction={{
+                label: copy.apply,
+                isLoading: saving === "immediate",
+                onSubmit: () => void submit(true),
+              }}
+            />
+          )}
         </PopoverContent>
       </Popover>
       {pending ? (

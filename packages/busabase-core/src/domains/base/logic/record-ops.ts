@@ -2,12 +2,13 @@ import "server-only";
 
 import { ORPCError } from "@orpc/server";
 import type { BaseVO, ChangeRequestVO } from "busabase-contract/types";
-import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { iStringToText } from "openlib/i18n/i-string";
 import type { z } from "zod";
 import {
   assertContextCreationAllowed,
   getContextSpaceId,
+  isAnonymousVisitor,
   resolveActorId,
   runWithContextCreationGuard,
   withContextSourceMeta,
@@ -60,9 +61,11 @@ import {
   updateRecordChangeRequestInputSchema,
 } from "../../../logic/store";
 import { toBaseVO } from "../../../logic/vo";
+import { runWithFormSubmissionMergeAuthorization } from "../../form/logic/merge-authorization";
 import { assertValidFormulaField, validateRecordFields } from "../field-rules";
 import type { FieldDef } from "../field-types";
 import { FormulaError } from "../formula";
+import { colorNewChoices } from "../utils/choice-colors";
 import { describeRecordFieldKeyProblem, resolveRecordFieldKeys } from "../utils/record-field-keys";
 import { assertValidDateFieldOptionsOrThrow } from "./date-options";
 import { insertDefaultGridView } from "./default-view";
@@ -482,7 +485,10 @@ export const createBase = async (input: z.input<typeof createBaseInputSchema>) =
           type: field.type,
           required: field.required,
           position: index,
-          options: field.options,
+          options:
+            (field.type === "select" || field.type === "multiselect") && field.options.choices
+              ? { ...field.options, choices: colorNewChoices(field.options.choices) }
+              : field.options,
         })),
       );
     }
@@ -533,7 +539,15 @@ export const createBase = async (input: z.input<typeof createBaseInputSchema>) =
 
 type CreateChangeRequestInput = z.input<typeof createChangeRequestInputSchema>;
 
-type CreateChangeRequestAuthorization = { kind: "base" } | { kind: "form"; formNodeId: string };
+type CreateChangeRequestAuthorization =
+  | { kind: "base" }
+  | {
+      kind: "form";
+      formNodeId: string;
+      formId: string;
+      payloadHash?: string;
+      publicSubmissionMode?: "direct" | "review";
+    };
 
 /**
  * Resolve the private Base behind an already-authorized Form submission.
@@ -622,6 +636,16 @@ const createChangeRequestInternal = async (
   assertValidRecordFields(parsed.fields, base.fields);
   await assertRelationTargetsLive(parsed.fields, base.fields);
   const submittedBy = resolveActorId(parsed.submittedBy);
+  const publicDirect =
+    authorization.kind === "form" && authorization.publicSubmissionMode === "direct";
+  const autoMerge =
+    publicDirect ||
+    (authorization.kind === "form" && authorization.publicSubmissionMode === "review"
+      ? false
+      : shouldAutoMerge(
+          parsed.autoMerge,
+          await hasNodePermission(base.nodeId, "write", submittedBy),
+        ));
 
   // Idempotency: a client-supplied key lets a retry (e.g. after a timeout, or
   // after a false-500 like the live-event-publish bug fixed alongside this)
@@ -651,9 +675,7 @@ const createChangeRequestInternal = async (
 
   // A direct write the plan refuses should leave nothing behind, not even a Change
   // Request in the activity feed. The merge asks again, for proposals and races.
-  if (
-    shouldAutoMerge(parsed.autoMerge, await hasNodePermission(base.nodeId, "write", submittedBy))
-  ) {
+  if (autoMerge) {
     await assertContextCreationAllowed({ records: 1 });
   }
 
@@ -662,19 +684,35 @@ const createChangeRequestInternal = async (
   const commitId = id("cmt");
   const timestamp = now();
 
-  // Insert the ChangeRequest row FIRST (ahead of its commit/operation) so the
-  // partial unique index on (baseId, submittedBy, idempotencyKey) — the
-  // concurrent-race safety net behind the up-front check above — rejects a
-  // colliding retry before any commit/operation row is written, instead of
-  // after, which would otherwise leave an orphaned commit behind.
-  try {
-    await db.insert(busabaseChangeRequests).values({
+  // Form submissions prepare their CR, commit, operation and projected fields in
+  // one transaction. A failure before `ready` rolls everything back, so an
+  // idempotent retry can safely create the response again. General Base writes
+  // retain their historical stepwise behavior.
+  const prepareLedger = async (writer: typeof db) => {
+    await writer.insert(busabaseChangeRequests).values({
       id: changeRequestId,
       baseId: base.id,
       status: "in_review",
       submittedBy,
       idempotencyKey: parsed.idempotencyKey ?? null,
-      sourceMeta: withContextSourceMeta({}),
+      sourceMeta: withContextSourceMeta(
+        authorization.kind === "form"
+          ? {
+              formSubmissionOrigin: authorization.formNodeId,
+              ...(authorization.payloadHash
+                ? {
+                    formSubmission: {
+                      formId: authorization.formId,
+                      payloadHash: authorization.payloadHash,
+                      counted: false,
+                      saveDirect: autoMerge,
+                      ready: false,
+                    },
+                  }
+                : {}),
+            }
+          : {},
+      ),
       reviewPolicySnapshot: base.reviewPolicy,
       mergeSummary: {},
       rejectedReason: null,
@@ -683,6 +721,64 @@ const createChangeRequestInternal = async (
       createdAt: timestamp,
       updatedAt: timestamp,
     });
+    await insertCommit(writer, {
+      id: commitId,
+      baseId: base.id,
+      operationId: null,
+      parentCommitId: null,
+      payload: parsed.fields,
+      operation: "record_create",
+      message: parsed.message,
+      author: resolveActorId("producer"),
+      createdAt: timestamp,
+    });
+    await writer.insert(busabaseOperations).values({
+      id: operationId,
+      changeRequestId,
+      baseId: base.id,
+      operation: "record_create",
+      status: "pending",
+      targetRecordId: null,
+      targetViewId: null,
+      sourceRecordId: null,
+      sourceCommitId: null,
+      baseCommitId: null,
+      headCommitId: commitId,
+      deleteMode: "archive",
+      mergedRecordId: null,
+      mergedViewId: null,
+      position: 0,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    });
+    await writer
+      .update(busabaseCommits)
+      .set({ operationId })
+      .where(eq(busabaseCommits.id, commitId));
+    await projectCommitFields({
+      baseId: base.id,
+      commitId,
+      changeRequestId,
+      operationId,
+      fields: parsed.fields,
+      tx: writer,
+    });
+    if (authorization.kind === "form" && authorization.payloadHash) {
+      await writer
+        .update(busabaseChangeRequests)
+        .set({
+          sourceMeta: sql`jsonb_set(${busabaseChangeRequests.sourceMeta}, '{formSubmission,ready}', 'true'::jsonb)`,
+        })
+        .where(eq(busabaseChangeRequests.id, changeRequestId));
+    }
+  };
+
+  try {
+    if (authorization.kind === "form") {
+      await db.transaction(async (tx) => prepareLedger(tx as unknown as typeof db));
+    } else {
+      await prepareLedger(db);
+    }
   } catch (error) {
     if (parsed.idempotencyKey && isUniqueViolation(error)) {
       const existingId = await findChangeRequestByIdempotencyKey(
@@ -691,65 +787,17 @@ const createChangeRequestInternal = async (
         submittedBy,
         parsed.idempotencyKey,
       );
-      if (existingId) {
+      if (existingId && existingId !== changeRequestId) {
         const existing =
           authorization.kind === "form"
             ? await getFormSubmissionChangeRequest(existingId)
             : await getChangeRequest(existingId);
-        if (existing) {
-          return { ...existing, materialized: false as const };
-        }
+        if (existing) return { ...existing, materialized: false as const };
       }
     }
     throw error;
   }
 
-  await insertCommit(db, {
-    id: commitId,
-    baseId: base.id,
-    operationId: null,
-    parentCommitId: null,
-    payload: parsed.fields,
-    operation: "record_create",
-    message: parsed.message,
-    author: resolveActorId("producer"),
-    createdAt: timestamp,
-  });
-
-  await db.insert(busabaseOperations).values({
-    id: operationId,
-    changeRequestId,
-    baseId: base.id,
-    operation: "record_create",
-    status: "pending",
-    targetRecordId: null,
-    targetViewId: null,
-    sourceRecordId: null,
-    sourceCommitId: null,
-    baseCommitId: null,
-    headCommitId: commitId,
-    deleteMode: "archive",
-    mergedRecordId: null,
-    mergedViewId: null,
-    position: 0,
-    createdAt: timestamp,
-    updatedAt: timestamp,
-  });
-
-  await db.update(busabaseCommits).set({ operationId }).where(eq(busabaseCommits.id, commitId));
-
-  // NOT wrapped: this projects the proposed field values reviewers/search/list
-  // depend on — unlike the audit log and live notification below, a failure
-  // here would leave a "successfully created" CR that's silently missing its
-  // substantive data, which is worse than surfacing the error (a retry with
-  // the same idempotencyKey is now safe either way, thanks to the check above).
-  await projectCommitFields({
-    baseId: base.id,
-    commitId,
-    changeRequestId,
-    operationId,
-    fields: parsed.fields,
-  });
   try {
     await insertAuditEvent(db, {
       action: "change_request.created",
@@ -791,13 +839,20 @@ const createChangeRequestInternal = async (
   // createFileNode/createFileTreeNode: a node-ACL-restricted actor with a
   // globally `write`+ API key still can't auto-merge onto a node they don't
   // have node-level write on.
-  const autoMerge = shouldAutoMerge(
-    parsed.autoMerge,
-    await hasNodePermission(base.nodeId, "write", submittedBy),
-  );
   if (autoMerge) {
-    await reviewChangeRequest(changeRequestId, { verdict: "approved" }, { automatic: true });
-    const merged = await mergeChangeRequest(changeRequestId, { automatic: true });
+    const merge = async () => {
+      await reviewChangeRequest(changeRequestId, { verdict: "approved" }, { automatic: true });
+      return mergeChangeRequest(changeRequestId, { automatic: true });
+    };
+    const merged =
+      publicDirect && authorization.kind === "form"
+        ? await runWithFormSubmissionMergeAuthorization(
+            authorization.formNodeId,
+            base.id,
+            changeRequestId,
+            merge,
+          )
+        : await merge();
     if (!merged.record) {
       throw new Error("Auto-merge did not produce a record");
     }
@@ -820,20 +875,56 @@ export const createChangeRequest = async (baseId: string, input: CreateChangeReq
  * this function verifies the active Form still targets the Base, then creates
  * the proposal without exposing or sharing that Base with the visitor.
  *
- * `autoMerge` is NOT pinned here: a submission follows the same permission-aware
- * default as every other write, so a member who could edit the Base directly
- * does not have to go and approve their own form submission. What keeps a PUBLIC
- * form safe is the ACL layer, not this call site: `getEffectiveNodeLevel` answers
- * for the target BASE, which a form never shares publicly, so an anonymous
- * request resolves to no level there at all — and a shared node would still cap
- * at `read`. `shouldAutoMerge` can therefore never see `write` for a visitor,
- * regardless of the `submittedBy` they carry.
+ * Public submissions use the stored Form policy, never a caller-supplied
+ * autoMerge flag. Direct mode authorizes only the exact Form response through
+ * the merge kernel; it leaves visitor identity and node permissions unchanged.
+ * Internal submissions retain the permission-aware Base default.
  */
 export const createFormSubmissionChangeRequest = async (
   formNodeId: string,
   baseId: string,
   input: CreateChangeRequestInput,
-) => createChangeRequestInternal(baseId, input, { kind: "form", formNodeId });
+  payloadHash?: string,
+) => {
+  const db = await getDb();
+  const [form] = await db
+    .select({ id: busabaseForms.id, share: busabaseForms.share })
+    .from(busabaseForms)
+    .where(
+      and(
+        eq(busabaseForms.nodeId, formNodeId),
+        eq(busabaseForms.targetBaseId, baseId),
+        eq(busabaseForms.spaceId, getContextSpaceId()),
+      ),
+    )
+    .limit(1);
+  if (!form) throw baseNotFound(baseId);
+  return createChangeRequestInternal(baseId, input, {
+    kind: "form",
+    formNodeId,
+    formId: form.id,
+    payloadHash,
+    publicSubmissionMode: isAnonymousVisitor()
+      ? (form.share.submissionMode ?? "direct")
+      : undefined,
+  });
+};
+
+/** Retry only the already-validated direct response named by a Form receipt. */
+export const resumeFormSubmissionChangeRequest = async (
+  formNodeId: string,
+  baseId: string,
+  changeRequestId: string,
+) =>
+  runWithFormSubmissionMergeAuthorization(formNodeId, baseId, changeRequestId, async () => {
+    const proposal = await getFormSubmissionChangeRequest(changeRequestId);
+    if (!proposal) throw new Error("Form response not found.");
+    if (proposal.status === "in_review") {
+      await reviewChangeRequest(changeRequestId, { verdict: "approved" }, { automatic: true });
+    }
+    await mergeChangeRequest(changeRequestId, { automatic: true });
+    return { changeRequestId, status: "merged" as const };
+  });
 
 /**
  * Propose many record creates as ONE change request: a single CR with N

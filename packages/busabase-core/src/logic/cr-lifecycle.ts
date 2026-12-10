@@ -99,6 +99,7 @@ import {
   relatedFieldApprovalsSatisfied,
   relatedFieldRequiredApprovals,
 } from "../domains/base/logic/related-field-review";
+import { hasFormSubmissionMergeAuthorization } from "../domains/form/logic/merge-authorization";
 // Side-effect imports: each registers a `node_create` materializer at import
 // time (logic/materialize.ts). Merging is the only place they are read, so the
 // merge kernel is what has to guarantee they are loaded — leaving it to whoever
@@ -2965,6 +2966,7 @@ export const assertChangeRequestPermission = async (
  * a state the review model has any way to express.
  */
 const assertCanApproveChangeRequest = async (changeRequestId: string): Promise<void> => {
+  if (hasFormSubmissionMergeAuthorization(changeRequestId)) return;
   if (hasWorkspacePermission("manage")) return;
   await assertChangeRequestPermission(changeRequestId, "write");
 };
@@ -3097,7 +3099,9 @@ export const reviewChangeRequest = async (
     .values({
       id: id("rev"),
       changeRequestId: changeRequest.id,
-      reviewerId: resolveActorId(CURRENT_USER_ID),
+      reviewerId: hasFormSubmissionMergeAuthorization(changeRequest.id)
+        ? "system:form-submission"
+        : resolveActorId(CURRENT_USER_ID),
       verdict: parsed.verdict,
       reason: parsed.reason ?? null,
       visibleOperationHeads,
@@ -3145,7 +3149,9 @@ export const reviewChangeRequest = async (
     });
   }
 
-  const updated = await getChangeRequest(changeRequest.id);
+  const updated = hasFormSubmissionMergeAuthorization(changeRequest.id)
+    ? await loadMergedChangeRequest(changeRequest.id)
+    : await getChangeRequest(changeRequest.id);
   if (!updated) {
     throw new Error("Failed to review changeRequest");
   }

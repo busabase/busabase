@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, render, screen } from "@testing-library/react";
+import { FileFetchService } from "previewfile-core/client/file-fetch";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CoreI18nProvider } from "../../../i18n";
 import { AssetMediaPreview } from "./assets";
@@ -97,5 +98,28 @@ describe("file viewer scopes", () => {
     expect(screen.getByTestId("embedded-file-preview").getAttribute("data-pdf-scroll-mode")).toBe(
       "undefined",
     );
+  });
+
+  it("leaves SVG fetching and rasterization to the registered attachment viewer", () => {
+    const fetchSvg = vi
+      .spyOn(FileFetchService.getInstance(), "fetchAsArrayBuffer")
+      .mockResolvedValue(new ArrayBuffer(8));
+    const result = render(
+      <CoreI18nProvider>
+        <AssetMediaPreview
+          viewerScope="attachment"
+          name="logo.svg"
+          mimeType="image/svg+xml"
+          url="/logo.svg"
+          mediaClassName="h-full"
+        />
+      </CoreI18nProvider>,
+    );
+    expect(screen.getByTestId("embedded-file-preview").getAttribute("data-file-name")).toBe(
+      "logo.svg",
+    );
+    expect(fetchSvg).not.toHaveBeenCalled();
+    result.unmount();
+    fetchSvg.mockRestore();
   });
 });

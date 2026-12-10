@@ -9,6 +9,7 @@ import type {
   GanttScale,
   RecordVO,
   ViewConfigVO,
+  ViewGroupByVO,
   ViewType,
   ViewVO,
 } from "busabase-contract/types";
@@ -95,6 +96,7 @@ import {
 import { fieldDesignHref } from "../helpers/field-visibility-navigation";
 import { fieldValueToString, formatMemberChipLabel, shortIdentifier } from "../helpers/format";
 import { buildGridCellText, GRID_FIELD_PRESENTATION } from "../helpers/grid-cell-layout";
+import { anchoredScrollTop } from "../helpers/group-scroll-anchor";
 import { getInlineCellEditorKind } from "../helpers/inline-cell-edit";
 import { mergeSearchIntoHref } from "../helpers/link-search";
 import type { RecordCollectionStatus } from "../helpers/record-collection-status";
@@ -165,7 +167,12 @@ import { BulkEditRecordsDialog } from "./bulk-edit-records-dialog";
 import { DateFieldValue } from "./date-field";
 import { FieldContextLink } from "./field-context-link";
 import { FieldHelpPopover } from "./field-help";
-import { FieldBadge, LookupFieldValue, WhiteboardThumbnail } from "./field-preview";
+import {
+  FieldBadge,
+  GridMultiselectBadge,
+  LookupFieldValue,
+  WhiteboardThumbnail,
+} from "./field-preview";
 import { FormulaValue } from "./formula-value";
 import { GridCellCollection, GridCellText } from "./grid-cell-presentation";
 import { GridGroupControl } from "./grid-group-control";
@@ -178,6 +185,7 @@ import {
   gridGroupNeedsFooter,
   type ScopedGroupedGridData,
 } from "./grid-group-rows";
+import { GridHorizontalScrollbar } from "./grid-horizontal-scrollbar";
 import { GridRowHeightControl } from "./grid-row-height-control";
 import { GridSummaryFooter } from "./grid-summary-footer";
 import { UserAvatar } from "./identity";
@@ -196,9 +204,16 @@ import {
   ViewFieldsEditor,
 } from "./view-config-editor";
 
+// The primary column is frozen. On a phone a 260–340px frozen column covers the
+// whole viewport, so every other field slides underneath it and can never be read.
+// Capping it at 45vw leaves room to scroll the rest into view; on desktop 45vw is
+// far wider than 340px, so the cap never applies there.
+const FROZEN_COLUMN_CAP = "45vw";
+const capFrozenColumn = (width: string) => `min(${width},${FROZEN_COLUMN_CAP})`;
+
 const getRecordTableColumnWidth = (field: BaseFieldVO, index: number) => {
   if (index === 0) {
-    return "minmax(260px,340px)";
+    return `minmax(${capFrozenColumn("260px")},${capFrozenColumn("340px")})`;
   }
   if (["body", "content", "description"].includes(field.slug)) {
     return "minmax(280px,420px)";
@@ -212,15 +227,17 @@ const getRecordTableColumnWidth = (field: BaseFieldVO, index: number) => {
 };
 
 // Keep the optional selection column and frozen primary field continuous while
-// horizontally scrolling.
+// horizontally scrolling. Body cells carry no vertical dividers; the frozen
+// primary column keeps a single hairline (no shadow) so scrolled-under cells
+// still have an edge to slide beneath.
 const baseTableStickyClassName =
-  "sticky z-10 border-border/70 border-r bg-background shadow-sm transition-colors group-hover:bg-muted";
+  "sticky z-10 border-border/60 border-r bg-background transition-colors group-hover:bg-muted";
 
-const baseTableHeaderStickyClassName = "sticky z-20 border-border/70 border-r bg-muted shadow-sm";
+const baseTableHeaderStickyClassName = "sticky z-20 border-border/60 border-r bg-muted";
 
 /** Sticky class for the leading bulk-select checkbox cell (per row). Pairs with `baseTableStickyClassName` above — see its comment. */
 const baseTableSelectionStickyCellClassName =
-  "sticky left-0 z-10 border-border/40 border-r bg-background transition-colors group-hover:bg-muted";
+  "sticky left-0 z-10 bg-background transition-colors group-hover:bg-muted";
 /** Sticky class for the leading bulk-select "select all" checkbox header. Pairs with `baseTableHeaderStickyClassName` above. */
 const baseTableSelectionStickyHeaderClassName = "sticky left-0 z-20 border-border/50 bg-muted";
 
@@ -745,7 +762,7 @@ function BusaBaseRecordRow({
   return (
     <div
       aria-rowindex={rowIndex}
-      className="group grid items-stretch border-border/40 border-b text-sm transition-colors hover:bg-muted/35"
+      className="group grid items-stretch border-border/60 border-b text-sm transition-colors hover:bg-muted/35"
       data-record-id={record.id}
       role="row"
       style={{ gridTemplateColumns: columnTemplate, height: rowHeight, ...style }}
@@ -826,7 +843,7 @@ function BusaBaseTableRowsSkeleton({
     <div aria-hidden>
       {SKELETON_ROWS.map((rowId, rowIndex) => (
         <div
-          className="grid items-center overflow-hidden border-border/40 border-b"
+          className="grid items-center overflow-hidden border-border/60 border-b"
           key={rowId}
           style={{ gridTemplateColumns: columnTemplate, height: rowHeight }}
         >
@@ -837,7 +854,7 @@ function BusaBaseTableRowsSkeleton({
                   ? baseTableSelectionStickyCellClassName
                   : columnIndex === stickyFieldColumnIndex
                     ? `${baseTableStickyClassName} ${leadingColumnsOffset(hasSelectionColumn)}`
-                    : "flex h-full items-center border-border/40 border-r"
+                    : "flex h-full items-center"
               }
               // biome-ignore lint/suspicious/noArrayIndexKey: fixed-order grid cells, no stable id
               key={`${rowId}-${column}-${columnIndex}`}
@@ -900,6 +917,7 @@ function BusaBaseTableContent({
   onUpdateRecordCell,
   onUploadAttachment,
   onUpdateView,
+  onLocalGroupingChange,
   records,
   relationRecords = records,
   pagination,
@@ -975,6 +993,7 @@ function BusaBaseTableContent({
     payload: ViewUpdatePayload,
     options?: ViewSubmitOptions,
   ) => Promise<void>;
+  onLocalGroupingChange?: (groupBy: ViewGroupByVO[]) => void;
   records: RecordVO[];
   relationRecords?: RecordVO[];
   pagination?: RecordsPagination;
@@ -1087,7 +1106,8 @@ function BusaBaseTableContent({
     : allFields;
   const fieldColumns = fields.map((field, index) => {
     const width = columnWidthDrafts[field.slug] ?? activeView?.config.fieldWidths?.[field.slug];
-    return width === undefined ? getRecordTableColumnWidth(field, index) : `${width}px`;
+    if (width === undefined) return getRecordTableColumnWidth(field, index);
+    return index === 0 ? capFrozenColumn(`${width}px`) : `${width}px`;
   });
   // Multi-select + bulk delete only make sense where there's a delete handler
   // wired in and the visitor can actually write (an anonymous read-only
@@ -1272,6 +1292,8 @@ function BusaBaseTableContent({
   const shouldVirtualize = bodyItems.length >= VIRTUALIZE_ROW_THRESHOLD;
   const tableRootRef = useRef<HTMLDivElement>(null);
   const horizontalScrollRef = useRef<HTMLDivElement>(null);
+  const horizontalScrollId = useId();
+  const gridHeaderRef = useRef<HTMLDivElement>(null);
   const requestedHighlight = new URLSearchParams(currentSearch).get("highlightField");
   const highlightAvailable = fields.some((field) => field.slug === requestedHighlight);
   useEffect(() => {
@@ -1335,7 +1357,63 @@ function BusaBaseTableContent({
   const viewTabsRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const [listScrollMargin, setListScrollMargin] = useState(0);
-  const getScrollElement = useCallback(() => scrollElementRef.current, [scrollElementRef]);
+  // Child layout effects run before the ancestor's ref is attached. Resolve the
+  // existing DOM ancestor too, so initial scroll subscriptions are not skipped.
+  const getScrollElement = useCallback(
+    () =>
+      scrollElementRef.current ??
+      tableRootRef.current?.closest<HTMLElement>("[data-base-detail-scroll]") ??
+      null,
+    [scrollElementRef],
+  );
+  // The horizontal overflow container prevents CSS sticky from following the
+  // outer vertical scroller. Move the real header with that scroller instead,
+  // retaining the same columns, interactions and horizontal alignment.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: switching views remounts the header and grid.
+  useLayoutEffect(() => {
+    const header = gridHeaderRef.current;
+    // Parent refs are attached after child layout effects; the DOM ancestor is
+    // already present even when a cached page needs no subsequent render.
+    const scrollElement =
+      getScrollElement() ?? header?.closest<HTMLElement>("[data-base-detail-scroll]");
+    const grid = gridRef.current;
+    const toolbar = tableRootRef.current?.querySelector<HTMLElement>(
+      '[data-testid="base-sticky-toolbar"]',
+    );
+    if (!scrollElement || !header || !grid || !toolbar) return;
+    let offset = 0;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const headerRect = header.getBoundingClientRect();
+      const naturalTop = headerRect.top - offset;
+      const targetTop = scrollElement.getBoundingClientRect().top + toolbar.offsetHeight;
+      offset = Math.max(
+        0,
+        Math.min(
+          targetTop - naturalTop,
+          grid.getBoundingClientRect().bottom - naturalTop - headerRect.height,
+        ),
+      );
+      header.style.transform = `translateY(${offset}px)`;
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    scrollElement.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
+    observer?.observe(toolbar);
+    observer?.observe(grid);
+    update();
+    return () => {
+      scrollElement.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+      observer?.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+      header.style.transform = "";
+    };
+  }, [getScrollElement, activeView?.type, bodyItems.length]);
   // Measure where the row list starts relative to the (ancestor) scroll viewport,
   // so virtualized rows sit correctly beneath the base header + toolbar.
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when the list toggles / row count changes.
@@ -1348,7 +1426,13 @@ function BusaBaseTableContent({
         scrollEl.scrollTop;
       setListScrollMargin(margin);
     }
-  }, [shouldVirtualize, bodyItems.length, columnTemplate, getScrollElement]);
+  }, [
+    shouldVirtualize,
+    bodyItems.length,
+    columnTemplate,
+    getScrollElement,
+    selectedRecords.length,
+  ]);
   // Group header/footer rows are shorter than record rows; keying items by
   // identity keeps the estimates attached to the right row when groups move.
   const estimateBodyItemSize = useCallback(
@@ -1389,6 +1473,74 @@ function BusaBaseTableContent({
     scrollElement.addEventListener("scroll", remember, { passive: true });
     return () => scrollElement.removeEventListener("scroll", remember);
   }, [getScrollElement]);
+  // Inserting a group's rows above the viewport must not move the row the
+  // person was reading. Sizes are fixed for all three body item kinds, so
+  // preserve the first visible item's key and its offset across updates.
+  const previousGroupedItems = useRef<{
+    items: GridBodyItem[];
+    margin: number;
+    rowHeight: number;
+    scope: string | null;
+  } | null>(null);
+  // Separate from `scrollSnapshot`: that one belongs to the row-height effect
+  // below, which uses it to tell a pre-commit scroll position from one already
+  // compensated here. Writing it from this effect would defeat that check.
+  const groupedScrollTop = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const scrollElement = getScrollElement();
+    if (!scrollElement) return;
+    const remember = () => {
+      groupedScrollTop.current = scrollElement.scrollTop;
+    };
+    remember();
+    scrollElement.addEventListener("scroll", remember, { passive: true });
+    return () => scrollElement.removeEventListener("scroll", remember);
+  }, [getScrollElement]);
+  useLayoutEffect(() => {
+    const scrollElement = getScrollElement();
+    const list = listRef.current;
+    if (!scrollElement || !list || !isGrouped) {
+      previousGroupedItems.current = null;
+      return;
+    }
+    const margin =
+      list.getBoundingClientRect().top -
+      scrollElement.getBoundingClientRect().top +
+      scrollElement.scrollTop;
+    const previous = previousGroupedItems.current;
+    const size = (item: GridBodyItem, height: number) =>
+      item.kind === "group"
+        ? GRID_GROUP_HEADER_HEIGHT
+        : item.kind === "group-footer"
+          ? GRID_GROUP_FOOTER_HEIGHT
+          : height;
+    // A row-height change is the other effect's job; anchoring across it would
+    // compensate twice.
+    if (
+      previous &&
+      previous.scope === groupedScope &&
+      previous.items !== bodyItems &&
+      previous.rowHeight === rowHeight
+    ) {
+      const target = anchoredScrollTop({
+        previousItems: previous.items.map((item) => ({
+          key: item.key,
+          size: size(item, previous.rowHeight),
+        })),
+        nextItems: bodyItems.map((item) => ({ key: item.key, size: size(item, rowHeight) })),
+        previousMargin: previous.margin,
+        nextMargin: margin,
+        // The last scroll event is the pre-commit position: shrinking the spacer
+        // may already have clamped the DOM's own scrollTop.
+        scrollTop: groupedScrollTop.current ?? scrollElement.scrollTop,
+      });
+      if (target !== null) {
+        scrollElement.scrollTop = target;
+        groupedScrollTop.current = scrollElement.scrollTop;
+      }
+    }
+    previousGroupedItems.current = { items: bodyItems, margin, rowHeight, scope: groupedScope };
+  }, [bodyItems, getScrollElement, groupedScope, isGrouped, rowHeight]);
   useLayoutEffect(() => {
     const previous = previousRowHeight.current;
     previousRowHeight.current = rowHeight;
@@ -1506,8 +1658,9 @@ function BusaBaseTableContent({
           hasSelectionColumn={selectionEnabled}
           key={item.key}
           onToggle={() => groupedData?.toggleCollapsed(item.group.id)}
+          onVisible={() => groupedData?.activateGroup(item.group.id)}
           rowIndex={index + 2}
-          stickyClassName={`sticky z-10 border-border/70 border-r bg-muted shadow-sm ${leadingColumnsOffset(selectionEnabled)}`}
+          stickyClassName={`sticky z-10 border-border/60 border-r bg-muted ${leadingColumnsOffset(selectionEnabled)}`}
           style={style}
           summaries={fieldSummaries}
         />
@@ -1612,7 +1765,7 @@ function BusaBaseTableContent({
             {base && canPropose ? (
               <button
                 aria-label={messages.base.newView}
-                className="inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-border/70 border-dashed text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                 data-testid="base-new-view-button"
                 onClick={() => setEditingViewMode("create")}
                 title={messages.base.newView}
@@ -1675,7 +1828,7 @@ function BusaBaseTableContent({
                 <details className="relative">
                   <summary
                     aria-label={messages.base.viewActions}
-                    className="flex h-7 w-7 cursor-pointer list-none items-center justify-center rounded-md border border-border/70 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground [&::-webkit-details-marker]:hidden"
+                    className="flex h-7 w-7 cursor-pointer list-none items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground [&::-webkit-details-marker]:hidden"
                     data-testid="active-view-actions"
                     title={messages.base.viewActions}
                   >
@@ -1767,9 +1920,9 @@ function BusaBaseTableContent({
                 </details>
               ) : null}
               {base && canPropose && onImportRecords ? (
-                /* Secondary (bordered, not filled) so "New record" stays primary. */
+                /* Ghost (no border, no fill) so "New record" stays the one primary action. */
                 <button
-                  className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-border/70 bg-card px-2.5 font-medium text-xs transition-colors hover:bg-accent"
+                  className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 font-medium text-muted-foreground text-xs transition-colors hover:bg-accent hover:text-foreground"
                   data-testid="import-records"
                   onClick={() => setIsImportOpen(true)}
                   type="button"
@@ -1826,14 +1979,19 @@ function BusaBaseTableContent({
                 }}
               />
             ) : null}
-            {activeView.type === "table" && canPropose ? (
+            {activeView.type === "table" && (canPropose || onLocalGroupingChange) ? (
               <GridGroupControl
                 key={`group:${activeView.id}`}
                 disabled={quickUpdatingFieldId !== null}
                 fields={getGroupableFields(allFields)}
                 hasStoredGrouping={Boolean(activeView.config.groupBy?.length)}
+                localOnly={!canPropose}
                 value={grouping}
                 onSubmit={async (groupBy, mergeImmediately) => {
+                  if (!canPropose) {
+                    onLocalGroupingChange?.(groupBy);
+                    return;
+                  }
                   await onUpdateView(
                     activeView,
                     { config: { groupBy } },
@@ -1875,6 +2033,62 @@ function BusaBaseTableContent({
               visibleSlugs={fields.map((field) => field.slug)}
             />
           </div>
+        ) : null}
+        {(!activeView || activeView.type === "table") &&
+        selectionEnabled &&
+        selectedRecords.length > 0 &&
+        !tablePending ? (
+          <div
+            className="mb-2 flex flex-wrap items-center gap-3 rounded-md border border-border/60 bg-muted/40 px-3 py-2 text-xs"
+            data-testid="base-bulk-toolbar"
+          >
+            <span className="font-medium text-foreground">
+              {fmt(messages.base.selectedRecordsCount, { count: selectedRecords.length })}
+            </span>
+            <button
+              className="text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+              onClick={() => setSelectedRecordIds(new Set())}
+              type="button"
+            >
+              {messages.base.clearSelection}
+            </button>
+            {/* Edit sits LEFT of delete so the destructive action stays
+                  rightmost, matching how the node menu keeps Delete last. */}
+            {onUpdateRecords && base ? (
+              <button
+                className="ml-auto rounded-md border border-border/70 bg-card px-2.5 py-1 font-medium text-xs transition-colors hover:bg-accent"
+                data-testid="bulk-edit-selected"
+                onClick={() => setIsBulkEditOpen(true)}
+                type="button"
+              >
+                {messages.base.editSelectedRecords}
+              </button>
+            ) : null}
+            <div className={onUpdateRecords && base ? "" : "ml-auto"}>
+              <SplitSubmitButton
+                changeRequestAction={{
+                  label: fmt(messages.base.submitDeleteRecordsRequest, {
+                    count: selectedRecords.length,
+                    plural: selectedRecords.length === 1 ? "" : "s",
+                  }),
+                  loadingLabel: messages.base.submittingDeleteRecordsRequest,
+                  isLoading: isBulkDeleting === "changeRequest",
+                  onSubmit: () => void runBulkDelete(false),
+                }}
+                dropdownPosition="below"
+                hint={messages.base.bulkDeleteHint}
+                immediateAction={{
+                  label: fmt(messages.base.deleteRecordsNow, { count: selectedRecords.length }),
+                  loadingLabel: messages.base.deletingRecordsNow,
+                  isLoading: isBulkDeleting === "immediate",
+                  onSubmit: () => void runBulkDelete(true),
+                }}
+              />
+            </div>
+          </div>
+        ) : null}
+        {(!activeView || activeView.type === "table") && bulkDeleteError ? (
+          <div className="mb-2 text-rejected-strong text-xs">{bulkDeleteError}</div>
         ) : null}
       </div>
       <ViewConfigEditorDialog
@@ -2038,63 +2252,11 @@ function BusaBaseTableContent({
             />
           ) : null}
           <div
-            className={`overflow-x-auto ${showSummaryFooter ? "" : "pb-5"}`}
+            className="overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             data-base-table-scroll
+            id={horizontalScrollId}
             ref={horizontalScrollRef}
           >
-            {selectionEnabled && selectedRecords.length > 0 && !tablePending ? (
-              <div
-                className="mb-2 flex items-center gap-3 rounded-md border border-border/60 bg-muted/40 px-3 py-2 text-xs"
-                data-testid="base-bulk-toolbar"
-              >
-                <span className="font-medium text-foreground">
-                  {fmt(messages.base.selectedRecordsCount, { count: selectedRecords.length })}
-                </span>
-                <button
-                  className="text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-                  onClick={() => setSelectedRecordIds(new Set())}
-                  type="button"
-                >
-                  {messages.base.clearSelection}
-                </button>
-                {/* Edit sits LEFT of delete so the destructive action stays
-                  rightmost, matching how the node menu keeps Delete last. */}
-                {onUpdateRecords && base ? (
-                  <button
-                    className="ml-auto rounded-md border border-border/70 bg-card px-2.5 py-1 font-medium text-xs transition-colors hover:bg-accent"
-                    data-testid="bulk-edit-selected"
-                    onClick={() => setIsBulkEditOpen(true)}
-                    type="button"
-                  >
-                    {messages.base.editSelectedRecords}
-                  </button>
-                ) : null}
-                <div className={onUpdateRecords && base ? "" : "ml-auto"}>
-                  <SplitSubmitButton
-                    changeRequestAction={{
-                      label: fmt(messages.base.submitDeleteRecordsRequest, {
-                        count: selectedRecords.length,
-                        plural: selectedRecords.length === 1 ? "" : "s",
-                      }),
-                      loadingLabel: messages.base.submittingDeleteRecordsRequest,
-                      isLoading: isBulkDeleting === "changeRequest",
-                      onSubmit: () => void runBulkDelete(false),
-                    }}
-                    dropdownPosition="below"
-                    hint={messages.base.bulkDeleteHint}
-                    immediateAction={{
-                      label: fmt(messages.base.deleteRecordsNow, { count: selectedRecords.length }),
-                      loadingLabel: messages.base.deletingRecordsNow,
-                      isLoading: isBulkDeleting === "immediate",
-                      onSubmit: () => void runBulkDelete(true),
-                    }}
-                  />
-                </div>
-              </div>
-            ) : null}
-            {bulkDeleteError ? (
-              <div className="mb-2 text-rejected-strong text-xs">{bulkDeleteError}</div>
-            ) : null}
             {onUpdateRecords && base ? (
               <BulkEditRecordsDialog
                 base={base}
@@ -2141,7 +2303,8 @@ function BusaBaseTableContent({
             >
               <div
                 aria-rowindex={1}
-                className="grid h-9 items-stretch border-border/50 border-b bg-muted/45 text-muted-foreground text-xs"
+                className="relative z-30 grid h-9 items-stretch border-border/50 border-b bg-muted text-muted-foreground text-xs"
+                ref={gridHeaderRef}
                 role="row"
                 style={{ gridTemplateColumns: columnTemplate }}
                 tabIndex={-1}
@@ -2400,6 +2563,12 @@ function BusaBaseTableContent({
                     });
                   })}
                 </div>
+              ) : // Only a grouped grid reads the list's position (scroll anchoring), so
+              // an ungrouped one keeps its original flat rows.
+              isGrouped ? (
+                <div ref={listRef} role="rowgroup">
+                  {bodyItems.map((item, index) => renderBodyItem(item, index))}
+                </div>
               ) : (
                 bodyItems.map((item, index) => renderBodyItem(item, index))
               )}
@@ -2407,7 +2576,7 @@ function BusaBaseTableContent({
                 ? archivedRecords.map((record, archivedIndex) => (
                     <div
                       aria-rowindex={bodyItems.length + archivedIndex + 2}
-                      className="group grid items-stretch border-border/40 border-b bg-muted/10 text-sm opacity-60 transition-colors hover:opacity-100"
+                      className="group grid items-stretch border-border/60 border-b bg-muted/10 text-sm opacity-60 transition-colors hover:opacity-100"
                       data-record-id={record.id}
                       key={record.id}
                       role="row"
@@ -2481,40 +2650,47 @@ function BusaBaseTableContent({
               ) : null}
             </div>
           </div>
-          {showSummaryFooter && activeView && base ? (
-            <GridSummaryFooter
-              allFields={allFields}
-              baseId={base.id}
-              canEdit={canPropose}
-              canMerge={hasApiKeyLevel(basePermissionLevel, "write")}
-              client={client}
-              columnTemplate={columnTemplate}
-              config={activeView.config}
-              fields={fields}
-              find={recordFind?.input}
-              hasSelectionColumn={selectionEnabled}
-              onSubmit={async (summaries, mergeImmediately) => {
-                await onUpdateView(
-                  activeView,
-                  { config: { fieldSummaries: summaries } },
-                  { mergeImmediately, preserveLocation: true },
-                );
-              }}
-              recordCount={
-                grouping
-                  ? groupedData
-                    ? { count: groupedData.total }
-                    : undefined
-                  : pagination
-                    ? pagination.isLoading
-                      ? undefined
-                      : { count: pagination.total, capped: pagination.totalCapped }
-                    : { count: records.length }
-              }
-              scrollSourceRef={horizontalScrollRef}
-              viewId={activeView.id}
+          <div className={`sticky bottom-0 z-30 bg-background ${showSummaryFooter ? "mb-5" : ""}`}>
+            {showSummaryFooter && activeView && base ? (
+              <GridSummaryFooter
+                allFields={allFields}
+                baseId={base.id}
+                canEdit={canPropose}
+                canMerge={hasApiKeyLevel(basePermissionLevel, "write")}
+                client={client}
+                columnTemplate={columnTemplate}
+                config={activeView.config}
+                fields={fields}
+                find={recordFind?.input}
+                hasSelectionColumn={selectionEnabled}
+                onSubmit={async (summaries, mergeImmediately) => {
+                  await onUpdateView(
+                    activeView,
+                    { config: { fieldSummaries: summaries } },
+                    { mergeImmediately, preserveLocation: true },
+                  );
+                }}
+                recordCount={
+                  grouping
+                    ? groupedData
+                      ? { count: groupedData.total }
+                      : undefined
+                    : pagination
+                      ? pagination.isLoading
+                        ? undefined
+                        : { count: pagination.total, capped: pagination.totalCapped }
+                      : { count: records.length }
+                }
+                scrollSourceRef={horizontalScrollRef}
+                viewId={activeView.id}
+              />
+            ) : null}
+            <GridHorizontalScrollbar
+              sourceRef={horizontalScrollRef}
+              sourceId={horizontalScrollId}
+              layoutKey={columnTemplate}
             />
-          ) : null}
+          </div>
         </>
       )}
     </div>
@@ -3042,7 +3218,7 @@ function RecordTableCell(props: RecordTableCellProps) {
   if (!grid) {
     return (
       <div
-        className={`flex min-w-0 items-center overflow-hidden border-border/40 border-r px-2 ${stickyClassName}`}
+        className={`flex min-w-0 items-center overflow-hidden px-2 ${stickyClassName}`}
         data-cell-field={field.slug}
         data-cell-record={record.id}
         role="gridcell"
@@ -3067,7 +3243,7 @@ function RecordTableCell(props: RecordTableCellProps) {
     <div
       aria-colindex={index + 1 + Number(props.hasSelectionColumn)}
       aria-readonly={!editable}
-      className={`flex min-w-0 items-center gap-1 border-border/40 border-r px-2 outline-none ${editing ? "z-20 overflow-visible" : "overflow-hidden"} ${stickyClassName} ${
+      className={`group/cell flex min-w-0 items-center gap-1 px-2 outline-none ${editing ? "z-20 overflow-visible" : "overflow-hidden"} ${stickyClassName} ${
         active
           ? `ring-2 ring-inset ${status.error ? "ring-destructive" : "ring-primary"}`
           : status.error
@@ -3080,7 +3256,11 @@ function RecordTableCell(props: RecordTableCellProps) {
       data-inline-editable={editable ? "true" : undefined}
       onClick={
         editable &&
-        (editorKind === "member" || editorKind === "appUser" || editorKind === "attachment")
+        (editorKind === "member" ||
+          editorKind === "appUser" ||
+          editorKind === "attachment" ||
+          editorKind === "multiselect" ||
+          editorKind === "textarea")
           ? (event) => {
               if (!event.currentTarget.contains(event.target as Node)) return;
               if ((event.target as HTMLElement).closest("[data-inline-cell-editor]")) return;
@@ -3089,7 +3269,12 @@ function RecordTableCell(props: RecordTableCellProps) {
                 (event.target as HTMLElement).closest("a[href], button, input")
               )
                 return;
-              if (editorKind === "member" || editorKind === "appUser")
+              if (
+                editorKind === "member" ||
+                editorKind === "appUser" ||
+                editorKind === "multiselect" ||
+                editorKind === "textarea"
+              )
                 grid.startEditing(record, field);
               else grid.activate({ recordId: record.id, fieldSlug: field.slug });
             }
@@ -3125,14 +3310,29 @@ function RecordTableCell(props: RecordTableCellProps) {
           onUploadAttachment={props.onUploadAttachment}
           relationRecords={props.records}
           record={record}
+          rowHeight={props.rowHeight}
         />
       ) : editable && field.type === "relation" ? (
         <>
+          {/* One "+" per row turned the whole column into a stripe of buttons. It keeps
+              its slot at the end of the cell (so showing it never shifts the chips) but
+              is transparent until the row is hovered, the cell holds focus, or the cell
+              is active. Transparent, not sr-only: it must stay a visible, clickable
+              target for keyboard users and for automation driving the grid. */}
           <RelationFieldAddButton
             aria-label={messages.base.addRelation}
-            className="bg-muted/70"
+            className={`order-last ml-auto bg-muted/70 ${
+              active
+                ? ""
+                : "opacity-0 transition-opacity focus-visible:opacity-100 group-focus-within/cell:opacity-100 group-hover:opacity-100"
+            }`}
             disabled={!field.options.targetBaseId}
             onClick={() => grid.startEditing(record, field)}
+            // Focusing the button activates (and scrolls) the cell on mousedown, which
+            // moves the button out from under the pointer before mouseup, so the click
+            // never lands and the picker does not open. Opening on click alone keeps
+            // the first click working; keyboard focus still activates the cell as before.
+            onMouseDown={(event) => event.preventDefault()}
             title={messages.base.addRelation}
           />
           {getRelationRecordIds(value).length > 0 ? (
@@ -3171,16 +3371,40 @@ function RecordTableCell(props: RecordTableCellProps) {
         editorKind === "member" ? (
           <InlineMemberCellValue client={props.client} users={record.fieldUsers} value={value} />
         ) : (
-          <InlineEditableCellValue
-            active={active}
-            field={field}
-            index={index}
-            onToggle={() => grid.toggleCheckbox(record, field)}
-            value={value}
-            rowHeight={props.rowHeight}
-            recordHref={props.currentRecordHref}
-            onOpenRecord={props.onOpenRecord ? () => props.onOpenRecord?.(record) : undefined}
-          />
+          <>
+            <InlineEditableCellValue
+              active={active}
+              field={field}
+              index={index}
+              onToggle={() => grid.toggleCheckbox(record, field)}
+              value={value}
+              rowHeight={props.rowHeight}
+              recordHref={props.currentRecordHref}
+              onOpenRecord={props.onOpenRecord ? () => props.onOpenRecord?.(record) : undefined}
+            />
+            {editorKind === "select" && !field.required && typeof value === "string" && value ? (
+              <button
+                aria-label={fmt(messages.base.removeChoice, {
+                  name: getFieldChipEntries(field, value)[0]?.label ?? value,
+                })}
+                // Same rule as the relation "+": no per-row control stripe at rest.
+                className={`grid size-6 shrink-0 place-items-center rounded text-muted-foreground hover:bg-accent focus-visible:outline-primary ${
+                  active
+                    ? ""
+                    : "opacity-0 transition-opacity focus-visible:opacity-100 group-focus-within/cell:opacity-100 group-hover:opacity-100"
+                }`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  grid.startEditing(record, field);
+                  grid.commit(record, field, "", "stay");
+                }}
+                onMouseDown={(event) => event.preventDefault()}
+                type="button"
+              >
+                <X aria-hidden className="size-3.5" />
+              </button>
+            ) : null}
+          </>
         )
       ) : (
         <RecordTableCellContent {...props} />
@@ -3300,6 +3524,7 @@ function RecordTableCellContent({
   rowHeight,
 }: RecordTableCellProps) {
   const messages = useCoreI18n();
+  const resolveIString = useIString();
   const locale = useCoreLocale();
   const currentSearch = useSearch();
   const sourceViewSlug = useSourceViewSlug();
@@ -3464,6 +3689,40 @@ function RecordTableCellContent({
           };
         })}
       />
+    );
+  }
+
+  if (field.type === "multiselect" && chips.length > 0) {
+    return (
+      <Popover>
+        <PopoverTrigger asChild>
+          <button
+            aria-label={`${resolveIString(field.name)}: ${chips.map((chip) => chip.label).join(", ")}`}
+            aria-haspopup="dialog"
+            type="button"
+            className="flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-hidden [&>span]:shrink-0 [&>span]:rounded-full"
+          >
+            {chips.map((chip, index) => (
+              <GridMultiselectBadge
+                chip={chip}
+                highlight={highlight}
+                key={`${chip.label}:${index}`}
+              />
+            ))}
+          </button>
+        </PopoverTrigger>
+        <PopoverContent
+          align="start"
+          className="w-80 max-w-[calc(100vw-1rem)]"
+          onClick={(event) => event.stopPropagation()}
+        >
+          <div className="flex flex-wrap gap-1.5 [&>span]:rounded-full">
+            {chips.map((chip, index) => (
+              <GridMultiselectBadge chip={chip} key={`${chip.label}:${index}`} />
+            ))}
+          </div>
+        </PopoverContent>
+      </Popover>
     );
   }
 
@@ -3743,6 +4002,40 @@ function RecordTableCellContent({
     formattedValue.length > TABLE_CELL_PREVIEW_MAX_CHARS
       ? buildTableCellPreview(formattedValue).text
       : formattedValue;
+
+  if (field.type === "longtext" && !isListPayloadOmitted(rawValue)) {
+    return (
+      <Popover>
+        <PopoverTrigger asChild>
+          <button
+            aria-label={`${resolveIString(field.name)}: ${value || "-"}`}
+            aria-haspopup="dialog"
+            className="flex h-full min-w-0 flex-1 items-center text-left"
+            type="button"
+          >
+            <GridCellText rowHeight={rowHeight}>{value ? highlight(value) : "-"}</GridCellText>
+          </button>
+        </PopoverTrigger>
+        <PopoverContent
+          align="start"
+          side="bottom"
+          sideOffset={-rowHeight}
+          className="w-[var(--radix-popover-trigger-width)] min-w-0 max-w-[calc(100vw-1rem)] p-2"
+          onClick={(event) => event.stopPropagation()}
+        >
+          <div
+            aria-label={resolveIString(field.name)}
+            role="region"
+            className="max-h-[50vh] overflow-y-auto whitespace-pre-wrap break-words text-sm [scrollbar-color:var(--muted-foreground)_var(--background)] [scrollbar-width:thin]"
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users need to scroll the text.
+            tabIndex={0}
+          >
+            {typeof rawValue === "string" ? rawValue : ""}
+          </div>
+        </PopoverContent>
+      </Popover>
+    );
+  }
 
   // Plain primary values match the editable grid; record expansion remains a
   // separate action instead of making the field value look like a hyperlink.

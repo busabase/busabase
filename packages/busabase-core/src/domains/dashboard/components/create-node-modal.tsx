@@ -196,6 +196,7 @@ export function CreateNodeModal({
     targetBaseId: "",
     fieldSlugs: [],
   });
+  const [formConfigurationValid, setFormConfigurationValid] = useState(false);
   // Binding a Form to a Base opens an inbound write funnel into it, so the merge
   // asserts `manage` on the TARGET Base. Gating only the submit (and not this
   // hint) would let a cloud `member` fill the whole dialog in and meet a 403.
@@ -260,6 +261,7 @@ export function CreateNodeModal({
     setDescription("");
     setSelectedFile(null);
     setFormBinding({ targetBaseId: "", fieldSlugs: [] });
+    setFormConfigurationValid(false);
     setSlugEdited(false);
     setError(null);
   };
@@ -322,6 +324,9 @@ export function CreateNodeModal({
       return uploadFileNodeAsset();
     }
     if (selectedType === "form") {
+      if (!formConfigurationValid) {
+        throw new Error(messages.form.setUpFailed);
+      }
       if (!formBinding.targetBaseId) {
         throw new Error(messages.form.targetBaseRequired);
       }
@@ -419,7 +424,11 @@ export function CreateNodeModal({
     // Same shape as `file`'s "no asset, no submit": a Form node with no target
     // Base is exactly the dead end this dialog used to hide the type to avoid.
     (selectedType === "form" &&
-      (!canBindForm || !orpc || !formBinding.targetBaseId || formBinding.fieldSlugs.length === 0));
+      (!canBindForm ||
+        !orpc ||
+        !formConfigurationValid ||
+        !formBinding.targetBaseId ||
+        formBinding.fieldSlugs.length === 0));
 
   return (
     <Dialog
@@ -568,6 +577,7 @@ export function CreateNodeModal({
                         setError(null);
                       }}
                       orpc={orpc}
+                      onValidityChange={setFormConfigurationValid}
                       value={formBinding}
                     />
                   ) : (

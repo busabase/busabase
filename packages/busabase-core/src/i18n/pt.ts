@@ -262,6 +262,9 @@ export const dashboardPt: CoreI18nMessages = {
     filePreviewPoweredBy: "Pré-visualizado pelo PreviewFile",
     filePreviewUnavailable: "A pré-visualização não está disponível",
     filePreviewRetry: "Tentar novamente",
+    filePreviewRefreshPage: "Atualizar página",
+    filePreviewRecoveryHint:
+      "Tente a pré-visualização novamente. Se continuar falhando, atualize a página; as alterações não salvas podem ser perdidas.",
     filePreviewUseBuiltin: "Usar pré-visualização integrada",
     parsedText: "Texto extraído",
     parsedTextMissing: "Ainda não foi fornecido texto extraído para este arquivo.",
@@ -397,6 +400,7 @@ export const dashboardPt: CoreI18nMessages = {
     couldNotCreateChangeRequest: "Não foi possível criar o Change Request",
     docBody: "Corpo do documento",
     tableOfContents: "Nesta página",
+    exportPdf: "Exportar PDF",
     writePlaceholder: "Escreva…",
     emptyDoc: "Este documento está vazio. Clique em Editar para começar a escrever.",
     emptyFolderTitle: "Pasta vazia",
@@ -497,6 +501,20 @@ export const dashboardPt: CoreI18nMessages = {
     shareToWebAirAppHint:
       "Os visitantes podem executar este AirApp. Os arquivos dele são enviados ao navegador deles, e ele pode ler os outros nós compartilhados publicamente deste espaço de trabalho.",
     capabilitySubmit: "Permitir envios",
+    submissionModeLabel: "Após o envio",
+    submissionModeDirect: "Salvar diretamente na Base (padrão)",
+    submissionModeDirectHint:
+      "As informações enviadas são salvas imediatamente na Base vinculada, sem revisão.",
+    submissionModeReview: "Salvar após revisão",
+    submissionModeReviewHint:
+      "As informações enviadas se tornam uma solicitação de alteração e são salvas na Base vinculada após aprovação e mesclagem.",
+    submissionModeScope:
+      "Aplica-se apenas a envios por links públicos, incluindo a visualização como visitante.",
+    submissionModeSaving: "Salvando a configuração de envio…",
+    submissionModeFailed:
+      "Não foi possível salvar esta configuração. Selecione uma opção para tentar novamente.",
+    formPreviewSubmitHint:
+      "Os envios feitos na visualização também são salvos conforme a configuração atual.",
     requireSignInLabel: "Exigir login para enviar",
     requireSignInHint:
       "Qualquer pessoa com o link ainda pode abrir o formulário; somente visitantes conectados podem enviá-lo.",
@@ -896,6 +914,8 @@ export const dashboardPt: CoreI18nMessages = {
         previewTitle: "Prévia privada do site",
         publishConsent:
           "Qualquer pessoa com o endereço do Site pode acessar esta versão e os dados e ações que ela oferece.",
+        ownerOrAdminRequired:
+          "Só um proprietário ou administrador do espaço pode publicar este site. Você ainda pode preparar a prévia.",
       },
       statusNotLive: "Não publicado",
       statusLive: "Publicado",
@@ -1158,6 +1178,23 @@ export const dashboardPt: CoreI18nMessages = {
     composerWaitingPlaceholder: "Responda à solicitação acima para continuar…",
     composerDefaultPlaceholder: "Mensagem para {name}…",
     thinkingLevel: "Nível de raciocínio",
+    modelPicker: {
+      model: "Modelo",
+      reasoning: "Raciocínio",
+      context: "Contexto",
+      contextValue: "Contexto: {value}",
+      maxOutput: "Saída máxima: {value}",
+      contextTitle: "Contexto: {value}",
+      contextWindow: "Janela de contexto: {value}",
+      reportedContext: "Último contexto informado: {value} tokens",
+      contextCapacity: "Janela de contexto: {value} tokens",
+      contextUnreported: "Janela de contexto não informada",
+      sessionCost: "Custo da sessão: {value}",
+      notReported: "Não informado",
+      summary: "Modelo atual: {model}. Janela de contexto: {context}.",
+      summaryWithReasoning:
+        "Modelo atual: {model}. Raciocínio: {reasoning}. Janela de contexto: {context}.",
+    },
     mode: "Modo",
     continueConversationFailed: "Não foi possível continuar esta conversa.",
     sessionActions: "Ações da sessão",
@@ -1228,6 +1265,42 @@ export const dashboardPt: CoreI18nMessages = {
     screenshot: "Captura de tela {number} do modelo",
   },
   form: {
+    submissionChanged:
+      "Esta resposta já foi recebida com outros dados. Reabra o formulário para enviar outra resposta.",
+    poweredBy: "Desenvolvido por {brand}",
+    submissionSettings: "Configurações de envio",
+    showSubmitAnother: "Mostrar “Enviar outra resposta” após o envio",
+    showSubmitAnotherHint:
+      "Adiciona um botão para iniciar outra resposta. Ocultá-lo não impede reabrir o formulário e enviar novamente.",
+    submissionLimit: "Limite total de envios",
+    submissionsUnlimited: "Ilimitado",
+    submissionsLimited: "Limitar o número de envios",
+    submissionLimitCount: "Máximo de envios",
+    submissionLimitRange: "De 1 a {max} envios, apenas números inteiros.",
+    submissionLimitInvalid: "Digite um número inteiro entre 1 e {max}.",
+    submissionLimitHint:
+      "O limite é compartilhado por todos os participantes. Envios aceitos, incluindo os que aguardam análise, são contabilizados.",
+    submissionsReceived: "{count} envios recebidos",
+    submissionSettingsFailed: "Não foi possível salvar as configurações de envio.",
+    saveSubmissionSettings: "Salvar configurações de envio",
+    submitAnother: "Enviar outra resposta",
+    collectionClosed: "Este formulário não aceita mais envios",
+    collectionClosedBody: "O limite de envios foi atingido.",
+    collectionClosedDuringFill:
+      "O limite foi atingido enquanto você preenchia o formulário. Suas respostas continuam nesta página.",
+    signInRequired: "Entre na sua conta para preencher e enviar este formulário.",
+    signInAndFill: "Entrar e preencher",
+    sessionExpired: "Sua sessão expirou. Entre novamente para enviar este formulário.",
+    signInAgain: "Entrar novamente",
+    setUpLoadFailed:
+      "Não foi possível carregar as informações necessárias para configurar este formulário. Tente novamente.",
+    tabSettings: "Configurações",
+    title: "Título do formulário",
+    description: "Descrição do formulário (opcional)",
+    detailsHint:
+      "O formulário padrão exibe o título e a descrição acima dos campos. Uma página personalizada define seu próprio cabeçalho.",
+    saveDetails: "Salvar título e descrição",
+    detailsSaveFailed: "Não foi possível salvar o título e a descrição do formulário.",
     alreadyExists:
       "Já existe um formulário para este nó. Atualize o formulário existente em vez de criar outro.",
     invalidCursor: "O link desta página do formulário é inválido. Atualize e tente novamente.",
@@ -1256,6 +1329,10 @@ export const dashboardPt: CoreI18nMessages = {
     setUpSubmit: "Salvar formulário",
     setUpSaving: "Salvando…",
     setUpFailed: "Não foi possível configurar este formulário.",
+    whiteboardUnsupported:
+      "Formulários não coletam quadros brancos. Peça ao administrador para remover o vínculo antes de aceitar envios.",
+    requiredWhiteboard:
+      "Esta Base exige um quadro branco que o formulário não pode coletar. Peça para torná-lo opcional ou escolha outra Base.",
     setUpNeedsManage:
       "Configurar um formulário exige acesso de administrador à Base em que ele grava. Peça a um administrador do espaço de trabalho ou a um agente.",
     targetBase: "Grava em",
@@ -2149,6 +2226,25 @@ export const dashboardPt: CoreI18nMessages = {
     relationTargetRequired: "Campos de relação precisam de uma Base de destino.",
     failedAddField: "Falha ao adicionar o campo",
     failedRenameField: "Falha ao renomear o campo",
+    choiceColorNames: {
+      slate: "Slate",
+      gray: "Gray",
+      red: "Red",
+      rose: "Rose",
+      orange: "Orange",
+      amber: "Amber",
+      yellow: "Yellow",
+      emerald: "Emerald",
+      green: "Green",
+      teal: "Teal",
+      cyan: "Cyan",
+      blue: "Blue",
+      indigo: "Indigo",
+      violet: "Violet",
+      purple: "Purple",
+      pink: "Pink",
+    },
+    choiceColor: "Change color of choice “{name}”",
     choices: "Opções",
     addChoice: "Adicionar opção",
     choiceNamePlaceholder: "Nome da opção",
@@ -2999,7 +3095,7 @@ export const dashboardPt: CoreI18nMessages = {
     days: "Dias",
     approver: "Aprovador",
     approverHint:
-      "E-mails de membros, separados por vírgulas. Só eles (e os administradores do espaço) podem aprovar ou rejeitar esta etapa, mesmo sem permissão de edição no fluxo de trabalho. Sem e-mail, decide quem pode editar o fluxo; um nome sem e-mail é só um rótulo.",
+      "E-mails de membros, separados por vírgulas. Só eles (e os administradores do espaço) podem aprovar ou rejeitar esta etapa, mesmo sem permissão de edição no fluxo de trabalho. Sem e-mail, decide quem pode editar o fluxo; um nome sem e-mail é só um rótulo. Qualquer aprovador indicado pode decidir.",
     allowAgents: "Permitir que agentes decidam",
     allowAgentsHint:
       "Desativado: só pessoas podem aprovar ou rejeitar esta etapa. Ativado: um agente com chave de API de escrita também pode, se o dono da chave cumprir a regra acima.",
@@ -3094,6 +3190,13 @@ export const dashboardPt: CoreI18nMessages = {
   },
   workflowRuns: {
     runWorkflow: "Executar fluxo de trabalho",
+    deleteStepTitle: "Excluir seleção?",
+    deleteStepBody: "Excluir uma etapa também remove suas conexões. Deseja continuar?",
+    deleteEdgeBody: "Excluir esta conexão?",
+    selectRunHint: "Selecione uma execução para ver os detalhes.",
+    unsavedWorkflowTitle: "O fluxo de trabalho tem alterações não salvas",
+    confirmSwitch: "Confirmar",
+    confirmSwitchUnsavedStep: "Este fluxo tem alterações não salvas. Sair e descartá-las?",
     startTitle: "Iniciar uma execução",
     startHint: "Roda no servidor com a última versão salva deste fluxo de trabalho.",
     recordId: "ID do registro (opcional)",

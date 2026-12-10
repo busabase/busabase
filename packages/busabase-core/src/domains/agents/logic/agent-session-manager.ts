@@ -3,7 +3,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { Readable, Writable } from "node:stream";
 import { buildPromptContent } from "@acp-ui/core/prompt";
 import * as acp from "@agentclientprotocol/sdk";
-import { createWebSocketStream } from "@agentclientprotocol/sdk/experimental/ws-client";
 import {
   type ApiKeyPermissionLevel,
   BUSABASE_RELAY_PERMISSION_LEVEL_HEADER,
@@ -20,6 +19,7 @@ import type {
   AgentSessionEventVO,
   AgentSessionModelOptionVO,
   AgentSessionModeOptionVO,
+  AgentSessionObservationVO,
   AgentSessionStatus,
   AgentSessionsPageVO,
   AgentSessionVO,
@@ -33,9 +33,9 @@ import {
   AgentSessionConfigSelectVOSchema,
   AgentSessionSnapshotVOSchema,
 } from "busabase-contract/domains/agents/types";
-import WebSocket from "ws";
 import { z } from "zod";
 import { getContextActorId, getContextSpaceId } from "../../../context";
+import { type DbInstance, getDb } from "../../../db";
 import {
   budaMetadata,
   pendingInputOf,
@@ -93,6 +93,8 @@ import {
   transitionSessionCommand,
   updateJournalRuntime,
 } from "./agent-session-journal-store";
+import { readSessionObservation } from "./agent-session-observation-store";
+import { observeAgentSession } from "./agent-session-observer";
 import {
   type AgentSessionLease,
   type AgentSessionRuntimeRecord,
@@ -123,6 +125,8 @@ import {
 } from "./agent-session-supervisor";
 import { prepareAgentWorkspace } from "./agent-workspace";
 import { resolveBusabaseMcpUrl } from "./agent-workspace-guide";
+import { getBudaConnectionIssue } from "./buda-connection-issue";
+import { createAgentWebSocketStream, normalizeBudaConnectionFailure } from "./buda-websocket";
 
 /**
  * Live ACP sessions.
@@ -219,6 +223,8 @@ function syncConfigOptions(
 }
 
 interface LiveSession {
+  /** Runtime identity is scoped to the actual host database, not only row IDs. */
+  readonly database: DbInstance;
   id: string;
   /** Diagnostic identity is captured independently of request lifetimes. */
   diagnosticContext?: AgentSessionDiagnosticContext;
@@ -753,7 +759,6 @@ function reattachments(): Map<string, Promise<LiveSession>> {
 
 const nowIso = () => new Date().toISOString();
 const REMOTE_SESSION_READY_POLL_MS = 100;
-const REMOTE_EVENT_POLL_MS = 500;
 const DEFAULT_AGENT_HANDSHAKE_TIMEOUT_MS = 120_000;
 const DEFAULT_PROMPT_INACTIVITY_TIMEOUT_MS = 5 * 60_000;
 
@@ -935,12 +940,11 @@ async function sendTargetedSupervisedCancellation(
     return false;
   const launch = await resolveLaunch(runtime.session.slug);
   if (launch.transport !== "remote-websocket" || !launch.url) return false;
-  const stream = createWebSocketStream(launch.url, {
+  const stream = createAgentWebSocketStream(launch, {
     headers: {
       [ACP_CONNECTION_ID_HEADER]: createAcpConnectionId(),
       ...(launch.authHeader ? { Authorization: launch.authHeader } : {}),
     },
-    WebSocket: WebSocket as unknown as never,
   });
   let timer: ReturnType<typeof setTimeout> | undefined;
   const bindingId = `${runtime.session.id}_${runtime.bindingGeneration}`;
@@ -982,7 +986,8 @@ async function sendTargetedSupervisedCancellation(
         timer.unref?.();
       }),
     ]);
-  } catch (error) {
+  } catch (rawError) {
+    const error = await normalizeBudaConnectionFailure(rawError, launch);
     logAgentSessionDiagnostic(
       "targeted_cancel_waiting_for_owner",
       {
@@ -1726,6 +1731,7 @@ async function openAgentSession({
   journalLease,
   journalRuntime,
 }: OpenAgentSessionArgs): Promise<LiveSession> {
+  const database = await getDb();
   const actorId = guard ? guard.scope.actorId : (getContextActorId() ?? null);
   const launch = await resolveLaunch(slug);
   guard?.assertOwned();
@@ -1781,6 +1787,7 @@ async function openAgentSession({
   });
   const session: LiveSession = {
     id,
+    database,
     diagnosticContext,
     ...(journalLease && journalRuntime
       ? {
@@ -1898,12 +1905,11 @@ async function openAgentSession({
         transport: launch.transport,
         ...endpointDiagnostics,
       });
-      stream = createWebSocketStream(launch.url as string, {
+      stream = createAgentWebSocketStream(launch, {
         headers: {
           [ACP_CONNECTION_ID_HEADER]: connectionId,
           ...(launch.authHeader ? { Authorization: launch.authHeader } : {}),
         },
-        WebSocket: WebSocket as unknown as never,
       });
     }
 
@@ -2232,8 +2238,11 @@ async function openAgentSession({
     const handshakeTimeout = new Promise<never>((_resolve, reject) => {
       handshakeTimer = setTimeout(() => {
         reject(
-          new Error(
-            `${launch.name} did not respond to the ACP handshake within ${handshakeTimeoutMs / 1000}s.`,
+          Object.assign(
+            new Error(
+              `${launch.name} did not respond to the ACP handshake within ${handshakeTimeoutMs / 1000}s.`,
+            ),
+            { code: "ETIMEDOUT" },
           ),
         );
       }, handshakeTimeoutMs);
@@ -2911,6 +2920,14 @@ async function openAgentSession({
         await connectionClosed;
       })
       .catch(async (error: unknown) => {
+        error = await normalizeBudaConnectionFailure(error, launch);
+        const connectionIssue = getBudaConnectionIssue(error);
+        if (connectionIssue)
+          emit(session, {
+            kind: "error",
+            message: error instanceof Error ? error.message : "Buda connection failed.",
+            connectionIssue,
+          });
         clearHandshakeTimeout();
         const diagnostics = describeAcpError(error);
         logAcpConnection("warn", "connection_failed", {
@@ -2977,6 +2994,14 @@ async function openAgentSession({
     };
     await connectionReady;
   }).catch(async (error: unknown) => {
+    error = await normalizeBudaConnectionFailure(error, launch);
+    const connectionIssue = getBudaConnectionIssue(error);
+    if (connectionIssue)
+      emit(session, {
+        kind: "error",
+        message: error instanceof Error ? error.message : "Buda connection failed.",
+        connectionIssue,
+      });
     const diagnostics = describeAcpError(error);
     logAcpConnection("warn", "setup_failed", {
       connectionId,
@@ -3757,12 +3782,11 @@ async function cancelRemoteAgentSession(record: AgentSessionRuntimeRecord): Prom
 
   const connectionId = createAcpConnectionId();
   const endpointDiagnostics = describeAcpEndpoint(launch.url);
-  const stream = createWebSocketStream(launch.url, {
+  const stream = createAgentWebSocketStream(launch, {
     headers: {
       [ACP_CONNECTION_ID_HEADER]: connectionId,
       ...(launch.authHeader ? { Authorization: launch.authHeader } : {}),
     },
-    WebSocket: WebSocket as unknown as never,
   });
 
   logAcpConnection("info", "cancel_connection_started", {
@@ -3793,7 +3817,8 @@ async function cancelRemoteAgentSession(record: AgentSessionRuntimeRecord): Prom
       transport: launch.transport,
       ...endpointDiagnostics,
     });
-  } catch (error) {
+  } catch (rawError) {
+    const error = await normalizeBudaConnectionFailure(rawError, launch);
     logAcpConnection("warn", "cancel_failed", {
       connectionId,
       sessionId: record.session.id,
@@ -4188,12 +4213,11 @@ async function requestScopedAgentExtension(
   await assertScopedExtensionBinding(record, launch);
   if (launch.transport !== "remote-websocket" || !launch.url)
     throw new Error("This agent does not make this operation available in the panel.");
-  const stream = createWebSocketStream(launch.url, {
+  const stream = createAgentWebSocketStream(launch, {
     headers: {
       [ACP_CONNECTION_ID_HEADER]: createAcpConnectionId(),
       ...(launch.authHeader ? { Authorization: launch.authHeader } : {}),
     },
-    WebSocket: WebSocket as unknown as never,
   });
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -4216,6 +4240,8 @@ async function requestScopedAgentExtension(
         timer.unref?.();
       }),
     ]);
+  } catch (error) {
+    throw await normalizeBudaConnectionFailure(error, launch);
   } finally {
     if (timer) clearTimeout(timer);
     await stream.writable.close().catch(() => undefined);
@@ -4292,148 +4318,81 @@ export async function closeAgentSessions(sessionIds: string[]): Promise<void> {
   );
 }
 
-async function waitForRemoteEventPoll(signal?: AbortSignal): Promise<void> {
-  if (signal?.aborted) return;
-  await new Promise<void>((resolve) => {
-    const timer = setTimeout(done, REMOTE_EVENT_POLL_MS);
-    function done() {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", done);
-      resolve();
-    }
-    signal?.addEventListener("abort", done, { once: true });
-  });
+/** Lightweight confirmation after EOF; absence and SQL failure remain distinct. */
+export async function getAgentSessionObservation(
+  sessionId: string,
+): Promise<AgentSessionObservationVO> {
+  const database = await getDb();
+  const scope = { spaceId: getContextSpaceId(), actorId: getContextActorId() ?? null };
+  const record = await readSessionObservation(database, scope, sessionId);
+  return record?.session ?? { state: "absent" };
 }
 
-/**
- * Replay buffered events after `afterSeq`, then follow live. The replay is what
- * lets a client that reconnected mid-turn catch up instead of showing a gap.
- */
+/** Replay confirmed history, then follow one shared observation source. */
 export async function* subscribeAgentSession(
-  ...args: Parameters<typeof subscribeAgentSessionInternal>
-): AsyncGenerator<AgentSessionEventVO> {
-  let release: (() => void) | undefined;
-  if (agentSessionSupervisorRequested()) {
-    const scope = { spaceId: getContextSpaceId(), actorId: getContextActorId() ?? null };
-    const runtime = await getJournalRuntime(args[0], scope);
-    if (runtime?.journalMode === "supervised")
-      release = await retainAgentSessionDemand(args[0], scope);
-  }
-  try {
-    yield* subscribeAgentSessionInternal(...args);
-  } finally {
-    release?.();
-  }
-}
-
-async function* subscribeAgentSessionInternal(
   sessionId: string,
   afterSeq: number,
   signal?: AbortSignal,
 ): AsyncGenerator<AgentSessionEventVO> {
-  logAgentSessionDiagnostic("subscription_started", {
-    sessionId,
-    stage: "subscription",
-    outcome: "started",
-    persistedSeq: afterSeq,
-  });
-  let s = sessions().get(sessionId);
-  if (s && !isLiveSessionVisibleToCurrentRequest(s)) s = undefined;
-  // Use the live listener/buffer path whenever this worker holds the live
-  // session object, for ANY transport — including remote-websocket, whose
-  // owning worker has exactly the same in-memory buffer a local-subprocess
-  // session does. Only a worker with no live, visible session for this id
-  // falls back to durable polling. Correctness of "present in `sessions()`
-  // implies still live and owned" rests on every lease-loss path (a fenced
-  // write rejection, a heartbeat renewal failure) calling
-  // `detachRemoteSession`, which evicts the map entry — see
-  // `emitPersistedFirst`'s callers and `setStatus`'s failure path.
-  if (!s) {
-    // A remote session may be running on another server process. Keep reading
-    // its durable event log until it ends or this request is aborted.
-    const initialRecord = await loadSessionRuntime(sessionId);
-    if (!initialRecord) throw new Error(`Unknown agent session: ${sessionId}`);
-    let cursor = afterSeq;
-    let record: typeof initialRecord | null = initialRecord;
-    while (!signal?.aborted) {
-      if (!record) return;
-      for (const event of await loadSessionEvents(sessionId, cursor)) {
-        cursor = Math.max(cursor, event.seq);
-        yield event;
-      }
-      if (
-        record.session.transport !== "remote-websocket" ||
-        record.session.status === "ended" ||
-        record.session.status === "failed"
-      ) {
-        return;
-      }
-      await waitForRemoteEventPoll(signal);
-      record = await loadSessionRuntime(sessionId);
-    }
-    return;
-  }
   if (signal?.aborted) return;
-  let cursor = afterSeq;
-  const queue: AgentSessionEventVO[] = [];
-  let notify: (() => void) | undefined;
-  const listener = (event: AgentSessionEventVO) => {
-    queue.push(event);
-    notify?.();
+  const database = await getDb();
+  if (signal?.aborted) return;
+  const scope = Object.freeze({
+    spaceId: getContextSpaceId(),
+    actorId: getContextActorId() ?? null,
+  });
+  let release: (() => void) | undefined;
+  const releaseDemand = () => {
+    const held = release;
+    release = undefined;
+    signal?.removeEventListener("abort", releaseDemand);
+    held?.();
   };
-  s.listeners.add(listener);
-
   try {
-    const durable = await loadSessionEvents(sessionId, afterSeq);
-    const buffered = s.buffer.filter(
-      (event) =>
-        event.seq > afterSeq && (s.transport === "local-subprocess" || event.seq <= s.persistedSeq),
-    );
-    const combined = new Map(
-      [...durable, ...buffered, ...queue].map((event) => [event.seq, event]),
-    );
-    queue.splice(0, queue.length, ...[...combined.values()].sort((a, b) => a.seq - b.seq));
-    while (!signal?.aborted) {
-      while (queue.length > 0) {
-        const next = queue.shift();
-        if (next && next.seq > cursor) {
-          cursor = next.seq;
-          yield next;
-        }
+    if (agentSessionSupervisorRequested()) {
+      const runtime = await getJournalRuntime(sessionId, scope);
+      if (!signal?.aborted && runtime?.journalMode === "supervised") {
+        release = await retainAgentSessionDemand(sessionId, scope);
+        signal?.addEventListener("abort", releaseDemand, { once: true });
+        if (signal?.aborted) releaseDemand();
       }
-      if (
-        s.status === "ended" ||
-        s.status === "failed" ||
-        s.closed ||
-        sessions().get(sessionId) !== s
-      )
-        return;
-      await new Promise<void>((resolve) => {
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const done = () => {
-          if (timer) clearTimeout(timer);
-          signal?.removeEventListener("abort", done);
-          resolve();
-        };
-        notify = done;
-        if (s.transport === "remote-websocket") timer = setTimeout(done, REMOTE_EVENT_POLL_MS);
-        signal?.addEventListener("abort", done, { once: true });
-        if (signal?.aborted) done();
-      });
-      notify = undefined;
     }
-  } finally {
-    s.listeners.delete(listener);
-    logAgentSessionDiagnostic(
-      "subscription_finished",
-      {
-        ...sessionDiagnosticContext(s),
-        stage: "subscription",
-        outcome: "finished",
-        persistedSeq: cursor,
+    if (signal?.aborted) return;
+    yield* observeAgentSession({
+      database,
+      scope,
+      sessionId,
+      afterSeq,
+      signal,
+      getLive: () => {
+        const session = sessions().get(sessionId);
+        if (
+          !session ||
+          session.database !== database ||
+          session.closed ||
+          session.spaceId !== scope.spaceId ||
+          session.actorId !== scope.actorId
+        )
+          return undefined;
+        return {
+          identity: session,
+          transport: session.transport,
+          status: session.status,
+          head: session.transport === "local-subprocess" ? session.seq : session.persistedSeq,
+          persistedHead: session.persistedSeq,
+          events: session.buffer.filter(
+            (event) =>
+              session.transport === "local-subprocess" || event.seq <= session.persistedSeq,
+          ),
+          subscribe: (listener) => {
+            session.listeners.add(listener);
+            return () => session.listeners.delete(listener);
+          },
+        };
       },
-      { force: true },
-    );
+    });
+  } finally {
+    releaseDemand();
   }
 }
 

@@ -325,7 +325,7 @@ export async function* runAirAppLocal(
   // where runs land on disk.
   const pathPrefix = plan.pathPrepend.map((entry) => path.join(workdir, entry));
   const extraEnv: Record<string, string> = {
-    ...airAppRuntimeEnv(input.engine),
+    ...airAppRuntimeEnv(input.engine, input.nodeId),
     PORT: String(port),
     ...(pathPrefix.length > 0
       ? { PATH: [...pathPrefix, process.env.PATH ?? ""].filter(Boolean).join(path.delimiter) }

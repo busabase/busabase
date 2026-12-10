@@ -1,10 +1,12 @@
-import { createRouterClient } from "@orpc/server";
+import { createRouterClient, ORPCError } from "@orpc/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { runWithBusabaseContext } from "../../context";
 
-const mocks = vi.hoisted(() => ({ createSession: vi.fn() }));
+const mocks = vi.hoisted(() => ({ createSession: vi.fn(), observation: vi.fn() }));
 vi.mock("./logic/agent-session-manager", async (original) => ({
   ...(await original<typeof import("./logic/agent-session-manager")>()),
   createAgentSession: mocks.createSession,
+  getAgentSessionObservation: mocks.observation,
 }));
 
 const { agentsRouter } = await import("./router");
@@ -12,6 +14,48 @@ const client = createRouterClient(agentsRouter, { context: {} });
 afterEach(() => {
   vi.restoreAllMocks();
   mocks.createSession.mockReset();
+  mocks.observation.mockReset();
+});
+
+describe("Agent RPC observation boundary", () => {
+  it("delegates one lightweight scoped observation and preserves opaque absence", async () => {
+    mocks.observation.mockResolvedValue({ state: "absent" });
+    await expect(client.sessions.observation({ sessionId: "foreign-or-absent" })).resolves.toEqual({
+      state: "absent",
+    });
+    expect(mocks.observation).toHaveBeenCalledExactlyOnceWith("foreign-or-absent");
+  });
+
+  it("uses the same workspace write gate before reading observation state", async () => {
+    await expect(
+      runWithBusabaseContext({ permissionLevel: "read" }, () =>
+        client.sessions.observation({ sessionId: "ags_known" }),
+      ),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(mocks.observation).not.toHaveBeenCalled();
+  });
+
+  it("keeps typed recovery errors while hiding raw SQL execution errors", async () => {
+    mocks.observation.mockRejectedValueOnce(
+      new ORPCError("SERVICE_UNAVAILABLE", { message: "History is recovering." }),
+    );
+    await expect(client.sessions.observation({ sessionId: "ags_known" })).rejects.toMatchObject({
+      code: "SERVICE_UNAVAILABLE",
+      message: "History is recovering.",
+    });
+    mocks.observation.mockRejectedValueOnce(
+      Object.assign(new Error("private SQL and bind"), {
+        query: "private SQL",
+        params: ["private bind"],
+      }),
+    );
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const error = await client.sessions
+      .observation({ sessionId: "ags_known" })
+      .catch((failure: unknown) => failure);
+    expect(error).toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+    expect((error as Error).message).not.toContain("private");
+  });
 });
 
 describe("Agent RPC persistence failure boundary", () => {

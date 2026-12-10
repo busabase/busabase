@@ -5,6 +5,7 @@ import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-quer
 import { CodeBlock } from "kui/ai-elements/code-block";
 import { Button } from "kui/button";
 import { Download } from "lucide-react";
+import { isSvgPreviewTarget } from "previewfile-core/client/svg-preview";
 import { useEffect } from "react";
 import { fmt, useCoreI18n } from "../../../i18n";
 import {
@@ -29,9 +30,12 @@ import {
 } from "./preview-fullscreen";
 import { FileContentSkeleton } from "./skeletons";
 
-export function isFileFullscreenMime(mimeType: string) {
+export function isFileFullscreenMime(mimeType: string, name = "") {
   return (
-    mimeType.startsWith("image/") || mimeType.startsWith("video/") || mimeType === "application/pdf"
+    isSvgPreviewTarget(name, mimeType) ||
+    mimeType.startsWith("image/") ||
+    mimeType.startsWith("video/") ||
+    mimeType === "application/pdf"
   );
 }
 
@@ -58,7 +62,7 @@ export function FileDownloadButton({ assetId, fileName }: { assetId: string; fil
 /** Native media that can go fullscreen, plus anything a host viewer renders. */
 export function useFileFullscreenAvailable(file: HostFileViewerFile | null) {
   const hostViewer = useAssetHostViewer(file);
-  return Boolean(file && (isFileFullscreenMime(file.mimeType) || hostViewer));
+  return Boolean(file && (isFileFullscreenMime(file.mimeType, file.name) || hostViewer));
 }
 
 /** The File node's asset, when its text may be shown instead of an "Open file" link. */
@@ -75,6 +79,7 @@ interface FilePreviewSurfaceProps {
   fullscreenState: PreviewFullscreenState;
   mimeType: string;
   name: string;
+  size?: number;
   showToolbar?: boolean;
   /** Lets a text File node render its Markdown or code, as a Drive does. */
   textSource?: FilePreviewTextSource;
@@ -120,7 +125,7 @@ export function FilePreviewSurface(props: FilePreviewSurfaceProps) {
   const { mimeType, name, textSource } = props;
   const assetId = props.assetId ?? textSource?.asset.id;
   const url = assetId && resolveAssetUrl ? resolveAssetUrl(assetId) : props.url;
-  const resolvedProps = { ...props, url };
+  const resolvedProps = { ...props, size: props.size ?? textSource?.asset.size, url };
   const hostViewer = useAssetHostViewer({ mimeType, name, url });
   // A host viewer claiming the file (e.g. a CSV as a table) goes first.
   const textKind = textSource && !hostViewer ? fileNodeTextKind(textSource.asset) : null;
@@ -143,6 +148,7 @@ function FilePreviewFrame({
   hostViewer,
   mimeType,
   name,
+  size,
   showToolbar = false,
   text,
   textLoading,
@@ -153,7 +159,7 @@ function FilePreviewFrame({
   textLoading: boolean;
 }) {
   const messages = useCoreI18n();
-  const fullscreenAvailable = isFileFullscreenMime(mimeType) || hostViewer;
+  const fullscreenAvailable = isFileFullscreenMime(mimeType, name) || hostViewer;
   // PDFs, host-rendered documents and text bring their own scrolling, so they
   // take the whole frame instead of sitting in the padded media card.
   const fillsFrame = mimeType === "application/pdf" || hostViewer || textLoading || Boolean(text);
@@ -235,6 +241,7 @@ function FilePreviewFrame({
             }
             mimeType={mimeType}
             name={name}
+            size={size}
             url={url}
             viewerOptions={
               mimeType === "application/pdf"

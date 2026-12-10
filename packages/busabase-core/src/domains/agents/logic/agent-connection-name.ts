@@ -4,12 +4,41 @@ import { getContextActorId, getContextSpaceId } from "../../../context";
 import { getDb } from "../../../db";
 import { decodeVaultValue, encodeVaultValue } from "../../vault/logic/vault-crypto";
 import { busabaseVaultItems } from "../../vault/schema/vault-items";
+import {
+  agentSessionScopeReferences,
+  logAgentSessionDiagnostic,
+} from "./agent-session-diagnostics";
 
 const NAME_KEY_PREFIX = "AGENT_CONNECTION_NAME:";
 // Internal records must not enter the editable user Vault or its replace/clear flow.
 const INTERNAL_OWNER_PREFIX = "agent-connection-name:";
 export const connectionNameOwner = () => getContextActorId() ?? "local-user";
 const identity = (ownerId: string, slug: string) => JSON.stringify([ownerId, slug]);
+
+const unreadableNames = new Map<string, number>();
+function logUnreadableName(id: string): void {
+  const connectionId = createHash("sha256").update(id).digest("hex").slice(0, 16);
+  const now = Date.now();
+  const previous = unreadableNames.get(connectionId);
+  if (previous !== undefined && now >= previous && now - previous < 60_000) return;
+  if (unreadableNames.size >= 256)
+    unreadableNames.delete(unreadableNames.keys().next().value as string);
+  unreadableNames.set(connectionId, now);
+  logAgentSessionDiagnostic(
+    "connection_name_unreadable",
+    {
+      ...agentSessionScopeReferences({
+        spaceId: getContextSpaceId(),
+        actorId: getContextActorId() ?? null,
+      }),
+      connectionId,
+      stage: "display_name_decode",
+      reason: "metadata_unreadable",
+      outcome: "fallback_name",
+    },
+    { level: "warn", force: true },
+  );
+}
 
 /** Separate metadata survives credential rotation without changing provider identity. */
 export async function listConnectionNames(): Promise<Map<string, string>> {
@@ -34,7 +63,13 @@ export async function listConnectionNames(): Promise<Map<string, string>> {
       !row.userId.startsWith(INTERNAL_OWNER_PREFIX)
     )
       continue;
-    const name = decodeVaultValue(row.valuePayload);
+    let name: string;
+    try {
+      name = decodeVaultValue(row.valuePayload);
+    } catch {
+      logUnreadableName(row.id);
+      continue;
+    }
     names.set(
       identity(
         row.userId.slice(INTERNAL_OWNER_PREFIX.length),

@@ -294,7 +294,15 @@ export function HomeView({
         : null;
   const guideMode = useMemo<HomeGuideMode | null>(
     () =>
-      guideAudience ? { audience: guideAudience, onDismiss: () => setGuideDismissed(true) } : null,
+      guideAudience
+        ? {
+            audience: guideAudience,
+            onDismiss: () => setGuideDismissed(true),
+            // `member` means the space already has content (the digest is not
+            // empty), so the guide is secondary there: one expandable row.
+            startCollapsed: guideAudience === "member",
+          }
+        : null,
     [guideAudience, setGuideDismissed],
   );
   const showWelcome = welcome.state === "readable" && introCard === "welcome" && !welcomeDismissed;

@@ -5,8 +5,9 @@ import type { NodeTypeDefinition } from "../types";
  * explicit field-binding contract. A submission does NOT write a record
  * directly — it produces a record-create ChangeRequest on the target Base (so
  * the submitting act reuses the base's `record_create` op, not a form-specific
- * one), which then merges immediately or waits for review according to the
- * submitter's permission on that Base. The form's own config (bindings/page/share) is owner-
+ * one). Public submissions merge immediately by default, or wait when the Form
+ * requires review; internal submissions follow the submitter's Base permission.
+ * The form's own config (bindings/page/share) is owner-
  * managed and edited directly, so this node contributes no CR operations of its
  * own for now.
  */

@@ -20,6 +20,8 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import { isSvgPreviewTarget } from "previewfile-core/client/svg-preview";
+import { useSvgPngPreview } from "previewfile-core/client/use-svg-png-preview";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { fmt, useCoreI18n, useCoreLocale } from "../../../i18n";
@@ -95,6 +97,10 @@ export function AssetMediaPreview({
 }: AssetMediaPreviewProps) {
   const messages = useCoreI18n();
   const hostViewer = useAssetHostViewer({ mimeType, name, url }, viewerScope);
+  // An SVG is a document: render it as a rasterized PNG so the `<img>` can never
+  // be escalated into a script-capable page (see previewfile-core's svg-preview).
+  const svgAsset = isSvgPreviewTarget(name, mimeType);
+  const svgPreview = useSvgPngPreview(svgAsset && !hostViewer ? url : "", size);
   if (hostViewer) {
     return (
       <div
@@ -111,7 +117,19 @@ export function AssetMediaPreview({
       </div>
     );
   }
-  if (mimeType.startsWith("image/")) {
+  if (svgAsset && !svgPreview.failure) {
+    if (svgPreview.pngUrl) {
+      return <img alt={name} className={mediaClassName} src={svgPreview.pngUrl} />;
+    }
+    return (
+      <div
+        aria-busy="true"
+        className={cn("animate-pulse rounded-md bg-muted", mediaClassName)}
+        data-asset-preview="svg-loading"
+      />
+    );
+  }
+  if (!svgAsset && mimeType.startsWith("image/")) {
     return <img alt={name} className={mediaClassName} src={url} />;
   }
   if (mimeType.startsWith("video/")) {

@@ -280,6 +280,16 @@ describe("ChoiceFieldEditor", () => {
     );
   });
 
+  it("removes a single selection directly without opening its picker", () => {
+    mount({ initial: "a" });
+    fireEvent.click(screen.getByRole("button", { name: "Remove Alpha team" }));
+    expect(value()).toBe('""');
+    expect(screen.queryByRole("dialog")).toBeNull();
+    cleanup();
+    mount({ initial: "a", required: true });
+    expect(screen.queryByRole("button", { name: "Remove Alpha team" })).toBeNull();
+  });
+
   it("closing on outside focus does not steal focus from the next field or discard draft", async () => {
     mount({ multiple: true });
     open();

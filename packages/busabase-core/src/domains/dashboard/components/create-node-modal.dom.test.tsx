@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { BusabaseDashboardApiClient } from "busabase-contract/api-client";
+import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CoreI18nProvider } from "../../../i18n";
+import { coreMessagesEn } from "../../../i18n/messages";
 import { AgentIntegrationProvider } from "../agent-integration-context";
 
 const setLocation = vi.fn();
@@ -44,6 +46,77 @@ describe("CreateNodeModal stable workspace identity", () => {
     const prompt = screen.getByRole("tabpanel").textContent ?? "";
     expect(prompt).toContain("spaceId: org_stable_workspace");
     expect(prompt).not.toContain("spaceId: my-custom-slug");
+  });
+});
+
+describe("CreateNodeModal Form field support", () => {
+  it("disables creation for a required whiteboard Base and recovers on a valid Base", async () => {
+    const createNodeChangeRequest = vi.fn();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const orpc = {
+      bases: {
+        list: {
+          queryOptions: () => ({
+            queryKey: ["bases", "create-node-support"],
+            queryFn: async () => [
+              {
+                id: "base-required-whiteboard",
+                name: "Needs whiteboard",
+                fields: [
+                  { id: "title-1", slug: "title", name: "Title", type: "text", required: true },
+                  {
+                    id: "drawing-1",
+                    slug: "drawing",
+                    name: "Drawing",
+                    type: "whiteboard",
+                    required: true,
+                  },
+                ],
+              },
+              {
+                id: "base-supported",
+                name: "Supported Base",
+                fields: [
+                  { id: "title-2", slug: "title", name: "Title", type: "text", required: true },
+                ],
+              },
+            ],
+          }),
+        },
+      },
+    } as unknown as BusabaseQueryUtils;
+    render(
+      <CoreI18nProvider locale="en">
+        <QueryClientProvider client={queryClient}>
+          <CreateNodeModal
+            apiClient={{ createNodeChangeRequest } as unknown as BusabaseDashboardApiClient}
+            onCreated={() => {}}
+            onOpenChange={() => {}}
+            open
+            orpc={orpc}
+          />
+        </QueryClientProvider>
+      </CoreI18nProvider>,
+    );
+    if (!screen.queryByRole("button", { name: /^Form/ })) {
+      fireEvent.click(screen.getByRole("button", { name: /More types/ }));
+    }
+    fireEvent.click(screen.getByRole("button", { name: /^Form/ }));
+    fireEvent.change(screen.getByPlaceholderText("Form name"), {
+      target: { value: "Intake" },
+    });
+    const create = screen.getByRole("button", { name: coreMessagesEn.createNode.createNow });
+    const picker = await screen.findByRole("combobox");
+    fireEvent.change(picker, { target: { value: "base-required-whiteboard" } });
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "make the whiteboard optional",
+    );
+    expect((create as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(create);
+    expect(createNodeChangeRequest).not.toHaveBeenCalled();
+    fireEvent.change(picker, { target: { value: "base-supported" } });
+    await waitFor(() => expect((create as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
 

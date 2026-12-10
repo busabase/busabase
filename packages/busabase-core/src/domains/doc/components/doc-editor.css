@@ -33,9 +33,10 @@
   --crepe-color-selected: var(--accent);
   --crepe-color-inline-area: var(--muted);
 
-  /* Per the design system: headings use the serif display family (Fraunces +
-   * Noto Serif SC via --font-serif), body stays on the sans family. Falls
-   * back to `inherit` if a consumer somehow doesn't define --font-serif. */
+  /* Per the design system, serif is for CONTENT: a Doc's own headings use the
+   * serif display family (Fraunces + Noto Serif SC via --font-serif) while all
+   * interface headings around it are Inter. Body stays on the sans family.
+   * Falls back to `inherit` if a consumer doesn't define --font-serif. */
   --crepe-font-title: var(--font-serif, inherit);
   --crepe-font-default: inherit;
   --crepe-font-code: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -135,18 +136,39 @@
   margin-top: 1.5rem;
 }
 
+/* A body that opens with its own H1 stands in for the page title (DocDetailView
+ * hides the duplicate), so it starts at the top like the title did.
+ * ProseMirror can render a zero-height `.ProseMirror-widget` (drop cursor /
+ * block handle anchor) before the first block, so a plain `:first-child`
+ * never matches the heading; count only real blocks. */
+.milkdown .ProseMirror > :is(h1, h2, h3):nth-child(1 of :not(.ProseMirror-widget)) {
+  margin-top: 0;
+}
+
+/* When that H1 replaces the page title, the editor's own 24px top padding
+ * would push it below where the title sat. Drop it so the content H1 lands
+ * on the title's line. A Doc that keeps its page title is unaffected. */
+[data-doc-body-leads-with-title] .milkdown .ProseMirror {
+  padding-top: 0;
+}
+
+/* Sections need air above them more than below: h2/h3 sit ~1.7em under the
+ * previous block and 0.5em over their own, so a heading visibly belongs to
+ * the text that follows it rather than floating between two paragraphs. */
 .milkdown .ProseMirror h2 {
   font-size: 1.5rem; /* 24px */
   line-height: 1.35;
   font-weight: 600;
-  margin-top: 1.25rem;
+  margin-top: 1.75em;
+  margin-bottom: 0.5em;
 }
 
 .milkdown .ProseMirror h3 {
   font-size: 1.25rem; /* 20px */
   line-height: 1.4;
   font-weight: 600;
-  margin-top: 1rem;
+  margin-top: 1.6em;
+  margin-bottom: 0.5em;
 }
 
 .milkdown .ProseMirror h4 {

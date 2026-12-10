@@ -254,3 +254,61 @@ describe("ViewFieldsEditor field reordering", () => {
     expect(rowOrder(container)).toEqual(["title", "status", "owner", "notes"]);
   });
 });
+
+describe("ViewConfigEditorDialog section tabs", () => {
+  const renderDialog = (config: ViewConfigVO) => {
+    const view: ViewVO = {
+      id: "view_tabs",
+      baseId: "bas_test",
+      slug: "grid",
+      name: "Grid",
+      description: "",
+      type: "table",
+      config,
+      status: "active",
+      position: 0,
+      createdBy: "user_test",
+      archivedAt: null,
+      createdAt: "2026-10-27T00:00:00.000Z",
+      updatedAt: "2026-10-27T00:00:00.000Z",
+    };
+    render(
+      <CoreI18nProvider locale="en">
+        <ViewConfigEditorDialog
+          fields={fields}
+          onClose={() => {}}
+          onSubmit={async () => {}}
+          request={{ section: "filters", source: "toolbar" }}
+          view={view}
+        />
+      </CoreI18nProvider>,
+    );
+    const tab = (name: string) => screen.getByRole("button", { name: new RegExp(`^${name}: `) });
+    return { fieldsTab: tab("Fields"), filtersTab: tab("Filter"), sortsTab: tab("Sort") };
+  };
+
+  it("hides zero and all-visible counts but keeps them in the accessible name", () => {
+    const { fieldsTab, filtersTab, sortsTab } = renderDialog({
+      filters: [],
+      sorts: [],
+      visibleFieldSlugs: fields.map((field) => field.slug),
+    });
+    expect(fieldsTab.getAttribute("aria-label")).toBe("Fields: 4/4");
+    expect(fieldsTab.textContent).toBe("Fields");
+    expect(filtersTab.getAttribute("aria-label")).toBe("Filter: 0");
+    expect(filtersTab.textContent).toBe("Filter");
+    expect(sortsTab.getAttribute("aria-label")).toBe("Sort: 0");
+    expect(sortsTab.textContent).toBe("Sort");
+  });
+
+  it("shows the counts once they say something", () => {
+    const { fieldsTab, filtersTab, sortsTab } = renderDialog({
+      filters: [{ fieldId: "fld_title", fieldSlug: "title", operator: "not_empty" }],
+      sorts: [{ fieldId: "fld_title", fieldSlug: "title", direction: "asc" }],
+      visibleFieldSlugs: ["title", "status"],
+    });
+    expect(fieldsTab.textContent).toBe("Fields2/4");
+    expect(filtersTab.textContent).toBe("Filter1");
+    expect(sortsTab.textContent).toBe("Sort1");
+  });
+});

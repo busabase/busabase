@@ -1,7 +1,7 @@
 import type { BusabaseDashboardApiClient } from "busabase-contract/api-client";
 import type { BaseFieldVO, BaseVO } from "busabase-contract/types";
 import { CheckSquare, ChevronDown, ChevronRight, LoaderCircle, Square } from "lucide-react";
-import { type CSSProperties, useEffect } from "react";
+import { type CSSProperties, useEffect, useRef } from "react";
 import { fmt, useCoreI18n, useCoreLocale } from "../../../i18n";
 import { gridGroupSummaryMessages } from "../../../i18n/grid-group-summary";
 import { getFieldChipEntries } from "../helpers/field";
@@ -112,6 +112,7 @@ export function GridGroupHeaderRow({
   group,
   hasSelectionColumn,
   onToggle,
+  onVisible,
   rowIndex,
   style,
   summaries,
@@ -124,6 +125,7 @@ export function GridGroupHeaderRow({
   group: GroupedGridGroup;
   hasSelectionColumn: boolean;
   onToggle: () => void;
+  onVisible: () => void;
   rowIndex: number;
   style?: CSSProperties;
   summaries: Map<string, ResolvedFieldSummary>;
@@ -131,6 +133,35 @@ export function GridGroupHeaderRow({
   stickyClassName: string;
 }) {
   const messages = useCoreI18n();
+  const headerRef = useRef<HTMLDivElement>(null);
+  const onVisibleRef = useRef(onVisible);
+  // Updated after commit, not during render: a render that never commits must not
+  // leave its callback behind.
+  useEffect(() => {
+    onVisibleRef.current = onVisible;
+  }, [onVisible]);
+  useEffect(() => {
+    const header = headerRef.current;
+    if (!header || group.collapsed || group.status !== "idle") return;
+    if (typeof IntersectionObserver === "undefined") {
+      onVisibleRef.current();
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          observer.disconnect();
+          onVisibleRef.current();
+        }
+      },
+      // `rootMargin` only widens the root's own box. The grid scrolls inside
+      // `[data-base-detail-scroll]`, which clips headers before the viewport
+      // edge, so the margin has to be applied to that container to prefetch.
+      { root: header.closest<HTMLElement>("[data-base-detail-scroll]"), rootMargin: "200px" },
+    );
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, [group.collapsed, group.status]);
   const copy = gridGroupSummaryMessages[useCoreLocale()];
   const label = gridGroupLabelText(group, copy);
   const countLabel = fmt(messages.base.recordCount, {
@@ -139,6 +170,7 @@ export function GridGroupHeaderRow({
   });
   return (
     <div
+      ref={headerRef}
       aria-expanded={!group.collapsed}
       aria-rowindex={rowIndex}
       className="grid items-stretch border-border/50 border-b bg-muted text-xs"
@@ -157,7 +189,7 @@ export function GridGroupHeaderRow({
         if (index === 0) {
           return (
             <div
-              className={`flex min-w-0 items-center gap-2 border-border/40 border-r px-1.5 ${stickyClassName}`}
+              className={`flex min-w-0 items-center gap-2 px-1.5 ${stickyClassName}`}
               key={field.id}
               role="rowheader"
               tabIndex={-1}
@@ -188,19 +220,23 @@ export function GridGroupHeaderRow({
                 {group.count}
               </span>
               <span className="sr-only">{countLabel}</span>
-              {summary ? <SummaryValueText bucket={group} summary={summary} /> : null}
+              {summary ? (
+                <SummaryValueText bucket={group} missingAggregateIsError summary={summary} />
+              ) : null}
             </div>
           );
         }
         return (
           <div
-            className="flex min-w-0 items-center border-border/40 border-r px-2"
+            className="flex min-w-0 items-center px-2"
             data-summary-field={summary ? field.slug : undefined}
             key={field.id}
             role="gridcell"
             tabIndex={-1}
           >
-            {summary ? <SummaryValueText bucket={group} summary={summary} /> : null}
+            {summary ? (
+              <SummaryValueText bucket={group} missingAggregateIsError summary={summary} />
+            ) : null}
           </div>
         );
       })}
@@ -282,4 +318,5 @@ export function GridGroupFooterRow({
 
 /** Whether a group needs its footer row (more rows, still loading, or failed). */
 export const gridGroupNeedsFooter = (group: GroupedGridGroup): boolean =>
-  !group.collapsed && (group.status !== "ready" || group.hasMore || group.isLoadingMore);
+  !group.collapsed &&
+  (group.status === "pending" || group.status === "error" || group.hasMore || group.isLoadingMore);

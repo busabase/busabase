@@ -128,7 +128,14 @@ export const nodeIconGlyph = (resolved: ResolvedNodeIcon): LucideIcon => {
           className,
           "aria-hidden": "true",
         },
-        createElement("text", { x: 12, y: 17, textAnchor: "middle", fontSize: 15 }, value),
+        // 21/24 of the box: at the sidebar's 16px icon slot the emoji renders
+        // ~14px, level with the 14px row text (15/24 rendered a ~10px glyph).
+        // `central` centres it vertically regardless of the emoji font's ascent.
+        createElement(
+          "text",
+          { x: 12, y: 12, textAnchor: "middle", dominantBaseline: "central", fontSize: 21 },
+          value,
+        ),
       ),
     );
     EmojiGlyph.displayName = "NodeEmojiIconGlyph";

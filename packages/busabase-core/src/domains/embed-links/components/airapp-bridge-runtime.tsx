@@ -4,6 +4,7 @@ import { NodepodRunner } from "busabase-core/domains/airapp/nodepod-runner";
 import type { AirAppHostedRuntime } from "busabase-core/domains/airapp/runtime-env";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AirAppPreviewViewport } from "../../airapp/components/AirAppPreviewViewport";
+import { AIRAPP_PUBLIC_IFRAME_SANDBOX } from "../../airapp/utils/preview-sandbox";
 
 /**
  * Runs an AirApp in a Nodepod pod whose `/api/v1` calls are RELAYED through the
@@ -156,6 +157,11 @@ export interface AirAppBridgeRuntimeProps {
    * when it knows its `/api/v1` access is a relayed, read-only one.
    */
   runtimeKind: AirAppHostedRuntime;
+  /**
+   * The AirApp node being run. Reaches the app as `BUSABASE_AIRAPP_NODE_ID`, so
+   * it can find the Folder it was installed into instead of guessing by slug.
+   */
+  nodeId?: string;
   files: Record<string, string>;
   /** `expired` replaces `unavailable` once `expiresAt` has passed; omitted = no distinction. */
   labels: { loading: string; unavailable: string; expired?: string };
@@ -173,6 +179,7 @@ export interface AirAppBridgeRuntimeProps {
 export function AirAppBridgeRuntime({
   bridgeHeaders,
   runtimeKind,
+  nodeId,
   expiresAt,
   files,
   labels,
@@ -194,7 +201,7 @@ export function AirAppBridgeRuntime({
 
   useEffect(() => {
     let active = true;
-    const runner = new NodepodRunner(previewBridgeScript, runtimeKind);
+    const runner = new NodepodRunner(previewBridgeScript, runtimeKind, nodeId);
     runnerRef.current = runner;
     runner.onReady((url) => {
       if (!active) return;
@@ -239,7 +246,7 @@ export function AirAppBridgeRuntime({
       runner.dispose();
       if (runnerRef.current === runner) runnerRef.current = null;
     };
-  }, [files, runtimeKind]);
+  }, [files, runtimeKind, nodeId]);
 
   useEffect(() => {
     const onMessage = async (event: MessageEvent) => {
@@ -384,6 +391,8 @@ export function AirAppBridgeRuntime({
         )
       }
       ref={iframeRef}
+      // A public page may be framed on a third-party site: no modal dialogs over it.
+      sandbox={AIRAPP_PUBLIC_IFRAME_SANDBOX}
       src={unavailable ? null : previewUrl}
       title={title}
       wrapFrame={(frame) => <div className={frameClass}>{frame}</div>}

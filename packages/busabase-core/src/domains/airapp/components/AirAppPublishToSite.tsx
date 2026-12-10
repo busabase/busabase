@@ -46,7 +46,9 @@ import { useWorkspacePermissionLevel } from "../../dashboard/components/split-su
 import { copyAgentPromptSnapshot } from "../../dashboard/helpers/agent-prompt-clipboard";
 import { renderAgentLocator, useNodeLocator } from "../../dashboard/hooks/use-copy-locator";
 import { useIsAnonymousVisitor } from "../../dashboard/visitor-context";
+import { useHasSitePublishAccess } from "../hooks/use-site-publish-access";
 import {
+  isSitePublishManageDenial,
   readSiteAccessDenial,
   type SiteAccessDenial,
   siteAccessMessage,
@@ -366,6 +368,7 @@ function PublishDialog({
   const integration = useAgentIntegrationTarget();
   const copy = messages.airapp.site.publish;
   const planGate = useAirAppEnginePlanGate();
+  const hasPublishAccess = useHasSitePublishAccess();
   const client = useQueryClient();
   const options = orpc.airapps.siteState.queryOptions({ input: { nodeId } });
   // A newly opened dialog always checks the plan and the saved app files again.
@@ -394,6 +397,9 @@ function PublishDialog({
     state?.isPublic && state.liveVersion ? toolbarCopy.publishUpdate : toolbarCopy.publish;
   const [error, setError] = useState<string | null>(null);
   const [accessDenied, setAccessDenied] = useState<SiteAccessDenial | null>(null);
+  // Going live was refused for want of manage, though the workspace role allowed it.
+  const [publishRefused, setPublishRefused] = useState(false);
+  const mayGoLive = hasPublishAccess && !publishRefused;
   const [preparedVersion, setPreparedVersion] = useState<string | null>(null);
   const [preparedUrl, setPreparedUrl] = useState<string | null>(null);
   const [reviewedVersion, setReviewedVersion] = useState<string | null>(null);
@@ -491,6 +497,12 @@ function PublishDialog({
       }
     },
     onError: (cause) => {
+      // Only going live needs manage: keep the preview, unlike any other refusal.
+      if (isSitePublishManageDenial(cause)) {
+        setPublishRefused(true);
+        setError(copy.ownerOrAdminRequired);
+        return;
+      }
       const denial = readSiteAccessDenial(cause);
       setAccessDenied(denial);
       setError(denial ? null : cause instanceof Error ? cause.message : String(cause));
@@ -551,6 +563,7 @@ function PublishDialog({
   const shareable = Boolean(state?.previewShareUrl && toolbarPreviewUrl === state.previewShareUrl);
   const canPublish =
     state &&
+    mayGoLive &&
     !denial &&
     !query.isError &&
     !query.isFetching &&
@@ -559,6 +572,12 @@ function PublishDialog({
     blockers.length === 0 &&
     canGoLive(state) &&
     reviewedVersion === previewVersion;
+
+  const showsGoLive =
+    !(locked && planGate?.onUpgrade) &&
+    state?.engine === "available" &&
+    blockers.length === 0 &&
+    !query.isError;
 
   const alreadyLive = Boolean(
     state?.isPublic &&
@@ -588,7 +607,10 @@ function PublishDialog({
                       ? copy.noPreview
                       : reviewedVersion !== previewVersion
                         ? copy.checking
-                        : copy.readyToPublish;
+                        : // A member who cannot go live gets the note below, not "ready to publish".
+                          mayGoLive
+                          ? copy.readyToPublish
+                          : null;
 
   return (
     <Dialog
@@ -840,6 +862,14 @@ function PublishDialog({
           >
             {permissionMessage ?? error ?? nextStep}
           </p>
+          {showsGoLive && !mayGoLive && !denial && error !== copy.ownerOrAdminRequired ? (
+            <p
+              className="text-muted-foreground text-xs leading-relaxed"
+              data-airapp-site-publish-manage-required=""
+            >
+              {copy.ownerOrAdminRequired}
+            </p>
+          ) : null}
           {canPublish && !locked ? (
             <div className="space-y-1 text-muted-foreground text-xs leading-relaxed">
               <p>{copy.publishConsent}</p>
@@ -864,7 +894,7 @@ function PublishDialog({
                 <ArrowUpCircle className="size-3.5" />
                 {fmt(messages.airapp.enginePlan.upgrade, { plan: planGate.planLabel })}
               </Button>
-            ) : state?.engine === "available" && blockers.length === 0 && !query.isError ? (
+            ) : showsGoLive ? (
               <Button
                 aria-busy={publish.isPending}
                 disabled={!canPublish || busy}

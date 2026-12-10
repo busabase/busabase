@@ -17,6 +17,7 @@ import {
   cancelAgentSession,
   closeAgentSession,
   createAgentSession,
+  getAgentSessionObservation,
   getAgentSessionSnapshot,
   listAgentSessions,
   listAgentSessionsPaged,
@@ -28,6 +29,7 @@ import {
   subscribeAgentSession,
 } from "./logic/agent-session-manager";
 import { connectBudaAcp } from "./logic/buda-acp-connection";
+import { getBudaConnectionIssue } from "./logic/buda-connection-issue";
 import {
   cancelRouterEnrollment,
   listRouterGrants,
@@ -40,6 +42,9 @@ const os = implement(busabaseContract);
 
 /** Domain guidance is safe to show; raw database exceptions never cross RPC. */
 function fail(error: unknown): never {
+  // Validated provider errors may carry private transport retry evidence;
+  // that does not make them conversation-storage failures.
+  if (getBudaConnectionIssue(error)) throw error;
   const storage = describeAgentSessionStorageError(error);
   let queryFailure = false;
   try {
@@ -71,6 +76,7 @@ function fail(error: unknown): never {
       message: `Conversation history could not be confirmed. Check the session status before retrying. Reference: ${diagnosticRef}.`,
     });
   }
+  if (error instanceof ORPCError) throw error;
   const message = error instanceof Error ? error.message : String(error);
   throw new ORPCError("BAD_REQUEST", { message });
 }
@@ -170,6 +176,14 @@ const agentsRouterImpl = {
 
   sessions: {
     list: os.agents.sessions.list.handler(() => listAgentSessions()),
+
+    observation: os.agents.sessions.observation.handler(async ({ input }) => {
+      try {
+        return await getAgentSessionObservation(input.sessionId);
+      } catch (error) {
+        return fail(error);
+      }
+    }),
 
     listPaged: os.agents.sessions.listPaged.handler(async ({ input }) => {
       try {

@@ -1,6 +1,7 @@
 import "server-only";
 
 import { ORPCError } from "@orpc/server";
+import { isReverseRelationField, reverseOfFieldIdOf } from "busabase-contract/types";
 import { and, asc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { iStringToText } from "openlib/i18n/i-string";
 import { getContextSpaceId } from "../../../context";
@@ -48,14 +49,7 @@ type FieldLike = {
   options?: Record<string, unknown> | null;
 };
 
-export const reverseOfFieldIdOf = (field: FieldLike): string | null => {
-  if (field.type !== "relation") return null;
-  const value = field.options?.reverseOfFieldId;
-  return typeof value === "string" && value.length > 0 ? value : null;
-};
-
-export const isReverseRelationField = (field: FieldLike): boolean =>
-  reverseOfFieldIdOf(field) !== null;
+export { isReverseRelationField, reverseOfFieldIdOf } from "busabase-contract/types";
 
 export const reverseRelationFields = <T extends FieldLike>(fields: ReadonlyArray<T>): T[] =>
   fields.filter(isReverseRelationField);

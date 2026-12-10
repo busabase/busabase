@@ -519,7 +519,9 @@ describe("table record previews", () => {
       ...container.querySelectorAll<HTMLAnchorElement>('[data-table-preview-bounded="true"]'),
     ];
 
-    expect(boundedLinks).toHaveLength(4);
+    // Long text now opens in a scrollable cell popover; the other large values
+    // continue to use the record detail link.
+    expect(boundedLinks).toHaveLength(3);
     for (const link of boundedLinks) {
       expect(link.textContent).toContain("View full content");
       expect(link.textContent?.length).toBeLessThan(TABLE_CELL_PREVIEW_MAX_CHARS + 50);
@@ -528,6 +530,21 @@ describe("table record previews", () => {
     }
     expect(container.textContent).not.toContain("tail-marker");
     expect(container.textContent).not.toContain("open the change request");
+    const longTextCell = container.querySelector('[data-cell-field="body"]');
+    expect(longTextCell).not.toBeNull();
+    const longTextButton = within(longTextCell as HTMLElement).getByRole("button", {
+      name: /^body: start x/,
+    });
+    expect(longTextButton.getAttribute("aria-label")?.length).toBeLessThan(
+      TABLE_CELL_PREVIEW_MAX_CHARS + 50,
+    );
+    expect(longTextButton.getAttribute("aria-label")).not.toContain("tail-marker");
+    expect(longTextButton.textContent?.length).toBeLessThan(TABLE_CELL_PREVIEW_MAX_CHARS + 50);
+    expect(longTextButton.getAttribute("title")?.length ?? 0).toBeLessThan(
+      TABLE_CELL_PREVIEW_MAX_CHARS + 50,
+    );
+    fireEvent.click(longTextButton);
+    expect(screen.getByRole("region", { name: "body" }).textContent).toContain("tail-marker");
   });
 
   it("shows one record-opening affordance for omitted values of every field type", () => {

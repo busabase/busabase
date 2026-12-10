@@ -665,7 +665,7 @@ export function WebhookSettingsPanel({
             <Label htmlFor="webhook-function-code">{labels.functionCodeLabel()}</Label>
             <Textarea
               id="webhook-function-code"
-              className="min-h-40 font-mono text-sm"
+              className="min-h-40 resize-y font-mono text-sm"
               placeholder={labels.functionCodePlaceholder()}
               value={form.code}
               onChange={(event) => setForm((current) => ({ ...current, code: event.target.value }))}

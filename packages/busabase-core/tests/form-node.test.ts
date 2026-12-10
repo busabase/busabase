@@ -16,6 +16,7 @@ import {
   updateForm,
 } from "../src/domains/form/logic/form-ops";
 import { busabaseForms } from "../src/domains/form/schema";
+import { FORM_SIGN_IN_REQUIRED_ERROR_CODE } from "../src/domains/form/utils/submission-errors";
 import { getPublicScopeOf } from "../src/logic/node-acl";
 import { seedScenario } from "../src/logic/seed";
 import { busabaseRouter } from "../src/router";
@@ -220,6 +221,134 @@ describe("Form-as-Node — submission + access gates", () => {
     });
   });
 
+  it("reads a stored quota above today's input limit and preserves it through unrelated edits", async () => {
+    const created = await client.nodes.createChangeRequest({
+      autoMerge: true,
+      operations: [
+        { kind: "create", nodeType: "form", slug: "t-existing-quota", name: "Existing quota" },
+      ],
+    });
+    const nodeId = created.mergeSummary.mergedNodeIds?.[0];
+    if (!nodeId) throw new Error("expected an isolated Form node");
+    const db = await getDb();
+    const legacyShare = { isPublic: true, anonymousSubmit: true, submitLimit: 50_000 };
+    const requestForm = async (method: "GET" | "PUT" | "POST", suffix = "", input?: unknown) => {
+      const result = await openApiHandler.handle(
+        new Request(`http://busabase.test/api/v1/forms/${nodeId}${suffix}`, {
+          method,
+          ...(input === undefined
+            ? {}
+            : {
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify(input),
+              }),
+        }),
+        { context: {} },
+      );
+      if (!result.matched) throw new Error(`${method} Form route did not match`);
+      return result.response;
+    };
+    const readStoredForm = async () => {
+      const [row] = await db.select().from(busabaseForms).where(eq(busabaseForms.nodeId, nodeId));
+      return row;
+    };
+
+    try {
+      await client.forms.create({
+        nodeId,
+        targetBaseId: blogBaseId,
+        name: "Existing quota",
+        bindings: [
+          { inputName: "subject", fieldSlug: "title", required: true },
+          { inputName: "msg", fieldSlug: "body", required: true },
+        ],
+        share: { ...legacyShare, submitLimit: 100 },
+      });
+      // Reproduce a previously persisted configuration without passing it through today's input schema.
+      await db
+        .update(busabaseForms)
+        .set({ share: legacyShare })
+        .where(eq(busabaseForms.nodeId, nodeId));
+
+      await expect(client.forms.getByNode({ nodeId })).resolves.toMatchObject({
+        share: { submitLimit: 50_000 },
+      });
+      const list = await client.forms.list({ targetBaseId: blogBaseId, limit: 100 });
+      expect(list.forms.find((form) => form.nodeId === nodeId)?.share.submitLimit).toBe(50_000);
+      const response = await requestForm("GET");
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ share: { submitLimit: 50_000 } });
+
+      const listed = await openApiHandler.handle(
+        new Request(`http://busabase.test/api/v1/forms?targetBaseId=${blogBaseId}&limit=100`),
+        { context: {} },
+      );
+      if (!listed.matched) throw new Error("GET /api/v1/forms did not match");
+      expect(listed.response.status).toBe(200);
+      const listBody = (await listed.response.json()) as {
+        forms: Array<{ nodeId: string; share: { submitLimit?: number } }>;
+      };
+      expect(listBody.forms.find((form) => form.nodeId === nodeId)?.share.submitLimit).toBe(50_000);
+
+      await expect(
+        client.forms.update({ nodeId, name: "Renamed existing form", description: "New copy" }),
+      ).resolves.toMatchObject({
+        name: "Renamed existing form",
+        description: "New copy",
+        share: { submitLimit: 50_000 },
+      });
+      const edited = await requestForm("PUT", "", { description: "Edited through HTTP" });
+      expect(edited.status).toBe(200);
+      expect(await edited.json()).toMatchObject({
+        description: "Edited through HTTP",
+        share: { submitLimit: 50_000 },
+      });
+      expect((await readStoredForm())?.share.submitLimit).toBe(50_000);
+
+      await expect(
+        client.forms.update({ nodeId, name: "Must not save", share: legacyShare }),
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      const rejected = await requestForm("PUT", "", { name: "Must not save", share: legacyShare });
+      expect(rejected.status).toBe(400);
+      expect(await readStoredForm()).toMatchObject({
+        name: "Renamed existing form",
+        share: { submitLimit: 50_000 },
+      });
+
+      await client.nodes.share.set({ nodeId, scope: "public", capability: "submit" });
+      await runWithAnonymousContext({}, async () => {
+        await expect(client.forms.getByNode({ nodeId })).resolves.toMatchObject({
+          share: { submitLimit: 50_000 },
+        });
+        const publicRead = await requestForm("GET");
+        expect(publicRead.status).toBe(200);
+        expect(await publicRead.json()).toMatchObject({ share: { submitLimit: 50_000 } });
+        const submitted = await requestForm("POST", "/submit", {
+          values: { subject: "Existing form still works", msg: "Saved directly" },
+        });
+        expect(submitted.status).toBe(200);
+        expect(await submitted.json()).toMatchObject({ status: "merged" });
+      });
+      expect(await readStoredForm()).toMatchObject({
+        submissionCount: 1,
+        share: { submitLimit: 50_000 },
+      });
+
+      const saved = await requestForm("PUT", "", {
+        share: { ...legacyShare, submitLimit: 30_000 },
+      });
+      expect(saved.status).toBe(200);
+      expect(await saved.json()).toMatchObject({ share: { submitLimit: 30_000 } });
+      expect((await readStoredForm())?.share.submitLimit).toBe(30_000);
+    } finally {
+      await client.nodes.share.disable({ nodeId });
+      await client.nodes.createChangeRequest({
+        autoMerge: true,
+        operations: [{ kind: "delete", nodeId }],
+      });
+    }
+  });
+
   it("rejects an invalid form cursor instead of repeating the first page", async () => {
     await expect(
       client.forms.list({ targetBaseId: blogBaseId, cursor: "not-a-valid-cursor" }),
@@ -235,7 +364,7 @@ describe("Form-as-Node — submission + access gates", () => {
         nodeId: listFormNodeIds[0] ?? "",
         targetBaseId: blogBaseId,
         name: "Duplicate form",
-        share: { isPublic: true, anonymousSubmit: true },
+        share: { isPublic: true, anonymousSubmit: true, submissionMode: "review" },
       }),
     ).rejects.toMatchObject({
       code: "CONFLICT",
@@ -273,7 +402,7 @@ describe("Form-as-Node — submission + access gates", () => {
   it("enforces submitLimit server-side", async () => {
     // Allow anonymous, and cap at the submissions already recorded.
     await updateForm(formNodeId, {
-      share: { isPublic: true, anonymousSubmit: true, submitLimit: 1 },
+      share: { isPublic: true, anonymousSubmit: true, submissionMode: "review", submitLimit: 1 },
     });
     // One submission was already accepted by the first test, so the cap is hit.
     await expect(
@@ -327,7 +456,7 @@ describe("Form-as-Node — submission + access gates", () => {
     });
 
     await updateForm(publicFormNodeId, {
-      share: { isPublic: true, anonymousSubmit: true },
+      share: { isPublic: true, anonymousSubmit: true, submissionMode: "review" },
     });
     await client.nodes.share.set({
       nodeId: publicFormNodeId,
@@ -376,7 +505,9 @@ describe("Form-as-Node — submission + access gates", () => {
       scope: "public",
       capability: "submit",
     });
-    await updateForm(publicFormNodeId, { share: { isPublic: true, anonymousSubmit: true } });
+    await updateForm(publicFormNodeId, {
+      share: { isPublic: true, anonymousSubmit: true, submissionMode: "review" },
+    });
 
     const { records: before } = await client.records.list({});
     const submission = await runWithAnonymousContext({}, async () => {
@@ -422,6 +553,120 @@ describe("Form-as-Node — submission + access gates", () => {
     });
   });
 
+  it("accepts a verified signed-in public recipient without granting Base or management access", async () => {
+    await updateForm(publicFormNodeId, {
+      share: { isPublic: true, anonymousSubmit: false },
+    });
+    await client.nodes.share.set({
+      nodeId: publicFormNodeId,
+      scope: "public",
+      capability: "submit",
+    });
+    const { records: before } = await client.records.list({ baseId: blogBaseId });
+
+    await runWithAnonymousContext({}, async () => {
+      await expect(
+        client.forms.submit({
+          nodeId: publicFormNodeId,
+          values: { subject: "No verified session", msg: "Rejected" },
+        }),
+      ).rejects.toMatchObject({
+        code: "FORBIDDEN",
+        data: { errorCode: FORM_SIGN_IN_REQUIRED_ERROR_CODE },
+      });
+      // Even a transport forgetting its anonymous hint must enforce the
+      // request's public authority and fail closed on the sign-in gate.
+      await expect(
+        submitForm(
+          publicFormNodeId,
+          { values: { subject: "Forged hint", msg: "Rejected" } },
+          { isAnonymous: false },
+        ),
+      ).rejects.toMatchObject({
+        code: "FORBIDDEN",
+        data: { errorCode: FORM_SIGN_IN_REQUIRED_ERROR_CODE },
+      });
+    });
+
+    const submission = await runWithAnonymousContext(
+      { publicSessionUserId: "authenticated-nonmember" },
+      async () => {
+        await expect(client.bases.get({ baseId: blogBaseId })).rejects.toThrow(/not found/i);
+        await expect(
+          client.forms.update({ nodeId: publicFormNodeId, name: "Not a manager" }),
+        ).rejects.toThrow(/anonymous/i);
+        return client.forms.submit({
+          nodeId: "t-public-form",
+          values: { subject: "Signed-in recipient", msg: "Still awaits review" },
+        });
+      },
+    );
+    expect(submission.status).toBe("pending_review");
+    const proposal = await client.changeRequests.get({
+      changeRequestId: submission.changeRequestId,
+    });
+    expect(proposal.status).toBe("in_review");
+    expect(proposal.operations[0]?.headCommit.payload).toMatchObject({
+      title: "Signed-in recipient",
+      body: "Still awaits review",
+    });
+    const { records: after } = await client.records.list({ baseId: blogBaseId });
+    expect(after).toHaveLength(before.length);
+
+    // A separately public target Base still supplies read authority only.
+    const target = await client.bases.get({ baseId: blogBaseId });
+    if (!target) throw new Error("expected target Base");
+    await client.nodes.share.set({
+      nodeId: target.nodeId,
+      scope: "public",
+      capability: "read",
+    });
+    try {
+      const publicBaseSubmission = await runWithAnonymousContext(
+        { publicSessionUserId: "authenticated-nonmember" },
+        () =>
+          client.forms.submit({
+            nodeId: publicFormNodeId,
+            values: { subject: "Public Base recipient", msg: "Still awaits review" },
+          }),
+      );
+      expect(publicBaseSubmission.status).toBe("pending_review");
+      const { records: stillUnchanged } = await client.records.list({ baseId: blogBaseId });
+      expect(stillUnchanged).toHaveLength(before.length);
+    } finally {
+      await client.nodes.share.disable({ nodeId: target.nodeId });
+    }
+
+    // Authentication cannot replace a live submit-capable public share.
+    await client.nodes.share.set({
+      nodeId: publicFormNodeId,
+      scope: "public",
+      capability: "read",
+    });
+    await runWithAnonymousContext({ publicSessionUserId: "authenticated-nonmember" }, async () => {
+      await expect(
+        client.forms.submit({
+          nodeId: publicFormNodeId,
+          values: { subject: "Read-only link", msg: "Rejected" },
+        }),
+      ).rejects.toThrow(/anonymous/i);
+    });
+    await client.nodes.share.disable({ nodeId: publicFormNodeId });
+    await runWithAnonymousContext({ publicSessionUserId: "authenticated-nonmember" }, async () => {
+      await expect(
+        client.forms.submit({
+          nodeId: publicFormNodeId,
+          values: { subject: "Revoked link", msg: "Rejected" },
+        }),
+      ).rejects.toThrow(/anonymous/i);
+    });
+    await client.nodes.share.set({
+      nodeId: publicFormNodeId,
+      scope: "public",
+      capability: "submit",
+    });
+  });
+
   it("hides an archived Form and rejects member and anonymous submissions", async () => {
     const created = await client.nodes.createChangeRequest({
       autoMerge: true,
@@ -441,7 +686,7 @@ describe("Form-as-Node — submission + access gates", () => {
       targetBaseId: blogBaseId,
       name: "Archived Form",
       bindings: [{ inputName: "subject", fieldSlug: "title", required: true }],
-      share: { isPublic: true, anonymousSubmit: true },
+      share: { isPublic: true, anonymousSubmit: true, submissionMode: "review" },
     });
     await client.nodes.share.set({
       nodeId: archivedFormNodeId,
@@ -469,6 +714,63 @@ describe("Form-as-Node — submission + access gates", () => {
           values: { subject: "anonymous" },
         }),
       ).rejects.toThrow();
+    });
+  });
+
+  it("strictly reads an authorized node id despite a newer Form with that id as its slug", async () => {
+    const createNode = async (slug: string) => {
+      const created = await client.nodes.createChangeRequest({
+        autoMerge: true,
+        operations: [{ kind: "create", nodeType: "form", slug, name: slug }],
+      });
+      const nodeId = created.mergeSummary.mergedNodeIds?.[0];
+      if (!nodeId) throw new Error("expected a materialized Form node");
+      return nodeId;
+    };
+    const firstNodeId = await createNode("t-strict-form-a");
+    const secondNodeId = await createNode(firstNodeId);
+    for (const [nodeId, name] of [
+      [firstNodeId, "Authorized Form A"],
+      [secondNodeId, "Different Form B"],
+    ] as const) {
+      await createForm({
+        nodeId,
+        targetBaseId: blogBaseId,
+        name,
+        share: { isPublic: true, anonymousSubmit: true },
+      });
+      await client.nodes.share.set({
+        nodeId,
+        scope: "public",
+        capability: "read",
+      });
+    }
+    // Make the ambiguous route lookup deterministic: B sorts after A.
+    await (await getDb())
+      .update(busabaseForms)
+      .set({ createdAt: new Date("2100-01-01T00:00:00.000Z") })
+      .where(eq(busabaseForms.nodeId, secondNodeId));
+
+    await runWithAnonymousContext({}, async () => {
+      await expect(getFormByNodeId(firstNodeId)).resolves.toMatchObject({
+        nodeId: secondNodeId,
+        name: "Different Form B",
+      });
+      await expect(getFormByNodeId(firstNodeId, { exactNodeId: true })).resolves.toMatchObject({
+        nodeId: firstNodeId,
+        name: "Authorized Form A",
+      });
+      await expect(getFormByNodeId("t-strict-form-a", { exactNodeId: true })).resolves.toBeNull();
+    });
+
+    await client.nodes.share.disable({ nodeId: firstNodeId });
+    await runWithAnonymousContext({}, async () => {
+      await expect(getFormByNodeId(firstNodeId, { exactNodeId: true })).resolves.toBeNull();
+    });
+    await client.nodes.share.set({ nodeId: firstNodeId, scope: "public", capability: "read" });
+    await updateForm(firstNodeId, { share: { isPublic: false, anonymousSubmit: false } });
+    await runWithAnonymousContext({}, async () => {
+      await expect(getFormByNodeId(firstNodeId, { exactNodeId: true })).resolves.toBeNull();
     });
   });
 

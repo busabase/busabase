@@ -8,7 +8,11 @@ import {
 } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
-import type { AgentSessionEventVO, AgentSessionVO } from "busabase-contract/domains/agents/types";
+import type {
+  AgentSessionEventVO,
+  AgentSessionObservationVO,
+  AgentSessionVO,
+} from "busabase-contract/domains/agents/types";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAgentSession } from "./use-agent-session";
@@ -16,7 +20,7 @@ import { useAgentSession } from "./use-agent-session";
 const transport = vi.hoisted(() => ({
   streams: [] as {
     onEvent: (event: AgentSessionEventVO) => void;
-    onError: () => void;
+    onError: (error?: unknown) => void;
     onFinish: () => void;
     unsubscribe: ReturnType<typeof vi.fn>;
   }[],
@@ -26,8 +30,8 @@ vi.mock("@orpc/client", () => ({
     const unsubscribe = vi.fn();
     transport.streams.push({
       ...callbacks,
-      onError: () => {
-        callbacks.onError?.();
+      onError: (error?: unknown) => {
+        callbacks.onError?.(error);
         callbacks.onFinish?.({ isSuccess: false });
       },
       onFinish: () => callbacks.onFinish?.({ isSuccess: true }),
@@ -60,6 +64,8 @@ function session(id: string, modelOption: AgentSessionVO["modelOption"] = null):
   };
 }
 
+type HookProps = { id: string | null; scopeKey?: string; rpc?: BusabaseQueryUtils };
+
 function mount(
   initialModel: AgentSessionVO["modelOption"] = null,
   paged = true,
@@ -79,11 +85,21 @@ function mount(
   });
   const subscribe = vi.fn();
   if (subscribeResult) subscribe.mockImplementation(subscribeResult);
+  const observation = vi.fn<(...args: unknown[]) => Promise<AgentSessionObservationVO>>(
+    async () => ({
+      state: "present",
+      sessionId: "a",
+      status: "idle",
+      transport: "remote-websocket",
+      head: 0,
+    }),
+  );
   const orpc = {
     agents: {
       sessions: {
         list: { queryKey: () => listKey },
         subscribe: { call: subscribe },
+        observation: { call: observation },
         prompt: { call: vi.fn() },
         respondToPermission: { call: vi.fn() },
         cancel: { call: vi.fn() },
@@ -94,7 +110,7 @@ function mount(
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
   const hook = renderHook(
-    ({ id }: { id: string | null }) => {
+    ({ id, scopeKey, rpc = orpc }: HookProps) => {
       const flat = useQuery({ queryKey: listKey, queryFn: list });
       const pages = useInfiniteQuery({
         queryKey: pagedKey,
@@ -103,14 +119,21 @@ function mount(
         getNextPageParam: () => undefined,
       });
       return {
-        chat: useAgentSession(orpc, id, paged ? pagedKey : undefined, undefined, undefined, {
-          supervised,
-        }),
+        chat: useAgentSession(
+          rpc,
+          id,
+          paged ? (scopeKey ? [...pagedKey, { scopeKey }] : pagedKey) : undefined,
+          undefined,
+          undefined,
+          {
+            supervised,
+          },
+        ),
         flat: flat.data,
         pages: pages.data,
       };
     },
-    { wrapper, initialProps: { id: "a" as string | null } },
+    { wrapper, initialProps: { id: "a" } as HookProps },
   );
   return {
     ...hook,
@@ -118,6 +141,8 @@ function mount(
     list,
     page,
     subscribe,
+    observation,
+    orpc,
     setAuthoritative: (rows: AgentSessionVO[]) => {
       authoritative = rows;
     },
@@ -142,6 +167,22 @@ function emit(
 }
 async function connected(count = 1) {
   await waitFor(() => expect(transport.streams).toHaveLength(count));
+}
+
+function message(seq: number, text: string, stream = transport.streams.length - 1) {
+  act(() =>
+    transport.streams[stream].onEvent({
+      sessionId: "a",
+      seq,
+      at,
+      kind: "acpUpdate",
+      acpUpdate: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } },
+    }),
+  );
+}
+
+function observation(status: AgentSessionVO["status"], head = 0): AgentSessionObservationVO {
+  return { state: "present", sessionId: "a", status, transport: "remote-websocket", head };
 }
 
 describe("useAgentSession readiness metadata", () => {
@@ -309,6 +350,310 @@ describe("useAgentSession readiness metadata", () => {
     await waitFor(() => expect(h.result.current.flat?.[0].modeOption).toEqual(modeOption));
     expect(h.result.current.flat?.[1].modeOption).toBeUndefined();
     expect(h.result.current.pages?.pages[0].items[0].modeOption).toEqual(modeOption);
+  });
+});
+
+describe("useAgentSession confirmed stream recovery", () => {
+  beforeEach(() => {
+    transport.streams.length = 0;
+  });
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  it.each(["ended", "failed"] as const)(
+    "stops reconnecting a confirmed %s row without inventing a terminal event",
+    async (status) => {
+      const h = mount(null, true, true);
+      await connected();
+      message(7, "Confirmed history remains");
+      h.observation.mockResolvedValue(observation(status, 7));
+      h.setAuthoritative([{ ...session("a"), status }, session("b")]);
+      vi.useFakeTimers();
+      await act(async () => {
+        transport.streams[0].onFinish();
+        await Promise.resolve();
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(h.observation).toHaveBeenCalledTimes(1);
+      expect(h.subscribe).toHaveBeenCalledTimes(1);
+      expect(h.result.current.chat.subscriptionHealth).toBeNull();
+      expect(JSON.stringify(h.result.current.chat.blocks)).toContain("Confirmed history remains");
+      expect(h.result.current.flat?.[0].status).toBe(status);
+    },
+  );
+
+  it("drains unseen final events before stopping on a terminal metadata row", async () => {
+    const h = mount(null, true, true);
+    await connected();
+    message(7, "First part");
+    h.observation.mockResolvedValue(observation("ended", 9));
+    vi.useFakeTimers();
+    await act(async () => {
+      transport.streams[0].onFinish();
+      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    expect(h.subscribe.mock.calls[1][0]).toEqual({ sessionId: "a", afterSeq: 7 });
+    message(7, "First part", 1);
+    message(9, "Final part", 1);
+    await act(async () => {
+      transport.streams[1].onFinish();
+      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    const transcript = h.result.current.chat.blocks
+      .filter((block) => block.kind === "message")
+      .map((block) => block.text)
+      .join("");
+    expect(transcript.match(/First part/g)).toHaveLength(1);
+    expect(transcript).toContain("Final part");
+    expect(h.subscribe).toHaveBeenCalledTimes(2);
+    expect(h.observation).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops an empty terminal conversation without reconnecting its initial cursor", async () => {
+    const h = mount();
+    await connected();
+    h.observation.mockResolvedValue(observation("ended", 0));
+    vi.useFakeTimers();
+    await act(async () => {
+      transport.streams[0].onFinish();
+      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(h.subscribe.mock.calls[0][0]).toEqual({ sessionId: "a", afterSeq: -1 });
+    expect(h.subscribe).toHaveBeenCalledTimes(1);
+    expect(h.observation).toHaveBeenCalledTimes(1);
+    expect(h.result.current.chat.blocks).toEqual([]);
+  });
+
+  it("stops for a deleted conversation and refreshes the existing conversation navigation", async () => {
+    const h = mount();
+    await connected();
+    h.observation.mockResolvedValue({ state: "absent" });
+    h.setAuthoritative([session("b")]);
+    vi.useFakeTimers();
+    await act(async () => {
+      transport.streams[0].onFinish();
+      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(h.subscribe).toHaveBeenCalledTimes(1);
+    expect(h.result.current.flat?.map((row) => row.id)).toEqual(["b"]);
+    expect(h.page).toHaveBeenCalledOnce();
+  });
+
+  it.each(["UNAUTHORIZED", "FORBIDDEN"])(
+    "does not retry a typed %s stream denial",
+    async (code) => {
+      const h = mount(null, true, true);
+      await connected();
+      vi.useFakeTimers();
+      await act(async () => {
+        transport.streams[0].onError({ code });
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(h.subscribe).toHaveBeenCalledTimes(1);
+      expect(h.observation).not.toHaveBeenCalled();
+      expect(h.result.current.chat.subscriptionHealth).toBeNull();
+    },
+  );
+
+  it("stops when the confirmation request itself loses authorization", async () => {
+    const h = mount();
+    await connected();
+    h.observation.mockRejectedValue({ code: "FORBIDDEN" });
+    vi.useFakeTimers();
+    await act(async () => {
+      transport.streams[0].onFinish();
+      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(h.subscribe).toHaveBeenCalledTimes(1);
+    expect(h.observation).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not confuse an unavailable observation route during a rolling deploy with an absent conversation", async () => {
+    const h = mount(null, true, true);
+    await connected();
+    h.observation.mockRejectedValueOnce({ code: "NOT_FOUND", status: 404 });
+    vi.useFakeTimers();
+    await act(async () => {
+      transport.streams[0].onFinish();
+      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(4_000);
+    });
+    expect(h.observation).toHaveBeenCalledTimes(2);
+    expect(h.subscribe).toHaveBeenCalledTimes(2);
+  });
+
+  it("retains history and retries only confirmation while storage is unavailable", async () => {
+    const h = mount(null, true, true);
+    await connected();
+    message(11, "Previously confirmed answer");
+    h.observation.mockRejectedValue({ code: "SERVICE_UNAVAILABLE" });
+    vi.useFakeTimers();
+    await act(async () => {
+      transport.streams[0].onError();
+      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(h.subscribe).toHaveBeenCalledTimes(1);
+    expect(h.observation.mock.calls.length).toBeGreaterThan(1);
+    expect(h.observation.mock.calls.length).toBeLessThanOrEqual(5);
+    expect(h.result.current.chat.subscriptionHealth?.state).toBe("recovering");
+    expect(JSON.stringify(h.result.current.chat.blocks)).toContain("Previously confirmed answer");
+    expect(h.orpc.agents.sessions.prompt.call).not.toHaveBeenCalled();
+    h.observation.mockResolvedValue(observation("idle", 11));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(40_000);
+    });
+    expect(h.subscribe).toHaveBeenCalledTimes(2);
+    expect(h.subscribe.mock.calls[1][0]).toEqual({ sessionId: "a", afterSeq: 11 });
+  });
+
+  it("coalesces duplicate finish callbacks and bounds repeated empty reconnects", async () => {
+    const h = mount();
+    await connected();
+    vi.useFakeTimers();
+    await act(async () => {
+      transport.streams[0].onFinish();
+      transport.streams[0].onFinish();
+      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(1_200);
+    });
+    expect(h.observation).toHaveBeenCalledTimes(1);
+    expect(h.subscribe).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      transport.streams[1].onFinish();
+      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(1_200);
+    });
+    expect(h.subscribe).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_100);
+    });
+    expect(h.subscribe).toHaveBeenCalledTimes(3);
+  });
+
+  it("aborts a hanging confirmation at its deadline and ignores its late result", async () => {
+    let resolveLate!: (value: AgentSessionObservationVO) => void;
+    const pending = new Promise<AgentSessionObservationVO>((resolve) => {
+      resolveLate = resolve;
+    });
+    const h = mount(null, true, true);
+    await connected();
+    message(7, "Saved before the outage");
+    h.observation.mockReturnValueOnce(pending);
+    vi.useFakeTimers();
+    await act(async () => {
+      transport.streams[0].onFinish();
+      await vi.advanceTimersByTimeAsync(15_001);
+    });
+    expect((h.observation.mock.calls[0][1] as { signal: AbortSignal }).signal.aborted).toBe(true);
+    expect(h.subscribe).toHaveBeenCalledTimes(1);
+    expect(h.result.current.chat.subscriptionHealth?.state).toBe("recovering");
+    await act(async () => {
+      resolveLate(observation("ended", 100));
+      await pending;
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    expect(h.subscribe).toHaveBeenCalledTimes(1);
+    expect(h.observation).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4_000);
+    });
+    expect(h.observation).toHaveBeenCalledTimes(2);
+    expect(h.subscribe).toHaveBeenCalledTimes(2);
+    expect(h.subscribe.mock.calls[1][0]).toEqual({ sessionId: "a", afterSeq: 7 });
+    expect(JSON.stringify(h.result.current.chat.blocks)).toContain("Saved before the outage");
+  });
+
+  it("aborts a late old confirmation when another RPC scope opens the same session ID", async () => {
+    let resolveOld!: (value: AgentSessionObservationVO) => void;
+    const pending = new Promise<AgentSessionObservationVO>((resolve) => {
+      resolveOld = resolve;
+    });
+    const h = mount(null, true, true);
+    await connected();
+    h.observation.mockReturnValueOnce(pending);
+    act(() =>
+      transport.streams[0].onEvent({
+        sessionId: "a",
+        seq: 1,
+        at,
+        kind: "acpUpdate",
+        commandId: "old_scope_command",
+        acpUpdate: { sessionUpdate: "user_message", text: "old scope" },
+      }),
+    );
+    act(() => transport.streams[0].onFinish());
+    const newSubscribe = vi.fn();
+    const newObservation = vi.fn(async () => observation("idle"));
+    const newRpc = {
+      ...h.orpc,
+      agents: {
+        ...h.orpc.agents,
+        sessions: {
+          ...h.orpc.agents.sessions,
+          subscribe: { call: newSubscribe },
+          observation: { call: newObservation },
+        },
+      },
+    } as unknown as BusabaseQueryUtils;
+    h.rerender({ id: "a", rpc: newRpc });
+    await connected(2);
+    expect((h.observation.mock.calls[0][1] as { signal: AbortSignal }).signal.aborted).toBe(true);
+    expect(h.result.current.chat.committedCommandIds.size).toBe(0);
+    expect(JSON.stringify(h.result.current.chat.blocks)).not.toContain("old scope");
+    emit("idle", 1, 1);
+    vi.useFakeTimers();
+    await act(async () => {
+      resolveOld(observation("ended", 100));
+      await pending;
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(h.subscribe).toHaveBeenCalledTimes(1);
+    expect(newSubscribe).toHaveBeenCalledTimes(1);
+    expect(newObservation).not.toHaveBeenCalled();
+    expect(h.result.current.chat.subscriptionHealth?.state).toBe("connected");
+  });
+
+  it("restarts for a changed query scope but keeps equivalent rerenders on one subscription", async () => {
+    const h = mount();
+    await connected();
+    h.rerender({ id: "a" });
+    expect(h.subscribe).toHaveBeenCalledTimes(1);
+    h.rerender({ id: "a", scopeKey: "next-space" });
+    await connected(2);
+    h.rerender({ id: "a", scopeKey: "next-space" });
+    expect(h.subscribe).toHaveBeenCalledTimes(2);
+    expect(transport.streams[0].unsubscribe).toHaveBeenCalledOnce();
+    expect((h.subscribe.mock.calls[0][1] as { signal: AbortSignal }).signal.aborted).toBe(true);
+  });
+
+  it("cancels a pending confirmation without scheduling work after unmount", async () => {
+    let resolve!: (value: AgentSessionObservationVO) => void;
+    const pending = new Promise<AgentSessionObservationVO>((done) => {
+      resolve = done;
+    });
+    const h = mount();
+    await connected();
+    h.observation.mockReturnValueOnce(pending);
+    act(() => transport.streams[0].onFinish());
+    h.unmount();
+    vi.useFakeTimers();
+    await act(async () => {
+      resolve(observation("idle", 20));
+      await pending;
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(h.subscribe).toHaveBeenCalledTimes(1);
+    expect((h.observation.mock.calls[0][1] as { signal: AbortSignal }).signal.aborted).toBe(true);
   });
 });
 

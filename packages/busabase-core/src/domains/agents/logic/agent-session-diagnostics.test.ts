@@ -19,11 +19,70 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
 describe("agent session safe diagnostics", () => {
+  it("keeps idle runtime reads quiet without consuming the lifecycle budget", () => {
+    vi.stubEnv("BUSABASE_AGENT_SESSION_DEBUG_READS", "false");
+    for (let n = 0; n < 10_000; n++)
+      logAgentSessionDiagnostic("store_operation_completed", {
+        stage: "session_runtime_read",
+        outcome: "loaded",
+        persistedSeq: 30,
+      });
+    expect(console.info).not.toHaveBeenCalled();
+    logAgentSessionDiagnostic("subscription_finished", { outcome: "finished" });
+    expect(console.info).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(console.info).mock.calls[0]?.[1]).not.toHaveProperty("suppressedSuccessCount");
+    logAgentSessionDiagnostic(
+      "store_operation_failed",
+      { stage: "session_runtime_read", outcome: "storage_failure" },
+      { level: "warn", error: { code: "08006" } },
+    );
+    expect(vi.mocked(console.warn).mock.calls[0]?.[1]).toMatchObject({ sqlState: "08006" });
+  });
+
+  it("allows explicitly enabled read debugging with the existing bounded sampler", () => {
+    vi.stubEnv("BUSABASE_AGENT_SESSION_DEBUG_READS", "true");
+    for (let n = 0; n < 1_000; n++)
+      logAgentSessionDiagnostic("store_operation_completed", {
+        stage: "session_runtime_read",
+        outcome: "loaded",
+      });
+    expect(console.info).toHaveBeenCalledTimes(20);
+    logAgentSessionDiagnostic("read_failed", {}, { level: "warn" });
+    expect(vi.mocked(console.warn).mock.calls[0]?.[1]).toMatchObject({
+      suppressedSuccessCount: 980,
+    });
+  });
+
+  it("retains bounded observer counters without accepting arbitrary diagnostic data", () => {
+    logAgentSessionDiagnostic(
+      "observation_finished",
+      {
+        probeCount: 31,
+        emptyProbeCount: 30,
+        retryCount: 2,
+        subscriberCount: 10,
+        cacheBytes: 1_024,
+        payload: "private transcript",
+        observerSecret: "private credential",
+      },
+      { force: true },
+    );
+    expect(vi.mocked(console.info).mock.calls[0]?.[1]).toMatchObject({
+      probeCount: 31,
+      emptyProbeCount: 30,
+      retryCount: 2,
+      subscriberCount: 10,
+      cacheBytes: 1_024,
+    });
+    expect(JSON.stringify(vi.mocked(console.info).mock.calls)).not.toContain("private");
+  });
+
   it("walks nested database causes and emits only known machine metadata", () => {
     const sensitive = "private prompt sk_super_secret_token signed-url attachment-base64";
     const error = Object.assign(new Error(`query ${sensitive}`), {

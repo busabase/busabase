@@ -102,6 +102,12 @@ describe("mergeBaseConvertField — batched commit rewrite keeps values per-reco
     const updatedBase = (await client.bases.list({})).find((base) => base.id === baseId);
     const categoryField = updatedBase?.fields.find((field) => field.slug === "category");
     expect(categoryField?.type).toBe("select");
+    const choices = categoryField?.options?.choices ?? [];
+    expect(choices).toHaveLength(LABELS.length);
+    for (const [index, choice] of choices.entries()) {
+      expect(choice.color).toBeTruthy();
+      if (index > 0) expect(choice.color).not.toBe(choices[index - 1]?.color);
+    }
     const choiceIdByName = new Map(
       (categoryField?.options?.choices ?? []).map((choice) => [choice.name, choice.id]),
     );

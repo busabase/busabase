@@ -20,6 +20,13 @@ export interface HomeGuideMode {
    * CTA, since filling the space is not their job.
    */
   audience: "newSpace" | "member";
+  /**
+   * Render the `member` card as a single "Getting started" row that expands
+   * inline. Home sets it whenever the space already has content: secondary
+   * guide content defaults to one line there, so it never pushes the space's
+   * own sections below the fold. A brand-new space keeps the full card.
+   */
+  startCollapsed?: boolean;
   /** Closes the card for this member; Home offers a button to reopen it. */
   onDismiss: () => void;
 }

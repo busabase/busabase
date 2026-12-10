@@ -1522,7 +1522,6 @@ function AgentDetailViewContent({
                   <AcpSessionMeta
                     className="truncate text-muted-foreground text-xs"
                     title={chat.title}
-                    usage={chat.usage}
                   />
                 </div>
                 {active.transport === "remote-websocket" ? (
@@ -1800,100 +1799,98 @@ function AgentDetailViewContent({
                     </>
                   ) : undefined
                 }
-                footerControls={
-                  displayModelOption || active.thinkingOption || active.modeOption ? (
-                    <>
-                      {displayModelOption || active.thinkingOption ? (
-                        <ModelSelectorRow
-                          key={active.id}
-                          modelOption={displayModelOption}
-                          thinkingOption={active.thinkingOption}
-                          thinkingLabel={messages.agents.thinkingLevel}
-                          disabled={
-                            !availability.canChat ||
-                            supervisedPromptBlocked ||
-                            !active ||
-                            isModelSelectorDisabled(
-                              active.status,
-                              active.transport,
-                              setConfigOption.isPending,
+                modelControls={
+                  displayModelOption || active.thinkingOption || chat.usage ? (
+                    <ModelSelectorRow
+                      key={active.id}
+                      modelOption={displayModelOption}
+                      thinkingOption={active.thinkingOption}
+                      thinkingLabel={messages.agents.thinkingLevel}
+                      contextUsage={chat.usage}
+                      disabled={
+                        !availability.canChat ||
+                        supervisedPromptBlocked ||
+                        !active ||
+                        isModelSelectorDisabled(
+                          active.status,
+                          active.transport,
+                          setConfigOption.isPending,
+                        )
+                      }
+                      error={
+                        setConfigOption.error &&
+                        setConfigOption.variables?.sessionId === active.id &&
+                        !(
+                          setConfigOption.variables?.configId === active.modeOption?.id &&
+                          (setConfigOption.variables?.source ?? "config") ===
+                            active.modeOption?.source
+                        )
+                          ? presentCoreError(
+                              messages,
+                              locale,
+                              setConfigOption.error,
+                              messages.agents.continueConversationFailed,
                             )
-                          }
-                          error={
-                            setConfigOption.error &&
-                            setConfigOption.variables?.sessionId === active.id &&
-                            !(
-                              setConfigOption.variables?.configId === active.modeOption?.id &&
-                              (setConfigOption.variables?.source ?? "config") ===
-                                active.modeOption?.source
+                          : undefined
+                      }
+                      onChange={(value, thinkingValue) =>
+                        availabilityRef.current.canChat &&
+                        displayModelOption &&
+                        setConfigOption.mutate({
+                          sessionId: active.id,
+                          configId: displayModelOption.id,
+                          value,
+                          ...(thinkingValue !== undefined ? { thinkingValue } : {}),
+                        })
+                      }
+                      onThinkingChange={(value) =>
+                        availabilityRef.current.canChat &&
+                        active.thinkingOption &&
+                        setConfigOption.mutate({
+                          sessionId: active.id,
+                          configId: active.thinkingOption.id,
+                          value,
+                        })
+                      }
+                    />
+                  ) : null
+                }
+                permissionControls={
+                  active.modeOption ? (
+                    <ModeSelectorRow
+                      key={`mode:${active.id}`}
+                      modeOption={active.modeOption}
+                      modeLabel={messages.agents.mode}
+                      disabled={
+                        !availability.canChat ||
+                        supervisedPromptBlocked ||
+                        active.status !== "idle" ||
+                        setConfigOption.isPending
+                      }
+                      error={
+                        setConfigOption.error &&
+                        setConfigOption.variables?.sessionId === active.id &&
+                        setConfigOption.variables?.configId === active.modeOption.id &&
+                        (setConfigOption.variables?.source ?? "config") === active.modeOption.source
+                          ? presentCoreError(
+                              messages,
+                              locale,
+                              setConfigOption.error,
+                              messages.agents.continueConversationFailed,
                             )
-                              ? presentCoreError(
-                                  messages,
-                                  locale,
-                                  setConfigOption.error,
-                                  messages.agents.continueConversationFailed,
-                                )
-                              : undefined
-                          }
-                          onChange={(value, thinkingValue) =>
-                            availabilityRef.current.canChat &&
-                            displayModelOption &&
-                            setConfigOption.mutate({
-                              sessionId: active.id,
-                              configId: displayModelOption.id,
-                              value,
-                              ...(thinkingValue !== undefined ? { thinkingValue } : {}),
-                            })
-                          }
-                          onThinkingChange={(value) =>
-                            availabilityRef.current.canChat &&
-                            active.thinkingOption &&
-                            setConfigOption.mutate({
-                              sessionId: active.id,
-                              configId: active.thinkingOption.id,
-                              value,
-                            })
-                          }
-                        />
-                      ) : null}
-                      {active.modeOption ? (
-                        <ModeSelectorRow
-                          key={`mode:${active.id}`}
-                          modeOption={active.modeOption}
-                          modeLabel={messages.agents.mode}
-                          disabled={
-                            !availability.canChat ||
-                            supervisedPromptBlocked ||
-                            active.status !== "idle" ||
-                            setConfigOption.isPending
-                          }
-                          error={
-                            setConfigOption.error &&
-                            setConfigOption.variables?.sessionId === active.id &&
-                            setConfigOption.variables?.configId === active.modeOption.id &&
-                            (setConfigOption.variables?.source ?? "config") ===
-                              active.modeOption.source
-                              ? presentCoreError(
-                                  messages,
-                                  locale,
-                                  setConfigOption.error,
-                                  messages.agents.continueConversationFailed,
-                                )
-                              : undefined
-                          }
-                          onChange={(value) => {
-                            if (!availabilityRef.current.canChat || !active.modeOption) return;
-                            setConfigOption.mutate({
-                              sessionId: active.id,
-                              configId: active.modeOption.id,
-                              value,
-                              source: active.modeOption.source,
-                            });
-                          }}
-                        />
-                      ) : null}
-                    </>
-                  ) : undefined
+                          : undefined
+                      }
+                      onChange={(value) => {
+                        if (!availabilityRef.current.canChat || !active.modeOption) return;
+                        setConfigOption.mutate({
+                          sessionId: active.id,
+                          configId: active.modeOption.id,
+                          value,
+                          source: active.modeOption.source,
+                        });
+                      }}
+                    />
+                  ) : null
                 }
                 onSend={send}
                 placeholder={

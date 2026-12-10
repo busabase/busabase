@@ -1,11 +1,16 @@
 import * as acp from "@agentclientprotocol/sdk";
-import { createWebSocketStream } from "@agentclientprotocol/sdk/experimental/ws-client";
 import {
   type ConnectBudaAcpInput,
   ConnectBudaAcpInputSchema,
 } from "busabase-contract/domains/agents/types";
-import WebSocket from "ws";
+import type WebSocket from "ws";
 import { getBudaAcpUrl, saveBudaConnection } from "./buda-connection";
+import {
+  budaConnectionError,
+  budaConnectionIssue,
+  getBudaConnectionIssue,
+} from "./buda-connection-issue";
+import { createAgentWebSocketStream, normalizeBudaConnectionFailure } from "./buda-websocket";
 
 const PROBE_TIMEOUT_MS = 10_000;
 
@@ -52,26 +57,16 @@ export function normalizeBudaAcpEndpoint(endpoint: string, agentId: string): str
 /** A successful WebSocket upgrade alone does not validate Buda credentials. */
 async function probeBudaAcp(endpoint: string, apiToken: string): Promise<string | null> {
   let socket: WebSocket | undefined;
-  // Keep the underlying socket only to bound an unfinished upgrade and ensure
-  // cleanup. The official SDK still owns JSON-RPC framing and ACP lifecycle.
-  class ProbeWebSocket extends WebSocket {
-    constructor(url: string, protocols?: string | string[], options?: WebSocket.ClientOptions) {
-      super(url, protocols, {
-        ...options,
-        followRedirects: false,
-        handshakeTimeout: PROBE_TIMEOUT_MS,
-      });
-      socket = this;
-    }
-  }
-  const stream = createWebSocketStream(endpoint, {
+  const launch = { slug: "buda", url: endpoint };
+  const stream = createAgentWebSocketStream(launch, {
     headers: { Authorization: `Bearer ${apiToken}` },
-    cookies: "omit",
-    WebSocket: ProbeWebSocket as unknown as never,
+    handshakeTimeout: PROBE_TIMEOUT_MS,
+    onSocket: (value) => {
+      socket = value;
+    },
   });
   let timer: ReturnType<typeof setTimeout> | undefined;
   let timedOut = false;
-  let unsupportedProtocol = false;
   try {
     const result = await Promise.race([
       acp.client({ name: "busabase" }).connectWith(stream, async (ctx) =>
@@ -89,18 +84,15 @@ async function probeBudaAcp(endpoint: string, apiToken: string): Promise<string 
       }),
     ]);
     if (result.protocolVersion !== acp.PROTOCOL_VERSION) {
-      unsupportedProtocol = true;
       throw new Error("unsupported protocol");
     }
     return result.agentInfo?.title?.trim() || result.agentInfo?.name?.trim() || null;
-  } catch {
+  } catch (error) {
+    const normalized = await normalizeBudaConnectionFailure(error, launch);
+    if (getBudaConnectionIssue(normalized)) throw normalized;
     // Never expose an upstream error body: it may echo the supplied token.
-    throw new Error(
-      timedOut
-        ? "Buda did not respond in time. Check the endpoint and try again."
-        : unsupportedProtocol
-          ? "Buda returned an unsupported ACP protocol version."
-          : "Could not connect to Buda. Check the endpoint, agent ID, and API token.",
+    throw budaConnectionError(
+      budaConnectionIssue(timedOut ? "upstream_unavailable" : "invalid_response", "initialize"),
     );
   } finally {
     if (timer) clearTimeout(timer);

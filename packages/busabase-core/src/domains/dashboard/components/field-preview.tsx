@@ -19,6 +19,7 @@ import {
   getCodeFieldPreviewLanguage,
   getFieldChipEntries,
   getFieldPreviewText,
+  getGridMultiselectClass,
   getRelationRecordIds,
 } from "../helpers/field";
 import { fieldValueToString, formatMemberChipLabel, shortIdentifier } from "../helpers/format";
@@ -74,7 +75,24 @@ export function FieldBadge({
 }) {
   return (
     <span
-      className={`inline-flex max-w-full items-center truncate rounded-md border px-2 py-0.5 font-medium text-xs ${getChoiceBadgeClass(chip.color)}`}
+      className={`inline-flex max-w-full items-center truncate rounded-full border px-2 py-0.5 font-medium text-xs ${getChoiceBadgeClass(chip.color)}`}
+      title={chip.label}
+    >
+      {highlight ? highlight(chip.label) : chip.label}
+    </span>
+  );
+}
+
+export function GridMultiselectBadge({
+  chip,
+  highlight,
+}: {
+  chip: FieldChip;
+  highlight?: (text: string) => ReactNode;
+}) {
+  return (
+    <span
+      className={`inline-flex max-w-full shrink-0 items-center truncate rounded-full px-2 py-0.5 text-xs ${getGridMultiselectClass(chip.color)}`}
       title={chip.label}
     >
       {highlight ? highlight(chip.label) : chip.label}

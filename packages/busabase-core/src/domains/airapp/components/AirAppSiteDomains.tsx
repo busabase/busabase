@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { fmt, useCoreI18n, useCoreLocale } from "../../../i18n";
+import { useHasSitePublishAccess } from "../hooks/use-site-publish-access";
 import { suggestCounterpartHostname } from "../utils/domain-counterpart";
 
 type DomainCopy = ReturnType<typeof useCoreI18n>["airapp"]["site"]["domains"];
@@ -114,6 +115,7 @@ export function AirAppSiteDomains({
   const messages = useCoreI18n();
   const locale = useCoreLocale();
   const copy = messages.airapp.site.domains;
+  const hasPublishAccess = useHasSitePublishAccess();
   const id = useId();
   const queryClient = useQueryClient();
   const queryOptions = orpc.airapps.siteDomains.queryOptions({ input: { nodeId } });
@@ -172,7 +174,8 @@ export function AirAppSiteDomains({
   const mutationPending = bind.isPending || unbind.isPending || makePrimary.isPending;
   const hasCnameTarget = Boolean(domains.data?.cnameTarget);
   const canPublish = state.engine === "available" && !state.publicationLock;
-  const canBind = hasCnameTarget && canPublish && state.liveVersion !== null;
+  // Adding a domain or choosing the primary one needs manage; removing one only write.
+  const canBind = hasCnameTarget && canPublish && hasPublishAccess && state.liveVersion !== null;
   const inputError = validationError ?? (bind.isError ? errorMessage(bind.error) : null);
   // An older website host cannot redirect, so it shows no primary controls at all.
   const primarySupported = domains.data?.primarySupported === true;
@@ -505,7 +508,7 @@ export function AirAppSiteDomains({
                                 hostname: binding.hostname,
                               })}
                               className="text-muted-foreground"
-                              disabled={mutationPending || !canPublish}
+                              disabled={mutationPending || !canPublish || !hasPublishAccess}
                               onClick={() => makePrimary.mutate(binding.hostname)}
                               size="sm"
                               type="button"
@@ -691,13 +694,21 @@ export function AirAppSiteDomains({
                 {bind.isPending ? copy.adding : copy.add}
               </Button>
             </div>
-            <p className="text-muted-foreground text-xs" id={`${id}-hint`}>
+            <p
+              className="text-muted-foreground text-xs"
+              data-airapp-site-publish-manage-required={
+                hasCnameTarget && canPublish && !hasPublishAccess ? "" : undefined
+              }
+              id={`${id}-hint`}
+            >
               {!canBind
                 ? !hasCnameTarget
                   ? copy.unavailable
                   : !canPublish
                     ? copy.planLocked
-                    : copy.publishFirst
+                    : !hasPublishAccess
+                      ? messages.airapp.site.publish.ownerOrAdminRequired
+                      : copy.publishFirst
                 : copy.hostnameHint}
             </p>
             {inputError ? (

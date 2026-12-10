@@ -122,6 +122,11 @@ export class NodepodRunner implements AirAppRunner {
   constructor(
     private readonly previewScript?: string,
     private readonly runtimeKind: AirAppHostedRuntime = "browser",
+    /**
+     * The AirApp node being run, passed on as `BUSABASE_AIRAPP_NODE_ID` so the
+     * app can find the Folder it was installed into (see `airAppRuntimeEnv`).
+     */
+    private readonly nodeId?: string,
   ) {}
 
   private requirePlan(): RunPlan {
@@ -251,7 +256,7 @@ export class NodepodRunner implements AirAppRunner {
       // it via `spawn`'s own options below — verified against the published
       // bundle, whose `spawn()` passes `opts.env` straight through and does
       // NOT merge the boot env into spawned processes.
-      env: airAppRuntimeEnv(this.runtimeKind),
+      env: airAppRuntimeEnv(this.runtimeKind, this.nodeId),
       watermark: false,
       // Host routes a pod must never serve — see NODEPOD_RESERVED_HOST_PATHS
       // above for the full list and for why `/api/v1` is deliberately not in
@@ -387,7 +392,7 @@ export class NodepodRunner implements AirAppRunner {
     // This env is the app's only trustworthy answer to "am I Busabase-hosted?"
     // — see `utils/airapp-runtime-env.ts` for why hostname sniffing can't be.
     const proc = await nodepod.spawn(startArgv[0], startArgv.slice(1), {
-      env: airAppRuntimeEnv(this.runtimeKind),
+      env: airAppRuntimeEnv(this.runtimeKind, this.nodeId),
     });
     this.devProcess = proc;
     proc.on("output", (chunk: string) => this.emitLog(chunk));

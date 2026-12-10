@@ -1676,40 +1676,53 @@ describe("session supervision through real manager, journals, ACP and PGLite", (
     expect(transport.createWebSocketStream.mock.calls.length).toBeLessThanOrEqual(3);
     expect(endpoints).toHaveLength(0);
   });
-  it("stops a permanent connection rejection before retrying or losing its saved message", async () => {
-    const admissionGate = gate();
-    startAgentSessionSupervisorHost({
-      database: async () => db,
-      runAs: async (context, operation) => {
-        await admissionGate.promise;
-        return runWithBusabaseContext(
-          { db, ...context, actorId: context.actorId ?? undefined, isSpaceManager: true },
-          operation,
-        );
-      },
-    });
-    transport.createWebSocketStream.mockImplementation(() => {
-      throw Object.assign(new Error("isolated authentication rejection"), { code: "28000" });
-    });
-    const session = await create();
-    await run(() =>
-      promptAgentSession(session.id, "keep this not-sent message", undefined, {
-        commandId: "cmd_permanent_connect_failure",
-      }),
-    );
-    admissionGate.resolve();
-    await commandState(session.id, "cmd_permanent_connect_failure", "rejected");
-    for (let index = 0; index < 8; index++) await wakeAgentSessionSupervisor();
-    expect(transport.createWebSocketStream).toHaveBeenCalledTimes(1);
-    const runtime = await run(() => getJournalRuntime(session.id, scope));
-    expect(runtime?.session.reliability?.synchronization).toBe("gap");
-    expect(runtime?.activeCommandId).toBeNull();
-    expect(
-      (await run(() => loadSessionCommands(session.id, scope))).find(
-        (command) => command.commandId === "cmd_permanent_connect_failure",
-      )?.payload.text,
-    ).toBe("keep this not-sent message");
-  });
+  it.each([
+    [
+      "database authorization",
+      () => Object.assign(new Error("isolated authentication rejection"), { code: "28000" }),
+    ],
+    ["Buda authorization", () => acp.RequestError.authRequired()],
+    [
+      "Buda protocol response",
+      () => acp.RequestError.internalError({ details: "untrusted upstream message" }),
+    ],
+  ] as const)(
+    "stops a permanent %s rejection before retrying or losing its saved message",
+    async (_kind, rejection) => {
+      const admissionGate = gate();
+      startAgentSessionSupervisorHost({
+        database: async () => db,
+        runAs: async (context, operation) => {
+          await admissionGate.promise;
+          return runWithBusabaseContext(
+            { db, ...context, actorId: context.actorId ?? undefined, isSpaceManager: true },
+            operation,
+          );
+        },
+      });
+      transport.createWebSocketStream.mockImplementation(() => {
+        throw rejection();
+      });
+      const session = await create();
+      await run(() =>
+        promptAgentSession(session.id, "keep this not-sent message", undefined, {
+          commandId: "cmd_permanent_connect_failure",
+        }),
+      );
+      admissionGate.resolve();
+      await commandState(session.id, "cmd_permanent_connect_failure", "rejected");
+      for (let index = 0; index < 8; index++) await wakeAgentSessionSupervisor();
+      expect(transport.createWebSocketStream).toHaveBeenCalledTimes(1);
+      const runtime = await run(() => getJournalRuntime(session.id, scope));
+      expect(runtime?.session.reliability?.synchronization).toBe("gap");
+      expect(runtime?.activeCommandId).toBeNull();
+      expect(
+        (await run(() => loadSessionCommands(session.id, scope))).find(
+          (command) => command.commandId === "cmd_permanent_connect_failure",
+        )?.payload.text,
+      ).toBe("keep this not-sent message");
+    },
+  );
 
   it("stops after its finite confirmed-transient connection retry budget", async () => {
     let clock = Date.now();

@@ -38,6 +38,7 @@ import {
   getEditorFieldValue,
   getFieldChipEntries,
   getFieldPreviewText,
+  getGridMultiselectClass,
 } from "../helpers/field";
 import { fieldValueToString, formatUserRefLabel } from "../helpers/format";
 import { buildGridCellText } from "../helpers/grid-cell-layout";
@@ -63,7 +64,7 @@ import { AppUserFieldEditor, AppUserFieldValue } from "./app-user-field";
 import { AppUserFieldHostContext } from "./app-user-field-slot";
 import { ChoiceOptionsPanel, choicePopoverClassName } from "./choice-field";
 import { DateFieldInput, DateFieldValue } from "./date-field";
-import { FieldBadge } from "./field-preview";
+import { FieldBadge, GridMultiselectBadge } from "./field-preview";
 import { GridCellText } from "./grid-cell-presentation";
 import { UserAvatar } from "./identity";
 import { MemberChips, memberUserMap, useSpaceMemberRoster } from "./member-field";
@@ -82,7 +83,7 @@ export const useInlineCellEditMessages = (): InlineCellEditMessages =>
 
 /**
  * In-cell editing is a pointer-and-keyboard interaction. On a touch-only
- * screen a tap must keep opening the record (the 48px cells are too small to
+ * screen a tap must keep opening the record (the 40px cells are too small to
  * edit in), so the grid stays read-only there and editing happens in the
  * record form, as before.
  */
@@ -200,6 +201,19 @@ export function InlineEditableCellValue({
           }`}
         />
       </span>
+    );
+  }
+
+  if (kind === "multiselect") {
+    const chips = getFieldChipEntries(field, value);
+    return chips.length ? (
+      <span className="flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-hidden [&>span]:shrink-0 [&>span]:rounded-full">
+        {chips.map((chip, index) => (
+          <GridMultiselectBadge chip={chip} highlight={highlight} key={`${chip.label}:${index}`} />
+        ))}
+      </span>
+    ) : (
+      <span className="text-muted-foreground">-</span>
     );
   }
 
@@ -448,6 +462,7 @@ export function InlineCellEditor({
   onUploadAttachment,
   relationRecords,
   record,
+  rowHeight,
 }: {
   client: BusabaseDashboardApiClient;
   field: BaseFieldVO;
@@ -455,6 +470,7 @@ export function InlineCellEditor({
   onUploadAttachment?: FieldFileUploader;
   relationRecords: RecordVO[];
   record: RecordVO;
+  rowHeight: number;
 }) {
   const kind = getInlineCellEditorKind(field);
   if (!kind || kind === "checkbox") return null;
@@ -472,8 +488,10 @@ export function InlineCellEditor({
         record={record}
       />
     );
-  if (kind === "select")
-    return <InlineSelectCellEditor field={field} grid={grid} record={record} />;
+  if (kind === "select" || kind === "multiselect")
+    return (
+      <InlineSelectCellEditor field={field} grid={grid} record={record} rowHeight={rowHeight} />
+    );
   if (kind === "date") return <InlineDateCellEditor field={field} grid={grid} record={record} />;
   if (kind === "attachment")
     return (
@@ -484,7 +502,15 @@ export function InlineCellEditor({
         record={record}
       />
     );
-  return <InlineTextCellEditor field={field} grid={grid} kind={kind} record={record} />;
+  return (
+    <InlineTextCellEditor
+      field={field}
+      grid={grid}
+      kind={kind}
+      record={record}
+      rowHeight={rowHeight}
+    />
+  );
 }
 
 /** Reuse the record form's scoped app-user picker in the member cell's popover. */
@@ -1072,11 +1098,13 @@ function InlineTextCellEditor({
   grid,
   kind,
   record,
+  rowHeight,
 }: {
   field: BaseFieldVO;
   grid: BaseGridEditing;
   kind: InlineCellEditorKind;
   record: RecordVO;
+  rowHeight: number;
 }) {
   const copy = useInlineCellEditMessages();
   const resolveIString = useIString();
@@ -1145,7 +1173,7 @@ function InlineTextCellEditor({
     inputMode: INPUT_MODE[kind],
     onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       const next =
-        kind === "text"
+        kind === "text" || kind === "textarea"
           ? preserveInlineTextLineEndings(draft, event.target.value)
           : event.target.value;
       setDraft(next);
@@ -1154,7 +1182,7 @@ function InlineTextCellEditor({
     onKeyDown: (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       event.stopPropagation();
       if (isComposing(event)) return;
-      if (event.key === "Enter") {
+      if (event.key === "Enter" && kind !== "textarea") {
         event.preventDefault();
         submit("stay");
       } else if (event.key === "Escape") {
@@ -1170,6 +1198,58 @@ function InlineTextCellEditor({
     },
     value: draft,
   };
+
+  if (kind === "textarea") {
+    return (
+      // biome-ignore lint/a11y/noStaticElementInteractions: track focus across the editor and its portal.
+      <div
+        className="relative h-full min-w-0 flex-1"
+        data-inline-cell-editor={field.slug}
+        onBlur={leaveEditor}
+        onFocus={stayInEditor}
+      >
+        <Popover open>
+          <PopoverTrigger asChild>
+            <span aria-hidden className="pointer-events-none absolute inset-0" />
+          </PopoverTrigger>
+          <PopoverContent
+            align="start"
+            aria-label={fieldName}
+            className="w-[var(--radix-popover-trigger-width)] min-w-0 max-w-[calc(100vw-1rem)] p-2"
+            collisionPadding={8}
+            data-inline-cell-editor={field.slug}
+            onCloseAutoFocus={(event) => event.preventDefault()}
+            onOpenAutoFocus={(event) => {
+              event.preventDefault();
+              inputRef.current?.focus({ preventScroll: true });
+            }}
+            onEscapeKeyDown={(event) => {
+              event.preventDefault();
+              grid.cancelEditing("stay");
+            }}
+            side="bottom"
+            sideOffset={-rowHeight}
+          >
+            <textarea
+              {...inputProps}
+              className={`${inputProps.className} h-40 max-h-[50vh] min-h-24 resize-y overflow-y-auto py-1 leading-5 [scrollbar-color:var(--muted-foreground)_var(--background)] [scrollbar-width:thin]`}
+              rows={5}
+            />
+            <InlineCellEditorError id={errorId} message={error} />
+            <InlineCellSubmitActions
+              dropdownPosition="below"
+              onCancel={() => grid.cancelEditing("stay")}
+              onMenuCloseAutoFocus={(event) => {
+                event.preventDefault();
+                inputRef.current?.focus({ preventScroll: true });
+              }}
+              onSubmit={(mergeImmediately) => submit("stay", mergeImmediately)}
+            />
+          </PopoverContent>
+        </Popover>
+      </div>
+    );
+  }
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: focusin/focusout only track whether focus is still inside the editor; the input is the interactive element.
@@ -1236,33 +1316,64 @@ function InlineSelectCellEditor({
   field,
   grid,
   record,
+  rowHeight,
 }: {
   field: BaseFieldVO;
   grid: BaseGridEditing;
   record: RecordVO;
+  rowHeight: number;
 }) {
+  const messages = useCoreI18n();
+  const copy = useInlineCellEditMessages();
   const resolveIString = useIString();
   const fieldName = resolveIString(field.name);
   const key = gridCellKey(record.id, field.slug);
+  const error = grid.editError ? describeInlineCellError(copy, grid.editError, fieldName) : null;
   const value = grid.getDisplayValue(record, field);
-  const chips = getFieldChipEntries(field, value);
+  const multiple = field.type === "multiselect";
+  const [draft, setDraft] = useState<unknown>(value);
+  const latestDraft = useRef(draft);
+  const settled = useRef(false);
+  const save = (move: GridMove) => {
+    if (settled.current) return;
+    settled.current = grid.commit(record, field, latestDraft.current, move);
+  };
+  const chips = getFieldChipEntries(field, multiple ? draft : value);
   const inputRef = useRef<HTMLInputElement>(null);
+  const addRef = useRef<HTMLButtonElement>(null);
   // Type-to-edit: the keys typed so far (even before the panel mounted) are the search.
   const [initialQuery] = useState(() =>
     grid.editing?.seed != null && grid.draftRef.current?.key === key
       ? grid.draftRef.current.value
       : "",
   );
+  const [showOptions, setShowOptions] = useState(!multiple || initialQuery.length > 0);
+  useEffect(() => {
+    if (multiple && showOptions) inputRef.current?.focus();
+  }, [multiple, showOptions]);
 
   return (
     <div
       className="relative flex h-full min-w-0 flex-1 items-center"
       data-inline-cell-editor={field.slug}
     >
-      {chips[0] ? <FieldBadge chip={chips[0]} /> : <span className="text-muted-foreground">-</span>}
+      {multiple ? (
+        <span className="flex min-w-0 flex-1 flex-nowrap gap-1.5 overflow-hidden [&>span]:shrink-0 [&>span]:rounded-full">
+          {chips.map((chip, index) => (
+            <GridMultiselectBadge chip={chip} key={`${chip.label}:${index}`} />
+          ))}
+        </span>
+      ) : chips[0] ? (
+        <FieldBadge chip={chips[0]} />
+      ) : (
+        <span className="text-muted-foreground">-</span>
+      )}
       <Popover
         onOpenChange={(open) => {
-          if (!open) grid.cancelEditing("none");
+          if (!open) {
+            if (multiple) save("none");
+            else grid.cancelEditing("none");
+          }
         }}
         open
       >
@@ -1272,12 +1383,17 @@ function InlineSelectCellEditor({
         <PopoverContent
           align="start"
           aria-label={fieldName}
-          className={choicePopoverClassName}
+          className={
+            multiple
+              ? "w-[var(--radix-popover-trigger-width)] min-w-0 max-w-[calc(100vw-1rem)] p-0"
+              : choicePopoverClassName
+          }
           collisionPadding={16}
           data-inline-cell-editor={field.slug}
           onCloseAutoFocus={(event) => event.preventDefault()}
           onEscapeKeyDown={(event) => {
             event.preventDefault();
+            settled.current = true;
             grid.cancelEditing("stay");
           }}
           onKeyDown={(event) => {
@@ -1285,24 +1401,82 @@ function InlineSelectCellEditor({
             event.stopPropagation();
             if (event.key === "Tab") {
               event.preventDefault();
-              grid.cancelEditing(event.shiftKey ? "previous" : "next");
+              if (multiple) save(event.shiftKey ? "previous" : "next");
+              else grid.cancelEditing(event.shiftKey ? "previous" : "next");
             }
           }}
           onOpenAutoFocus={(event) => {
             event.preventDefault();
-            inputRef.current?.focus();
+            if (showOptions) inputRef.current?.focus();
+            else addRef.current?.focus();
           }}
-          sideOffset={2}
+          side="bottom"
+          sideOffset={multiple ? -rowHeight : 2}
         >
-          <ChoiceOptionsPanel
-            field={field}
-            fieldName={fieldName}
-            initialQuery={initialQuery}
-            inputId={`${key}-inline`}
-            onChange={(next) => grid.commit(record, field, next, "stay")}
-            searchInputRef={inputRef}
-            value={value}
-          />
+          {multiple ? (
+            <div
+              className="flex flex-wrap gap-1.5 border-border border-b p-2"
+              data-testid="inline-multiselect-selected"
+            >
+              <button
+                type="button"
+                ref={addRef}
+                aria-label={messages.base.addChoice}
+                className="rounded px-1 hover:bg-accent"
+                onClick={() => setShowOptions(true)}
+              >
+                +
+              </button>
+              {chips.map((chip, index) => (
+                <span
+                  className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-xs ${getGridMultiselectClass(chip.color)}`}
+                  key={`${chip.label}:${index}`}
+                >
+                  <span>{chip.label}</span>
+                  <button
+                    aria-label={fmt(messages.base.removeChoice, { name: chip.label })}
+                    className="rounded-full p-0.5 hover:bg-accent"
+                    onClick={() => {
+                      const values = Array.isArray(latestDraft.current) ? latestDraft.current : [];
+                      const visibleIndices = values.flatMap((item, itemIndex) =>
+                        typeof item === "string" && item.length > 0 ? [itemIndex] : [],
+                      );
+                      const next = values.filter(
+                        (_, itemIndex) => itemIndex !== visibleIndices[index],
+                      );
+                      latestDraft.current = next;
+                      setDraft(next);
+                      addRef.current?.focus();
+                    }}
+                    type="button"
+                  >
+                    <X aria-hidden className="size-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          ) : null}
+          {error ? (
+            <p className="px-2 py-1 text-destructive text-xs" role="alert">
+              {error}
+            </p>
+          ) : null}
+          {showOptions ? (
+            <ChoiceOptionsPanel
+              field={field}
+              fieldName={fieldName}
+              initialQuery={initialQuery}
+              inputId={`${key}-inline`}
+              onChange={(next) => {
+                if (multiple) {
+                  latestDraft.current = next;
+                  setDraft(next);
+                } else grid.commit(record, field, next, "stay");
+              }}
+              searchInputRef={inputRef}
+              value={multiple ? draft : value}
+            />
+          ) : null}
         </PopoverContent>
       </Popover>
     </div>

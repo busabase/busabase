@@ -1,11 +1,27 @@
 import { describe, expect, it } from "vitest";
+import {
+  FORM_REQUIRED_WHITEBOARD_MESSAGE,
+  FORM_WHITEBOARD_UNSUPPORTED_MESSAGE,
+} from "../src/domains/form/utils/field-support-errors";
+import { FORM_SIGN_IN_REQUIRED_MESSAGE } from "../src/domains/form/utils/submission-errors";
 import { coreMessagesEn } from "../src/i18n";
+import { coreMessagesByLocale } from "../src/i18n/catalog";
 import { dashboardJa } from "../src/i18n/ja";
 import { localizeCoreErrorMessage, presentCoreError } from "../src/i18n/localize-error";
 import { dashboardZhCN } from "../src/i18n/zh-CN";
 import { dashboardZhTW } from "../src/i18n/zh-TW";
 
 describe("localizeCoreErrorMessage", () => {
+  it("localizes the public form sign-in requirement in every supported locale", () => {
+    for (const messages of Object.values(coreMessagesByLocale)) {
+      expect(localizeCoreErrorMessage(messages, FORM_SIGN_IN_REQUIRED_MESSAGE)).toBe(
+        messages.form.signInRequired,
+      );
+    }
+    expect(localizeCoreErrorMessage(dashboardZhCN, FORM_SIGN_IN_REQUIRED_MESSAGE)).toBe(
+      "此表单需要登录后填写并提交。",
+    );
+  });
   it("localizes known node permission errors", () => {
     expect(
       localizeCoreErrorMessage(coreMessagesEn, "Requires changeRequest access on this node"),
@@ -46,6 +62,26 @@ describe("localizeCoreErrorMessage", () => {
     );
     expect(localizeCoreErrorMessage(dashboardZhTW, message)).toBe(
       "表單分頁連結無效，請重新整理後再試。",
+    );
+  });
+
+  it("localizes both whiteboard policy errors in every supported locale", () => {
+    for (const messages of Object.values(coreMessagesByLocale)) {
+      expect(localizeCoreErrorMessage(messages, FORM_WHITEBOARD_UNSUPPORTED_MESSAGE)).toBe(
+        messages.form.whiteboardUnsupported,
+      );
+      expect(localizeCoreErrorMessage(messages, FORM_REQUIRED_WHITEBOARD_MESSAGE)).toBe(
+        messages.form.requiredWhiteboard,
+      );
+    }
+    expect(localizeCoreErrorMessage(dashboardZhCN, FORM_WHITEBOARD_UNSUPPORTED_MESSAGE)).toBe(
+      "表单不支持填写白板。请让表单管理员移除白板字段绑定，再开放提交。",
+    );
+    expect(localizeCoreErrorMessage(dashboardZhCN, FORM_REQUIRED_WHITEBOARD_MESSAGE)).toBe(
+      "目标 Base 的白板字段为必填，表单无法收集。请让 Base 管理员将白板改为选填，或选择其他 Base。",
+    );
+    expect(localizeCoreErrorMessage(coreMessagesEn, FORM_REQUIRED_WHITEBOARD_MESSAGE)).toContain(
+      "make the whiteboard optional or choose a different Base",
     );
   });
 });

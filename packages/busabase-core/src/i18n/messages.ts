@@ -273,6 +273,9 @@ export const coreMessagesEn = {
     filePreviewPoweredBy: "Previewed by PreviewFile",
     filePreviewUnavailable: "Preview is unavailable",
     filePreviewRetry: "Retry",
+    filePreviewRefreshPage: "Refresh page",
+    filePreviewRecoveryHint:
+      "Retry the preview. If it still fails, refresh the page; unsaved changes may be lost.",
     filePreviewUseBuiltin: "Use built-in preview",
     parsedText: "Parsed text",
     parsedTextMissing: "No parsed text has been supplied for this file yet.",
@@ -404,6 +407,7 @@ export const coreMessagesEn = {
     couldNotCreateChangeRequest: "Could not create change request",
     docBody: "Doc body",
     tableOfContents: "On this page",
+    exportPdf: "Export PDF",
     writePlaceholder: "Write…",
     emptyDoc: "This document is empty. Click Edit to start writing.",
     emptyFolderTitle: "Empty folder",
@@ -520,6 +524,18 @@ export const coreMessagesEn = {
     shareToWebAirAppHint:
       "Visitors can run this AirApp. Its files are sent to their browser, and it can read this workspace's other publicly shared nodes.",
     capabilitySubmit: "Allow submissions",
+    submissionModeLabel: "After submission",
+    submissionModeDirect: "Save directly to the Base (default)",
+    submissionModeDirectHint:
+      "Submitted information is saved to the linked Base immediately, without review.",
+    submissionModeReview: "Save after review",
+    submissionModeReviewHint:
+      "Submitted information becomes a change request and is saved to the linked Base after approval and merging.",
+    submissionModeScope: "Applies only to public-link submissions, including “Preview as visitor”.",
+    submissionModeSaving: "Saving submission settings…",
+    submissionModeFailed: "Couldn’t save this setting. Select an option to try again.",
+    formPreviewSubmitHint:
+      "Submissions made in the preview are also saved according to the current setting.",
     requireSignInLabel: "Require sign-in to submit",
     requireSignInHint:
       "Anyone with the link can still open the form; only signed-in visitors can submit it.",
@@ -951,6 +967,10 @@ export const coreMessagesEn = {
         previewTitle: "Private website preview",
         publishConsent:
           "Anyone with the Site address can access this version and the data and actions it exposes.",
+        // Beside every website action that needs manage (go live, turn back on,
+        // roll back, add or choose a domain) when the member only has write.
+        ownerOrAdminRequired:
+          "Only a Space owner or admin can publish this website. You can still prepare the preview.",
       },
       statusNotLive: "Not live",
       statusLive: "Live",
@@ -1208,6 +1228,23 @@ export const coreMessagesEn = {
     composerWaitingPlaceholder: "Respond to the request above to continue…",
     composerDefaultPlaceholder: "Message {name}…",
     thinkingLevel: "Thinking Level",
+    modelPicker: {
+      model: "Model",
+      reasoning: "Reasoning",
+      context: "Context",
+      contextValue: "{value} context",
+      maxOutput: "{value} max output",
+      contextTitle: "Context: {value}",
+      contextWindow: "Context window: {value}",
+      reportedContext: "Last reported context: {value} tokens",
+      contextCapacity: "Context window: {value} tokens",
+      contextUnreported: "Context window not reported",
+      sessionCost: "Session cost: {value}",
+      notReported: "Not reported",
+      summary: "Current model: {model}. Context window: {context}.",
+      summaryWithReasoning:
+        "Current model: {model}. Reasoning: {reasoning}. Context window: {context}.",
+    },
     mode: "Mode",
     continueConversationFailed: "Couldn't continue this conversation.",
     sessionActions: "Session actions",
@@ -1277,12 +1314,47 @@ export const coreMessagesEn = {
     screenshot: "Template screenshot {number}",
   },
   form: {
+    submissionChanged:
+      "This response was already received with different answers. Reopen the form to send another response.",
+    poweredBy: "Powered by {brand}",
+    submissionSettings: "Submission settings",
+    showSubmitAnother: "Show “Fill out another response” after submission",
+    showSubmitAnotherHint:
+      "This adds a new-response button. Hiding it does not prevent someone reopening the form and submitting again.",
+    submissionLimit: "Total submission limit",
+    submissionsUnlimited: "Unlimited",
+    submissionsLimited: "Limit the number of submissions",
+    submissionLimitCount: "Maximum submissions",
+    submissionLimitRange: "1–{max} submissions, in whole numbers.",
+    submissionLimitInvalid: "Enter a whole number between 1 and {max}.",
+    submissionLimitHint:
+      "This limit is shared by all respondents. Accepted submissions, including those awaiting review, count toward it.",
+    submissionsReceived: "{count} submissions received",
+    submissionSettingsFailed: "Couldn’t save submission settings.",
+    saveSubmissionSettings: "Save submission settings",
+    submitAnother: "Fill out another response",
+    collectionClosed: "This form is no longer accepting submissions",
+    collectionClosedBody: "The submission limit has been reached.",
+    collectionClosedDuringFill:
+      "The submission limit was reached while you were filling in this form. Your answers are still on this page.",
+    signInRequired: "This form requires sign-in before you can fill it in and submit.",
+    signInAndFill: "Sign in and fill in",
+    sessionExpired: "Your session has expired. Sign in again to submit this form.",
+    signInAgain: "Sign in again",
+    setUpLoadFailed: "Couldn’t load the information needed to set up this form. Try again.",
+    tabSettings: "Settings",
+    title: "Form title",
+    description: "Form description (optional)",
+    detailsHint:
+      "The default form displays this title and description above its fields. A custom page controls its own heading.",
+    saveDetails: "Save title and description",
+    detailsSaveFailed: "Couldn't save the form title and description.",
     alreadyExists:
       "A form already exists for this node. Update the existing form instead of creating another one.",
     invalidCursor: "This form page link is invalid. Refresh and try again.",
     submitted: "Submitted",
     pendingReview: "Your submission was sent for review.",
-    submissionMerged: "Your submission was added.",
+    submissionMerged: "Thank you. Your response has been saved.",
     submitFailed: "Submission failed",
     notConfigured: "Form not set up yet",
     notConfiguredBody: "This form node has no fields bound to a Base yet.",
@@ -1306,6 +1378,10 @@ export const coreMessagesEn = {
     setUpSubmit: "Save form",
     setUpSaving: "Saving…",
     setUpFailed: "Couldn't set up this form.",
+    whiteboardUnsupported:
+      "Forms do not collect whiteboards. Ask the form manager to remove the whiteboard binding before accepting submissions.",
+    requiredWhiteboard:
+      "This Base requires a whiteboard, which Forms cannot collect. Ask the Base manager to make the whiteboard optional or choose a different Base.",
     setUpNeedsManage:
       "Setting up a form needs admin access on the Base it writes into. Ask a workspace admin, or an agent.",
     targetBase: "Writes into",
@@ -2259,6 +2335,25 @@ export const coreMessagesEn = {
     relationTargetRequired: "Relation fields need a target Base.",
     failedAddField: "Failed to add field",
     failedRenameField: "Failed to rename field",
+    choiceColorNames: {
+      slate: "Slate",
+      gray: "Gray",
+      red: "Red",
+      rose: "Rose",
+      orange: "Orange",
+      amber: "Amber",
+      yellow: "Yellow",
+      emerald: "Emerald",
+      green: "Green",
+      teal: "Teal",
+      cyan: "Cyan",
+      blue: "Blue",
+      indigo: "Indigo",
+      violet: "Violet",
+      purple: "Purple",
+      pink: "Pink",
+    },
+    choiceColor: "Change color of choice “{name}”",
     choices: "Choices",
     addChoice: "Add choice",
     choiceNamePlaceholder: "Choice name",
@@ -3099,7 +3194,7 @@ export const coreMessagesEn = {
     days: "Days",
     approver: "Approver",
     approverHint:
-      "Member emails, separated by commas. Only they (and space admins) can approve or reject this step, even without edit access to the workflow. With no email here, anyone who can edit the workflow decides; a plain name is just a label.",
+      "Member emails, separated by commas. Only they (and space admins) can approve or reject this step, even without edit access to the workflow. With no email here, anyone who can edit the workflow decides; a plain name is just a label. Any one named approver can decide.",
     allowAgents: "Let agents decide",
     allowAgentsHint:
       "Off: only people can approve or reject this step. On: an agent using a write-level API key can too, if its owner meets the rule above.",
@@ -3192,6 +3287,14 @@ export const coreMessagesEn = {
   },
   workflowRuns: {
     runWorkflow: "Run workflow",
+    deleteStepTitle: "Delete selection?",
+    deleteStepBody:
+      "Deleting a step also removes its connections. Are you sure you want to delete?",
+    deleteEdgeBody: "Delete this connection?",
+    selectRunHint: "Select a run to view its details.",
+    unsavedWorkflowTitle: "Workflow has unsaved changes",
+    confirmSwitch: "Confirm",
+    confirmSwitchUnsavedStep: "This workflow has unsaved changes. Leave and discard them?",
     startTitle: "Start a run",
     startHint: "Runs on the server with the last saved version of this workflow.",
     recordId: "Record ID (optional)",

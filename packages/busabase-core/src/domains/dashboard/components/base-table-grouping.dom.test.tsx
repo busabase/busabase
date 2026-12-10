@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ApiKeyPermissionLevel } from "busabase-contract/access-control/api-key-level";
 import type { BusabaseDashboardApiClient } from "busabase-contract/api-client";
@@ -166,17 +166,23 @@ const renderTable = ({
   records = [] as RecordVO[],
   onUpdateView = vi.fn().mockResolvedValue(undefined),
   find,
+  container,
 }: {
   config?: Partial<ViewConfigVO>;
   level?: ApiKeyPermissionLevel;
   records?: RecordVO[];
   onUpdateView?: ReturnType<typeof vi.fn>;
   find?: { query: string; fieldId?: string };
+  container?: HTMLElement;
 } = {}) => {
+  const onLocalGroupingChange = vi.fn();
   const activeView = view(config);
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, retryDelay: 0 } },
+  });
   return {
     onUpdateView,
+    onLocalGroupingChange,
     queryClient,
     ...render(
       <QueryClientProvider client={queryClient}>
@@ -189,6 +195,7 @@ const renderTable = ({
               onCreateView={vi.fn()}
               onDeleteView={vi.fn()}
               onUpdateView={onUpdateView as never}
+              onLocalGroupingChange={onLocalGroupingChange}
               records={records}
               recordFind={
                 find
@@ -213,6 +220,7 @@ const renderTable = ({
           </SubmitPermissionProvider>
         </CoreI18nProvider>
       </QueryClientProvider>,
+      container ? { container } : undefined,
     ),
   };
 };
@@ -228,6 +236,111 @@ const rowIds = () =>
   );
 
 describe("grouped table", () => {
+  it("loads a group's rows when its header enters view", async () => {
+    const observers = new Map<Element, IntersectionObserverCallback>();
+    const roots: Array<Element | Document | null | undefined> = [];
+    const disconnect = vi.fn();
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(
+          private callback: IntersectionObserverCallback,
+          options?: IntersectionObserverInit,
+        ) {
+          roots.push(options?.root);
+        }
+        observe(element: Element) {
+          observers.set(element, this.callback);
+        }
+        disconnect = disconnect;
+      },
+    );
+    try {
+      // The real grid scrolls inside `[data-base-detail-scroll]`; a root-less
+      // observer would ignore `rootMargin` for headers clipped by that container.
+      const scroller = document.createElement("div");
+      scroller.setAttribute("data-base-detail-scroll", "");
+      document.body.append(scroller);
+      renderTable({ container: scroller });
+      await waitFor(() => expect(headers()).toHaveLength(3));
+      expect(listRecordsPage).not.toHaveBeenCalled();
+      expect(screen.queryAllByTestId("grid-group-footer")).toHaveLength(0);
+      const won = screen
+        .getAllByTestId("grid-group-header")
+        .find((header) => header.getAttribute("data-group-id") === "c_won");
+      if (!won) throw new Error("Won group header missing");
+      await waitFor(() => expect(observers.has(won)).toBe(true));
+      const callback = observers.get(won);
+      if (!callback) throw new Error("Won group observer missing");
+      callback(
+        [{ isIntersecting: true, target: won } as unknown as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      );
+      expect(disconnect).toHaveBeenCalled();
+      await waitFor(() => expect(rowIds()).toContain("won-1"));
+      expect(listRecordsPage).toHaveBeenCalledTimes(1);
+      const firstCall = listRecordsPage.mock.calls[0];
+      if (!firstCall) throw new Error("Group page request missing");
+      expect(groupKeyOf(firstCall[0].filters[0])).toBe("c_won");
+      expect(roots.length).toBeGreaterThan(0);
+      expect(roots.every((root) => root === scroller)).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+      document.querySelector("[data-base-detail-scroll]")?.remove();
+    }
+  });
+  it("loads a collapsed group's rows once it is expanded", async () => {
+    const observers = new Map<Element, IntersectionObserverCallback>();
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(private callback: IntersectionObserverCallback) {}
+        observe(element: Element) {
+          observers.set(element, this.callback);
+        }
+        disconnect = vi.fn();
+      },
+    );
+    try {
+      renderTable();
+      await waitFor(() => expect(headers()).toHaveLength(3));
+      const won = () =>
+        screen
+          .getAllByTestId("grid-group-header")
+          .find((header) => header.getAttribute("data-group-id") === "c_won") as HTMLElement;
+      // Collapse the still-idle group, then expand it: it was never scrolled to.
+      fireEvent.click(within(won()).getByTestId("grid-group-toggle"));
+      expect(within(won()).getByTestId("grid-group-toggle").getAttribute("aria-expanded")).toBe(
+        "false",
+      );
+      fireEvent.click(within(won()).getByTestId("grid-group-toggle"));
+      expect(listRecordsPage).not.toHaveBeenCalled();
+      // Expanding re-observes the header; entering view then fetches it.
+      await waitFor(() => expect(observers.has(won())).toBe(true));
+      observers.get(won())?.(
+        [{ isIntersecting: true, target: won() } as unknown as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      );
+      await waitFor(() => expect(rowIds()).toContain("won-1"));
+      expect(listRecordsPage).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+  it("does not refetch visited groups when the window regains focus", async () => {
+    renderTable();
+    await waitFor(() => expect(headers()).toHaveLength(3));
+    // jsdom has no IntersectionObserver, so every group activates and loads.
+    await waitFor(() => expect(listRecordsPage.mock.calls.length).toBeGreaterThanOrEqual(3));
+    const loaded = listRecordsPage.mock.calls.length;
+    // Page queries are stale as soon as they resolve (default staleTime 0), the
+    // case a host without a global focus override would refetch on focus. jsdom
+    // does not translate raw DOM events, so drive react-query's focus manager.
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(listRecordsPage).toHaveBeenCalledTimes(loaded);
+  });
   it("renders headers in choice order with exact counts, the empty group last", async () => {
     renderTable({
       config: {
@@ -280,6 +393,38 @@ describe("grouped table", () => {
     // The toolbar and the footer both count the whole grouped view.
     expect(screen.getAllByText("63 records")).toHaveLength(2);
     expect(screen.getByTestId("grid-summary-count").textContent).toBe("63 records");
+  });
+
+  it("keeps grouped rows when per-group summaries fail", async () => {
+    groupRecords.mockImplementation(
+      async (params: { fieldSlug?: string; aggregates?: unknown[] }) => {
+        if (params.fieldSlug && params.aggregates) throw new Error("summary timeout");
+        return params.fieldSlug
+          ? {
+              groups: [
+                { value: "c_won", count: 2 },
+                { value: null, count: 1 },
+                { value: "c_lead", count: 60 },
+              ],
+              total: 63,
+            }
+          : { groups: [{ value: null, count: 63, aggregates: { "sum:amount": 90 } }], total: 63 };
+      },
+    );
+    renderTable({
+      config: {
+        groupBy: [{ fieldSlug: "stage", direction: "asc" }],
+        fieldSummaries: { amount: "sum" },
+      },
+    });
+
+    await waitFor(() => expect(headers()).toHaveLength(3));
+    await waitFor(() => expect(rowIds()).toContain("won-1"));
+    const wonHeader = screen
+      .getAllByTestId("grid-group-header")
+      .find((header) => header.getAttribute("data-group-id") === "c_won") as HTMLElement;
+    expect(wonHeader.querySelector('[data-summary-fn="sum"]')?.textContent).toContain("—");
+    expect(screen.queryByTestId("grid-groups-error")).toBeNull();
   });
 
   it("reverses choice order for desc, keeping the empty group last", async () => {
@@ -346,6 +491,85 @@ describe("grouped table", () => {
     expect(screen.queryByTestId("grid-group-load-more")).toBeNull();
     // Lead rows still come before Won rows: groups never interleave.
     expect(rowIds().indexOf("lead-59")).toBeLessThan(rowIds().indexOf("won-1"));
+  });
+
+  it("keeps loaded rows and retries a failed second page of a group", async () => {
+    const readPage = listRecordsPage.getMockImplementation();
+    if (!readPage) throw new Error("Expected the page fixture");
+    let failSecondPage = true;
+    listRecordsPage.mockImplementation(async (input) => {
+      if (input.page === 2 && failSecondPage) throw new Error("Connection interrupted");
+      return readPage(input);
+    });
+    renderTable();
+    await waitFor(() => expect(rowIds()).toContain("lead-49"));
+    fireEvent.click(screen.getByTestId("grid-group-load-more"));
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    expect(rowIds().filter((id) => id?.startsWith("lead-"))).toHaveLength(50);
+    expect(rowIds()).toContain("won-1");
+    expect(rowIds()).not.toContain("lead-50");
+    expect(screen.getByRole("alert").textContent).toContain("Could not load");
+
+    failSecondPage = false;
+    fireEvent.click(retry);
+    await waitFor(() => expect(rowIds()).toContain("lead-59"));
+    expect(rowIds().filter((id) => id?.startsWith("lead-"))).toHaveLength(60);
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(screen.queryByTestId("grid-group-load-more")).toBeNull();
+  });
+
+  it("retains cached pages and offers retry when refreshing a later page fails", async () => {
+    const readPage = listRecordsPage.getMockImplementation();
+    if (!readPage) throw new Error("Expected the page fixture");
+    let failSecondPage = false;
+    listRecordsPage.mockImplementation(async (input) => {
+      if (input.page === 2 && failSecondPage) throw new Error("Connection interrupted");
+      return readPage(input);
+    });
+    const { queryClient } = renderTable();
+    await waitFor(() => expect(rowIds()).toContain("lead-49"));
+    fireEvent.click(screen.getByTestId("grid-group-load-more"));
+    await waitFor(() => expect(rowIds()).toContain("lead-59"));
+
+    failSecondPage = true;
+    await queryClient.invalidateQueries({ queryKey: ["busabase"] });
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    expect(rowIds().filter((id) => id?.startsWith("lead-"))).toHaveLength(60);
+    failSecondPage = false;
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Retry" })).toBeNull());
+    expect(rowIds().filter((id) => id?.startsWith("lead-"))).toHaveLength(60);
+  });
+
+  it("retains the cached first page and retries after a background refresh fails", async () => {
+    const readPage = listRecordsPage.getMockImplementation();
+    if (!readPage) throw new Error("Expected the page fixture");
+    let failFirstPage = false;
+    listRecordsPage.mockImplementation(async (input) => {
+      if (input.page === 1 && failFirstPage) throw new Error("Connection interrupted");
+      return readPage(input);
+    });
+    const { queryClient } = renderTable();
+    await waitFor(() => expect(rowIds()).toContain("lead-49"));
+    expect(rowIds()).not.toContain("lead-50");
+
+    failFirstPage = true;
+    await queryClient.invalidateQueries({ queryKey: ["busabase"] });
+    const lead = screen
+      .getAllByTestId("grid-group-footer")
+      .find((footer) => footer.getAttribute("data-group-id") === "c_lead");
+    if (!lead) throw new Error("Expected the Lead group's retry footer");
+    const retry = await within(lead).findByRole("button", { name: "Retry" });
+    expect(rowIds().filter((id) => id?.startsWith("lead-"))).toHaveLength(50);
+    expect(rowIds()).toContain("won-1");
+
+    failFirstPage = false;
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Retry" })).toBeNull());
+    expect(rowIds().filter((id) => id?.startsWith("lead-"))).toHaveLength(50);
+    fireEvent.click(screen.getByTestId("grid-group-load-more"));
+    await waitFor(() => expect(rowIds()).toContain("lead-59"));
+    expect(rowIds().filter((id) => id?.startsWith("lead-"))).toHaveLength(60);
   });
 
   it("moves an edited record to its new group when record queries are invalidated", async () => {
@@ -440,10 +664,12 @@ describe("grouped table", () => {
     await waitFor(() => expect(headers()).toHaveLength(2));
     expect(headers().map((header) => header.id)).toEqual(["false", "true"]);
     expect(screen.getByText("Unchecked")).toBeTruthy();
-    expect(listRecordsPage).toHaveBeenCalledWith(
-      expect.objectContaining({
-        filters: [{ fieldSlug: "done", fieldType: "checkbox", operator: "is_false" }],
-      }),
+    await waitFor(() =>
+      expect(listRecordsPage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          filters: [{ fieldSlug: "done", fieldType: "checkbox", operator: "is_false" }],
+        }),
+      ),
     );
   });
 });
@@ -469,7 +695,7 @@ describe("group control", () => {
     );
   });
 
-  it("clears the grouping with None, and is absent for read-only viewers", async () => {
+  it("clears saved grouping and lets read-only viewers group locally", async () => {
     const { onUpdateView } = renderTable();
     fireEvent.click(screen.getByTestId("group-control"));
     expect((screen.getByTestId("group-option-stage") as HTMLInputElement).checked).toBe(true);
@@ -483,8 +709,11 @@ describe("group control", () => {
       ),
     );
     cleanup();
-    renderTable({ level: "read" });
-    expect(screen.queryByTestId("group-control")).toBeNull();
-    await waitFor(() => expect(headers()).toHaveLength(3));
+    const readonly = renderTable({ level: "read" });
+    fireEvent.click(screen.getByTestId("group-control"));
+    fireEvent.click(screen.getByTestId("group-option-none"));
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(readonly.onLocalGroupingChange).toHaveBeenCalledWith([]));
+    expect(readonly.onUpdateView).not.toHaveBeenCalled();
   });
 });

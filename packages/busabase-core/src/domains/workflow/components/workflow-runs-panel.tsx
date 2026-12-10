@@ -24,7 +24,7 @@ import { Button } from "kui/button";
 import { Input } from "kui/input";
 import { Textarea } from "kui/textarea";
 import { Ban, Check, FastForward, Play, RotateCcw, X } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { type Ref, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { type CoreI18nMessages, fmt, useCoreI18n, useCoreLocale } from "../../../i18n";
 import { presentCoreError } from "../../../i18n/localize-error";
 import { formatListDateTime } from "../../dashboard/helpers/format";
@@ -59,6 +59,7 @@ interface WorkflowRunStepName {
 }
 
 interface WorkflowRunsPanelProps {
+  resetSelectionRef?: Ref<() => void>;
   orpc: BusabaseQueryUtils;
   /** The workflow node whose runs this panel starts and lists. */
   workflowNodeId: string;
@@ -486,6 +487,7 @@ function WorkflowRunDetails({
  * the canvas can highlight them.
  */
 export function WorkflowRunsPanel({
+  resetSelectionRef,
   orpc,
   workflowNodeId,
   steps,
@@ -505,6 +507,7 @@ export function WorkflowRunsPanel({
   const detailsRef = useRef<HTMLDivElement>(null);
   const [linkVisit, setLinkVisit] = useState(0);
   const [legacyApprovalVisit, setLegacyApprovalVisit] = useState(0);
+  const legacyResetGeneration = useRef(0);
   const followedLegacyVisit = useRef(0);
   // Pages loaded with "Load older runs". They are not polled.
   const [olderRuns, setOlderRuns] = useState<WorkflowRun[]>([]);
@@ -516,15 +519,16 @@ export function WorkflowRunsPanel({
 
   useEffect(() => {
     const follow = () => {
-      const { runId } = parseWorkflowRunLink(window.location.hash);
+      const { openRuns, runId } = parseWorkflowRunLink(window.location.hash);
       if (window.location.hash === "#approval") {
         setLinkedRunId(null);
+        setSelectedRunId(null);
         setLegacyApprovalVisit((visit) => visit + 1);
         return;
       }
       setLegacyApprovalVisit(0);
       followedLegacyVisit.current = 0;
-      if (!runId) return;
+      if (!openRuns) return;
       setLinkedRunId(runId);
       setSelectedRunId(runId);
       setLinkVisit((visit) => visit + 1);
@@ -574,8 +578,7 @@ export function WorkflowRunsPanel({
   };
   const nextCursor = olderCursor === undefined ? (listQuery.data?.nextCursor ?? null) : olderCursor;
   const queuedCount = listQuery.data?.queuedCount ?? 0;
-  // Nothing picked yet (or the pick fell off the list): show the newest run.
-  const selectedRun = runs.find((run) => run.id === selectedRunId) ?? runs[0] ?? null;
+  const selectedRun = runs.find((run) => run.id === selectedRunId) ?? null;
 
   // Older coalesced notifications have no run ID. Find the newest run this
   // viewer can decide, including runs beyond the first page.
@@ -587,10 +590,11 @@ export function WorkflowRunsPanel({
     )
       return;
     let cancelled = false;
+    const generation = legacyResetGeneration.current;
     const followLegacy = async () => {
       let page = listQuery.data;
       try {
-        while (page && !cancelled) {
+        while (page && !cancelled && generation === legacyResetGeneration.current) {
           const candidate = page.runs.find((run) => page.decidableRunIds.includes(run.id));
           if (candidate) {
             followedLegacyVisit.current = legacyApprovalVisit;
@@ -609,7 +613,7 @@ export function WorkflowRunsPanel({
       } catch {
         // Keep the existing list visible if an older page cannot be loaded.
       }
-      if (!cancelled && listQuery.data?.runs[0]) {
+      if (!cancelled && generation === legacyResetGeneration.current && listQuery.data?.runs[0]) {
         followedLegacyVisit.current = legacyApprovalVisit;
         setLinkedRunId(listQuery.data.runs[0].id);
         setSelectedRunId(listQuery.data.runs[0].id);
@@ -743,6 +747,7 @@ export function WorkflowRunsPanel({
 
   const start = () => {
     if (!canStart || !parsedPayload.ok) return;
+    selectRun(null);
     const trimmedRecordId = recordId.trim();
     startMutation.mutate({
       nodeId: workflowNodeId,
@@ -751,13 +756,22 @@ export function WorkflowRunsPanel({
     });
   };
 
-  const selectRun = (runId: string) => {
+  const selectRun = (runId: string | null) => {
     setSelectedRunId(runId);
     resumeMutation.reset();
     decideMutation.reset();
     cancelMutation.reset();
     retryMutation.reset();
   };
+
+  useImperativeHandle(resetSelectionRef, () => () => {
+    legacyResetGeneration.current += 1;
+    followedLegacyVisit.current = 0;
+    setLegacyApprovalVisit(0);
+    setLinkedRunId(null);
+    selectRun(null);
+    if (!startMutation.isPending) startMutation.reset();
+  });
 
   const runActionError =
     resumeMutation.error ?? decideMutation.error ?? cancelMutation.error ?? retryMutation.error;
@@ -814,7 +828,7 @@ export function WorkflowRunsPanel({
             <Textarea
               aria-describedby={`${fieldId}-payload-hint`}
               aria-invalid={!parsedPayload.ok}
-              className="font-mono text-xs"
+              className="resize-y font-mono text-xs"
               data-workflow-run-payload=""
               id={`${fieldId}-payload`}
               onChange={(event) => setPayloadText(event.target.value)}
@@ -977,6 +991,9 @@ export function WorkflowRunsPanel({
         </a>
       </section>
 
+      {!selectedRun && runs.length > 0 ? (
+        <p className="text-muted-foreground text-xs">{copy.selectRunHint}</p>
+      ) : null}
       {selectedRun ? (
         <div ref={detailsRef}>
           <WorkflowRunDetails

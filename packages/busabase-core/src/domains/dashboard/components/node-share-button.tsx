@@ -18,6 +18,7 @@ import { toast } from "sonner";
 import { useLocation } from "wouter";
 import { fmt, useCoreI18n, useCoreLocale } from "../../../i18n";
 import { formatDayKey, localDateToCalendarDay } from "../../base/utils/date-value";
+import { FormPublicSubmissionModeSettings } from "../../form/components/form-public-submission-mode-settings";
 import {
   expiryIsoForPreset,
   generateSharePassword,
@@ -145,17 +146,42 @@ export function NodeShareDialog({
   });
   const form = formQuery.data ?? null;
   const updateForm = useMutation(orpc.forms.update.mutationOptions());
+  const [submissionModeError, setSubmissionModeError] = useState<string | null>(null);
+
+  const handleSubmissionMode = async (submissionMode: "direct" | "review") => {
+    if (!form || updateForm.isPending) return;
+    setSubmissionModeError(null);
+    try {
+      const updated = await updateForm.mutateAsync({
+        nodeId,
+        share: { ...form.share, submissionMode },
+      });
+      queryClient.setQueryData(orpc.forms.getByNode.queryOptions({ input: { nodeId } }).queryKey, {
+        ...form,
+        share: updated.share,
+        updatedAt: updated.updatedAt,
+      });
+      // The main Form route may read by slug while this dialog reads by id.
+      await queryClient.invalidateQueries({ queryKey: orpc.forms.getByNode.key() });
+      toast.success(t.updated);
+    } catch {
+      setSubmissionModeError(t.submissionModeFailed);
+    }
+  };
 
   const handleRequireSignIn = async (requireSignIn: boolean) => {
     if (!form) return;
     try {
-      await updateForm.mutateAsync({
+      const updated = await updateForm.mutateAsync({
         nodeId,
         share: { ...form.share, anonymousSubmit: !requireSignIn },
       });
-      await queryClient.invalidateQueries({
-        queryKey: orpc.forms.getByNode.queryOptions({ input: { nodeId } }).queryKey,
+      queryClient.setQueryData(orpc.forms.getByNode.queryOptions({ input: { nodeId } }).queryKey, {
+        ...form,
+        share: updated.share,
+        updatedAt: updated.updatedAt,
       });
+      await queryClient.invalidateQueries({ queryKey: orpc.forms.getByNode.key() });
       toast.success(t.updated);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t.failed);
@@ -221,6 +247,7 @@ export function NodeShareDialog({
       }),
       queryClient.invalidateQueries({ queryKey: orpc.nodes.list.key() }),
       queryClient.invalidateQueries({ queryKey: orpc.nodes.listFavorites.key() }),
+      ...(isForm ? [queryClient.invalidateQueries({ queryKey: orpc.forms.getByNode.key() })] : []),
       // Descendants' dialogs read their inherited state off this list.
       queryClient.invalidateQueries({ queryKey: orpc.nodes.share.list.key() }),
     ]);
@@ -228,9 +255,26 @@ export function NodeShareDialog({
 
   const handleToggle = async (next: boolean) => {
     try {
+      // The Form's own gate must be ready before publishing the node link.
+      // Revoking the node link closes public access without losing Form policy.
+      if (next && isForm) {
+        if (!form) {
+          toast.error(t.loadFailed);
+          return;
+        }
+        const updated = await updateForm.mutateAsync({
+          nodeId,
+          share: { ...form.share, isPublic: true },
+        });
+        queryClient.setQueryData(
+          orpc.forms.getByNode.queryOptions({ input: { nodeId } }).queryKey,
+          { ...form, share: updated.share, updatedAt: updated.updatedAt },
+        );
+      }
       await setShare.mutateAsync({
         nodeId,
         scope: next ? "public" : "none",
+        ...(next && isForm && !share ? { capability: "submit" as const } : {}),
         ...(next && shareExpired ? { expiresAt: null } : {}),
       });
       await invalidate();
@@ -334,7 +378,7 @@ export function NodeShareDialog({
     }
   };
 
-  const busy = setShare.isPending;
+  const busy = setShare.isPending || updateForm.isPending;
   const passwordDraftInvalid =
     passwordDraft.length > 0 && !isSharePasswordLengthValid(passwordDraft);
 
@@ -508,11 +552,23 @@ export function NodeShareDialog({
                     </div>
                     <Switch
                       checked={isPublic}
-                      disabled={busy}
+                      disabled={busy || (isForm && !form)}
                       id="node-share-public"
                       onCheckedChange={handleToggle}
                     />
                   </div>
+                  {isForm && formQuery.isError && !isPublic ? (
+                    <div className="space-y-2" role="alert">
+                      <p className="text-destructive text-sm">{t.loadFailed}</p>
+                      <Button
+                        disabled={formQuery.isFetching}
+                        onClick={() => void formQuery.refetch()}
+                        variant="outline"
+                      >
+                        {t.retry}
+                      </Button>
+                    </div>
+                  ) : null}
 
                   {/* THE MENTAL-MODEL FIX. The switch above is the only kill switch a
               human can see, and it does not touch `busabase_embed_links` — an
@@ -557,6 +613,9 @@ export function NodeShareDialog({
                         <ExternalLink aria-hidden="true" className="size-3.5" />
                         {t.previewAsVisitor}
                       </Button>
+                      {isForm && (share?.capability ?? "read") === "submit" ? (
+                        <p className="text-muted-foreground text-xs">{t.formPreviewSubmitHint}</p>
+                      ) : null}
                     </div>
                   )}
 
@@ -596,6 +655,28 @@ export function NodeShareDialog({
 
                       {/* Only meaningful once the link may submit at all — on a
                   view-only link there is nothing to require a sign-in for. */}
+                      {isForm && (share?.capability ?? "read") === "submit" ? (
+                        form ? (
+                          <FormPublicSubmissionModeSettings
+                            disabled={busy || updateForm.isPending}
+                            error={submissionModeError}
+                            onChange={handleSubmissionMode}
+                            saving={updateForm.isPending}
+                            value={form.share.submissionMode ?? "direct"}
+                          />
+                        ) : formQuery.isError ? (
+                          <div className="space-y-2" role="alert">
+                            <p className="text-destructive text-sm">{t.loadFailed}</p>
+                            <Button onClick={() => void formQuery.refetch()} variant="outline">
+                              {t.retry}
+                            </Button>
+                          </div>
+                        ) : (
+                          <p className="text-muted-foreground text-sm" role="status">
+                            {t.loading}
+                          </p>
+                        )
+                      ) : null}
                       {isForm && form && (share?.capability ?? "read") === "submit" && (
                         <div className="flex items-start justify-between gap-3">
                           <Label

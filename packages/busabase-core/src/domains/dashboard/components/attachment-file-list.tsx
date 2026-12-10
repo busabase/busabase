@@ -50,10 +50,6 @@ export const AttachmentFileList = ({
     >
       {entries.map((entry, index) => {
         const { item, key, url } = entry;
-        const separator = item.fileName.lastIndexOf(".");
-        const hasExtension = separator > 0 && separator < item.fileName.length - 1;
-        const stem = hasExtension ? item.fileName.slice(0, separator) : item.fileName;
-        const extension = hasExtension ? item.fileName.slice(separator) : "";
         return (
           <li
             className="group/file flex min-w-0 items-center gap-1 rounded hover:bg-accent focus-within:bg-accent data-[selected=true]:bg-accent"
@@ -91,11 +87,8 @@ export const AttachmentFileList = ({
                   <AttachmentFileIcon fileName={item.fileName} mimeType={item.mimeType} size={32} />
                 )}
               </span>
-              <span className="flex min-w-0 flex-1 items-start" title={item.fileName}>
-                <span className="min-w-0 line-clamp-2 break-all">{stem}</span>
-                {extension ? (
-                  <span className="max-w-1/2 shrink-0 truncate">{extension}</span>
-                ) : null}
+              <span className="min-w-0 flex-1 line-clamp-2 break-all" title={item.fileName}>
+                {item.fileName}
               </span>
             </button>
             {showActions && url ? (

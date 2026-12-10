@@ -82,6 +82,21 @@ export interface BaseFieldVO {
   };
 }
 
+/** Read a reverse relation's forward-field id, tolerating malformed legacy options. */
+export const reverseOfFieldIdOf = (field: {
+  type: string;
+  options?: Record<string, unknown> | null;
+}): string | null => {
+  if (field.type !== "relation") return null;
+  const value = field.options?.reverseOfFieldId;
+  return typeof value === "string" && value.length > 0 ? value : null;
+};
+
+export const isReverseRelationField = (field: {
+  type: string;
+  options?: Record<string, unknown> | null;
+}): boolean => reverseOfFieldIdOf(field) !== null;
+
 export interface BaseVO {
   id: string;
   nodeId: string;
@@ -177,10 +192,16 @@ export const VIEW_FIELD_MAX_WIDTH = 640;
 export const GRID_ROW_HEIGHT_PRESETS = ["short", "medium", "tall", "extra-tall"] as const;
 export type GridRowHeight = (typeof GRID_ROW_HEIGHT_PRESETS)[number];
 
-/** View-local table density. The medium preset preserves legacy 48px rows. */
+/**
+ * View-local table density. Only the preset NAME is persisted; this is the pixel
+ * mapping. `medium` is the default for views without a saved height and was
+ * tightened from 48px to 40px (2026-12) for a denser, Notion/Linear-like grid —
+ * still tall enough for a single line of text, a 24px chip row, and a 24px
+ * attachment thumbnail.
+ */
 export const GRID_ROW_HEIGHTS = {
   short: 32,
-  medium: 48,
+  medium: 40,
   tall: 96,
   "extra-tall": 144,
 } as const satisfies Record<GridRowHeight, number>;
@@ -268,24 +289,28 @@ export const isViewSummaryFunction = (value: unknown): value is ViewSummaryFunct
   typeof value === "string" && (VIEW_SUMMARY_FUNCTIONS as readonly string[]).includes(value);
 
 /**
- * The summary functions a field of this type supports, in menu order — the
+ * The summary functions a field supports, in menu order — the
  * one list both the footer menu and the server's write validation read.
  * A checkbox counts checked boxes (an unchecked box is still a value, so
  * "filled" would always be 100%); always-set system fields get no filled
- * family. Some types (created time, created by, ...) therefore get nothing.
+ * family. Reverse relations are counted from their live linked records.
  */
-export const getViewSummaryFunctions = (fieldType: string): readonly ViewSummaryFunction[] => {
-  if (fieldType === "checkbox") return CHECKBOX_VIEW_SUMMARY_FUNCTIONS;
-  const numeric = NUMERIC_AGGREGATE_FIELD_TYPES.has(fieldType)
+export const getViewSummaryFunctions = (
+  field: Pick<BaseFieldVO, "type" | "options">,
+): readonly ViewSummaryFunction[] => {
+  if (field.type === "checkbox") return CHECKBOX_VIEW_SUMMARY_FUNCTIONS;
+  const numeric = NUMERIC_AGGREGATE_FIELD_TYPES.has(field.type)
     ? NUMERIC_VIEW_SUMMARY_FUNCTIONS
     : [];
-  const filled = ALWAYS_SET_FIELD_TYPES.has(fieldType) ? [] : FILLED_VIEW_SUMMARY_FUNCTIONS;
+  const filled = ALWAYS_SET_FIELD_TYPES.has(field.type) ? [] : FILLED_VIEW_SUMMARY_FUNCTIONS;
   return [...numeric, ...filled];
 };
 
-/** Whether `fn` is a summary a field of this type supports. */
-export const isViewSummaryFunctionAllowed = (fieldType: string, fn: unknown): boolean =>
-  isViewSummaryFunction(fn) && getViewSummaryFunctions(fieldType).includes(fn);
+/** Whether `fn` is a summary this field supports. */
+export const isViewSummaryFunctionAllowed = (
+  field: Pick<BaseFieldVO, "type" | "options">,
+  fn: unknown,
+): boolean => isViewSummaryFunction(fn) && getViewSummaryFunctions(field).includes(fn);
 
 export interface ViewGroupByVO {
   fieldSlug: string;
@@ -308,14 +333,18 @@ export interface ViewConfigVO {
   autoShowNewFields?: boolean;
   /** Table-only column widths in pixels, keyed by field slug. */
   fieldWidths?: Record<string, number>;
-  /** Table-only row density; omitted legacy views retain medium (48px). */
+  /** Table-only row density; omitted legacy views render as medium (40px). */
   rowHeight?: GridRowHeight;
   /**
    * Table-only grouping. At most `VIEW_GROUP_MAX_LEVELS` entries, each a
    * `select` or `checkbox` field. Omitted or empty means ungrouped.
    */
   groupBy?: ViewGroupByVO[];
-  /** Table-only footer summary per column, keyed by field slug. */
+  /**
+   * Saved table footer summaries, keyed by field slug. Entries may become
+   * invalid after fields are deleted or reconfigured. Consumers must resolve
+   * them against the Base's current fields before requesting aggregates.
+   */
   fieldSummaries?: Record<string, ViewSummaryFunction>;
   /** Attachment cover: gallery defaults to automatic; Kanban defaults to no cover. */
   coverFieldSlug?: string | null;

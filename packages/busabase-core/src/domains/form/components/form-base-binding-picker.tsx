@@ -3,8 +3,10 @@
 import { useQuery } from "@tanstack/react-query";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import { Checkbox } from "kui/checkbox";
+import { useEffect } from "react";
 import { useCoreI18n, useIString } from "../../../i18n";
-import { isHiddenOnCreate } from "../../base/field-types";
+import { getFormConfigurationIssues, isSupportedFormFieldType } from "../utils/field-support";
+import { FormConfigurationNotice } from "./form-configuration-notice";
 
 /**
  * What a Form needs before it can exist: the Base it writes into, and which of
@@ -27,6 +29,8 @@ interface FormBaseBindingPickerProps {
   orpc: BusabaseQueryUtils;
   value: FormBindingDraft;
   onChange: (value: FormBindingDraft) => void;
+  /** Whether the selected Base has loaded and supports this Form configuration. */
+  onValidityChange?: (valid: boolean) => void;
   disabled?: boolean;
   /** Prefix for the generated control ids, so two pickers can coexist on a page. */
   idPrefix?: string;
@@ -40,6 +44,7 @@ export function FormBaseBindingPicker({
   orpc,
   value,
   onChange,
+  onValidityChange,
   disabled = false,
   idPrefix = "form-binding",
 }: FormBaseBindingPickerProps) {
@@ -50,21 +55,35 @@ export function FormBaseBindingPicker({
   const basesQuery = useQuery(orpc.bases.list.queryOptions({ input: {} }));
   const bases = basesQuery.data ?? [];
   const selectedBase = bases.find((base) => base.id === value.targetBaseId) ?? null;
-  // System- and AI-computed fields are stripped from record input server-side, so
-  // offering them here would let someone build a form whose controls can never
-  // write anything. Same predicate the record create form uses.
-  const bindableFields = (selectedBase?.fields ?? []).filter(
-    (field) => !isHiddenOnCreate(field.type),
+  // Form support is narrower than Base creation: whiteboards are intentionally
+  // excluded without changing the Base record editor.
+  const bindableFields = (selectedBase?.fields ?? []).filter((field) =>
+    isSupportedFormFieldType(field.type),
   );
+  const configurationIssues = getFormConfigurationIssues(
+    selectedBase?.fields ?? [],
+    toFormBindings(value),
+  );
+  const isValid = basesQuery.isSuccess && selectedBase !== null && configurationIssues.length === 0;
+
+  useEffect(() => {
+    onValidityChange?.(isValid);
+  }, [isValid, onValidityChange]);
 
   const selectBase = (baseId: string) => {
     const base = bases.find((candidate) => candidate.id === baseId) ?? null;
     // Pre-check the required fields: a form that silently omits one produces
     // submissions the target Base will reject.
     const defaults = (base?.fields ?? [])
-      .filter((field) => !isHiddenOnCreate(field.type) && field.required)
+      .filter((field) => isSupportedFormFieldType(field.type) && field.required)
       .map((field) => field.slug);
-    onChange({ targetBaseId: baseId, fieldSlugs: defaults });
+    const next = { targetBaseId: baseId, fieldSlugs: defaults };
+    // Update validity in the same event as the Base selection so an invalid
+    // Base never inherits the previous Base's enabled save button for a render.
+    onValidityChange?.(
+      base !== null && getFormConfigurationIssues(base.fields, toFormBindings(next)).length === 0,
+    );
+    onChange(next);
   };
 
   const toggleField = (slug: string, checked: boolean) => {
@@ -117,6 +136,7 @@ export function FormBaseBindingPicker({
 
       {selectedBase ? (
         <div className="flex flex-col gap-1.5 text-sm">
+          <FormConfigurationNotice issues={configurationIssues} />
           <span className="text-muted-foreground">{messages.form.collectFields}</span>
           {bindableFields.length === 0 ? (
             <span className="text-muted-foreground text-xs">{messages.common.noFields}</span>

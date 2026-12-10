@@ -163,25 +163,23 @@ describe("shared attachment file list", () => {
   });
 
   it.each([
-    ["A very long project report with several revisions.final.pdf", ".pdf"],
-    ["no-extension", ""],
-    [".env", ""],
-    ["trailing.", ""],
-    [`report.${"extension".repeat(100)}`, `.${"extension".repeat(100)}`],
-  ])("keeps the full name and a separate extension for %s", (fileName, extension) => {
+    "A very long project report with several revisions.final.pdf",
+    "01-VALENA-六模块持续服务报价单-v6-20261111.pdf",
+    "no-extension",
+    ".env",
+    "trailing.",
+    `report.${"extension".repeat(100)}`,
+  ])("keeps %s in one text flow with its complete name available", (fileName) => {
     render(<AttachmentFileList entries={[entry("file", fileName)]} onSelect={vi.fn()} />);
     const button = screen.getByRole("button", { name: fileName });
     expect(button.title).toBe(fileName);
-    const stem = button.querySelector(".line-clamp-2");
-    expect(stem?.parentElement?.textContent).toBe(fileName);
-    expect(stem?.parentElement?.getAttribute("title")).toBe(fileName);
-    expect(stem?.classList.contains("break-all")).toBe(true);
-    expect(stem?.nextElementSibling?.textContent ?? "").toBe(extension);
-    if (extension) {
-      expect(stem?.nextElementSibling?.classList.contains("shrink-0")).toBe(true);
-      expect(stem?.nextElementSibling?.classList.contains("max-w-1/2")).toBe(true);
-      expect(stem?.nextElementSibling?.classList.contains("truncate")).toBe(true);
-    }
+    const name = button.querySelector(".line-clamp-2");
+    expect(name?.textContent).toBe(fileName);
+    expect(name?.getAttribute("title")).toBe(fileName);
+    expect(name?.classList.contains("break-all")).toBe(true);
+    expect(name?.classList.contains("min-w-0")).toBe(true);
+    expect(name?.children).toHaveLength(0);
+    expect(name?.nextElementSibling).toBeNull();
   });
 
   it.each([80, 280])(

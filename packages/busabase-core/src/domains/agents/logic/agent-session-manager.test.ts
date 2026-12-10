@@ -30,6 +30,8 @@ import type { AgentSessionRuntimeRecord } from "./agent-session-store";
  */
 
 const mocks = vi.hoisted(() => ({
+  database: {},
+  readObservation: vi.fn(),
   resolveAgentContextResources: vi.fn(),
   resolveLaunch: vi.fn(),
   acquireSessionLease: vi.fn(),
@@ -51,6 +53,22 @@ const mocks = vi.hoisted(() => ({
   // the reattachment-focused `loadSessionRuntime` mock.
   storedSessions: [] as Array<AgentSessionVO>,
   storedScopes: new Map<string, { spaceId: string; actorId: string | null }>(),
+}));
+
+vi.mock("../../../db", () => ({ getDb: async () => mocks.database }));
+vi.mock("./agent-session-observation-store", async (original) => ({
+  ...(await original<typeof import("./agent-session-observation-store")>()),
+  readSessionObservation: (...args: unknown[]) => mocks.readObservation(...args),
+  readSessionEventPage: async (
+    _db: unknown,
+    _scope: unknown,
+    input: { sessionId: string; afterSeq: number; throughSeq?: number },
+  ) => {
+    const events = (
+      (await mocks.loadSessionEvents(input.sessionId, input.afterSeq)) as AgentSessionEventVO[]
+    ).filter((event) => input.throughSeq === undefined || event.seq <= input.throughSeq);
+    return { events, hasMore: false };
+  },
 }));
 
 vi.mock("./agent-context-resources", () => ({
@@ -178,6 +196,29 @@ const resetStoreMocks = () => {
     transport: "remote-websocket",
     url: "wss://agent.test/acp",
   }));
+  mocks.readObservation.mockImplementation(
+    async (_database: unknown, _scope: unknown, sessionId: string) => {
+      const runtime = (await mocks.loadSessionRuntime(
+        sessionId,
+      )) as AgentSessionRuntimeRecord | null;
+      if (!runtime) return null;
+      const committed = mocks.persistSessionEvents.mock.calls
+        .flatMap(([events]) => events as AgentSessionEventVO[])
+        .filter((event) => event.sessionId === sessionId);
+      const head = Math.max(runtime.lastEventSeq, ...committed.map((event) => event.seq));
+      return {
+        session: {
+          state: "present",
+          sessionId,
+          status: runtime.session.status,
+          transport: runtime.session.transport,
+          head,
+        },
+        journalMode: "legacy",
+        bindingGeneration: 1,
+      };
+    },
+  );
   mocks.sessionLeaseTtlSeconds = 45;
   const scopedSession = (sessionId: string) => {
     const scope = mocks.storedScopes.get(sessionId);
@@ -1117,11 +1158,28 @@ describe("agent session manager — Buda confirmed model cache", () => {
     expect(next.session.modelOption?.currentValue).toBe("auto");
 
     const configured = setAgentSessionConfigOption(next.session.id, "model", "fast");
-    const rejected = expect(configured).rejects.toThrow("Handshake failed");
+    const rejected = expect(configured).rejects.toThrow(
+      "Buda returned an invalid connection response. Try again shortly.",
+    );
     release();
     // Readiness resolves even on failure; the queued selection must reject.
     await rejected;
-    expect((await waitUntilSettled(next.session.id)).status).toBe("failed");
+    const failed = await waitUntilSettled(next.session.id);
+    expect(failed.status).toBe("failed");
+    expect(failed.modelOption?.currentValue).not.toBe("fast");
+    expect(failed.error).not.toContain("Handshake failed");
+    expect(
+      mocks.persistSessionEvents.mock.calls.flatMap(([events]) => events as AgentSessionEventVO[]),
+    ).toContainEqual(
+      expect.objectContaining({
+        kind: "error",
+        connectionIssue: expect.objectContaining({
+          reason: "invalid_response",
+          retryable: true,
+          reconnectRequired: false,
+        }),
+      }),
+    );
   });
 
   it("never reuses model-dependent thinking options for a brand-new session", async () => {
@@ -3496,7 +3554,7 @@ describe("remote session worker handoff", () => {
     await closeAgentSessions([record.session.id]);
   });
 
-  it("finishes an idle subscription when its owning socket retires without another event", async () => {
+  it("keeps an idle subscription alive when its owning socket retires without another event", async () => {
     const record = runtimeRecord({ id: "ags-retired-observer" });
     mocks.loadSessionRuntime.mockResolvedValue(record);
     const [clientSide, agentSide] = linkedStreams();
@@ -3507,7 +3565,12 @@ describe("remote session worker handoff", () => {
       globalThis as typeof globalThis & {
         __busabaseAgentSessions?: Map<
           string,
-          { buffer: AgentSessionEventVO[]; listeners: Set<unknown>; detach(): void }
+          {
+            buffer: AgentSessionEventVO[];
+            persistedSeq: number;
+            listeners: Set<unknown>;
+            detach(): void;
+          }
         >;
       }
     ).__busabaseAgentSessions?.get(record.session.id);
@@ -3515,14 +3578,26 @@ describe("remote session worker handoff", () => {
     const controller = new AbortController();
     const iterator = subscribeAgentSession(
       record.session.id,
-      live.buffer.at(-1)?.seq ?? 0,
+      Math.max(live.persistedSeq, live.buffer.at(-1)?.seq ?? 0),
       controller.signal,
     );
     try {
       const next = iterator.next();
+      let settled = false;
+      void next.then(
+        () => {
+          settled = true;
+        },
+        () => {
+          settled = true;
+        },
+      );
       await vi.waitFor(() => expect(live.listeners.size).toBe(1));
       await new Promise((resolve) => setTimeout(resolve, 20));
       live.detach();
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      expect(settled).toBe(false);
+      controller.abort();
       await expect(next).resolves.toEqual({ done: true, value: undefined });
     } finally {
       controller.abort();
@@ -4352,15 +4427,24 @@ describe("remote session worker handoff", () => {
       at: new Date().toISOString(),
     };
     mocks.loadSessionRuntime.mockResolvedValue(record);
-    mocks.loadSessionEvents
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([event])
-      .mockResolvedValue([]);
+    let probes = 0;
+    mocks.readObservation.mockImplementation(async () => ({
+      session: {
+        state: "present",
+        sessionId: record.session.id,
+        status: "idle",
+        transport: "remote-websocket",
+        head: ++probes === 1 ? 4 : 5,
+      },
+      journalMode: "legacy",
+      bindingGeneration: 1,
+    }));
+    mocks.loadSessionEvents.mockResolvedValue([event]);
     const controller = new AbortController();
     const subscription = subscribeAgentSession(record.session.id, 4, controller.signal);
 
     await expect(subscription.next()).resolves.toEqual({ value: event, done: false });
-    expect(mocks.loadSessionEvents).toHaveBeenCalledTimes(2);
+    expect(mocks.loadSessionEvents).toHaveBeenCalledTimes(1);
 
     controller.abort();
     await expect(subscription.next()).resolves.toEqual({ value: undefined, done: true });

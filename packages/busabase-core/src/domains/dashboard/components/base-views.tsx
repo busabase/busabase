@@ -7,6 +7,7 @@ import type {
   FieldType,
   LookupRollup,
   RecordVO,
+  ViewGroupByVO,
   ViewVO,
 } from "busabase-contract/types";
 import { Dialog, DialogDescription, DialogHeader, DialogTitle } from "kui/dialog";
@@ -128,8 +129,10 @@ export function BaseDetailView({
   onUploadAttachment,
   onUpdateView,
   views,
+  onLocalGroupingChange,
 }: {
   client: BusabaseDashboardApiClient;
+  onLocalGroupingChange?: (groupBy: ViewGroupByVO[]) => void;
   activeView: ViewVO | null;
   viewState?: BaseTableViewState;
   archivedViews?: ViewVO[];
@@ -237,9 +240,10 @@ export function BaseDetailView({
   // their own slices, and Gantt draws the whole set: none of them has a page.
   // A grouped table pages each group on its own ("Load more" per group), so it
   // has no page numbers either.
+  const isGroupedTable = Boolean(resolveViewGrouping(activeView, base?.fields ?? []));
   const showsPagination =
     (!activeView || activeView.type === "table" || activeView.type === "gallery") &&
-    !resolveViewGrouping(activeView, base?.fields ?? []);
+    !isGroupedTable;
   return (
     <SourceViewProvider slug={activeView?.slug}>
       <section className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col">
@@ -247,12 +251,18 @@ export function BaseDetailView({
           className="min-h-0 min-w-0 flex-1 overflow-auto"
           data-base-detail-scroll
           ref={scrollElementRef}
+          // `overflow-anchor` only applies to the scroll box itself. A grouped
+          // table restores its own position when rows arrive above the viewport
+          // (see the anchoring effect in base-table.tsx); the browser's native
+          // anchoring would move the same content a second time.
+          style={isGroupedTable ? { overflowAnchor: "none" } : undefined}
         >
           <BaseTopbarSlots base={base} orpc={orpc} />
           <div className="px-6 py-5">
             <SubmitPermissionProvider permissionLevel={basePermissionLevel}>
               <BusaBaseTable
                 activeView={activeView}
+                onLocalGroupingChange={onLocalGroupingChange}
                 viewState={viewState}
                 client={client}
                 archivedViews={baseArchivedViews}

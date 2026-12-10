@@ -27,6 +27,7 @@ describe("fileNodeTextKind", () => {
 
   it("leaves media to the media preview, even when its bytes are text", () => {
     expect(fileNodeTextKind(asset("logo.svg", "image/svg+xml"))).toBeNull();
+    expect(fileNodeTextKind(asset("logo.svg", "text/plain"))).toBeNull();
   });
 
   it("keeps the Open file link for binary, unread, or oversized files", () => {

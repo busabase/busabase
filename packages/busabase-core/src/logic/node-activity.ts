@@ -11,6 +11,7 @@ import {
   busabaseChangeRequests,
   busabaseNodes,
   busabaseOperations,
+  busabaseRecords,
 } from "../db/schema";
 import { applyPlaybookAttributionVisibility } from "../domains/playbooks/logic/playbook-attribution";
 import { assertAuditSubjectPermission, isAuditVisibilityMiss } from "./audit";
@@ -37,13 +38,14 @@ export { listInputSchema };
  *
  * Deliberate simplifications (this is a lightweight per-node panel, not a
  * replacement for the global feed):
- * - This is the BASE's own activity, not every record inside it — records
- *   don't carry a `nodeId` (only `baseId`), so pulling every record change
- *   for a Base into its node-level panel would blow past "simple" (and
- *   swamp the Base's own creation/design history in per-row noise). A single
- *   record's own history is `listRecordActivity` below, not this function.
- *   Audit events that DO reference a record are still shown here, just with
- *   `record` left `null` (the schema allows it) instead of hydrating it.
+ * - A Base's activity includes the changes to its records. Record change
+ *   requests and operations carry only `baseId` (never `nodeId`), so for a
+ *   Base node operations are matched by `baseId` too — one row per record
+ *   change, like the record's own history (`listRecordActivity` below). A
+ *   record change request is NOT added as its own row: its operation row
+ *   already says who changed which record, and a second row per edit would
+ *   only repeat it. Audit events that reference a record carry the record, so
+ *   their row can name it and link to it.
  * - Commits are not surfaced as their own row — there is no `commit` kind in
  *   `activityItemSchema` (the global feed doesn't have one either); commit
  *   history is implicitly covered by the operation/change-request rows.
@@ -87,7 +89,14 @@ export const listNodeActivity = async (
     db
       .select()
       .from(busabaseOperations)
-      .where(and(eq(busabaseOperations.nodeId, nodeId), eq(busabaseOperations.spaceId, spaceId)))
+      .where(
+        and(
+          eq(busabaseOperations.spaceId, spaceId),
+          isBase && base
+            ? or(eq(busabaseOperations.nodeId, nodeId), eq(busabaseOperations.baseId, base.id))
+            : eq(busabaseOperations.nodeId, nodeId),
+        ),
+      )
       .orderBy(desc(busabaseOperations.updatedAt), desc(busabaseOperations.id))
       .limit(limit),
     isBase && base
@@ -102,11 +111,18 @@ export const listNodeActivity = async (
       : Promise.resolve([] as (typeof busabaseAuditEvents.$inferSelect)[]),
   ]);
 
-  // Load every change request either row set needs (a CR row's own subject,
-  // or an operation row's owning CR), then permission-filter + hydrate them
-  // exactly like `listAuditEvents` / `listActivityPaged` do.
+  // Load every change request the rows need (a CR row's own subject, an
+  // operation row's owning CR, or the CR an audit event is about), then
+  // permission-filter + hydrate them exactly like `listAuditEvents` /
+  // `listActivityPaged` do. An audit event's visibility follows its CR, so that
+  // CR must be loaded even when it is not one of this node's own CR rows (a
+  // record change request never is).
   const changeRequestIds = [
-    ...new Set([...crRows.map((row) => row.id), ...opRows.map((row) => row.changeRequestId)]),
+    ...new Set([
+      ...crRows.map((row) => row.id),
+      ...opRows.map((row) => row.changeRequestId),
+      ...auditRows.flatMap((row) => (row.changeRequestId ? [row.changeRequestId] : [])),
+    ]),
   ];
   const crPOs = changeRequestIds.length
     ? await db
@@ -150,12 +166,28 @@ export const listNodeActivity = async (
 
   // Lazy import breaks the module-load cycle (cr-lifecycle pulls in the whole
   // merge/handler graph), same as `activity.ts`.
-  const { hydrateChangeRequests, LIST_MAX_OPERATIONS_PER_CHANGE_REQUEST } = await import(
-    "./cr-lifecycle"
-  );
-  const crVOs = await hydrateChangeRequests(visibleCrPOs, {
-    maxOperationsPerChangeRequest: LIST_MAX_OPERATIONS_PER_CHANGE_REQUEST,
-  });
+  const { hydrateChangeRequests, hydrateRecords, LIST_MAX_OPERATIONS_PER_CHANGE_REQUEST } =
+    await import("./cr-lifecycle");
+  // The records the visible audit rows point at, so each row can name its
+  // record and link to it (`/base/<slug>/<recordId>`).
+  const auditRecordIds = [
+    ...new Set(visibleAuditRows.flatMap((row) => (row.recordId ? [row.recordId] : []))),
+  ];
+  const [crVOs, auditRecordVOs] = await Promise.all([
+    hydrateChangeRequests(visibleCrPOs, {
+      maxOperationsPerChangeRequest: LIST_MAX_OPERATIONS_PER_CHANGE_REQUEST,
+    }),
+    auditRecordIds.length
+      ? db
+          .select()
+          .from(busabaseRecords)
+          .where(
+            and(inArray(busabaseRecords.id, auditRecordIds), eq(busabaseRecords.spaceId, spaceId)),
+          )
+          .then((recordPOs) => hydrateRecords(recordPOs, { summary: true }))
+      : Promise.resolve([]),
+  ]);
+  const auditRecordById = new Map(auditRecordVOs.map((record) => [record.id, record]));
   const crById = new Map(crVOs.map((cr) => [cr.id, cr]));
   const operationIdsByCrId = new Map(
     crVOs.map((cr) => [cr.id, new Set(cr.operations.map((operation) => operation.id))]),
@@ -192,7 +224,7 @@ export const listNodeActivity = async (
       kind: "audit",
       timestamp: auditEvent.createdAt,
       auditEvent,
-      record: null,
+      record: auditEvent.recordId ? (auditRecordById.get(auditEvent.recordId) ?? null) : null,
     });
   }
 

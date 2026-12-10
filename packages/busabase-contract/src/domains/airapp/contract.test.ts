@@ -272,13 +272,16 @@ describe("custom website domain inputs", () => {
     ).toBe(false);
   });
 
-  it("requires node write permission for every domain procedure", () => {
-    for (const name of [
-      "siteDomains",
-      "siteBindDomain",
-      "siteUnbindDomain",
-      "siteSetPrimaryDomain",
-    ]) {
+  it("needs node manage to put a site on a domain, and node write to read or remove one", () => {
+    // Binding a domain or choosing the primary one changes what the public
+    // reaches, the level a public share needs; reading and removing do not.
+    for (const name of ["siteBindDomain", "siteSetPrimaryDomain"]) {
+      expect(resolveProcedurePermissionPolicy(["airapps", name])).toEqual({
+        level: "manage",
+        scope: "node",
+      });
+    }
+    for (const name of ["siteDomains", "siteUnbindDomain"]) {
       expect(resolveProcedurePermissionPolicy(["airapps", name])).toEqual({
         level: "write",
         scope: "node",
@@ -288,13 +291,18 @@ describe("custom website domain inputs", () => {
 });
 
 describe("Site release boundary", () => {
-  it("requires node write permission for history and rollback", () => {
-    for (const name of ["siteReleases", "siteRollback", "siteLogs"]) {
+  it("needs node write to read history and logs, and node manage to roll the live site back", () => {
+    for (const name of ["siteReleases", "siteLogs"]) {
       expect(resolveProcedurePermissionPolicy(["airapps", name])).toEqual({
         level: "write",
         scope: "node",
       });
     }
+    // A rollback changes the version the public sees.
+    expect(resolveProcedurePermissionPolicy(["airapps", "siteRollback"])).toEqual({
+      level: "manage",
+      scope: "node",
+    });
   });
   it("bounds explicit log requests and strips account-wide provider payloads", () => {
     for (const version of ["", "v".repeat(65)]) {

@@ -34,6 +34,8 @@ const mocks = vi.hoisted(() => ({
   storedScopes: new Map<string, { spaceId: string; actorId: string | null }>(),
 }));
 
+vi.mock("../../../db", () => ({ getDb: async () => ({}) }));
+
 vi.mock("./agent-session-store", () => ({
   acquireSessionLease: mocks.acquireSessionLease,
   endRemoteSession: mocks.endRemoteSession,

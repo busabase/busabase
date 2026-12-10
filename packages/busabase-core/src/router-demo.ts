@@ -25,6 +25,7 @@ import {
   createDemoAgentSession,
   DEMO_AGENT_SLUG,
   demoAgentCatalogEntry,
+  getDemoAgentSessionObservation,
   listDemoAgentSessions,
   promptDemoAgentSession,
   respondToDemoAgentPermission,
@@ -1116,6 +1117,9 @@ export const busabaseDemoRouter: EnhancedRouter<
     }),
     sessions: {
       list: os.agents.sessions.list.handler(() => listDemoAgentSessions()),
+      observation: os.agents.sessions.observation.handler(({ input }) =>
+        getDemoAgentSessionObservation(input.sessionId),
+      ),
       listPaged: os.agents.sessions.listPaged.handler(({ input }) =>
         paginateAgentSessions(listDemoAgentSessions(), input),
       ),

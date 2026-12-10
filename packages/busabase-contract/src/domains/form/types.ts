@@ -25,12 +25,14 @@ export const FormBoundFieldSchema = z.object({
   slug: z.string(),
   name: fieldNameSchema,
   type: fieldTypeSchema,
+  required: z.boolean().optional(),
   help: fieldHelpSchema.optional(),
   choices: z
     .array(
       z.object({
         id: z.string(),
         name: z.string(),
+        color: z.string().optional(),
       }),
     )
     .default([]),
@@ -87,6 +89,8 @@ export const FormPageSourceSchema = z.object({
 });
 export type FormPageSourceVO = z.infer<typeof FormPageSourceSchema>;
 
+export const MAX_FORM_SUBMISSIONS = 30_000;
+
 /**
  * Public/anonymous settings. No shareToken — the submit endpoint gates on these
  * flags. Three states: private / public+anonymous / public+require-login.
@@ -94,10 +98,36 @@ export type FormPageSourceVO = z.infer<typeof FormPageSourceSchema>;
 export const FormShareSchema = z.object({
   isPublic: z.boolean().default(false),
   anonymousSubmit: z.boolean().default(false),
-  submitLimit: z.number().int().positive().optional(),
+  /** Missing on existing forms means public responses are saved immediately. */
+  submissionMode: z.enum(["direct", "review"]).optional(),
+  /** Missing on existing forms means the success page offers no restart action. */
+  showSubmitAnother: z.boolean().optional(),
+  /** Read existing configurations without applying today's input limit to stored data. */
+  submitLimit: z.number().int().positive().max(2_147_483_647).optional(),
   requireCaptcha: z.boolean().optional(),
 });
 export type FormShareVO = z.infer<typeof FormShareSchema>;
+
+/**
+ * The share settings as the server returns them: the stored policy plus the
+ * address a visitor opens. Output-only — kept off {@link FormShareSchema} so an
+ * input that echoes a read back (`{ ...form.share, isPublic: true }`) cannot
+ * smuggle a URL into the stored policy.
+ */
+export const FormShareVOSchema = FormShareSchema.extend({
+  /**
+   * Full no-login address of the Form, e.g.
+   * `https://busabase.com/dashboard/<spaceId>/form/<nodeSlug>`. Present only
+   * while `isPublic` is true AND the Form node's public link is published, i.e.
+   * when an anonymous visitor can actually open it. Absent otherwise, and when
+   * the server has no configured web origin to build it from.
+   */
+  publicUrl: z.string().optional(),
+});
+
+export const FormShareInputSchema = FormShareSchema.extend({
+  submitLimit: z.number().int().positive().max(MAX_FORM_SUBMISSIONS).optional(),
+});
 
 export const FormVOSchema = z.object({
   id: z.string(),
@@ -108,8 +138,10 @@ export const FormVOSchema = z.object({
   description: z.string(),
   bindings: z.array(FormFieldBindingSchema),
   boundFields: z.array(FormBoundFieldSchema).default([]),
+  /** Configuration blockers without disclosing unbound Base field definitions. */
+  configurationIssues: z.array(z.enum(["whiteboard_binding", "required_whiteboard"])).optional(),
   page: FormPageSourceSchema,
-  share: FormShareSchema,
+  share: FormShareVOSchema,
   /** Accepted submissions so far — backs server-side `share.submitLimit`. */
   submissionCount: z.number().int().nonnegative().default(0),
   status: z.enum(["active", "archived"]),
@@ -157,7 +189,7 @@ export const CreateFormInputSchema = z.object({
   description: z.string().optional().default(""),
   bindings: z.array(FormFieldBindingSchema).optional().default([]),
   page: FormPageSourceSchema.optional().default({}),
-  share: FormShareSchema.optional().default({ isPublic: false, anonymousSubmit: false }),
+  share: FormShareInputSchema.optional().default({ isPublic: false, anonymousSubmit: false }),
 });
 export type CreateFormDTO = z.input<typeof CreateFormInputSchema>;
 
@@ -166,7 +198,7 @@ export const UpdateFormInputSchema = z.object({
   description: z.string().optional(),
   bindings: z.array(FormFieldBindingSchema).optional(),
   page: FormPageSourceSchema.optional(),
-  share: FormShareSchema.optional(),
+  share: FormShareInputSchema.optional(),
 });
 export type UpdateFormDTO = z.input<typeof UpdateFormInputSchema>;
 
@@ -209,6 +241,8 @@ export type FormOptionsVO = z.infer<typeof FormOptionsVOSchema>;
 export const SubmitFormInputSchema = z.object({
   values: z.record(z.string(), z.unknown()),
   captchaToken: z.string().optional(),
+  /** Reuse for an uncertain retry; start a new key for an intentional new response. */
+  idempotencyKey: z.string().min(1).max(128).optional(),
 });
 export type SubmitFormDTO = z.input<typeof SubmitFormInputSchema>;
 
@@ -216,12 +250,8 @@ export type SubmitFormDTO = z.input<typeof SubmitFormInputSchema>;
  * What the submit endpoint returns — a ChangeRequest id and what happened to it,
  * never the record data.
  *
- * `status` is permission-aware, like every other write: `merged` when the
- * submitter holds `write` on the target Base and the submission landed straight
- * away, `pending_review` when it is waiting for a human. An ANONYMOUS visitor can
- * never reach `merged`: permission is resolved against the target Base, which a
- * form does not share publicly, and a public-link request is capped at `read`
- * even where it is shared. So a public form still always waits.
+ * Public submissions follow the Form's submissionMode (direct by default).
+ * Member submissions retain the target Base's permission-aware default.
  */
 export const FormSubmitResultSchema = z.object({
   changeRequestId: z.string(),

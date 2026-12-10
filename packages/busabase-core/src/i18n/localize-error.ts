@@ -3,6 +3,15 @@ import {
   formatFileSize,
   getFileTooLargeErrorData,
 } from "open-domains/attachments/utils";
+import {
+  FORM_REQUIRED_WHITEBOARD_MESSAGE,
+  FORM_WHITEBOARD_UNSUPPORTED_MESSAGE,
+} from "../domains/form/utils/field-support-errors";
+import {
+  FORM_SIGN_IN_REQUIRED_MESSAGE,
+  FORM_SUBMISSION_KEY_CONFLICT_MESSAGE,
+  FORM_SUBMISSION_LIMIT_REACHED_MESSAGE,
+} from "../domains/form/utils/submission-errors";
 import { fmt } from "./fmt";
 import type { CoreI18nMessages } from "./messages";
 
@@ -33,11 +42,26 @@ export const VIEW_TOO_LARGE_MESSAGE =
 const MAX_PRESENTED_ERROR_LENGTH = 300;
 
 export function localizeCoreErrorMessage(messages: CoreI18nMessages, message: string): string {
+  if (message === FORM_SUBMISSION_KEY_CONFLICT_MESSAGE) {
+    return messages.form.submissionChanged;
+  }
+  if (message === FORM_SUBMISSION_LIMIT_REACHED_MESSAGE) {
+    return messages.form.collectionClosedBody;
+  }
+  if (message === FORM_SIGN_IN_REQUIRED_MESSAGE) {
+    return messages.form.signInRequired;
+  }
   if (message === FORM_ALREADY_EXISTS_MESSAGE) {
     return messages.form.alreadyExists;
   }
   if (message === INVALID_FORM_CURSOR_MESSAGE) {
     return messages.form.invalidCursor;
+  }
+  if (message === FORM_WHITEBOARD_UNSUPPORTED_MESSAGE) {
+    return messages.form.whiteboardUnsupported;
+  }
+  if (message === FORM_REQUIRED_WHITEBOARD_MESSAGE) {
+    return messages.form.requiredWhiteboard;
   }
   if (message === LAST_VIEW_DELETE_MESSAGE) {
     return messages.base.lastViewCannotBeDeleted;

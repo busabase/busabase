@@ -1,4 +1,5 @@
 import type { BaseFieldVO, FieldType, ViewConfigVO } from "../../../types";
+import { isReverseRelationField } from "../types";
 import { getVisibleViewFieldSlugs } from "../utils/view-fields";
 
 /**
@@ -51,7 +52,7 @@ export const getRecordFindFieldSupport = (
   if (COMMON_RECORD_FIND_FIELD_TYPES.has(field.type)) {
     return { supported: true, default: true };
   }
-  if (field.type === "relation" && field.options.reverseOfFieldId) {
+  if (isReverseRelationField(field)) {
     return { supported: false, default: false, reason: "reverse" };
   }
   if (EXPLICIT_RECORD_FIND_FIELD_TYPES.has(field.type)) {

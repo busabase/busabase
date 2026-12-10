@@ -2,6 +2,7 @@
 import { ORPCError } from "@orpc/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ApiKeyPermissionLevel } from "busabase-contract/access-control/api-key-level";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import type { AirAppSiteStateVO } from "busabase-contract/domains/airapp/contract";
 import type { AirAppVO } from "busabase-contract/types";
@@ -11,6 +12,7 @@ import { coreMessagesEn } from "../../../i18n/messages";
 import { SubmitPermissionProvider } from "../../dashboard/components/split-submit-button";
 import {
   AirAppSiteEnvironmentSettings,
+  AirAppSiteGoLive,
   AirAppSiteSettings,
   canGoLive,
   goLiveNote,
@@ -39,7 +41,7 @@ const state = (isPublic = false, locked = true): AirAppSiteStateVO => ({
   blockers: [],
   environmentDeploymentLock: locked ? { reason: "SPACE_VAULT_MANAGE_REQUIRED" } : null,
 });
-const mount = (initial = state()) => {
+const mount = (initial = state(), permission: ApiKeyPermissionLevel = "manage") => {
   let stored = initial;
   const republish = vi.fn(async () => ({ outcome: "ok", state: stored }));
   const unpublish = vi.fn(async () => {
@@ -62,10 +64,10 @@ const mount = (initial = state()) => {
   render(
     <CoreI18nProvider locale="en">
       <QueryClientProvider client={client}>
-        <>
+        <SubmitPermissionProvider permissionLevel={permission}>
           <AirAppSiteSettings nodeId="node" orpc={orpc} />
           <AirAppSiteEnvironmentSettings nodeId="node" orpc={orpc} />
-        </>
+        </SubmitPermissionProvider>
       </QueryClientProvider>
     </CoreI18nProvider>,
   );
@@ -173,5 +175,89 @@ describe("website publishing permission controls", () => {
     fireEvent.click(await screen.findByRole("button", { name: coreMessagesEn.airapp.runAgain }));
     expect(run).toHaveBeenCalledTimes(2);
     expect(run).toHaveBeenLastCalledWith({ sitePreview: true });
+  });
+});
+
+describe("turning a website back on needs manage", () => {
+  const note = coreMessagesEn.airapp.site.publish.ownerOrAdminRequired;
+  const manageNote = () => document.querySelector("[data-airapp-site-publish-manage-required]");
+
+  it("keeps a write-only member's switch off and explains who can turn it on", async () => {
+    const { republish } = mount(state(false, false), "write");
+    await screen.findByText(note);
+    const toggle = screen.getByRole<HTMLButtonElement>("switch");
+    expect(toggle.disabled).toBe(true);
+    expect(manageNote()?.textContent).toBe(note);
+    fireEvent.click(toggle);
+    expect(republish).not.toHaveBeenCalled();
+  });
+
+  it("still lets a write-only member take a live site offline, with no note", async () => {
+    const { unpublish, republish } = mount(state(true, false), "write");
+    const toggle = await screen.findByRole<HTMLButtonElement>("switch");
+    expect(toggle.disabled).toBe(false);
+    expect(manageNote()).toBeNull();
+    fireEvent.click(toggle);
+    await waitFor(() => expect(unpublish).toHaveBeenCalledTimes(1));
+    expect(republish).not.toHaveBeenCalled();
+  });
+
+  it("lets a manager turn the site back on, with no note", async () => {
+    const { republish } = mount(state(false, false), "manage");
+    const toggle = await screen.findByRole<HTMLButtonElement>("switch");
+    expect(toggle.disabled).toBe(false);
+    expect(manageNote()).toBeNull();
+    fireEvent.click(toggle);
+    await waitFor(() => expect(republish).toHaveBeenCalledTimes(1));
+  });
+
+  it.each([
+    ["write", true],
+    ["manage", false],
+  ] as const)("gates the toolbar Go live button for a %s member", async (permission, gated) => {
+    const ready: AirAppSiteStateVO = {
+      ...state(false, false),
+      liveVersion: null,
+      publication: "not-live",
+    };
+    const goLive = vi.fn(async () => ({ outcome: "ok", state: ready }));
+    const orpc = {
+      airapps: {
+        siteState: {
+          queryOptions: () => ({ queryKey: ["site", "go-live"], queryFn: async () => ready }),
+        },
+        siteDomains: {
+          queryOptions: () => ({
+            queryKey: ["domains", "go-live"],
+            queryFn: async () => ({ bindings: [] }),
+          }),
+        },
+        siteGoLive: { call: goLive },
+        siteReleases: { queryOptions: () => ({ queryKey: ["releases", "go-live"] }) },
+      },
+    } as unknown as BusabaseQueryUtils;
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    clients.push(client);
+    render(
+      <CoreI18nProvider locale="en">
+        <QueryClientProvider client={client}>
+          <SubmitPermissionProvider permissionLevel={permission}>
+            <AirAppSiteGoLive filesRevision="v1" nodeId="node" orpc={orpc} runStatus="idle" />
+          </SubmitPermissionProvider>
+        </QueryClientProvider>
+      </CoreI18nProvider>,
+    );
+    const button = await screen.findByRole<HTMLButtonElement>("button", {
+      name: coreMessagesEn.airapp.site.goLive,
+    });
+    expect(button.disabled).toBe(gated);
+    expect(document.querySelector("[data-airapp-site-note]")?.textContent ?? null).toBe(
+      gated ? note : null,
+    );
+    fireEvent.click(button);
+    if (gated) expect(goLive).not.toHaveBeenCalled();
+    else await waitFor(() => expect(goLive).toHaveBeenCalledTimes(1));
   });
 });

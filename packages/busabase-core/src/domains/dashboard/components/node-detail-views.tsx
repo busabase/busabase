@@ -17,6 +17,7 @@ import type {
 } from "busabase-contract/types";
 import { CodeBlock } from "kui/ai-elements/code-block";
 import { Button } from "kui/button";
+import { DropdownMenuItem } from "kui/dropdown-menu";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "kui/tabs";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "kui/tooltip";
 import { cn } from "kui/utils";
@@ -25,6 +26,7 @@ import {
   Download,
   ExternalLink,
   File,
+  FileDown,
   Files,
   FileText,
   Folder,
@@ -60,7 +62,9 @@ import {
   scrollToDocHeading,
   selectDocTocItems,
 } from "../../doc/components";
+import { exportDocToPdf } from "../../doc/components/export-doc-pdf";
 import { useDocImageUpload } from "../../doc/hooks/use-doc-image-upload";
+import { docBodyLeadsWithTitle } from "../../doc/utils/leading-title";
 import {
   isBrowserNativeNewTabPreviewMimeType,
   isBuiltinDrivePreviewSufficient,
@@ -1321,7 +1325,7 @@ export function FileTreeDetailView({
         <aside className="min-h-[220px] border-border/60 border-b bg-muted/20 lg:min-h-0 lg:border-r lg:border-b-0">
           <div className="flex h-full min-h-0 flex-col">
             <div className="flex min-h-11 items-center justify-between gap-3 border-border/50 border-b px-4">
-              <div className="font-medium text-muted-foreground text-xs uppercase">
+              <div className="font-medium text-muted-foreground text-xs">
                 {messages.nodeDetail.files}
               </div>
               <div className="flex items-center gap-1">
@@ -2266,6 +2270,19 @@ export function DocDetailView({
             title={doc.node.name}
           />
           <NodeActionsMenu
+            extraActions={
+              <DropdownMenuItem
+                disabled={!doc.body.trim()}
+                onSelect={() => {
+                  void exportDocToPdf(doc.node.name, docScrollRef.current).then((ok) => {
+                    if (!ok) toast.error(messages.nodeDetail.emptyDoc);
+                  });
+                }}
+              >
+                <FileDown className="mr-2 size-3.5" />
+                {messages.nodeDetail.exportPdf}
+              </DropdownMenuItem>
+            }
             nodeId={doc.node.id}
             nodeName={doc.node.name}
             nodeSlug={doc.node.slug}
@@ -2406,6 +2423,11 @@ export function DocDetailView({
     }
   }
 
+  // A body that already opens with `# <node name>` supplies its own title (see
+  // below); the editor then drops its top padding so that H1 sits where the
+  // page title would have been.
+  const bodyLeadsWithTitle = docBodyLeadsWithTitle(doc.body, doc.node.name);
+
   return (
     <div
       className="doc-reading-viewport relative h-full min-h-0 w-full min-w-0 overflow-hidden bg-background"
@@ -2431,15 +2453,21 @@ export function DocDetailView({
           isEditing && "pointer-fine:pl-24",
         )}
         data-dashboard-scroll="doc-detail"
+        data-doc-body-leads-with-title={bodyLeadsWithTitle ? "" : undefined}
         data-doc-reading-surface
         onClick={isEditing ? undefined : handleWorkbenchLinkClick}
         ref={docScrollRef}
       >
-        <div className="mb-5 min-w-0">
-          <h1 className="truncate font-semibold text-3xl text-foreground tracking-tight">
-            {doc.node.name}
-          </h1>
-        </div>
+        {/* A body that already opens with `# <node name>` supplies its own title;
+         * rendering the page title too showed the same words twice. Decided from
+         * the stored body so the title doesn't flicker while the H1 is edited. */}
+        {bodyLeadsWithTitle ? null : (
+          <div className="mb-5 min-w-0">
+            <h1 className="truncate font-semibold text-3xl text-foreground tracking-tight">
+              {doc.node.name}
+            </h1>
+          </div>
+        )}
         {error ? <p className="mb-3 text-destructive text-sm">{error}</p> : null}
         {isEditing || doc.body.trim() ? (
           <DocEditor
@@ -2564,7 +2592,7 @@ export function FolderDetailView({
         )
       ) : (
         <>
-          <p className="mb-2 font-semibold text-[11px] uppercase tracking-widest text-muted-foreground/60">
+          <p className="mb-2 font-medium text-muted-foreground text-xs">
             {folder.children.length}{" "}
             {folder.children.length === 1 ? messages.nodeDetail.item : messages.nodeDetail.items}
           </p>

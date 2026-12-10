@@ -16,26 +16,9 @@ export type ChoiceDraft = SelectChoice;
  * Palette order for new choices. Every key must exist in `CHOICE_BADGE_CLASS`
  * (helpers/field.ts) so the swatch and the record chip render the same colour.
  */
-export const CHOICE_COLOR_CYCLE = [
-  "blue",
-  "emerald",
-  "amber",
-  "violet",
-  "rose",
-  "cyan",
-  "orange",
-  "teal",
-  "pink",
-  "indigo",
-  "slate",
-] as const;
+import { nextChoiceColor } from "../../base/utils/choice-colors";
 
-/** First palette colour no draft uses yet; once all are taken, cycle by count. */
-export const nextChoiceColor = (drafts: readonly ChoiceDraft[]): string => {
-  const used = new Set(drafts.map((draft) => draft.color));
-  const free = CHOICE_COLOR_CYCLE.find((color) => !used.has(color));
-  return free ?? CHOICE_COLOR_CYCLE[drafts.length % CHOICE_COLOR_CYCLE.length];
-};
+export { CHOICE_COLOR_CYCLE, nextChoiceColor } from "../../base/utils/choice-colors";
 
 const CHOICE_ID_ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyz";
 const CHOICE_ID_LENGTH = 8;
