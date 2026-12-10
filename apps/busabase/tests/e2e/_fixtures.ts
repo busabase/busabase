@@ -117,6 +117,19 @@ export const chooseOption = async (page: Page, field: string, option: string) =>
 
 type ChangeRequestFailure = { changeRequestId: string; ok: false; error: string };
 
+/**
+ * Pick a value in a view-control picker (filter / sort field, operator, value,
+ * direction). They are themed popover selects, not native `<select>`s, so
+ * `selectOption` does not apply: open the trigger, then click the option that
+ * carries the value.
+ */
+export const pickViewOption = async (trigger: Locator, value: string) => {
+  await trigger.click();
+  const option = trigger.page().locator(`[role="option"][data-value="${value}"]`);
+  await option.click();
+  await expect(trigger).toHaveAttribute("data-value", value);
+};
+
 export const reviewOne = async (
   request: APIRequestContext,
   changeRequestId: string,

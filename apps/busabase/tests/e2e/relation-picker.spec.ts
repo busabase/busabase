@@ -513,3 +513,88 @@ test("recognize members and attachments in a compact target-table picker", async
   );
   expect(savedTask.headCommit.payload.project).toEqual([project.id]);
 });
+
+test("one click on a relation cell's + opens the picker even when the cell has to scroll into view", async ({
+  page,
+  request,
+}) => {
+  const suffix = `${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+  const target = await json<BaseVO>(
+    await request.post("/api/v1/bases", {
+      data: {
+        autoMerge: true,
+        slug: `relation-scroll-target-${suffix}`,
+        name: "Vendors",
+        fields: [{ slug: "name", name: "Name", type: "text" }],
+      },
+    }),
+  );
+  const vendor = await json<RecordVO>(
+    await request.post(`/api/v1/bases/${target.id}/change-requests`, {
+      data: { autoMerge: true, fields: { name: "Acme Supply" } },
+    }),
+  );
+  // Enough text columns before the relation that it starts partly off-screen, so
+  // activating the cell scrolls the grid — the case where the first click was lost.
+  const filler = Array.from({ length: 8 }, (_, index) => ({
+    slug: `note_${index}`,
+    name: `Note ${index}`,
+    type: "text" as const,
+  }));
+  const source = await json<BaseVO>(
+    await request.post("/api/v1/bases", {
+      data: {
+        autoMerge: true,
+        slug: `relation-scroll-source-${suffix}`,
+        name: "Orders",
+        fields: [
+          { slug: "title", name: "Title", type: "text" },
+          ...filler,
+          {
+            slug: "vendor",
+            name: "Vendor",
+            type: "relation",
+            options: { targetBaseId: target.id, multiple: false },
+          },
+          // Columns after it too, so the grid can scroll the cell under the frozen column.
+          ...filler.map((field) => ({
+            ...field,
+            slug: `${field.slug}_after`,
+            name: `${field.name} after`,
+          })),
+        ],
+      },
+    }),
+  );
+  const order = await json<RecordVO>(
+    await request.post(`/api/v1/bases/${source.id}/change-requests`, {
+      data: { autoMerge: true, fields: { title: "Order 1", vendor: [vendor.id] } },
+    }),
+  );
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await page.goto(`/dashboard/local/base/${source.slug}`);
+  const cell = page.locator(`[data-record-id="${order.id}"] [data-cell-field="vendor"]`);
+  const add = cell.getByRole("button", { name: "Add link", exact: true });
+  // At rest the row's + is transparent (quiet column); it is still a clickable target.
+  await expect(add).toHaveCSS("opacity", "0");
+  // Scroll so the cell's left part sits under the frozen first column while its + stays
+  // on screen: activating the cell then scrolls the grid back, which used to swallow
+  // the first click.
+  await cell.evaluate((element) => {
+    let scroller = element.parentElement;
+    while (scroller && getComputedStyle(scroller).overflowX !== "auto") {
+      scroller = scroller.parentElement;
+    }
+    if (!scroller) throw new Error("grid scroller not found");
+    const frozen = element
+      .closest('[role="row"]')
+      ?.querySelector('[role="gridcell"][data-cell-field="title"]')
+      ?.getBoundingClientRect();
+    const cellBox = element.getBoundingClientRect();
+    const scrollerBox = scroller.getBoundingClientRect();
+    const frozenRight = frozen ? frozen.right : scrollerBox.left;
+    scroller.scrollLeft += cellBox.left - frozenRight + cellBox.width / 2;
+  });
+  await add.click();
+  await expect(page.getByRole("heading", { name: 'Link records from "Vendors"' })).toBeVisible();
+});

@@ -442,3 +442,33 @@ test("doc title and body share the same left edge, and the block handle isn't cl
   // this by zeroing out Crepe's padding without reserving room for the handle).
   expect(handleBox.x).toBeGreaterThanOrEqual(wrapperBox.x);
 });
+
+test("a body that opens with the doc's own title puts that H1 where the page title sits", async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const titled = await createDoc(request, "E2E top gap titled", "Body without its own title.");
+  await page.goto(`/dashboard/local/doc/${titled.slug}`);
+  const pageTitle = page.locator("[data-doc-reading-surface] > div > h1");
+  await expect(pageTitle).toHaveText(titled.name);
+  const titleBox = await pageTitle.boundingBox();
+  if (!titleBox) throw new Error("page title should be measurable");
+
+  const name = unique("E2E top gap leading");
+  const slug = slugify(name);
+  await json<DocNodeVO>(
+    await request.post("/api/v1/docs", {
+      data: { autoMerge: true, slug, name, body: `# ${name}\n\nBody that brings its own title.` },
+    }),
+  );
+  await page.goto(`/dashboard/local/doc/${slug}`);
+  // The page omits its own title, and the content H1 takes its place instead of
+  // sitting an extra editor padding lower.
+  await expect(page.locator("[data-doc-reading-surface] > div > h1")).toHaveCount(0);
+  const contentTitle = page.locator(".ProseMirror h1").first();
+  await expect(contentTitle).toHaveText(name);
+  const contentBox = await contentTitle.boundingBox();
+  if (!contentBox) throw new Error("content H1 should be measurable");
+  expect(Math.abs(contentBox.y - titleBox.y)).toBeLessThanOrEqual(8);
+});

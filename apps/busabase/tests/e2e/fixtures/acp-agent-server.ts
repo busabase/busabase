@@ -6,6 +6,23 @@ import { type AcpFixtureState, AcpPromptRequestSchema } from "./acp-fixture-prot
 const port = Number(process.env.BUSABASE_ACP_FIXTURE_PORT ?? 15430);
 const expectedToken = process.env.BUSABASE_ACP_FIXTURE_TOKEN ?? "sk_busabase_agent_chat_e2e";
 const expectedAgentId = process.env.BUSABASE_ACP_FIXTURE_AGENT_ID ?? "agt_agent_chat_e2e";
+// Opt-in native facts for the full-workspace picker acceptance story. Ordinary
+// agent-chat fixtures retain their existing catalog and timing.
+const pickerProfile = process.env.BUSABASE_ACP_PICKER_FIXTURE === "1";
+const configurationRequests: Array<{ sessionId: string; configId: string; value: string }> = [];
+let rejectNextConfig: string | null = null;
+let configDelayMs = 1_000;
+
+const thinkingDescriptor = (currentValue = "medium") => ({
+  id: "reasoning_effort",
+  name: "Thinking Level",
+  currentValue,
+  options: [
+    { value: "low", name: "Low" },
+    { value: "medium", name: "Medium" },
+    { value: "high", name: "High" },
+  ],
+});
 
 type JsonRpcId = number | string;
 
@@ -33,7 +50,7 @@ interface PreparedPrompt {
 const asRecord = (value: unknown): Record<string, unknown> =>
   typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
 
-const modelOptions = (currentValue: string, thinkingLevel = "medium") => [
+const modelOptions = (currentValue: string, thinkingLevel = "medium", currentMode = "default") => [
   {
     id: "model",
     name: "Model",
@@ -42,7 +59,11 @@ const modelOptions = (currentValue: string, thinkingLevel = "medium") => [
     currentValue,
     options: [
       { value: "auto", name: "Auto" },
-      { value: "gpt-5.6", name: "GPT-5.6" },
+      {
+        value: "gpt-5.6",
+        name: "GPT-5.6",
+        ...(pickerProfile ? { _meta: { "busabase/thought_level": thinkingDescriptor() } } : {}),
+      },
     ],
   },
   ...(currentValue === "gpt-5.6"
@@ -57,6 +78,21 @@ const modelOptions = (currentValue: string, thinkingLevel = "medium") => [
             { value: "low", name: "Low" },
             { value: "medium", name: "Medium" },
             { value: "high", name: "High" },
+          ],
+        },
+      ]
+    : []),
+  ...(pickerProfile
+    ? [
+        {
+          id: "approval_mode",
+          name: "Mode",
+          category: "mode",
+          type: "select",
+          currentValue: currentMode,
+          options: [
+            { value: "default", name: "Agent" },
+            { value: "plan", name: "Plan" },
           ],
         },
       ]
@@ -195,8 +231,17 @@ const httpServer = createServer((request, response) => {
           model,
           thinkingLevel: sessionThinkingLevels.get(id) ?? null,
         })),
+        ...(pickerProfile ? { configurationRequests } : {}),
       };
       sendJson(response, 200, state);
+      return;
+    }
+    if (pickerProfile && request.method === "POST" && request.url === "/control/configuration") {
+      const body = await readJsonBody(request);
+      rejectNextConfig = typeof body.rejectNext === "string" ? body.rejectNext : null;
+      configDelayMs =
+        typeof body.delayMs === "number" ? Math.max(0, Math.min(body.delayMs, 10_000)) : 1_000;
+      sendJson(response, 200, { ok: true });
       return;
     }
     if (request.method === "POST" && request.url === "/control/capabilities") {
@@ -273,6 +318,7 @@ webSocketServer.on("connection", (socket) => {
   let sessionId = `acp_agent_chat_${crypto.randomUUID()}`;
   let currentModel = "auto";
   let currentThinkingLevel = "medium";
+  let currentMode = "default";
 
   socket.on("message", (frame) => {
     void (async () => {
@@ -321,7 +367,7 @@ webSocketServer.on("connection", (socket) => {
         sessionModels.set(sessionId, currentModel);
         sendResult(socket, request.id, {
           sessionId,
-          configOptions: modelOptions(currentModel, currentThinkingLevel),
+          configOptions: modelOptions(currentModel, currentThinkingLevel, currentMode),
         });
         return;
       }
@@ -336,7 +382,7 @@ webSocketServer.on("connection", (socket) => {
         currentModel = sessionModels.get(savedSessionId) ?? "auto";
         currentThinkingLevel = sessionThinkingLevels.get(savedSessionId) ?? "medium";
         sendResult(socket, request.id, {
-          configOptions: modelOptions(currentModel, currentThinkingLevel),
+          configOptions: modelOptions(currentModel, currentThinkingLevel, currentMode),
         });
         return;
       }
@@ -345,11 +391,14 @@ webSocketServer.on("connection", (socket) => {
         const params = asRecord(request.params);
         const value = params.value;
         const selectingModel = params.configId === "model";
+        const selectingMode = pickerProfile && params.configId === "approval_mode";
         const validSelection = selectingModel
           ? value === "auto" || value === "gpt-5.6"
-          : params.configId === "reasoning_effort" &&
-            currentModel === "gpt-5.6" &&
-            (value === "low" || value === "medium" || value === "high");
+          : selectingMode
+            ? value === "default" || value === "plan"
+            : params.configId === "reasoning_effort" &&
+              currentModel === "gpt-5.6" &&
+              (value === "low" || value === "medium" || value === "high");
         if (params.sessionId !== sessionId || !validSelection || typeof value !== "string") {
           sendError(socket, request.id, -32602, "Invalid session configuration selection");
           return;
@@ -357,17 +406,30 @@ webSocketServer.on("connection", (socket) => {
         // Keep this response pending long enough for the browser test to prove
         // that the composer is disabled while model selection is in flight. If
         // a prompt races this request, the reply still identifies the old model.
-        await wait(1_000);
+        configurationRequests.push({ sessionId, configId: String(params.configId), value });
+        await wait(configDelayMs);
+        if (pickerProfile && rejectNextConfig === params.configId) {
+          rejectNextConfig = null;
+          sendError(
+            socket,
+            request.id,
+            -32602,
+            "Fixture rejected configuration; confirmed values are unchanged",
+          );
+          return;
+        }
         if (selectingModel) {
           currentModel = value;
           currentThinkingLevel = "medium";
+        } else if (selectingMode) {
+          currentMode = value;
         } else {
           currentThinkingLevel = value;
         }
         sessionModels.set(sessionId, currentModel);
         sessionThinkingLevels.set(sessionId, currentThinkingLevel);
         sendResult(socket, request.id, {
-          configOptions: modelOptions(currentModel, currentThinkingLevel),
+          configOptions: modelOptions(currentModel, currentThinkingLevel, currentMode),
         });
         return;
       }
@@ -381,6 +443,62 @@ webSocketServer.on("connection", (socket) => {
         const params = parsed.data;
         receivedPrompts.push(params);
         const promptText = params.prompt.find((block) => block.type === "text")?.text ?? "";
+
+        if (pickerProfile && promptText.includes("Picker zero usage")) {
+          socket.send(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              method: "session/update",
+              params: {
+                sessionId,
+                update: {
+                  sessionUpdate: "usage_update",
+                  used: 0,
+                  size: 200_000,
+                  cost: { amount: 0, currency: "EUR" },
+                },
+              },
+            }),
+          );
+        }
+        if (pickerProfile && promptText.includes("Inspect long tool")) {
+          const toolCallId = `tool_picker_${crypto.randomUUID()}`;
+          socket.send(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              method: "session/update",
+              params: {
+                sessionId,
+                update: {
+                  sessionUpdate: "tool_call",
+                  toolCallId,
+                  title: "Inspect complete synthetic workspace details",
+                  kind: "execute",
+                  status: "in_progress",
+                  rawInput: {
+                    command: `printf '%s' '${"LONG_TOOL_INPUT ".repeat(180)}FINAL_INPUT_MARKER'`,
+                  },
+                },
+              },
+            }),
+          );
+          await wait(1_200);
+          socket.send(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              method: "session/update",
+              params: {
+                sessionId,
+                update: {
+                  sessionUpdate: "tool_call_update",
+                  toolCallId,
+                  status: "completed",
+                  rawOutput: `${"LONG_TOOL_OUTPUT ".repeat(180)}FINAL_OUTPUT_MARKER`,
+                },
+              },
+            }),
+          );
+        }
 
         const currentModelName = currentModel === "gpt-5.6" ? "GPT-5.6" : "Auto";
         // Text-file attachments include a wrapper. Match the prepared suffix

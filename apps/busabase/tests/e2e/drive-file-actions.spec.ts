@@ -183,6 +183,20 @@ test("Drive previews an uploaded SVG as an image, not as source", async ({ page 
   expect(decoded.naturalWidth).toBeGreaterThan(0);
   expect(decoded.naturalHeight).toBeGreaterThan(0);
 
+  // The attachment URL forces a download, so the preview renders a rasterized
+  // PNG from a local object URL; the raw attachment URL must never reach <img>.
+  expect(await image.getAttribute("src")).toMatch(/^blob:/);
+  const pngMetadata = await image.evaluate(async (element: HTMLImageElement) => {
+    const response = await fetch(element.src);
+    const blob = await response.blob();
+    return {
+      type: blob.type,
+      signature: Array.from(new Uint8Array(await blob.arrayBuffer()).slice(0, 8)),
+    };
+  });
+  expect(pngMetadata.type).toBe("image/png");
+  expect(pngMetadata.signature).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+
   await page.screenshot({ fullPage: true, path: testInfo.outputPath("drive-svg-preview.png") });
 });
 

@@ -1,5 +1,5 @@
 import type { BaseVO, ViewVO } from "busabase-contract/types";
-import { expect, json, test } from "./_fixtures";
+import { expect, json, pickViewOption, test } from "./_fixtures";
 
 test("save an AND filter with an OR group, reopen it, then clear it", async ({ page, request }) => {
   const slug = `filter-groups-${Date.now()}`;
@@ -45,18 +45,18 @@ test("save an AND filter with an OR group, reopen it, then clear it", async ({ p
   const statusId = base.fields.find((field) => field.slug === "status")?.id;
   if (!ownerId || !statusId) throw new Error("Expected task fields");
   await filters.getByRole("button", { name: "Add filter", exact: true }).click();
-  await filters.getByLabel("Filter 1 field", { exact: true }).selectOption(ownerId);
-  await filters.getByLabel("Filter 1 operator", { exact: true }).selectOption("equals");
+  await pickViewOption(filters.getByLabel("Filter 1 field", { exact: true }), ownerId);
+  await pickViewOption(filters.getByLabel("Filter 1 operator", { exact: true }), "equals");
   await filters.getByLabel("Filter 1 value", { exact: true }).fill("Kelly");
   await filters.getByRole("button", { name: "Add condition group", exact: true }).click();
   const group = filters.getByTestId("view-filter-group");
-  await expect(group.getByLabel("Condition combination")).toHaveValue("or");
-  await group.getByLabel("Filter 1 field", { exact: true }).selectOption(statusId);
-  await group.getByLabel("Filter 1 operator", { exact: true }).selectOption("equals");
+  await expect(group.getByTestId("view-filter-conjunction")).toHaveAttribute("data-value", "or");
+  await pickViewOption(group.getByLabel("Filter 1 field", { exact: true }), statusId);
+  await pickViewOption(group.getByLabel("Filter 1 operator", { exact: true }), "equals");
   await group.getByLabel("Filter 1 value", { exact: true }).fill("pending");
   await group.getByRole("button", { name: "Add filter", exact: true }).click();
-  await group.getByLabel("Filter 2 field", { exact: true }).selectOption(statusId);
-  await group.getByLabel("Filter 2 operator", { exact: true }).selectOption("equals");
+  await pickViewOption(group.getByLabel("Filter 2 field", { exact: true }), statusId);
+  await pickViewOption(group.getByLabel("Filter 2 operator", { exact: true }), "equals");
   await group.getByLabel("Filter 2 value", { exact: true }).fill("active");
   await panel.getByRole("button", { name: "Update View Now", exact: true }).click();
   await expect(panel).toBeHidden();
@@ -65,8 +65,14 @@ test("save an AND filter with an OR group, reopen it, then clear it", async ({ p
   await page.reload();
   await expect(rows).toHaveCount(2);
   await page.getByTestId("view-control-filters").click();
-  await expect(group.getByLabel("Condition combination")).toHaveValue("or");
-  await filters.getByLabel("Condition combination").first().selectOption("or");
+  await expect(group.getByTestId("view-filter-conjunction")).toHaveAttribute("data-value", "or");
+  // The root "Match" control is a dropdown menu, not a native select.
+  await filters.getByTestId("view-filter-conjunction").first().click();
+  await page.getByRole("menuitemradio", { name: "Any condition (OR)", exact: true }).click();
+  await expect(filters.getByTestId("view-filter-conjunction").first()).toHaveAttribute(
+    "data-value",
+    "or",
+  );
   await panel.getByRole("button", { name: "Update View Now", exact: true }).click();
   await expect(rows).toHaveCount(4);
   await page.reload();
@@ -77,5 +83,6 @@ test("save an AND filter with an OR group, reopen it, then clear it", async ({ p
   await panel.getByRole("button", { name: "Update View Now", exact: true }).click();
   await expect(rows).toHaveCount(4);
   await page.reload();
-  await expect(page.getByTestId("view-control-filters")).toContainText("0");
+  // A zero count shows no badge; the accessible name still carries it.
+  await expect(page.getByTestId("view-control-filters")).toHaveAttribute("aria-label", /: 0$/);
 });

@@ -32,16 +32,27 @@
   --font-sora: var(--font-serif);
 }
 
-/* ── 侘寂 / 微水泥 neutral ground ─────────────────────────────────────────────
-   Replaces the pure-white, 0%-saturation neutrals with a "冷水泥" (cool
-   cement) ground.
+/* ── Neutral ground: white content, cool-cement hairlines ─────────────────────
+   Content surfaces (page, cards, popovers) are pure white (#FFFFFF). The
+   "冷水泥" (cool cement, hue 177–180) family survives only where it helps
+   orientation without tinting the work itself: the sidebar, hover/selected
+   fills, and hairline borders. Chroma stays ≤6% — this is still
+   black-white-grey. Cha colors describe review state; file artwork has its
+   own content palette below.
 
-   Why a hue at all: pure #FFF is fatiguing over the long review sessions this
-   product is built for. Why *cool* (hue 177) rather than the warmer cement
-   options: it is the only candidate whose CIE Lab b* is negative (−0.24), i.e.
-   it reads as decisively not-yellow. Chroma stays ≤6% — the ground is still
-   black-white-grey. Cha colors describe review state; file artwork has its own
-   content palette below.
+   History: 2026-08 moved the whole ground to #F1F3F3 to soften long review
+   sessions (see §12 of the Busabase Cloud app's wabi-sabi visual-direction
+   spec). 2026-12 returned content to white: a grey page read as "dim", made
+   white cards indistinguishable from grey ones, and every chip/badge had to
+   fight the ground for contrast. Separation now comes from 1px hairlines
+   and a slightly cooler sidebar, not from tinting the canvas.
+
+   Contrast on this palette (WCAG relative luminance):
+     foreground #161818 on white 17.8, on secondary 16.0
+     muted-foreground #686D6D on white 5.25, muted 4.81, secondary 4.73,
+       accent 4.59, sidebar 4.90, sidebar-accent 4.51 — AA on every fill
+   Do not lighten --muted-foreground past #686D6D without re-checking
+   accent and sidebar-accent; those are the tight ones.
 
    ⚠️ TWO DIFFERENT TOKEN FORMATS ARE IN PLAY. Get this wrong and the color
    silently falls back to transparent — the page still renders, just white.
@@ -67,39 +78,45 @@
    openlib's values, which this pass deliberately does not touch.
    `--radius` is theme-independent and stays on plain `:root` below.
 
-   Keep in sync with apps/busabase/src/app/global.css — the two files must stay
-   byte-identical for these tokens. */
+   Keep in sync with the Busabase Cloud app's global.css —
+   the two files must stay byte-identical for these tokens. */
 :root:not(.dark) {
-  --background: #f1f3f3;
+  --background: #ffffff;
   --foreground: #161818; /* 墨黑, not pure black */
-  --card: #f9fafa; /* lifts by lightness, not by shadow */
+  --card: #ffffff; /* cards separate by hairline border, not by tint */
   --card-foreground: #161818;
-  --popover: #f9fafa;
+  --popover: #ffffff;
   --popover-foreground: #161818;
   --primary: #161818;
-  --primary-foreground: #f1f3f3;
-  --secondary: #e6e9e9;
+  --primary-foreground: #ffffff;
+  --secondary: #f2f3f3;
   --secondary-foreground: #161818;
-  --muted: #e6e9e9;
-  --muted-foreground: #6f7373;
-  --accent: #e6e9e9;
+  --muted: #f4f5f5;
+  --muted-foreground: #686d6d;
+  --accent: #eef0f0;
   --accent-foreground: #161818;
-  --border: #d6dada;
-  --input: #d6dada;
+  --border: #e7e9e9;
+  --input: #dfe2e2;
   --ring: #161818;
 
   /* CodeMirror's light palette, adjusted only where text falls below 4.5:1
-     on the Doc code card (#F9FAFA). Syntax color stays inside code content. */
+     on the Doc code card. Measured on #FFFFFF: escape 5.82, type 6.52,
+     invalid 7.33. Syntax color stays inside code content. */
   --doc-code-escape: #b43d00;
   --doc-code-type: #006b50;
   --doc-code-invalid: #b00020;
 
   /* Fumadocs surfaces (docs routes, the OpenAPI reference, shiki code blocks).
-     Fumadocs ships its own neutral scale that ignores the tokens above, so the
-     docs would otherwise sit on a whiter ground than the rest of the app. */
-  --color-fd-card: oklch(0.982 0.004 195);
-  --color-fd-border: oklch(0.875 0.005 195);
-  --color-fd-muted: oklch(0.933 0.005 195);
+     Fumadocs ships its own neutral scale (background 96% grey) that ignores
+     the tokens above; these pin it to the app's values so the docs sit on the
+     same white ground. Its card (docs sidebar, code blocks) takes the app
+     sidebar's light cool grey, the same panel the dashboard shows. */
+  --color-fd-background: #ffffff;
+  --color-fd-card: #f6f7f7;
+  --color-fd-border: #e7e9e9;
+  --color-fd-muted: #f4f5f5;
+  --color-fd-secondary: #f2f3f3;
+  --color-fd-accent: #eef0f0;
 }
 
 /* Dark counterpart of the cool-cement ground above. Same hue family, chroma
@@ -166,29 +183,33 @@
 }
 
 /* Radius is theme-independent, so it stays on plain `:root`.
-   Controls read at rounded-md = 2px, containers at rounded-lg = 4px.
-   Both kui and openlib derive the scale from this single value:
-     sm = radius-4 = 0px | md = radius-2 = 2px | lg = 4px | xl = 8px
-   0px on `rounded-sm` is intentional — the direction is architectural.
-   (openlib's default is 0.625rem = 10px.) */
+   8px base — soft enough to read as a modern tool, still tight enough that
+   dense grids and toolbars don't look bubbly. Both kui and openlib derive
+   the scale from this single value:
+     sm = radius-4 = 4px | md = radius-2 = 6px | lg = 8px | xl = radius+4 = 12px
+   Controls (buttons, inputs, toolbar items) read at rounded-md = 6px,
+   containers (cards, popovers, dialogs) at rounded-lg = 8px. Pills
+   (status/select chips) use rounded-full and ignore this scale.
+   (openlib's default is 0.625rem = 10px; 2026-08 to 2026-12 used 4px.) */
 :root {
-  --radius: 4px;
+  --radius: 8px;
 }
 
 /* Sidebar — BARE HSL TRIPLETS (see the format note above; these are consumed as
    `hsl(var(--sidebar))`). The upstream defaults are blue-grey (hue 220–240),
-   not neutral, and visibly clash with the cool-cement ground.
+   not neutral. The sidebar keeps the cool-cement hue as a light grey panel
+   beside the white content; its border is the same hairline as `--border`.
    The decimals are solved so hsl() round-trips to the exact hex; rounding
    drifts the color (`177 5% 91%` renders #E7E9E9, not #E6E9E9). */
 :root:not(.dark) {
-  --sidebar: 177 3.9% 93.3%; /* #EDEFEF */
-  --sidebar-foreground: 177 1.9% 24.1%; /* #3C3F3F */
-  --sidebar-primary: 177 2.7% 9%; /* #161818 */
-  --sidebar-primary-foreground: 177 5.7% 94.9%; /* #F1F3F3 */
-  --sidebar-accent: 177 4.6% 90.8%; /* #E6E9E9 */
-  --sidebar-accent-foreground: 177 2.7% 9%;
-  --sidebar-border: 177 4.4% 84.7%; /* #D6DADA */
-  --sidebar-ring: 177 2.7% 9%; /* was a saturated blue */
+  --sidebar: 180 5.9% 96.7%; /* #F6F7F7 */
+  --sidebar-foreground: 180 2.4% 24.1%; /* #3C3F3F */
+  --sidebar-primary: 180 4.3% 9%; /* #161818 */
+  --sidebar-primary-foreground: 0 0% 100%; /* #FFFFFF */
+  --sidebar-accent: 180 5.6% 92.9%; /* #ECEEEE */
+  --sidebar-accent-foreground: 180 4.3% 9%;
+  --sidebar-border: 180 4.3% 91%; /* #E7E9E9 */
+  --sidebar-ring: 180 4.3% 9%; /* was a saturated blue */
 }
 
 /* Dark sidebar — same bare-HSL-triplet requirement as above. */
@@ -206,35 +227,60 @@
 @layer base {
   body {
     font-family: var(--font-geist-sans);
+    /* Inter: cv11 = single-storey a, ss03 = round quotes/commas. */
+    font-feature-settings: "cv11", "ss03";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
-  /* Titles/headings render in the serif display family. */
+  /* Interface headings are Inter semibold with slight negative tracking.
+     Serif (--font-serif) is for CONTENT only — Doc bodies, marketing pages —
+     and is applied by those surfaces themselves.
+     Plain element selectors on purpose: they must out-rank Tailwind
+     preflight's own `h1…h6 { font-weight: inherit }` / `textarea { resize:
+     vertical }` in this same base layer, which a zero-specificity `:where()`
+     would lose to. Utility classes (font-serif, font-medium, tracking-*,
+     resize-y) still win because the utilities layer beats base. */
   h1,
   h2,
   h3,
   h4,
   h5,
   h6 {
-    font-family: var(--font-serif);
+    font-family: var(--font-geist-sans);
+    font-weight: 600;
+    letter-spacing: -0.015em;
+  }
+  /* Native radios/checkboxes take the ink color instead of browser blue. */
+  input[type="radio"],
+  input[type="checkbox"] {
+    accent-color: var(--foreground);
+  }
+  /* No resize grip by default; a textarea that should resize opts in with a
+     `resize-y` / `resize` utility. */
+  textarea {
+    resize: none;
   }
 }
 
 /* Review workflow colors. Keep these exact values synchronized with
    Busabase Cloud's own global.css and both apps' design specs.
 
-   The `-strong` values were re-solved for the cool-cement ground. The old ones
-   were tuned for a pure-white ground and fall below WCAG AA here (review 4.12,
-   merged 4.37 at 12% fill). Measured on #F1F3F3 after this change — safe across
-   every fill actually in use:
+   The `-strong` values were re-solved in 2026-08 for the cool-cement
+   #F1F3F3 ground (the older white-tuned ones fell to review 4.12 / merged
+   4.37 there). Content is white again since 2026-12; white only RAISES their
+   contrast, so they stay. Measured on #FFFFFF (WCAG relative luminance,
+   base color composited over white at each fill):
 
      fill    8%     10%    12%    15%    17%*   20%
-     merged  5.01   4.91   4.81   4.66   4.53   4.40 ✗
-     review  4.84   4.75   4.67   4.59   4.51   4.39 ✗
-     reject  5.25   5.11   4.99   4.80   4.67   4.52
+     merged  5.55   5.42   5.30   5.12   5.01   4.83
+     review  5.35   5.26   5.17   5.03   4.95   4.82
+     reject  5.81   5.66   5.51   5.30   5.16   4.96
      (* the fill the shipped chips use — see `statusTone()` in
         packages/busabase-core/src/domains/dashboard/helpers/change-request.ts)
 
-   17% is the ceiling: AA holds there and breaks at 20%. Do not raise the fill
-   without re-solving the `-strong` values above.
+   (On the old #F1F3F3 ground the same 17% read merged 4.53 / review 4.51 /
+   reject 4.67 and 20% failed; on white every fill up to 20% passes AA. Keep
+   17% anyway — it is the visual weight the chips were designed at.)
 
    Lower fills that are NOT chips stay where they are on purpose: `/5` surface
    tints sit behind body text, `/50` decorative dots carry no text at all.
@@ -251,7 +297,7 @@
   --color-review-soft: #dcbd7c;
 
   --color-rejected: #b95b3f;
-  --color-rejected-strong: #9a4531; /* unchanged — still 4.67 */
+  --color-rejected-strong: #9a4531; /* unchanged — 5.16 on white @17% */
   --color-rejected-soft: #db9678;
 
   /* Customer-facing 4th color (2026-08-04) — marks AI-authored content
@@ -261,7 +307,7 @@
      product semantics, not decoration. Keep in sync with
      Busabase Cloud's own global.css. */
   --color-ai: #705496;
-  --color-ai-strong: #684d8f; /* 6.59 vs card, 5.64 vs muted */
+  --color-ai-strong: #684d8f; /* 6.89 vs card, 6.31 vs muted */
   --color-ai-soft: #a792c4;
 }
 

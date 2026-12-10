@@ -207,12 +207,21 @@ test("Table and Gallery can jump between numbered record pages", async ({
     )
     .toBe(true);
   await expect(rows.first()).toBeVisible();
-  // Keep develop's source-view context when the pager changes the record slice.
+  // Keep the source-view context when the pager changes the record slice.
   // Without the provider, opening a record would lose the view it came from.
-  await expect(rows.first().locator('a[href*="fromView="]').first()).toHaveAttribute(
+  // Table cells no longer link to the record (long text opens in place), so
+  // open it through the row's expand action and read the dialog's full-page link.
+  await rows
+    .first()
+    .getByRole("button", { name: /^Open: / })
+    .click();
+  const recordDialog = page.getByRole("dialog");
+  await expect(recordDialog.locator('a[href*="fromView="]').first()).toHaveAttribute(
     "href",
     /fromView=grid-view/,
   );
+  await page.keyboard.press("Escape");
+  await expect(recordDialog).toBeHidden();
   await observe("table-1000", tableStart);
   await page.screenshot({ path: testInfo.outputPath("table-1000.png") });
   await page.getByRole("link", { name: "Go to page 2", exact: true }).click();

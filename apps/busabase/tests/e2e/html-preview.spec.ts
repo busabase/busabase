@@ -14,6 +14,28 @@ const sidePreviewFrame = (page: Page) =>
   page.frameLocator(`[aria-label="Side panel"] iframe[title="${previewFrameTitle}"]:visible`);
 const fullscreenPreview = (page: Page) => page.locator('[data-html-fullscreen="true"]');
 
+test("HTML draft is protected when leaving the editor", async ({ page }, testInfo) => {
+  await page.goto(HTML_PATH);
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  const source = page.getByRole("textbox", { name: "HTML source" });
+  await source.fill("<h1>Unsaved HTML draft</h1>");
+  const screenshot = testInfo.outputPath("html-draft-before-navigation.png");
+  await page.screenshot({ path: screenshot });
+  await testInfo.attach("HTML 草稿", { path: screenshot, contentType: "image/png" });
+  const home = page.getByRole("link", { name: "Home", exact: true });
+  const cancelled = page.waitForEvent("dialog").then(async (dialog) => {
+    expect(dialog.type()).toBe("confirm");
+    await dialog.dismiss();
+  });
+  await home.click();
+  await cancelled;
+  await expect(source).toHaveValue("<h1>Unsaved HTML draft</h1>");
+  const accepted = page.waitForEvent("dialog").then((dialog) => dialog.accept());
+  await home.click();
+  await accepted;
+  await expect(page).toHaveURL(/\/dashboard\/local\/home\?demo=node-types$/);
+});
+
 test("HTML preview keeps its iframe through fullscreen and pinned navigation", async ({
   page,
 }, testInfo) => {
