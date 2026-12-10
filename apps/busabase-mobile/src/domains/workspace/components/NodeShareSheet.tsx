@@ -14,12 +14,12 @@ import {
   NativeSegmentedControl,
 } from "~/components/native-screen";
 import { Button } from "~/components/ui/Button";
-import { TextInput } from "~/components/ui/TextInput";
 import { fmt, useI18n } from "~/i18n";
 import { copyToClipboard } from "~/lib/clipboard";
 import { radius, typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
 import type { OpenableNode } from "../utils/known-node-cache";
+import { NodeSharePasswordSection } from "./NodeSharePasswordSection";
 
 type ShareCapability = "read" | "submit";
 type ExpiryPreset = "never" | "day" | "week" | "month";
@@ -56,14 +56,20 @@ interface NodeShareSheetProps {
  * canonical URL, and what they may do there — optionally behind a password
  * and/or an expiry.
  *
+ * The password control matches web's (`NodeSharePasswordSection`): switching
+ * it on generates a six-digit code, which the managers who can open this sheet
+ * see in plaintext, change, and copy together with the link — so the pair can
+ * be sent at any time, not only when it was set.
+ *
  * Two deliberate departures from web, both forced by the platform:
  *  - **Expiry** is a set of presets (24 hours / 7 days / 30 days / Never) rather
  *    than web's free `datetime-local` input, which has no touch equivalent
  *    without pulling in a date-picker dependency. The stored expiry is always
  *    shown as an exact date underneath, so nothing is hidden.
  *  - **Copying** goes through `copyToClipboard`, which can legitimately fail (see
- *    that helper). The link is rendered as selectable text either way, and the
- *    button only claims "Copied" when the write actually succeeded.
+ *    that helper). The link and the password are rendered as selectable text
+ *    either way, and a button only claims "Copied" when the write actually
+ *    succeeded.
  */
 export function NodeShareSheet({
   visible,
@@ -77,7 +83,6 @@ export function NodeShareSheet({
   const { t, locale } = useI18n();
   const buda = useBusabaseOrpc();
   const queryClient = useQueryClient();
-  const [passwordDraft, setPasswordDraft] = useState("");
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
 
@@ -143,11 +148,13 @@ export function NodeShareSheet({
       if (!buda) throw new Error(t.common.notConnected);
       return buda.client.nodes.share.set({ nodeId: node.id, ...input });
     },
-    onSuccess: async () => {
-      setPasswordDraft("");
-      await invalidate();
-    },
+    onSuccess: invalidate,
   });
+
+  // `onSaved` runs after the refetch above, so the password editor closes onto
+  // the new code rather than the old one.
+  const setPassword = (password: string | null, onSaved?: () => void) =>
+    setShare.mutate({ scope: "public", password }, { onSuccess: onSaved });
 
   const copyLink = async () => {
     if (!publicUrl) return;
@@ -173,7 +180,6 @@ export function NodeShareSheet({
   const close = () => {
     if (busy) return;
     setShare.reset();
-    setPasswordDraft("");
     setCopied(false);
     setCopyFailed(false);
     onBack();
@@ -329,34 +335,14 @@ export function NodeShareSheet({
                   />
                 </View>
 
-                <View style={styles.block}>
-                  <TextInput
-                    label={t.share.passwordLabel}
-                    placeholder={t.share.passwordPlaceholder}
-                    secureTextEntry
-                    value={passwordDraft}
-                    onChangeText={setPasswordDraft}
+                {share ? (
+                  <NodeSharePasswordSection
+                    share={share}
+                    publicUrl={publicUrl}
+                    busy={busy}
+                    onSetPassword={setPassword}
                   />
-                  <Text style={[typography.small, { color: tokens.mutedForeground }]}>
-                    {share?.hasPassword ? t.share.passwordSet : t.share.passwordHint}
-                  </Text>
-                  <Button
-                    label={t.share.passwordSave}
-                    variant="secondary"
-                    disabled={busy || passwordDraft.trim().length === 0}
-                    fullWidth
-                    onPress={() => setShare.mutate({ scope: "public", password: passwordDraft })}
-                  />
-                  {share?.hasPassword ? (
-                    <Button
-                      label={t.share.passwordClear}
-                      variant="ghost"
-                      disabled={busy}
-                      fullWidth
-                      onPress={() => setShare.mutate({ scope: "public", password: null })}
-                    />
-                  ) : null}
-                </View>
+                ) : null}
 
                 <View style={styles.block}>
                   <Text style={[typography.small, { color: tokens.mutedForeground }]}>

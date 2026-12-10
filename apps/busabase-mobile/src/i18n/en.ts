@@ -241,7 +241,7 @@ export const en = {
   // Node-level public link sharing. Mirrors busabase-core's `share` block; keep
   // the wording in sync. `expiry*` are mobile-only: there is no touch equivalent
   // of web's `datetime-local` input without a date-picker dependency, so the
-  // mobile sheet offers presets instead.
+  // mobile sheet offers presets instead. So are the `copy*Unavailable` keys.
   share: {
     title: "Share",
     // Always-visible tree-row markers, word-for-word with busabase-core's
@@ -255,13 +255,28 @@ export const en = {
     capabilityRead: "View only",
     capabilitySubmit: "Allow submissions",
     passwordLabel: "Password",
-    passwordHint: "Leave empty for no password",
-    passwordPlaceholder: "Set a password",
-    passwordSet: "A password is set — type a new one to change it, or clear it",
-    passwordSave: "Set password",
-    passwordClear: "Remove password",
+    // Feishu-style password control, word-for-word with busabase-core: turning
+    // it on generates a code that the managers who can open this sheet see in
+    // plaintext, so they can send the link and the password together.
+    passwordProtectionLabel: "Password protection",
+    passwordProtectionHint: "Visitors must enter the password to open this link.",
+    passwordChange: "Change",
+    passwordSave: "Save",
+    passwordCancel: "Cancel",
+    passwordLengthHint: "Use 4 to 64 characters.",
+    // A link locked before passwords became retrievable: only its hash exists.
+    passwordLegacy:
+      "A password is set, but it can't be shown here. Change it to a new one to see and copy it.",
+    copyLinkAndPassword: "Copy link and password",
+    linkAndPasswordCopied: "Link and password copied",
+    // What lands on the clipboard. Keep the two labelled lines: it is pasted
+    // as-is into chat and email, where a bare URL and code read as noise.
+    linkAndPasswordClipboard: "Link: {url}\nPassword: {password}",
+    // Mobile-only, like `copyUnavailable`: web reports a failed copy in a toast.
+    copyLinkAndPasswordUnavailable:
+      "Copying isn't available here — select the password and the link instead.",
     expiryLabel: "Expires",
-    expiryHint: "Leave empty for no expiry",
+    expiryHint: "This link never expires.",
     expiryNever: "Never",
     expiryDay: "24 hours",
     expiryWeek: "7 days",
