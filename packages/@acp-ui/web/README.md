@@ -99,6 +99,15 @@ when the host supplied a deadline (acprouter's 5 minutes). A test pins both halv
 
 ## Swapping renderers
 
+`AcpMessageContent` exposes the same canonical content body used by the default
+`AcpMessageView`. A host can put that body inside its existing message shell
+without copying attachment order, resource or citation rendering. Buda uses
+this seam with its existing message actions and Markdown renderer.
+
+The `@acp-ui/web/model-picker` entry also exports `AcpModePicker`. Hosts pass
+confirmed mode values, native labels and the configuration callback; the shared
+control does not optimistically change the host's selected mode.
+
 Message, tool, tool-group, permission and note renderers, plus the Markdown engine, are optional slots. Rich resource access uses the host resolver callback:
 
 ```tsx
@@ -131,7 +140,7 @@ site, so a rename in `kui` breaks the build rather than silently mislabelling a 
 
 ## Status
 
-Wired into `acprouter` and `busabase` — both drive their transcript, composer, tool-run
+Wired into Buda, `acprouter` and `busabase` — hosts drive their transcript, composer, tool-run
 grouping, attachments, cancel/stop and session-level usage/title through this package.
 Package tests cover reduction parity, rich content, forms, resource resolution, process
 collapse, citations and interaction receipt races. Host applications own transport and

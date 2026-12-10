@@ -7,7 +7,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "kui/collaps
 import { CheckIcon, ChevronDownIcon, Loader2Icon } from "lucide-react";
 import type { ReactNode } from "react";
 import type { AcpResourceLabels, AcpResourceResolver } from "./resource-view";
-import { AcpToolCallView } from "./tool-call-view";
+import { AcpToolCallView, type AcpToolDetailLabels } from "./tool-call-view";
 import { parentToolCallId } from "./tool-parent";
 
 /**
@@ -54,6 +54,7 @@ function formatToolRunTitle(blocks: readonly AcpToolCallBlock[], labels: AcpTool
 
 export interface AcpToolRunViewProps {
   blocks: AcpToolCallBlock[];
+  detailLabels?: Partial<AcpToolDetailLabels>;
   labels?: AcpToolRunLabels;
   statusLabels?: Partial<Record<ToolPart["state"], string>>;
   outcomeLabels?: { cancelled?: string; interrupted?: string };
@@ -70,6 +71,7 @@ export function AcpToolRunView({
   blocks,
   labels = defaultLabels,
   statusLabels,
+  detailLabels,
   outcomeLabels,
   resolveResource,
   resourceLabels,
@@ -89,6 +91,7 @@ export function AcpToolRunView({
         <AcpToolCallView
           block={block}
           statusLabels={statusLabels}
+          detailLabels={detailLabels}
           outcomeLabels={outcomeLabels}
           resolveResource={resolveResource}
           resourceLabels={resourceLabels}

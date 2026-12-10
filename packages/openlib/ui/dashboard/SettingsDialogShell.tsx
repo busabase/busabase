@@ -433,9 +433,14 @@ export function SettingsDialogShell<T extends string = string>({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
+      {/* overflow-clip, not overflow-hidden: a hidden box can still be scrolled
+          by focus. Clicking a label for a visually hidden (sr-only) control in
+          any tab focuses that control, and the browser scrolled this frame to
+          "reveal" it — pushing the whole dialog out of view, leaving a blank
+          white (light) or black (dark) panel. A clipped box cannot scroll. */}
       <DialogContent
         showCloseButton={false}
-        className="flex h-[80vh] max-h-[calc(100dvh-2rem)] w-[min(96vw,1020px)] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:h-[min(var(--settings-dialog-desktop-height),calc(100dvh-2rem))] sm:max-w-[1020px]"
+        className="flex h-[80vh] max-h-[calc(100dvh-2rem)] w-[min(96vw,1020px)] flex-col gap-0 overflow-clip rounded-2xl p-0 sm:h-[min(var(--settings-dialog-desktop-height),calc(100dvh-2rem))] sm:max-w-[1020px]"
         style={
           {
             "--settings-dialog-desktop-height": `${desktopHeight}px`,
@@ -454,7 +459,7 @@ export function SettingsDialogShell<T extends string = string>({
         </div>
 
         <SettingsDialogActionsContext.Provider value={actionsContextValue}>
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden sm:flex-row">
+          <div className="flex min-h-0 flex-1 flex-col overflow-clip sm:flex-row">
             {/* Mobile: full-page section/tab list ("browse"), replaced by the
                 content pane ("detail") once a tab is picked — see mobileDetailOpen. */}
             <div

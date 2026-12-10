@@ -1,5 +1,5 @@
 export type { ContentBlock, ToolCallContent } from "@agentclientprotocol/sdk";
-export type { AcpInputField } from "./input-schema";
+export type { AcpInputField, AcpInputValidationLabels } from "./input-schema";
 export { parseAcpInputFields, validateAcpInputResponse } from "./input-schema";
 export { reduceAcpEvent, reduceAcpEvents } from "./reduce-acp-event";
 export type { AcpAvailableCommand, AcpUsage } from "./session-info";

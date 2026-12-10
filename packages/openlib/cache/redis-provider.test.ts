@@ -17,7 +17,7 @@ const createClient = (connect: () => Promise<void>) => ({
   eval: vi.fn(async () => 1),
   get: vi.fn(async () => null),
   on: vi.fn(),
-  set: vi.fn(async () => "OK"),
+  set: vi.fn(async (): Promise<"OK" | null> => "OK"),
 });
 
 describe("RedisCacheProvider", () => {
@@ -53,6 +53,16 @@ describe("RedisCacheProvider", () => {
     const provider = new RedisCacheProvider("redis://localhost:6379");
 
     await expect(provider.acquireLock("leader", 60)).resolves.toBe(false);
+    await expect(provider.acquireLockWithResult("leader", 60)).resolves.toBe("unavailable");
+  });
+
+  it("reports contention when Redis rejects SET NX", async () => {
+    const client = createClient(async () => {});
+    client.set.mockResolvedValue(null);
+    mocks.createRedisClient.mockResolvedValue(client);
+    const provider = new RedisCacheProvider("redis://localhost:6379");
+
+    await expect(provider.acquireLockWithResult("leader", 60)).resolves.toBe("occupied");
   });
 
   it("stores and checks the owner token when releasing a lock", async () => {

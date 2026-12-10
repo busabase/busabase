@@ -98,15 +98,15 @@ function AcpAttachmentsView({
  * `Reasoning` gives them the collapsed-by-default, "Thought for N seconds"
  * treatment instead of an italic paragraph the user cannot dismiss.
  */
-export function AcpMessageView({
+export function AcpMessageContent({
   block,
   streaming = false,
   Markdown,
-  reasoningLabel,
   citationLabels,
   resolveResource,
   resourceLabels,
   renderAttachment,
+  renderContent,
 }: AcpMessageViewProps) {
   if (
     !block.text &&
@@ -177,9 +177,12 @@ export function AcpMessageView({
           }
         : undefined;
     const hostAttachment = attachment ? renderAttachment?.(attachment, projectedIndex) : undefined;
+    const hostContent = hostAttachment === undefined ? renderContent?.(item, index) : undefined;
     const custom =
       hostAttachment !== undefined ? (
         hostAttachment
+      ) : hostContent !== undefined ? (
+        hostContent
       ) : context ? (
         <div
           key={`${block.id}:context:${index}`}
@@ -207,6 +210,67 @@ export function AcpMessageView({
     );
   });
   flushText();
+
+  return (
+    <>
+      {/* An attachment-only message has empty text — skip the markdown
+            render rather than let it emit an empty paragraph node. */}
+      {content ? (
+        content
+      ) : (
+        <>
+          {block.text && <Markdown>{block.text}</Markdown>}
+          {block.attachments && block.attachments.length > 0 && (
+            <AcpAttachmentsView
+              attachments={block.attachments}
+              messageId={block.id}
+              renderAttachment={renderAttachment}
+            />
+          )}
+        </>
+      )}
+      {citations.kind === "valid" && citations.citations.length > 0 ? (
+        <details className="mt-2 text-xs" data-testid="acp-citations">
+          <summary className="cursor-pointer text-muted-foreground">
+            {citationLabels?.sources ?? "Sources"}
+            {citations.partial ? ` · ${citationLabels?.partial ?? "Partial"}` : ""}
+          </summary>
+          <ol className="mt-2 space-y-2">
+            {citations.citations.map((citation, index) => (
+              <li
+                key={`${citation.sourceId}:${index}`}
+                data-citation-start={citation.start}
+                data-citation-end={citation.end}
+              >
+                <a
+                  href={citation.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="break-words text-primary underline"
+                >
+                  {citation.title || citation.url}
+                </a>
+                <blockquote className="mt-1 whitespace-pre-wrap break-words border-l pl-2 text-muted-foreground">
+                  {citation.quote}
+                </blockquote>
+              </li>
+            ))}
+          </ol>
+        </details>
+      ) : null}
+    </>
+  );
+}
+
+/** Default ACP shell; hosts may reuse the canonical body in their existing message component. */
+export function AcpMessageView(props: AcpMessageViewProps) {
+  const { block, streaming = false, reasoningLabel } = props;
+  if (
+    !block.text &&
+    !block.attachments?.length &&
+    !block.content?.some((item) => item.type !== "text" || item.text.length > 0)
+  )
+    return null;
   if (block.variant === "thought") {
     return (
       <Reasoning isStreaming={streaming} data-testid="acp-thought">
@@ -231,58 +295,12 @@ export function AcpMessageView({
 
   return (
     <Message
-      // ACP says "agent"; kui speaks the AI SDK's role vocabulary, where the
-      // non-user side is "assistant". Purely a naming difference — it decides
-      // which side of the conversation the bubble sits on.
       from={block.role === "user" ? "user" : "assistant"}
       data-testid={`acp-message-${block.role}`}
+      data-block-id={block.id}
     >
       <MessageContent className="[overflow-wrap:anywhere] [&_p]:[overflow-wrap:anywhere]">
-        {/* An attachment-only message has empty text — skip the markdown
-            render rather than let it emit an empty paragraph node. */}
-        {content ? (
-          content
-        ) : (
-          <>
-            {block.text && <Markdown>{block.text}</Markdown>}
-            {block.attachments && block.attachments.length > 0 && (
-              <AcpAttachmentsView
-                attachments={block.attachments}
-                messageId={block.id}
-                renderAttachment={renderAttachment}
-              />
-            )}
-          </>
-        )}
-        {citations.kind === "valid" && citations.citations.length > 0 ? (
-          <details className="mt-2 text-xs" data-testid="acp-citations">
-            <summary className="cursor-pointer text-muted-foreground">
-              {citationLabels?.sources ?? "Sources"}
-              {citations.partial ? ` · ${citationLabels?.partial ?? "Partial"}` : ""}
-            </summary>
-            <ol className="mt-2 space-y-2">
-              {citations.citations.map((citation, index) => (
-                <li
-                  key={`${citation.sourceId}:${index}`}
-                  data-citation-start={citation.start}
-                  data-citation-end={citation.end}
-                >
-                  <a
-                    href={citation.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="break-words text-primary underline"
-                  >
-                    {citation.title || citation.url}
-                  </a>
-                  <blockquote className="mt-1 whitespace-pre-wrap break-words border-l pl-2 text-muted-foreground">
-                    {citation.quote}
-                  </blockquote>
-                </li>
-              ))}
-            </ol>
-          </details>
-        ) : null}
+        <AcpMessageContent {...props} />
       </MessageContent>
     </Message>
   );

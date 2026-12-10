@@ -151,7 +151,14 @@ export function FileViewer({
         <PdfViewer {...viewer} fitToContainer={fitToContainer} pdfScrollMode={pdfScrollMode} />
       );
     case FileType.IMAGE:
-      return <ImageViewer {...viewer} fitToContainer={fitToContainer} />;
+      return (
+        <ImageViewer
+          {...viewer}
+          mimeType={mimeType}
+          fileSize={fileSize}
+          fitToContainer={fitToContainer}
+        />
+      );
     case FileType.TIFF:
       return <TiffViewer {...viewer} />;
     case FileType.PSD:

@@ -9,8 +9,10 @@ import type {
 } from "@acp-ui/core/reduce";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "kui/collapsible";
 import {
+  CheckCircle2Icon,
   CheckIcon,
   ChevronDownIcon,
+  CircleHelpIcon,
   CircleIcon,
   Loader2Icon,
   PauseIcon,
@@ -34,6 +36,9 @@ export interface AcpProcessLabels {
   planTitle: string;
   planProgress: (completed: number, total: number) => string;
   usage?: (usage: AcpTurnUsage) => string;
+  planCompleted?: string;
+  planInProgress?: string;
+  planPending?: string;
 }
 export const defaultProcessLabels: AcpProcessLabels = {
   workingFor: (duration) => `Working for ${duration}`,
@@ -147,51 +152,55 @@ export function AcpProcessView({
         : `${workTitle} · ${confirmationTitle}`
       : workTitle;
   const Icon =
-    awaitingInput || awaitingPermission || turn.status === "cancelled"
-      ? PauseIcon
-      : turn.status === "running" || confirming
-        ? Loader2Icon
-        : turn.status === "completed"
-          ? CheckIcon
-          : XCircleIcon;
+    awaitingInput || awaitingPermission
+      ? CircleHelpIcon
+      : turn.status === "cancelled"
+        ? PauseIcon
+        : turn.status === "running" || confirming
+          ? Loader2Icon
+          : turn.status === "completed"
+            ? CheckCircle2Icon
+            : XCircleIcon;
+  const description = `${title}${summary ? ` · ${summary}` : ""}`;
   return (
     <Collapsible
       open={open}
       onOpenChange={setOpen}
-      className="group my-2 min-w-0"
+      className="group my-3 min-w-0"
       data-testid="acp-process"
       data-turn-id={turn.id}
       data-status={turn.status}
     >
       <CollapsibleTrigger
-        className="flex max-w-full items-center gap-2 rounded px-1 py-2 text-muted-foreground text-sm hover:bg-muted"
+        className="inline-flex w-fit max-w-full cursor-pointer items-center gap-2 rounded-md px-1.5 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
         data-testid="acp-process-summary"
+        aria-label={description}
+        title={description}
       >
-        <Icon
-          aria-hidden="true"
-          className={`size-4 shrink-0 ${(turn.status === "running" || confirming) && !awaitingInput && !awaitingPermission ? "animate-spin" : ""}`}
-        />
-        <span className="min-w-0 break-words text-left font-medium">
-          {title}
-          {summary ? ` · ${summary}` : ""}
+        <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted/60">
+          <Icon
+            aria-hidden="true"
+            className={`size-3.5 shrink-0 ${turn.status === "completed" && !active ? "text-primary/80" : "text-primary"} ${(turn.status === "running" || confirming) && !awaitingInput && !awaitingPermission ? "animate-spin" : ""}`}
+          />
         </span>
+        <span className="min-w-0 truncate text-left font-medium">{title}</span>
         <ChevronDownIcon
           aria-hidden="true"
-          className="size-3 shrink-0 transition-transform group-data-[state=open]:rotate-180"
+          className="size-4 shrink-0 transition-transform group-data-[state=open]:rotate-180"
         />
       </CollapsibleTrigger>
-      {usage ? (
-        <p
-          className="mb-1 ml-7 break-words text-muted-foreground text-xs"
-          data-testid="acp-turn-usage"
-        >
-          {usage}
-        </p>
-      ) : null}
       <CollapsibleContent
-        className="ml-2 min-w-0 space-y-1 border-l border-border pl-3"
+        className="mt-1 min-w-0 space-y-1 border-l border-border/70 bg-transparent py-1 pl-3 pr-1"
         data-testid="acp-process-content"
       >
+        {usage && (
+          <p
+            className="mb-1 break-words text-muted-foreground text-xs"
+            data-testid="acp-turn-usage"
+          >
+            {usage}
+          </p>
+        )}
         {children}
       </CollapsibleContent>
     </Collapsible>
@@ -224,15 +233,18 @@ export function AcpPlanView({
             data-status={entry.status}
           >
             {entry.status === "completed" ? (
-              <CheckIcon aria-label="Completed" className="mt-0.5 size-4 shrink-0 text-primary" />
+              <CheckIcon
+                aria-label={labels.planCompleted ?? "Completed"}
+                className="mt-0.5 size-4 shrink-0 text-primary"
+              />
             ) : entry.status === "in_progress" ? (
               <Loader2Icon
-                aria-label="In progress"
+                aria-label={labels.planInProgress ?? "In progress"}
                 className="mt-0.5 size-4 shrink-0 animate-spin"
               />
             ) : (
               <CircleIcon
-                aria-label="Pending"
+                aria-label={labels.planPending ?? "Pending"}
                 className="mt-0.5 size-4 shrink-0 text-muted-foreground"
               />
             )}

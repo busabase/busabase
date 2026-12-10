@@ -20,6 +20,8 @@ import { BlockList, isIP } from "node:net";
 import { Readable, Transform } from "node:stream";
 
 const blocked = new BlockList();
+const globalIpv6 = new BlockList();
+globalIpv6.addSubnet("2000::", 3, "ipv6");
 for (const [network, prefix] of [
   ["0.0.0.0", 8], // "this network"
   ["10.0.0.0", 8], // private
@@ -48,6 +50,7 @@ for (const [network, prefix] of [
   ["2001::", 23], // IETF protocol assignments, incl. Teredo
   ["2001:db8::", 32], // documentation
   ["2002::", 16], // 6to4: embeds an arbitrary IPv4 address
+  ["3fff::", 20], // documentation
   ["fc00::", 7], // unique local
   ["fe80::", 10], // link-local
   ["ff00::", 8], // multicast
@@ -61,6 +64,7 @@ for (const [network, prefix] of [
 export function isPublicAddress(address: string): boolean {
   const family = isIP(address);
   if (family === 0) return false;
+  if (family === 6 && !globalIpv6.check(address, "ipv6")) return false;
   return !blocked.check(address, family === 4 ? "ipv4" : "ipv6");
 }
 
@@ -121,6 +125,9 @@ async function resolvePublicTarget(
   lookup: NonNullable<PublicFetchOptions["lookup"]>,
   isPublic: NonNullable<PublicFetchOptions["isPublicAddress"]>,
 ): Promise<ResolvedAddress> {
+  if (url.username || url.password || url.hash) {
+    throw new PublicFetchError("blocked-address", "Userinfo and fragments are not allowed");
+  }
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     throw new PublicFetchError(
       "unsupported-protocol",
@@ -151,6 +158,38 @@ async function resolvePublicTarget(
     );
   }
   return addresses[0] as ResolvedAddress;
+}
+
+/**
+ * Validate a user supplied HTTP(S) URL without downloading its body. The
+ * caller can use this before persisting a URL or handing it to a browser; all
+ * resolved addresses must be publicly routable, including every DNS answer.
+ */
+export async function assertPublicUrl(
+  input: string | URL,
+  options: Pick<PublicFetchOptions, "lookup" | "isPublicAddress"> & {
+    blockedOrigins?: string[];
+  } = {},
+): Promise<void> {
+  const url = new URL(input);
+  if (url.username || url.password || url.hash) {
+    throw new PublicFetchError("blocked-address", "Userinfo and fragments are not allowed");
+  }
+  const blockedOrigins = options.blockedOrigins?.flatMap((origin) => {
+    try {
+      return [new URL(origin).origin];
+    } catch {
+      return [];
+    }
+  });
+  if (blockedOrigins?.includes(url.origin)) {
+    throw new PublicFetchError("blocked-address", "The application origin cannot be imported");
+  }
+  await resolvePublicTarget(
+    url,
+    options.lookup ?? defaultLookup,
+    options.isPublicAddress ?? isPublicAddress,
+  );
 }
 
 function send(

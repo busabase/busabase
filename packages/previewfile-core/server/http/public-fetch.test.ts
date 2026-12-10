@@ -1,7 +1,7 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { fetchPublicUrl, isPublicAddress, PublicFetchError } from "./public-fetch";
+import { assertPublicUrl, fetchPublicUrl, isPublicAddress, PublicFetchError } from "./public-fetch";
 
 describe("isPublicAddress", () => {
   it.each(["8.8.8.8", "1.1.1.1", "93.184.215.14", "2606:4700:4700::1111"])(
@@ -29,6 +29,8 @@ describe("isPublicAddress", () => {
     ["NAT64 of metadata", "64:ff9b::a9fe:a9fe"],
     ["6to4", "2002:7f00:1::1"],
     ["not an IP", "example.com"],
+    ["IPv6 unassigned", "::2"],
+    ["IPv6 documentation", "3fff::1"],
   ])("refuses %s (%s)", (_label, address) => {
     expect(isPublicAddress(address)).toBe(false);
   });
@@ -45,6 +47,9 @@ describe("fetchPublicUrl", () => {
       hits.push(`${req.method} ${req.url} host=${req.headers.host}`);
       if (req.url === "/to-metadata") {
         res.writeHead(302, { location: "http://metadata.example/latest/meta-data/" });
+        res.end();
+      } else if (req.url === "/to-credentials") {
+        res.writeHead(302, { location: "http://secret:token@files.example/private" });
         res.end();
       } else if (req.url === "/loop") {
         res.writeHead(302, { location: "/loop" });
@@ -126,6 +131,13 @@ describe("fetchPublicUrl", () => {
     expect(hits).toEqual([`GET /to-metadata host=files.example:${port}`]);
   });
 
+  it("rejects credentials-bearing redirect targets before connecting", async () => {
+    await expect(
+      fetchPublicUrl(`http://files.example:${port}/to-credentials`, undefined, asPublic),
+    ).rejects.toMatchObject({ reason: "blocked-address" });
+    expect(hits).toEqual([`GET /to-credentials host=files.example:${port}`]);
+  });
+
   it("stops after too many redirects", async () => {
     await expect(
       fetchPublicUrl(`http://files.example:${port}/loop`, undefined, {
@@ -154,5 +166,54 @@ describe("fetchPublicUrl", () => {
     });
 
     await expect(response.arrayBuffer()).rejects.toThrow();
+  });
+});
+
+describe("assertPublicUrl", () => {
+  it.each([
+    "file:///etc/passwd",
+    "ftp://example.com/file",
+    "http://2130706433/",
+    "http://0x7f000001/",
+    "http://[::ffff:127.0.0.1]/",
+    "http://169.254.169.254/?X-Amz-Signature=fake",
+    "https://user:secret@example.com/file",
+    "https://example.com/file#fragment",
+  ])("rejects unsafe URL %s", async (url) => {
+    await expect(assertPublicUrl(url)).rejects.toBeInstanceOf(PublicFetchError);
+  });
+
+  it("rejects mixed public/private DNS answers", async () => {
+    await expect(
+      assertPublicUrl("https://files.example/file", {
+        lookup: async () => [
+          { address: "8.8.8.8", family: 4 },
+          { address: "10.0.0.1", family: 4 },
+        ],
+      }),
+    ).rejects.toMatchObject({ reason: "blocked-address" });
+  });
+
+  it("allows a public destination and canonicalizes configured origins", async () => {
+    await expect(
+      assertPublicUrl("https://files.example/file", {
+        lookup: async () => [{ address: "8.8.8.8", family: 4 }],
+      }),
+    ).resolves.toBeUndefined();
+    await expect(
+      assertPublicUrl("https://previewfile.dev/file", {
+        blockedOrigins: ["https://previewfile.dev:443/"],
+      }),
+    ).rejects.toMatchObject({ reason: "blocked-address" });
+  });
+  it("rejects private and application-origin targets before persistence", async () => {
+    await expect(assertPublicUrl("http://127.0.0.1/internal")).rejects.toMatchObject({
+      reason: "blocked-address",
+    });
+    await expect(
+      assertPublicUrl("https://previewfile.dev/file.html", {
+        blockedOrigins: ["https://previewfile.dev"],
+      }),
+    ).rejects.toMatchObject({ reason: "blocked-address" });
   });
 });

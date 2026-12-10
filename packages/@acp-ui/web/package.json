@@ -18,6 +18,10 @@
       "./session-meta": {
         "types": "./dist/session-meta/index.d.ts",
         "default": "./dist/session-meta/index.js"
+      },
+      "./model-picker": {
+        "types": "./dist/model-picker/index.d.ts",
+        "default": "./dist/model-picker/index.js"
       }
     }
   },
@@ -54,6 +58,10 @@
     "./session-meta": {
       "types": "./src/session-meta/index.ts",
       "default": "./src/session-meta/index.ts"
+    },
+    "./model-picker": {
+      "types": "./src/model-picker/index.ts",
+      "default": "./src/model-picker/index.ts"
     }
   },
   "dependencies": {

@@ -77,7 +77,14 @@ describe("process timeline", () => {
       />,
     );
     await waitFor(() => expect(screen.queryByTestId("acp-process-content")).not.toBeVisible());
-    expect(screen.getByTestId("acp-process-summary")).toHaveTextContent("Worked for 10s");
+    expect(screen.getByTestId("acp-process-summary")).toHaveAccessibleName(
+      "Worked for 10s · 1 tool calls",
+    );
+    expect(screen.getByTestId("acp-process-summary")).toHaveAttribute(
+      "title",
+      "Worked for 10s · 1 tool calls",
+    );
+    expect(screen.getByTestId("acp-process-summary")).toHaveTextContent(/^Worked for 10s$/);
     expect(screen.getByText("The project is ready.")).toBeVisible();
     await userEvent.click(screen.getByTestId("acp-process-summary"));
     expect(screen.getByTestId("acp-process-content")).toBeVisible();
@@ -129,7 +136,8 @@ describe("process timeline", () => {
     expect(within(diff).getByLabelText("Previous content")).toHaveTextContent("Before");
     expect(within(diff).getByLabelText("Updated content")).toHaveTextContent("After");
     expect(screen.getByText("Document updated")).toBeVisible();
-    expect(screen.getByTestId("acp-tool-raw-output")).toHaveTextContent("ok");
+    await userEvent.click(screen.getByText("Raw", { exact: true }));
+    expect(await screen.findByTestId("acp-tool-raw-output")).toHaveTextContent("ok");
   });
   it("keeps text and rich resources in their received order", () => {
     const events = [
@@ -272,7 +280,7 @@ describe("structured user input", () => {
 });
 
 describe("additional replay and preview cases", () => {
-  it("keeps an answer visible when trailing metadata-only messages arrive", () => {
+  it("keeps an answer visible and reveals token details only after process expansion", async () => {
     const blocks = reduceAcpEvents(
       [],
       [
@@ -303,6 +311,9 @@ describe("additional replay and preview cases", () => {
     render(<AcpTranscript blocks={blocks} onAnswerPermission={noop} />);
     expect(screen.getByText("Keep this answer visible.")).toBeVisible();
     expect(screen.getAllByTestId("acp-message-agent")).toHaveLength(1);
+    expect(screen.queryByTestId("acp-turn-usage")).not.toBeInTheDocument();
+    expect(screen.getByTestId("acp-process-summary")).toHaveTextContent(/^Worked for/);
+    await userEvent.click(screen.getByTestId("acp-process-summary"));
     expect(screen.getByTestId("acp-turn-usage")).toHaveTextContent(
       "12 input tokens · 5 output tokens",
     );

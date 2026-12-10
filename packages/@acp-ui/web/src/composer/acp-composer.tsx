@@ -29,7 +29,7 @@ import {
   useRef,
   useState,
 } from "react";
-
+import { AcpComposerFooter } from "./composer-footer";
 import { AcpContextChip, AcpResourceContextChip } from "./context-chip";
 
 export { AcpContextChip } from "./context-chip";
@@ -201,6 +201,9 @@ export interface AcpComposerProps {
    * unaffected when this is omitted.
    */
   footerControls?: ReactNode;
+  /** Permissions/mode beside the add action; model choice stays beside send. */
+  permissionControls?: ReactNode;
+  modelControls?: ReactNode;
   /**
    * A host-provided control rendered above the textarea, inside the same
    * bordered surface — e.g. busabase's removable node-context chip. This
@@ -446,6 +449,8 @@ export function AcpComposer({
   maxFiles = DEFAULT_MAX_FILES,
   footerControls,
   headerControls,
+  permissionControls,
+  modelControls,
   renderAttachment,
   labels,
   availableCommands = [],
@@ -798,25 +803,41 @@ export function AcpComposer({
         </div>
       </PromptInputBody>
       <PromptInputFooter>
-        <AttachButton
-          disabled={inputDisabled}
-          footerControls={footerControls}
-          labels={labels}
-          hasCommands={availableCommands.length > 0 || workspaceSkills.length > 0}
-          onChooseSkill={handleChooseSkill}
-          addContextAction={addContextAction}
-        />
-        <PromptInputSubmit
-          aria-label={sending ? (labels?.stopPrompt ?? "Stop") : (labels?.submitPrompt ?? "Submit")}
-          disabled={submitDisabled}
-          className={
-            sending
-              ? "border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
-              : undefined
+        <AcpComposerFooter
+          leading={
+            <AttachButton
+              disabled={inputDisabled}
+              footerControls={
+                <>
+                  {permissionControls}
+                  {footerControls}
+                </>
+              }
+              labels={labels}
+              hasCommands={availableCommands.length > 0 || workspaceSkills.length > 0}
+              onChooseSkill={handleChooseSkill}
+              addContextAction={addContextAction}
+            />
           }
-          onStop={onStop}
-          status={sending ? "streaming" : undefined}
-          variant={sending ? "outline" : "default"}
+          trailing={
+            <>
+              {modelControls}
+              <PromptInputSubmit
+                aria-label={
+                  sending ? (labels?.stopPrompt ?? "Stop") : (labels?.submitPrompt ?? "Submit")
+                }
+                disabled={submitDisabled}
+                className={
+                  sending
+                    ? "border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    : undefined
+                }
+                onStop={onStop}
+                status={sending ? "streaming" : undefined}
+                variant={sending ? "outline" : "default"}
+              />
+            </>
+          }
         />
       </PromptInputFooter>
     </PromptInput>

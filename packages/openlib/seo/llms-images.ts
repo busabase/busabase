@@ -1,7 +1,11 @@
 import type { Root, RootContent } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
+import { mdxJsxFromMarkdown } from "mdast-util-mdx-jsx";
+import { mdxJsx } from "micromark-extension-mdx-jsx";
 import { type DefaultTreeAdapterMap, parseFragment } from "parse5";
 
+// remarkLlmsImages mints source-hash + optional `x` collision markers + image index.
+// Attribute/map keys must match the entire token; the text probe below only finds candidates.
 const TOKEN = /^fd-llms-image-[a-f0-9]{64}-x*\d+$/;
 
 export const hasLlmsImageTokens = (text: string): boolean =>
@@ -54,6 +58,61 @@ const isImageReference = (value: string): boolean => {
 };
 
 type ImageReference = { value: string; start?: number; end?: number };
+
+/**
+ * Fumadocs indents JSX children. CommonMark sees those bodies as indented code;
+ * MDX sees real elements and still recognizes their fenced/inline code samples.
+ * It also preserves JSX self-closing iframe semantics, which HTML's raw-text parser
+ * would use to swallow later root images. Keep ordinary indented Markdown examples inert.
+ */
+const mdxImageReferences = (text: string, markdownTree: Root): ImageReference[] => {
+  const codeRanges = markdownTree.children.flatMap((node) =>
+    node.type === "code" && node.position
+      ? [{ start: node.position.start.offset ?? 0, end: node.position.end.offset ?? 0 }]
+      : [],
+  );
+  let tree: Root;
+  try {
+    tree = fromMarkdown(text, {
+      extensions: [mdxJsx(), { disable: { null: ["codeIndented"] } }],
+      mdastExtensions: [mdxJsxFromMarkdown()],
+    });
+  } catch {
+    // Legacy HTML may not be valid JSX (e.g. unclosed img tags or HTML comments).
+    // The existing CommonMark/HTML pass remains authoritative for that input.
+    return [];
+  }
+  const references: ImageReference[] = [];
+  const visit = (node: RootContent) => {
+    if (node.type === "code" || node.type === "inlineCode") return;
+    if (node.type === "mdxJsxFlowElement" || node.type === "mdxJsxTextElement") {
+      if (["pre", "code", "script", "style", "svg"].includes(node.name ?? "")) return;
+      if (["img", "Image", "image"].includes(node.name ?? "")) {
+        const src = node.attributes.find(
+          (attribute) => attribute.type === "mdxJsxAttribute" && attribute.name === "src",
+        );
+        references.push({
+          value: src?.type === "mdxJsxAttribute" && typeof src.value === "string" ? src.value : "",
+          start: src?.position?.start.offset,
+          end: src?.position?.end.offset,
+        });
+        return;
+      }
+    }
+    if ("children" in node) for (const child of node.children) visit(child);
+  };
+  for (const node of tree.children) {
+    const start = node.position?.start.offset;
+    // An entire JSX-looking block indented as Markdown code remains an example.
+    if (
+      start !== undefined &&
+      codeRanges.some((range) => start >= range.start && start < range.end)
+    )
+      continue;
+    visit(node);
+  }
+  return references;
+};
 
 /** Parse the output as Markdown first: code examples and ordinary token-shaped text are inert. */
 const imageReferences = (text: string): ImageReference[] => {
@@ -108,6 +167,13 @@ const imageReferences = (text: string): ImageReference[] => {
     };
     visitHtml(html);
   }
+  const attributes = new Set(references.map(({ start, end }) => `${start}:${end}`));
+  for (const reference of mdxImageReferences(text, tree)) {
+    const key = `${reference.start}:${reference.end}`;
+    if (reference.start !== undefined && attributes.has(key)) continue;
+    references.push(reference);
+    if (reference.start !== undefined) attributes.add(key);
+  }
   return references;
 };
 
@@ -115,7 +181,7 @@ export const countUnresolvedLlmsImages = (text: string): number =>
   imageReferences(text).filter(({ value }) => !isImageReference(value)).length;
 
 export const needsLlmsImageSources = (text: string): boolean =>
-  imageReferences(text).some(({ value }) => TOKEN.test(value));
+  hasLlmsImageTokens(text) && imageReferences(text).some(({ value }) => TOKEN.test(value));
 
 /** Replace only compiler-minted tokens in actual image attributes, preserving every other byte. */
 export const restoreLlmsImageSources = (text: string, assets: unknown): string => {
@@ -124,12 +190,15 @@ export const restoreLlmsImageSources = (text: string, assets: unknown): string =
     Object.entries(assets).filter(([token, value]) => TOKEN.test(token) && isPublicImageUrl(value)),
   );
   if (!replacements.size) return text;
-  const edits = imageReferences(text)
-    .filter(
-      ({ value, start, end }) =>
-        replacements.has(value) && start !== undefined && end !== undefined,
-    )
-    .sort((a, b) => (b.start ?? 0) - (a.start ?? 0));
+  // Multiple parsers can discover one attribute. Fence the mutation boundary itself:
+  // replacing one span twice would use stale offsets after the first URL changes its length.
+  const editsBySpan = new Map<string, ImageReference>();
+  for (const reference of imageReferences(text)) {
+    const { value, start, end } = reference;
+    if (replacements.has(value) && start !== undefined && end !== undefined)
+      editsBySpan.set(`${start}:${end}`, reference);
+  }
+  const edits = [...editsBySpan.values()].sort((a, b) => (b.start ?? 0) - (a.start ?? 0));
   for (const { value, start, end } of edits) {
     if (start === undefined || end === undefined) continue;
     const attribute = text.slice(start, end).replace(value, replacements.get(value) as string);

@@ -5,7 +5,7 @@
  * Requires `redis` package as a peer dependency from the consuming app.
  */
 
-import type { CacheProvider, SortedSetMember } from "./types";
+import type { CacheProvider, LockAcquisition, SortedSetMember } from "./types";
 
 type RedisClientType = Awaited<ReturnType<typeof import("redis")["createClient"]>>;
 
@@ -163,12 +163,20 @@ export class RedisCacheProvider implements CacheProvider {
   // ── Locking ────────────────────────────────────────────────
 
   async acquireLock(key: string, ttlSeconds: number, ownerToken = "1"): Promise<boolean> {
+    return (await this.acquireLockWithResult(key, ttlSeconds, ownerToken)) === "acquired";
+  }
+
+  async acquireLockWithResult(
+    key: string,
+    ttlSeconds: number,
+    ownerToken = "1",
+  ): Promise<LockAcquisition> {
     const r = await this.getClient();
     // A distributed lock cannot be granted without the shared coordinator.
     // Failing closed prevents two pods from both becoming gateway leader.
-    if (!r) return false;
+    if (!r) return "unavailable";
     const result = await r.set(key, ownerToken, { EX: ttlSeconds, NX: true });
-    return result === "OK";
+    return result === "OK" ? "acquired" : "occupied";
   }
 
   async releaseLock(key: string, ownerToken?: string): Promise<void> {

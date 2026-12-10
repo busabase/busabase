@@ -73,6 +73,10 @@
       "types": "./seo/llms-routes.ts",
       "default": "./seo/llms-routes.ts"
     },
+    "./seo/markdown-request": {
+      "types": "./seo/markdown-request.ts",
+      "default": "./seo/markdown-request.ts"
+    },
     "./seo/remark-llms-images": {
       "types": "./seo/remark-llms-images.ts",
       "default": "./seo/remark-llms-images.ts"
@@ -97,6 +101,10 @@
       "types": "./auth/better-auth-rate-limit.ts",
       "default": "./auth/better-auth-rate-limit.ts"
     },
+    "./auth/client-ip": {
+      "types": "./auth/client-ip.ts",
+      "default": "./auth/client-ip.ts"
+    },
     "./storage": {
       "types": "./storage/index.ts",
       "default": "./storage/index.ts"
@@ -108,6 +116,14 @@
     "./storage/types": {
       "types": "./storage/types.ts",
       "default": "./storage/types.ts"
+    },
+    "./storage/user-content-headers": {
+      "types": "./storage/user-content-headers.ts",
+      "default": "./storage/user-content-headers.ts"
+    },
+    "./storage/content-sniff": {
+      "types": "./storage/content-sniff.ts",
+      "default": "./storage/content-sniff.ts"
     },
     "./ui/LanguageSwitcher": {
       "types": "./ui/LanguageSwitcher.tsx",
@@ -184,6 +200,8 @@
     "kui": "workspace:*",
     "lmdb": "^3.5.1",
     "mdast-util-from-markdown": "2.0.3",
+    "mdast-util-mdx-jsx": "3.2.0",
+    "micromark-extension-mdx-jsx": "3.0.2",
     "mime-types": "^2.1.35",
     "nanoid": "^5.1.5",
     "negotiator": "^0.6.3",
