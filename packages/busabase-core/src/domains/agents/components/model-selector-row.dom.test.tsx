@@ -2,6 +2,9 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { CoreI18nProvider, fmt } from "../../../i18n";
+import { coreMessagesByLocale } from "../../../i18n/catalog";
+import { CORE_LOCALES } from "../../../i18n/locales";
 import { ModelSelectorRow } from "./model-selector-row";
 
 Element.prototype.hasPointerCapture ??= () => false;
@@ -61,6 +64,76 @@ function openThinkingSubmenu(modelName = "Auto") {
 
 describe("ModelSelectorRow", () => {
   afterEach(cleanup);
+
+  it.each(CORE_LOCALES)("uses the active %s catalog for shared model metadata", (locale) => {
+    const messages = coreMessagesByLocale[locale].agents;
+    const copy = messages.modelPicker;
+    render(
+      <CoreI18nProvider locale={locale}>
+        <ModelSelectorRow
+          modelOption={{
+            ...MODEL_OPTION,
+            options: [
+              { value: "auto", name: "Auto", contextWindowTokens: 128_000, maxOutputTokens: 8192 },
+              { value: "fast", name: "Fast" },
+            ],
+          }}
+          thinkingOption={THINKING_OPTION}
+          thinkingLabel={messages.thinkingLevel}
+          contextUsage={{ used: 32_000, size: 128_000, cost: { amount: 0, currency: "USD" } }}
+          disabled={false}
+          onChange={() => {}}
+          onThinkingChange={() => {}}
+        />
+      </CoreI18nProvider>,
+    );
+    const trigger = screen.getByRole("button", { name: copy.model });
+    expect(trigger.textContent).toContain("Auto");
+    expect(trigger.getAttribute("title")).toContain(
+      fmt(copy.contextTitle, { value: "32K / 128K" }),
+    );
+    expect(
+      screen.getByText(
+        fmt(copy.summaryWithReasoning, {
+          model: "Auto",
+          reasoning: "Medium",
+          context: "32K / 128K",
+        }),
+      ),
+    ).toBeTruthy();
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: "mouse" });
+    expect(screen.getByText(fmt(copy.reportedContext, { value: "32K / 128K" }))).toBeTruthy();
+    expect(screen.getByText(fmt(copy.sessionCost, { value: "$0.00" }))).toBeTruthy();
+    expect(screen.getByText(fmt(copy.contextValue, { value: "128K" }))).toBeTruthy();
+    expect(screen.getByText(fmt(copy.maxOutput, { value: "8.2K" }))).toBeTruthy();
+  });
+
+  it("localizes unknown context and a later confirmed capacity without changing provider names", () => {
+    const copy = coreMessagesByLocale["zh-CN"].agents.modelPicker;
+    const view = render(
+      <CoreI18nProvider locale="zh-CN">
+        <ModelSelectorRow modelOption={MODEL_OPTION} disabled={false} onChange={() => {}} />
+      </CoreI18nProvider>,
+    );
+    const trigger = screen.getByRole("button", { name: copy.model });
+    expect(
+      screen.getByText(fmt(copy.summary, { model: "Auto", context: copy.notReported })),
+    ).toBeTruthy();
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: "mouse" });
+    expect(screen.getByText(copy.contextUnreported)).toBeTruthy();
+    view.rerender(
+      <CoreI18nProvider locale="zh-CN">
+        <ModelSelectorRow
+          modelOption={{ ...MODEL_OPTION, contextWindowTokens: 128_000 }}
+          disabled={false}
+          onChange={() => {}}
+        />
+      </CoreI18nProvider>,
+    );
+    expect(screen.getByText(fmt(copy.contextCapacity, { value: "128K" }))).toBeTruthy();
+    expect(screen.getByRole("menuitemradio", { name: "Auto" })).toBeTruthy();
+    expect(screen.getByRole("menuitemradio", { name: "Fast" })).toBeTruthy();
+  });
 
   it("shows the current model in one menu trigger", () => {
     render(<ModelSelectorRow modelOption={MODEL_OPTION} disabled={false} onChange={() => {}} />);

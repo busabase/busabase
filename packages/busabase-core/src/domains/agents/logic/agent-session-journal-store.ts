@@ -37,6 +37,7 @@ import {
   MAX_AGENT_SESSION_JOURNAL_BATCH,
   MAX_AGENT_SESSION_PENDING_COMMANDS,
 } from "./agent-session-journal-policy";
+import { publishAgentSessionObservationHint } from "./agent-session-observation-signals";
 import { type AgentSessionScope, parseStoredConfigOptions } from "./agent-session-store";
 
 export type { AgentSessionCommandKind } from "busabase-contract/domains/agents/types";
@@ -213,6 +214,7 @@ export async function createJournalSession(
       ? { capabilities: { bindingFingerprint: options.bindingFingerprint } }
       : {}),
   });
+  publishAgentSessionObservationHint(database, scope, session.id, 0);
 }
 
 export async function enableSessionJournal(
@@ -222,7 +224,7 @@ export async function enableSessionJournal(
   if (!agentSessionJournalEnabled()) return false;
   if (await isRestoreAutomationBlocked(scope.spaceId)) return false;
   const database = await getDb();
-  return database.transaction(async (tx) => {
+  const enabled = await database.transaction(async (tx) => {
     const row = await lockSession(tx, sessionId, scope);
     if (!row || row.transport !== "remote-websocket") return false;
     if (row.journalMode === "supervised") return true;
@@ -320,6 +322,8 @@ export async function enableSessionJournal(
     // still starts without a checkpoint and commits its ordered barrier.
     return true;
   });
+  if (enabled) publishAgentSessionObservationHint(database, scope, sessionId);
+  return enabled;
 }
 
 export async function claimWriterLease(
@@ -392,7 +396,7 @@ export async function releaseWriterLease(
 ): Promise<boolean> {
   if (await isRestoreAutomationBlocked(scope.spaceId)) return false;
   const database = await getDb();
-  return database.transaction(async (tx) => {
+  const released = await database.transaction(async (tx) => {
     if (!(await lockSession(tx, sessionId, scope))) return false;
     const rows = await tx
       .update(busabaseAgentSessions)
@@ -401,6 +405,8 @@ export async function releaseWriterLease(
       .returning();
     return rows.length === 1;
   });
+  if (released) publishAgentSessionObservationHint(database, scope, sessionId);
+  return released;
 }
 
 export type AgentSessionJournalAppendResult =
@@ -542,7 +548,8 @@ export async function appendJournalEvents(
         return { outcome: inserted ? "committed" : "already_committed", events };
       },
     );
-    if (result.outcome === "committed" || result.outcome === "already_committed")
+    if (result.outcome === "committed" || result.outcome === "already_committed") {
+      publishAgentSessionObservationHint(database, scope, sessionId, result.events.at(-1)?.seq);
       logAgentSessionDiagnostic("journal_append_completed", {
         sessionId,
         stage: "journal_append",
@@ -554,7 +561,7 @@ export async function appendJournalEvents(
         seqThrough: result.events.at(-1)?.seq,
         upstreamSeq: checkpoint?.sourceSeq,
       });
-    else
+    } else
       logAgentSessionDiagnostic(
         "journal_append_rejected",
         {
@@ -628,85 +635,89 @@ export async function admitSessionCommand(
     targetCommandId: command.targetCommandId,
   });
   const database = await getDb();
-  return database.transaction(async (tx): Promise<AgentSessionCommandAdmissionResult> => {
-    const session = await lockSession(tx, sessionId, scope);
-    if (!session || session.journalMode !== "supervised") return { outcome: "unavailable" };
-    const [existing] = await tx
-      .select()
-      .from(busabaseAgentSessionCommands)
-      .where(
-        and(
-          eq(busabaseAgentSessionCommands.sessionId, sessionId),
-          eq(busabaseAgentSessionCommands.commandId, command.commandId),
-          commandScopeWhere(scope),
-        ),
+  const result = await database.transaction(
+    async (tx): Promise<AgentSessionCommandAdmissionResult> => {
+      const session = await lockSession(tx, sessionId, scope);
+      if (!session || session.journalMode !== "supervised") return { outcome: "unavailable" };
+      const [existing] = await tx
+        .select()
+        .from(busabaseAgentSessionCommands)
+        .where(
+          and(
+            eq(busabaseAgentSessionCommands.sessionId, sessionId),
+            eq(busabaseAgentSessionCommands.commandId, command.commandId),
+            commandScopeWhere(scope),
+          ),
+        )
+        .limit(1);
+      if (existing)
+        return existing.contentDigest === digest
+          ? { outcome: "already_accepted", receipt: commandRecord(existing) }
+          : { outcome: "conflict" };
+      if (
+        dataKinds.includes(command.kind) &&
+        (session.executionState === "unknown" || session.syncState === "gap")
       )
-      .limit(1);
-    if (existing)
-      return existing.contentDigest === digest
-        ? { outcome: "already_accepted", receipt: commandRecord(existing) }
-        : { outcome: "conflict" };
-    if (
-      dataKinds.includes(command.kind) &&
-      (session.executionState === "unknown" || session.syncState === "gap")
-    )
-      return { outcome: "unavailable" };
-    if (
-      session.status === "ended" ||
-      session.status === "failed" ||
-      (session.creationState === "unknown" && session.capabilities?.commandReceipts !== true)
-    )
-      return { outcome: "unavailable" };
-    if (dataKinds.includes(command.kind) && session.activeCommandId) return { outcome: "busy" };
-    const pendingLimit = agentSessionPendingCommandLimit();
-    const pending = await tx
-      .select({ id: busabaseAgentSessionCommands.id })
-      .from(busabaseAgentSessionCommands)
-      .where(
-        and(
-          eq(busabaseAgentSessionCommands.sessionId, sessionId),
-          commandScopeWhere(scope),
-          notInArray(busabaseAgentSessionCommands.state, terminalCommands),
-        ),
+        return { outcome: "unavailable" };
+      if (
+        session.status === "ended" ||
+        session.status === "failed" ||
+        (session.creationState === "unknown" && session.capabilities?.commandReceipts !== true)
       )
-      .limit(pendingLimit);
-    if (pending.length >= pendingLimit) return { outcome: "busy" };
-    const expiresAt = command.expiresAt
-      ? new Date(command.expiresAt)
-      : new Date(Date.now() + (dataKinds.includes(command.kind) ? 24 * 60 * 60_000 : 5 * 60_000));
-    if (!Number.isFinite(expiresAt.getTime()) || expiresAt <= new Date())
-      return { outcome: "unavailable" };
-    const [row] = await tx
-      .insert(busabaseAgentSessionCommands)
-      .values({
-        id: `agcmd_${sessionId}_${command.commandId}`,
-        sessionId,
-        spaceId: scope.spaceId,
-        actorId: scope.actorId,
-        commandId: command.commandId,
-        kind: command.kind,
-        contentDigest: digest,
-        payload: command.payload,
-        presentation: command.presentation,
-        targetCommandId:
-          command.targetCommandId ??
-          (dataKinds.includes(command.kind) ? null : session.activeCommandId),
-        bindingGeneration: session.bindingGeneration,
-        expiresAt,
-      })
-      .returning();
-    await tx
-      .update(busabaseAgentSessions)
-      .set({
-        ...(dataKinds.includes(command.kind)
-          ? { activeCommandId: command.commandId, executionState: "reserved" as const }
-          : {}),
-        demandUntil: sql`clock_timestamp() + interval '60 seconds'`,
-      })
-      .where(and(eq(busabaseAgentSessions.id, sessionId), scopeWhere(scope)));
-    if (!row) throw new Error("Command admission returned no row.");
-    return { outcome: "accepted", receipt: commandRecord(row) };
-  });
+        return { outcome: "unavailable" };
+      if (dataKinds.includes(command.kind) && session.activeCommandId) return { outcome: "busy" };
+      const pendingLimit = agentSessionPendingCommandLimit();
+      const pending = await tx
+        .select({ id: busabaseAgentSessionCommands.id })
+        .from(busabaseAgentSessionCommands)
+        .where(
+          and(
+            eq(busabaseAgentSessionCommands.sessionId, sessionId),
+            commandScopeWhere(scope),
+            notInArray(busabaseAgentSessionCommands.state, terminalCommands),
+          ),
+        )
+        .limit(pendingLimit);
+      if (pending.length >= pendingLimit) return { outcome: "busy" };
+      const expiresAt = command.expiresAt
+        ? new Date(command.expiresAt)
+        : new Date(Date.now() + (dataKinds.includes(command.kind) ? 24 * 60 * 60_000 : 5 * 60_000));
+      if (!Number.isFinite(expiresAt.getTime()) || expiresAt <= new Date())
+        return { outcome: "unavailable" };
+      const [row] = await tx
+        .insert(busabaseAgentSessionCommands)
+        .values({
+          id: `agcmd_${sessionId}_${command.commandId}`,
+          sessionId,
+          spaceId: scope.spaceId,
+          actorId: scope.actorId,
+          commandId: command.commandId,
+          kind: command.kind,
+          contentDigest: digest,
+          payload: command.payload,
+          presentation: command.presentation,
+          targetCommandId:
+            command.targetCommandId ??
+            (dataKinds.includes(command.kind) ? null : session.activeCommandId),
+          bindingGeneration: session.bindingGeneration,
+          expiresAt,
+        })
+        .returning();
+      await tx
+        .update(busabaseAgentSessions)
+        .set({
+          ...(dataKinds.includes(command.kind)
+            ? { activeCommandId: command.commandId, executionState: "reserved" as const }
+            : {}),
+          demandUntil: sql`clock_timestamp() + interval '60 seconds'`,
+        })
+        .where(and(eq(busabaseAgentSessions.id, sessionId), scopeWhere(scope)));
+      if (!row) throw new Error("Command admission returned no row.");
+      return { outcome: "accepted", receipt: commandRecord(row) };
+    },
+  );
+  if (result.outcome === "accepted") publishAgentSessionObservationHint(database, scope, sessionId);
+  return result;
 }
 
 export async function loadSessionCommands(
@@ -965,7 +976,7 @@ export async function transitionSessionCommand(
 ): Promise<boolean> {
   if (await isRestoreAutomationBlocked(scope.spaceId)) return false;
   const database = await getDb();
-  return database.transaction(async (tx) => {
+  const transitioned = await database.transaction(async (tx) => {
     const session = await lockSession(tx, sessionId, scope);
     if (!session || !(await verifyWriter(tx, sessionId, fence, scope))) return false;
     const changed = await tx
@@ -988,6 +999,8 @@ export async function transitionSessionCommand(
         .where(writerWhere(sessionId, fence, scope));
     return true;
   });
+  if (transitioned) publishAgentSessionObservationHint(database, scope, sessionId);
+  return transitioned;
 }
 
 export interface AgentSessionJournalRuntimePatch {
@@ -1012,7 +1025,7 @@ export async function updateJournalRuntime(
 ): Promise<boolean> {
   if (await isRestoreAutomationBlocked(scope.spaceId)) return false;
   const database = await getDb();
-  return database.transaction(async (tx) => {
+  const updated = await database.transaction(async (tx) => {
     if (!(await lockSession(tx, sessionId, scope))) return false;
     const changed = await tx
       .update(busabaseAgentSessions)
@@ -1029,6 +1042,8 @@ export async function updateJournalRuntime(
       .returning();
     return changed.length === 1;
   });
+  if (updated) publishAgentSessionObservationHint(database, scope, sessionId);
+  return updated;
 }
 
 export async function getJournalRuntime(

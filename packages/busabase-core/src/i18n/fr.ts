@@ -264,6 +264,9 @@ export const dashboardFr: CoreI18nMessages = {
     filePreviewPoweredBy: "Aperçu fourni par PreviewFile",
     filePreviewUnavailable: "L'aperçu est indisponible",
     filePreviewRetry: "Réessayer",
+    filePreviewRefreshPage: "Actualiser la page",
+    filePreviewRecoveryHint:
+      "Réessayez l’aperçu. Si le problème persiste, actualisez la page ; les modifications non enregistrées peuvent être perdues.",
     filePreviewUseBuiltin: "Utiliser l'aperçu intégré",
     parsedText: "Texte extrait",
     parsedTextMissing: "Aucun texte extrait n'a encore été fourni pour ce fichier.",
@@ -399,6 +402,7 @@ export const dashboardFr: CoreI18nMessages = {
     couldNotCreateChangeRequest: "Impossible de créer la demande de modification",
     docBody: "Corps du document",
     tableOfContents: "Sur cette page",
+    exportPdf: "Exporter en PDF",
     writePlaceholder: "Écrire…",
     emptyDoc: "Ce document est vide. Cliquez sur Modifier pour commencer à écrire.",
     emptyFolderTitle: "Dossier vide",
@@ -500,6 +504,20 @@ export const dashboardFr: CoreI18nMessages = {
     shareToWebAirAppHint:
       "Les visiteurs peuvent exécuter cette AirApp. Ses fichiers sont envoyés à leur navigateur, et elle peut lire les autres nœuds partagés publiquement de cet espace de travail.",
     capabilitySubmit: "Autoriser les envois",
+    submissionModeLabel: "Après l’envoi",
+    submissionModeDirect: "Enregistrer directement dans la Base (par défaut)",
+    submissionModeDirectHint:
+      "Les informations envoyées sont immédiatement enregistrées dans la Base liée, sans révision.",
+    submissionModeReview: "Enregistrer après révision",
+    submissionModeReviewHint:
+      "Les informations envoyées deviennent une demande de modification et sont enregistrées dans la Base liée après approbation et fusion.",
+    submissionModeScope:
+      "S’applique uniquement aux envois via les liens publics, y compris l’aperçu en tant que visiteur.",
+    submissionModeSaving: "Enregistrement du paramètre d’envoi…",
+    submissionModeFailed:
+      "Impossible d’enregistrer ce paramètre. Sélectionnez une option pour réessayer.",
+    formPreviewSubmitHint:
+      "Les envois effectués dans l’aperçu sont également enregistrés selon le paramètre actuel.",
     requireSignInLabel: "Exiger une connexion pour envoyer",
     requireSignInHint:
       "Toute personne disposant du lien peut toujours ouvrir le formulaire ; seuls les visiteurs connectés peuvent l'envoyer.",
@@ -902,6 +920,8 @@ export const dashboardFr: CoreI18nMessages = {
         previewTitle: "Aperçu privé du site",
         publishConsent:
           "Toute personne disposant de l’adresse du Site peut accéder à cette version et aux données et actions exposées.",
+        ownerOrAdminRequired:
+          "Seul un propriétaire ou un administrateur de l’espace peut publier ce site. Vous pouvez tout de même préparer l’aperçu.",
       },
       statusNotLive: "Hors ligne",
       statusLive: "En ligne",
@@ -1169,6 +1189,23 @@ export const dashboardFr: CoreI18nMessages = {
     composerWaitingPlaceholder: "Répondez à la demande ci-dessus pour continuer…",
     composerDefaultPlaceholder: "Message à {name}…",
     thinkingLevel: "Niveau de réflexion",
+    modelPicker: {
+      model: "Modèle",
+      reasoning: "Raisonnement",
+      context: "Contexte",
+      contextValue: "Contexte : {value}",
+      maxOutput: "Sortie maximale : {value}",
+      contextTitle: "Contexte : {value}",
+      contextWindow: "Fenêtre de contexte : {value}",
+      reportedContext: "Dernier contexte indiqué : {value} tokens",
+      contextCapacity: "Fenêtre de contexte : {value} tokens",
+      contextUnreported: "Fenêtre de contexte non indiquée",
+      sessionCost: "Coût de la session : {value}",
+      notReported: "Non indiqué",
+      summary: "Modèle actuel : {model}. Fenêtre de contexte : {context}.",
+      summaryWithReasoning:
+        "Modèle actuel : {model}. Raisonnement : {reasoning}. Fenêtre de contexte : {context}.",
+    },
     mode: "Mode",
     continueConversationFailed: "Impossible de poursuivre cette conversation.",
     sessionActions: "Actions de la session",
@@ -1239,6 +1276,42 @@ export const dashboardFr: CoreI18nMessages = {
     screenshot: "Capture d'écran {number} du modèle",
   },
   form: {
+    submissionChanged:
+      "Cette réponse a déjà été reçue avec un contenu différent. Rouvrez le formulaire pour envoyer une autre réponse.",
+    poweredBy: "Propulsé par {brand}",
+    submissionSettings: "Paramètres des envois",
+    showSubmitAnother: "Afficher «Envoyer une autre réponse» après l’envoi",
+    showSubmitAnotherHint:
+      "Ajoute un bouton pour commencer une autre réponse. Le masquer n’empêche pas de rouvrir le formulaire et de l’envoyer à nouveau.",
+    submissionLimit: "Nombre total d’envois",
+    submissionsUnlimited: "Illimité",
+    submissionsLimited: "Limiter le nombre d’envois",
+    submissionLimitCount: "Nombre maximal d’envois",
+    submissionLimitRange: "De 1 à {max} envois, en nombres entiers.",
+    submissionLimitInvalid: "Saisissez un entier entre 1 et {max}.",
+    submissionLimitHint:
+      "La limite est partagée entre tous les répondants. Les envois acceptés, y compris ceux en attente de vérification, sont comptés.",
+    submissionsReceived: "{count} envois reçus",
+    submissionSettingsFailed: "Impossible d’enregistrer les paramètres des envois.",
+    saveSubmissionSettings: "Enregistrer les paramètres des envois",
+    submitAnother: "Envoyer une autre réponse",
+    collectionClosed: "Ce formulaire n’accepte plus d’envois",
+    collectionClosedBody: "La limite d’envois a été atteinte.",
+    collectionClosedDuringFill:
+      "La limite a été atteinte pendant votre saisie. Vos réponses restent sur cette page.",
+    signInRequired: "Connectez-vous pour remplir et envoyer ce formulaire.",
+    signInAndFill: "Se connecter et remplir",
+    sessionExpired: "Votre session a expiré. Reconnectez-vous pour envoyer ce formulaire.",
+    signInAgain: "Se reconnecter",
+    setUpLoadFailed:
+      "Impossible de charger les informations nécessaires à la configuration de ce formulaire. Réessayez.",
+    tabSettings: "Paramètres",
+    title: "Titre du formulaire",
+    description: "Description du formulaire (facultative)",
+    detailsHint:
+      "Le formulaire par défaut affiche le titre et la description au-dessus des champs. Une page personnalisée définit son propre titre.",
+    saveDetails: "Enregistrer le titre et la description",
+    detailsSaveFailed: "Impossible d’enregistrer le titre et la description du formulaire.",
     alreadyExists:
       "Un formulaire existe déjà pour ce nœud. Mettez à jour le formulaire existant au lieu d'en créer un autre.",
     invalidCursor: "Ce lien de page du formulaire n'est pas valide. Actualisez et réessayez.",
@@ -1268,6 +1341,10 @@ export const dashboardFr: CoreI18nMessages = {
     setUpSubmit: "Enregistrer le formulaire",
     setUpSaving: "Enregistrement…",
     setUpFailed: "Impossible de configurer ce formulaire.",
+    whiteboardUnsupported:
+      "Les formulaires ne collectent pas de tableaux blancs. Demandez au gestionnaire de retirer cette liaison avant de recevoir des envois.",
+    requiredWhiteboard:
+      "Cette Base exige un tableau blanc que le formulaire ne peut pas collecter. Rendez-le facultatif ou choisissez une autre Base.",
     setUpNeedsManage:
       "La configuration d'un formulaire requiert un accès administrateur à la Base dans laquelle il écrit. Demandez à un administrateur de l'espace de travail, ou à un agent.",
     targetBase: "Écrit dans",
@@ -2169,6 +2246,25 @@ export const dashboardFr: CoreI18nMessages = {
     relationTargetRequired: "Les champs de relation nécessitent une Base cible.",
     failedAddField: "Échec de l'ajout du champ",
     failedRenameField: "Échec du renommage du champ",
+    choiceColorNames: {
+      slate: "Slate",
+      gray: "Gray",
+      red: "Red",
+      rose: "Rose",
+      orange: "Orange",
+      amber: "Amber",
+      yellow: "Yellow",
+      emerald: "Emerald",
+      green: "Green",
+      teal: "Teal",
+      cyan: "Cyan",
+      blue: "Blue",
+      indigo: "Indigo",
+      violet: "Violet",
+      purple: "Purple",
+      pink: "Pink",
+    },
+    choiceColor: "Change color of choice “{name}”",
     choices: "Choix",
     addChoice: "Ajouter un choix",
     choiceNamePlaceholder: "Nom du choix",
@@ -3033,7 +3129,7 @@ export const dashboardFr: CoreI18nMessages = {
     days: "Jours",
     approver: "Approbateur",
     approverHint:
-      "Adresses e-mail de membres, séparées par des virgules. Elles seules (et les administrateurs de l’espace) peuvent approuver ou refuser cette étape, même sans droit de modification sur le workflow. Sans e-mail, toute personne pouvant modifier le workflow décide ; un simple nom n’est qu’une étiquette.",
+      "Adresses e-mail de membres, séparées par des virgules. Elles seules (et les administrateurs de l’espace) peuvent approuver ou refuser cette étape, même sans droit de modification sur le workflow. Sans e-mail, toute personne pouvant modifier le workflow décide ; un simple nom n’est qu’une étiquette. Une seule personne désignée suffit pour décider.",
     allowAgents: "Laisser les agents décider",
     allowAgentsHint:
       "Désactivé : seules des personnes peuvent approuver ou refuser cette étape. Activé : un agent avec une clé API en écriture le peut aussi, si le propriétaire de la clé respecte la règle ci-dessus.",
@@ -3128,6 +3224,15 @@ export const dashboardFr: CoreI18nMessages = {
   },
   workflowRuns: {
     runWorkflow: "Exécuter le workflow",
+    deleteStepTitle: "Supprimer la sélection ?",
+    deleteStepBody:
+      "La suppression d’une étape supprime aussi ses connexions. Voulez-vous continuer ?",
+    deleteEdgeBody: "Supprimer cette connexion ?",
+    selectRunHint: "Sélectionnez une exécution pour voir ses détails.",
+    unsavedWorkflowTitle: "Le workflow contient des modifications non enregistrées",
+    confirmSwitch: "Confirmer",
+    confirmSwitchUnsavedStep:
+      "Ce workflow contient des modifications non enregistrées. Quitter et abandonner ces modifications ?",
     startTitle: "Lancer une exécution",
     startHint: "S'exécute sur le serveur avec la dernière version enregistrée de ce workflow.",
     recordId: "ID de l'enregistrement (facultatif)",

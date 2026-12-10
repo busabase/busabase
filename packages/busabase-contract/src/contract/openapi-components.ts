@@ -57,7 +57,8 @@ import {
 import {
   FormFieldBindingSchema,
   FormPageSourceSchema,
-  FormShareSchema,
+  FormShareInputSchema,
+  FormShareVOSchema,
   FormThemeSchema,
   FormVOSchema,
 } from "../domains/form/types";
@@ -618,7 +619,8 @@ export const busabaseOpenApiCommonSchemas = {
   FormFieldBinding: { strategy: "output", schema: FormFieldBindingSchema },
   FormPage: { strategy: "output", schema: FormPageSourceSchema },
   FormTheme: { strategy: "output", schema: FormThemeSchema },
-  FormShare: { strategy: "output", schema: FormShareSchema },
+  FormShare: { strategy: "output", schema: FormShareVOSchema },
+  FormShareInput: { strategy: "input", schema: FormShareInputSchema },
   // What a create that merged in the same call returns (the other branch of
   // each write's response is `PendingChangeRequest`).
   MaterializedBase: { strategy: "output", schema: materializedBaseSchema },

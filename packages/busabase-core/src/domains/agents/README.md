@@ -101,6 +101,69 @@ The scanner performs real database and authorization work. Validate its overhead
 and recovery timings in the intended host before broad activation; bounded local
 acceptance is not a production capacity measurement.
 
+## Shared conversation observation
+
+`sessions.subscribe` follows one source per actual database object, space, actor
+and session on each Node worker. Live sessions also carry their creation database
+identity: matching session/space/actor strings in another injected database cannot
+attach to that live buffer. Requests still pass the host's existing permission
+gate; sharing IO never shares an authorization decision.
+
+Non-owner workers read lightweight metadata instead of rebuilding full runtime:
+supervised sessions use `journal_head`, while legacy sessions use the existing
+`(session_id, seq)` index with descending `LIMIT 1`. An empty observation is one
+SELECT, without command hydration or upstream JSONB aggregation. Recently changed
+sessions use 500ms observation; unchanged sessions back off to at most 2s with
+jitter, including a stale `busy` row. A local live owner uses its listener/buffer
+without recurring database reads. Neither silence nor expired writer ownership
+marks a remote conversation failed or causes a prompt to be resent.
+
+Committed writes publish advisory scoped hints. Local notifications and optional
+Redis delivery wake durable catch-up; repeated notifications collapse to one
+pending invalidation/head. They never replace committed event data. Subscription
+readiness gets a bounded 250ms barrier; an unavailable broker degrades to database
+fallback, and late readiness/recovery triggers another catch-up. Broker errors do
+not block an accepted writer. Transport keepalive does not read or mutate session
+state, extend demand, or renew a writer lease.
+
+Replay is scoped and strict: SQL failure is distinct from empty history. Reads
+select at most 256 events per page, normally within 1MiB of serialized content;
+metadata selects one extra continuation sentinel. A supported canonical 16MiB
+event may travel alone with its bounded outer envelope. One shared object is
+charged once while cache/readers retain it. Per process there are at most 256
+observer lifetimes (including retired sources awaiting disposal), 64 subscribers
+per source, four in-flight reads, 256 queued reads and 32MiB of retained serialized
+cache/page data. The driver, parsing, transport and database have additional
+bounded in-flight allocations; this is not an RSS guarantee.
+
+Slow readers recover evicted durable events by their own cursor. An unavailable
+uncommitted local event fails explicitly rather than advancing a database cursor
+past it. Cancelling a tab removes its queued reads; already-issued IO retains its
+permit until the driver settles. Abort also releases supervised demand while the
+outer iterator is paused at `yield`. Last release clears timers, listeners,
+caches and registry entries. Fatal sources stop their IO and notifications while
+held page references remain counted until the consumer disposes them.
+
+On EOF without a terminal event, the client calls additive `sessions.observation`.
+It drains a confirmed terminal head ahead of its delivered cursor before stopping.
+Confirmed absence or authorization denial stops retries; transient storage errors
+preserve history and use capped jittered backoff. Confirmation has a 15s deadline,
+and session/scope/connection generations reject late responses. A 404 from an older
+worker is not mistaken for the endpoint's explicit scoped `absent` result.
+
+Routine successful runtime reads are quiet by default. Explicit temporary
+`BUSABASE_AGENT_SESSION_DEBUG_READS=true` enables them under the existing process
+success limit; failures are not suppressed by that success budget. Shared
+`observation_summary` records expose bounded probe, no-change, retry, subscriber
+and cache counters without recording transcript or credential content.
+
+The maintainer script `scripts/verify-agent-session-observation-performance.ts`
+exercises this actual subscription path against fresh PGlite or guarded local
+PostgreSQL fixtures. It separates follower/replay work from supervisor, UI list
+refresh and host authorization. The older `bench-agent-session-observation.ts`
+also retains the pre-optimization full-runtime/query-prototype comparison; do not
+describe prototype measurements as product acceptance.
+
 ## Prompt context snapshots
 
 `agents.sessions.prompt` accepts optional `resourceContext` alongside unchanged user

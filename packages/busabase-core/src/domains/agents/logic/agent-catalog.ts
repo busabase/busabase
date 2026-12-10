@@ -390,7 +390,9 @@ async function fetchRegistryDisplayInfo(): Promise<
 export async function listCatalog(): Promise<AgentCatalogEntryVO[]> {
   const cloudHost = isCloudHost();
   const registryInfo = await fetchRegistryDisplayInfo();
-  const budaConnections = await listBudaConnections("space");
+  const budaConnections = (await listBudaConnections("space")).filter(
+    (connection) => !connection.connectionIssue,
+  );
   const routerConnections = cloudHost
     ? (await listRouterConnections()).filter(
         (connection) =>

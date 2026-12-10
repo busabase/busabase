@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ApiKeyPermissionLevel } from "busabase-contract/access-control/api-key-level";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import {
   type AirAppSiteDomainBindingVO,
@@ -12,6 +13,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CoreI18nProvider, type CoreLocale } from "../../../i18n";
 import { coreMessagesByLocale } from "../../../i18n/catalog";
+import { SubmitPermissionProvider } from "../../dashboard/components/split-submit-button";
 import { AirAppSiteGoLive, AirAppSiteSettings } from "./AirAppSiteControls";
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -70,6 +72,7 @@ const renderSettings = ({
   withToolbar = false,
   domainError,
   enabled = true,
+  permission = "manage",
 }: {
   domains?: AirAppSiteDomainsVO;
   state?: AirAppSiteStateVO;
@@ -77,6 +80,7 @@ const renderSettings = ({
   withToolbar?: boolean;
   domainError?: Error;
   enabled?: boolean;
+  permission?: ApiKeyPermissionLevel;
 } = {}) => {
   const read = vi.fn().mockResolvedValue(domains);
   if (domainError) read.mockRejectedValue(domainError);
@@ -115,10 +119,12 @@ const renderSettings = ({
   const tree = (active: boolean) => (
     <CoreI18nProvider locale={locale}>
       <QueryClientProvider client={queryClient}>
-        {withToolbar ? (
-          <AirAppSiteGoLive filesRevision="v1" nodeId="node" orpc={orpc} runStatus="idle" />
-        ) : null}
-        <AirAppSiteSettings enabled={active} nodeId="node" orpc={orpc} />
+        <SubmitPermissionProvider permissionLevel={permission}>
+          {withToolbar ? (
+            <AirAppSiteGoLive filesRevision="v1" nodeId="node" orpc={orpc} runStatus="idle" />
+          ) : null}
+          <AirAppSiteSettings enabled={active} nodeId="node" orpc={orpc} />
+        </SubmitPermissionProvider>
       </QueryClientProvider>
     </CoreI18nProvider>
   );
@@ -1041,6 +1047,89 @@ describe("primary custom domain", () => {
     renderSettings({ domains: domainsState([apex]) });
     await screen.findByRole("button", { name: "Add www.company.com" });
     expect(screen.queryByText("Primary")).toBeNull();
+  });
+});
+
+describe("adding or choosing a domain needs manage", () => {
+  const note = coreMessagesByLocale.en.airapp.site.publish.ownerOrAdminRequired;
+  const active = { status: "active" as const, hostnameStatus: "active", sslStatus: "active" };
+  const apex = binding({
+    ...active,
+    hostname: "company.com",
+    url: "https://company.com",
+    isPrimary: true,
+  });
+  const www = binding({
+    ...active,
+    hostname: "shop.company.com",
+    url: "https://shop.company.com",
+    redirectsTo: "company.com",
+  });
+
+  it("lets a write-only member remove a domain but not add one or make one primary", async () => {
+    const { bind, unbind, setPrimary } = renderSettings({
+      domains: domainsState([apex, www]),
+      permission: "write",
+    });
+    const input = await screen.findByRole<HTMLInputElement>("textbox", { name: "Domain name" });
+    expect(input.disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Add domain" }).disabled).toBe(
+      true,
+    );
+    const hint = document.querySelector("[data-airapp-site-publish-manage-required]");
+    expect(hint?.textContent).toBe(note);
+    expect(hint?.id).toBe(input.getAttribute("aria-describedby"));
+    const makePrimary = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Make shop.company.com the primary domain",
+    });
+    expect(makePrimary.disabled).toBe(true);
+    // A counterpart suggestion would be one click from binding it.
+    expect(document.querySelector("[data-airapp-site-domain-suggestion]")).toBeNull();
+    fireEvent.click(makePrimary);
+    fireEvent.submit(input.closest("form") as HTMLFormElement);
+    expect(setPrimary).not.toHaveBeenCalled();
+    expect(bind).not.toHaveBeenCalled();
+
+    const remove = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Remove shop.company.com",
+    });
+    expect(remove.disabled).toBe(false);
+    fireEvent.click(remove);
+    fireEvent.click(screen.getByRole("button", { name: "Remove domain" }));
+    await waitFor(() =>
+      expect(unbind).toHaveBeenCalledExactlyOnceWith({
+        nodeId: "node",
+        hostname: "shop.company.com",
+      }),
+    );
+  });
+
+  it("lets a manager add a domain and make one primary, with no note", async () => {
+    const { bind, setPrimary } = renderSettings({
+      domains: domainsState([apex, www]),
+      permission: "manage",
+    });
+    const input = await screen.findByRole<HTMLInputElement>("textbox", { name: "Domain name" });
+    expect(input.disabled).toBe(false);
+    expect(document.querySelector("[data-airapp-site-publish-manage-required]")).toBeNull();
+    expect(screen.queryByText(note)).toBeNull();
+    expect(screen.getByText("Enter a hostname, without https:// or a path.")).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Make shop.company.com the primary domain" }),
+    );
+    await waitFor(() =>
+      expect(setPrimary).toHaveBeenCalledExactlyOnceWith({
+        nodeId: "node",
+        hostname: "shop.company.com",
+      }),
+    );
+    submitHostname("blog.company.com");
+    await waitFor(() =>
+      expect(bind).toHaveBeenCalledExactlyOnceWith({
+        nodeId: "node",
+        hostname: "blog.company.com",
+      }),
+    );
   });
 });
 

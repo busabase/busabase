@@ -394,7 +394,11 @@ export async function* runAirAppSandock(
   const port = plan.port ?? 3000;
   // Platform-owned fields always win over Vault entries. Never echo this object
   // or its fingerprint into the replayable runtime event stream.
-  const environment = { ...input.runtimeEnv, ...airAppRuntimeEnv("remote"), PORT: String(port) };
+  const environment = {
+    ...input.runtimeEnv,
+    ...airAppRuntimeEnv("remote", input.nodeId),
+    PORT: String(port),
+  };
   const environmentFingerprint = createHash("sha256")
     .update(JSON.stringify(Object.entries(environment).sort(([a], [b]) => a.localeCompare(b))))
     .digest("hex");

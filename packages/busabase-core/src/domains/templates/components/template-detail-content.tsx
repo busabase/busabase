@@ -86,6 +86,8 @@ interface TemplateDetailContentProps {
    * hook, because this renders in a Server Component tree too. Also picks the
    * gallery and clip for this locale, falling back to the English defaults. */
   descriptionLocale?: LocaleType;
+  /** Annotate authored copy without changing the language of labels, actions or media. */
+  contentLanguage?: string;
 }
 
 /**
@@ -107,6 +109,7 @@ export function TemplateDetailContent({
   renderScreenshot,
   renderVideoPoster,
   descriptionLocale = "en",
+  contentLanguage,
 }: TemplateDetailContentProps) {
   const { stats } = template;
   const title = template.displayName
@@ -139,7 +142,10 @@ export function TemplateDetailContent({
       <header className="@container">
         <div className="flex max-w-3xl flex-col gap-3">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <h1 className="font-serif text-3xl font-semibold leading-tight tracking-tight @2xl:text-4xl">
+            <h1
+              lang={contentLanguage}
+              className="font-serif text-3xl font-semibold leading-tight tracking-tight @2xl:text-4xl"
+            >
               {title}
             </h1>
             {template.version ? (
@@ -148,7 +154,10 @@ export function TemplateDetailContent({
               </Badge>
             ) : null}
           </div>
-          <p className="text-sm leading-6 text-muted-foreground @2xl:text-base @2xl:leading-7">
+          <p
+            lang={contentLanguage}
+            className="text-sm leading-6 text-muted-foreground @2xl:text-base @2xl:leading-7"
+          >
             {iStringParse(template.description, descriptionLocale)}
           </p>
           {actions ? <div className="pt-1">{actions}</div> : null}

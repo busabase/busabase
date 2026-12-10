@@ -19,12 +19,14 @@ import {
   type FormBindingDraft,
   toFormBindings,
 } from "./form-base-binding-picker";
+import { FormDetailsFields } from "./form-details-settings";
 
 interface FormSetupDialogProps {
   orpc: BusabaseQueryUtils;
-  /** The Form node to bind. Accepts the node id or the node slug, like `forms.getByNode`. */
+  /** The resolved Form node id. Unlike reads, `forms.create` does not accept a slug. */
   nodeId: string;
   nodeName: string;
+  nodeDescription?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onCreated?: () => void;
@@ -45,6 +47,7 @@ export function FormSetupDialog({
   orpc,
   nodeId,
   nodeName,
+  nodeDescription = "",
   open,
   onOpenChange,
   onCreated,
@@ -52,12 +55,17 @@ export function FormSetupDialog({
   const messages = useCoreI18n();
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<FormBindingDraft>({ targetBaseId: "", fieldSlugs: [] });
+  const [details, setDetails] = useState<{ name: string; description: string } | null>(null);
+  const formDetails = details ?? { name: nodeName, description: nodeDescription };
+  const [configurationValid, setConfigurationValid] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const create = useMutation(orpc.forms.create.mutationOptions());
 
   const close = (next: boolean) => {
     if (!next) {
       setDraft({ targetBaseId: "", fieldSlugs: [] });
+      setDetails(null);
+      setConfigurationValid(false);
       setError(null);
       create.reset();
     }
@@ -65,6 +73,7 @@ export function FormSetupDialog({
   };
 
   const submit = async () => {
+    if (!configurationValid || !formDetails.name.trim()) return;
     if (!draft.targetBaseId) {
       setError(messages.form.targetBaseRequired);
       return;
@@ -78,7 +87,8 @@ export function FormSetupDialog({
       await create.mutateAsync({
         nodeId,
         targetBaseId: draft.targetBaseId,
-        name: nodeName,
+        name: formDetails.name.trim(),
+        description: formDetails.description,
         bindings: toFormBindings(draft),
       });
       // The empty state and the rendered form are the same component reading the
@@ -103,11 +113,13 @@ export function FormSetupDialog({
 
   return (
     <Dialog onOpenChange={close} open={open}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{messages.form.setUpTitle}</DialogTitle>
           <DialogDescription>{messages.form.setUpDescription}</DialogDescription>
         </DialogHeader>
+
+        <FormDetailsFields disabled={create.isPending} value={formDetails} onChange={setDetails} />
 
         <FormBaseBindingPicker
           disabled={create.isPending}
@@ -117,6 +129,7 @@ export function FormSetupDialog({
             setError(null);
           }}
           orpc={orpc}
+          onValidityChange={setConfigurationValid}
           value={draft}
         />
 
@@ -126,7 +139,15 @@ export function FormSetupDialog({
           <Button disabled={create.isPending} onClick={() => close(false)} variant="outline">
             {messages.common.cancel}
           </Button>
-          <Button disabled={create.isPending || !draft.targetBaseId} onClick={() => void submit()}>
+          <Button
+            disabled={
+              create.isPending ||
+              !configurationValid ||
+              !draft.targetBaseId ||
+              !formDetails.name.trim()
+            }
+            onClick={() => void submit()}
+          >
             {create.isPending ? messages.form.setUpSaving : messages.form.setUpSubmit}
           </Button>
         </DialogFooter>

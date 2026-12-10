@@ -10,6 +10,10 @@ import {
   isInternalFormulaMetadata,
   isLongTextValue,
 } from "./operation-diff";
+import {
+  INACTIVE_VIEW_CONTROL_CLASS_NAME,
+  PRIMARY_ACTION_BUTTON_CLASS_NAME,
+} from "./view-control-styles";
 
 /**
  * Statuses whose operations `operations.revise` will accept. Mirrors the guard in
@@ -284,7 +288,7 @@ export function OperationReviseForm({
 
       <div className="mt-3 flex items-center justify-end gap-2">
         <button
-          className="rounded-md border px-3 py-1.5 font-medium text-xs transition-colors hover:bg-accent/40 disabled:cursor-not-allowed disabled:opacity-60"
+          className={`rounded-md border px-3 py-1.5 font-medium text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${INACTIVE_VIEW_CONTROL_CLASS_NAME}`}
           disabled={reviseMutation.isPending}
           onClick={onCancel}
           type="button"
@@ -292,7 +296,7 @@ export function OperationReviseForm({
           {messages.common.cancel}
         </button>
         <button
-          className="inline-flex items-center gap-1.5 rounded-md bg-foreground px-3 py-1.5 font-medium text-background text-xs transition-colors hover:bg-foreground/85 disabled:cursor-not-allowed disabled:opacity-60"
+          className={`inline-flex items-center gap-1.5 ${PRIMARY_ACTION_BUTTON_CLASS_NAME}`}
           disabled={hasErrors || entries.length === 0 || reviseMutation.isPending}
           onClick={() => reviseMutation.mutate()}
           type="button"

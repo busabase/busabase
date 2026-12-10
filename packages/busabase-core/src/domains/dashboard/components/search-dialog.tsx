@@ -1198,7 +1198,7 @@ export function SearchDialog({
                         {sectionTitle ? (
                           <div
                             className={cn(
-                              "px-2.5 pb-1 font-medium text-[11px] text-muted-foreground uppercase tracking-wide",
+                              "px-2.5 pb-1 font-medium text-muted-foreground text-xs",
                               index === 0 ? "pt-0.5" : "pt-3",
                             )}
                             role="presentation"

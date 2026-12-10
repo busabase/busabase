@@ -15,10 +15,12 @@ import {
   AgentSessionReliabilityVOSchema,
 } from "./session-reliability";
 
+export * from "./connection-issue";
 export * from "./session-reliability";
 
 import { userRefSchema } from "../../contract/schemas";
 import { NodeIconSchema } from "../../types/node-icon";
+import { AgentConnectionIssueVOSchema } from "./connection-issue";
 import { PromptResourceContextListSchema } from "./prompt-context";
 
 export const RouterOauthStartVOSchema = z.object({ redirectUrl: z.string() });
@@ -114,6 +116,20 @@ export const AgentSessionStatusSchema = z.enum([
 ]);
 export type AgentSessionStatus = z.infer<typeof AgentSessionStatusSchema>;
 
+/** Lightweight scoped stream confirmation, without runtime or writer credentials. */
+export const AgentSessionObservationVOSchema = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("absent") }),
+  z.object({
+    state: z.literal("present"),
+    sessionId: z.string().min(1),
+    status: AgentSessionStatusSchema,
+    transport: AgentTransportSchema,
+    head: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+    reliability: AgentSessionReliabilityVOSchema.optional(),
+  }),
+]);
+export type AgentSessionObservationVO = z.infer<typeof AgentSessionObservationVOSchema>;
+
 /** One option ACP offered for a permission request — `kind` is a UI hint, not a guarantee. */
 export const AgentPermissionOptionVOSchema = z.object({
   optionId: z.string(),
@@ -206,6 +222,8 @@ export const AgentSessionConfigSelectVOSchema = z.object({
   name: z.string(),
   currentValue: z.string(),
   options: z.array(z.object({ value: z.string(), name: z.string() })),
+  contextWindowTokens: z.number().int().positive().optional(),
+  maxOutputTokens: z.number().int().positive().optional(),
 });
 export type AgentSessionConfigSelectVO = z.infer<typeof AgentSessionConfigSelectVOSchema>;
 export const AgentSessionModelOptionVOSchema = AgentSessionConfigSelectVOSchema.extend({
@@ -213,6 +231,8 @@ export const AgentSessionModelOptionVOSchema = AgentSessionConfigSelectVOSchema.
     z.object({
       value: z.string(),
       name: z.string(),
+      contextWindowTokens: z.number().int().positive().optional(),
+      maxOutputTokens: z.number().int().positive().optional(),
       /** Agent-advertised capabilities/defaults, never a confirmed session selection. */
       thinking: AgentSessionConfigSelectVOSchema.optional(),
     }),
@@ -284,6 +304,7 @@ export const AgentConnectionVOSchema = z.object({
   latest: AgentSessionVOSchema.nullable(),
   /** Whether Busabase can start another conversation with this agent right now. */
   connected: z.boolean(),
+  connectionIssue: AgentConnectionIssueVOSchema.optional(),
   connectionState: z.enum(["ready", "activating", "disconnecting"]).optional(),
   /** Controls owner-only actions such as deleting the saved OAuth grant. */
   ownedByCurrentUser: z.boolean(),
@@ -318,6 +339,7 @@ export const AgentConnectionDetailVOSchema = z.object({
   agentId: z.string(),
   transport: AgentTransportSchema,
   status: z.enum(["saved", "activating", "disconnecting", "revoked"]),
+  connectionIssue: AgentConnectionIssueVOSchema.optional(),
   ownedByCurrentUser: z.boolean(),
   /**
    * The person who actually holds this saved connection — resolved from the
@@ -367,6 +389,7 @@ export const AgentSessionEventVOSchema = z.object({
   acpExtension: z.object({ method: z.string(), params: z.unknown() }).optional(),
   status: AgentSessionStatusSchema.optional(),
   message: z.string().optional(),
+  connectionIssue: AgentConnectionIssueVOSchema.optional(),
   permissionRequest: AgentPermissionRequestVOSchema.optional(),
   /** Present on a `permissionResolved` event — which request, and what the user picked. */
   permissionRequestId: z.string().optional(),

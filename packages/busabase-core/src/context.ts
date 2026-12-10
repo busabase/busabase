@@ -343,6 +343,17 @@ export interface BusabaseContext {
    * Desktop's loopback port.
    */
   embedOrigin?: string;
+  /**
+   * Origin for canonical node URLs (`/dashboard/<spaceId>/<type>/<slug>`) the
+   * server hands back, e.g. a public Form's `share.publicUrl`.
+   *
+   * Separate from `embedOrigin` because Cloud may set that to a workspace
+   * subdomain, where a `/dashboard/<spaceId>/…` path does not resolve — only
+   * the app origin redirects it to the canonical workspace address. Hosts whose
+   * request origin already serves that path (the open-source host) leave this
+   * unset and `embedOrigin` is used instead.
+   */
+  nodeWebOrigin?: string;
   /** Exact node one Embed Link authorizes; never a workspace-wide grant. */
   embedTargetNodeId?: string;
   /** Restricts a record-detail capability's RPC calls to its exact target. */
@@ -457,8 +468,8 @@ export interface BusabaseContext {
    * ABSENT means "a member-ish caller" — the historical behaviour every host
    * and test relies on today (open source injects no auth at all).
    *
-   * `"anonymous"` is the deliberate opt-in for a request that arrived WITHOUT a
-   * signed-in user (a public link). It is not "a member with fewer
+   * `"anonymous"` is the deliberate opt-in for a public-link request, including
+   * one accompanying a signed-in user's session. It is not "a member with fewer
    * permissions": it hard-downgrades every ACL signal below, regardless of what
    * else the host put in the context. That inversion is the point — the
    * dangerous default (`isSpaceManager` absent ⇒ manager) can no longer be
@@ -468,6 +479,13 @@ export interface BusabaseContext {
    * Set it via `runWithAnonymousContext`, never by hand.
    */
   visitorKind?: "member" | "anonymous" | "embed";
+  /**
+   * Server-verified session identity accompanying a public-share request.
+   * This proves only that a Form's sign-in requirement is satisfied. It does
+   * not replace the anonymous actor, grant workspace access, or apply to Embed
+   * Links. Hosts must never derive it from a client-supplied flag or user id.
+   */
+  publicSessionUserId?: string;
   /**
    * Node ids this anonymous request has proven the SHARE PASSWORD for.
    *
@@ -590,7 +608,7 @@ export function runWithSearchDatabase<T>(db: BusabaseDatabase, fn: () => Promise
 export const ANONYMOUS_ACTOR_ID = "anonymous";
 
 /**
- * Run `fn` as an ANONYMOUS visitor (a public link, no signed-in user).
+ * Run `fn` with public-share authority, independent of session identity.
  *
  * This is the only supported way to serve an unauthenticated request, and it
  * exists so the downgrade cannot be forgotten: the caller supplies only the
@@ -598,7 +616,7 @@ export const ANONYMOUS_ACTOR_ID = "anonymous";
  * manager/restricted-visibility (see `getContextIsSpaceManager`) — is pinned
  * here and cannot be overridden by the caller.
  *
- * The resulting context has no member identity: writes attribute to
+ * The resulting context has no member authority: writes attribute to
  * `ANONYMOUS_ACTOR_ID`, and every node-ACL check runs as a non-manager against
  * a restricted-visibility space.
  */
@@ -1011,6 +1029,12 @@ export function getContextEmbedOrigin(): string | undefined {
   return storage.getStore()?.embedOrigin;
 }
 
+/** Origin for canonical node URLs; see `BusabaseContext.nodeWebOrigin`. */
+export function getContextNodeWebOrigin(): string | undefined {
+  const store = storage.getStore();
+  return store?.nodeWebOrigin ?? store?.embedOrigin;
+}
+
 /** Exact node authorized by the current Embed Link, if this is an embed request. */
 export function getContextEmbedTargetNodeId(): string | undefined {
   return storage.getStore()?.embedTargetNodeId;
@@ -1096,14 +1120,21 @@ export function emitContextPerformanceMetric(createMetric: () => BusabasePerform
 }
 
 /**
- * True for a GUEST — a logged-out visitor arriving through a node's public
- * share. Deliberately false for an embed visitor: the node-ACL branches keyed
+ * True for a GUEST — a visitor arriving through a node's public share, including
+ * a signed-in nonmember. Deliberately false for an embed visitor: the node-ACL branches keyed
  * off this answer "only publicly shared nodes," which is the guest's authority,
  * not the link holder's. Use `isPublicVisitor()` for the checks that should
  * cover both.
  */
 export function isAnonymousVisitor(): boolean {
   return storage.getStore()?.visitorKind === "anonymous";
+}
+
+/** Authentication proof for a public share, independent of its restricted authority. */
+export function getContextPublicSessionUserId(): string | undefined {
+  const context = storage.getStore();
+  if (context?.visitorKind !== "anonymous") return undefined;
+  return context.publicSessionUserId?.trim() || undefined;
 }
 
 /** True for a holder of an Embed Link (see `runWithEmbedContext`). */

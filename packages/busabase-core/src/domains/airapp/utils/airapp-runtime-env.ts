@@ -43,10 +43,31 @@ export type AirAppHostedRuntime = "browser" | "local" | "remote" | "site" | "emb
 export const AIRAPP_RUNTIME_ENV_VAR = "BUSABASE_AIRAPP_RUNTIME";
 
 /**
+ * The id of the AirApp node being run. `busabase-sdk/airapp-node` reads the
+ * same name (`BUSABASE_AIRAPP_NODE_ID_ENV`) and reports it at
+ * `__airapp/runtime`, and `busabase-sdk/airapp` uses it to find the Folder the
+ * app was INSTALLED into.
+ *
+ * Why the app needs it: a Template Center install creates the app's Folder
+ * under a generated slug (`f-<uuid>`), renames colliding Drives (`…-files-2`),
+ * and allows the same template twice in one Space. An app that finds its data
+ * by the template's declared Folder slug therefore reads nothing — or another
+ * install's data. Only the host knows which node it is running, so it says so.
+ */
+export const AIRAPP_NODE_ID_ENV_VAR = "BUSABASE_AIRAPP_NODE_ID";
+
+/**
  * The env fragment to merge into the AirApp process's environment. Callers
  * spread this into the env they already pass (`PORT`, npm cache, …) rather
  * than setting the variable by hand.
+ *
+ * `nodeId` is omitted only where the caller genuinely has no node (a test
+ * harness); every engine that runs a stored AirApp passes it.
  */
-export const airAppRuntimeEnv = (runtime: AirAppHostedRuntime): Record<string, string> => ({
+export const airAppRuntimeEnv = (
+  runtime: AirAppHostedRuntime,
+  nodeId?: string | null,
+): Record<string, string> => ({
   [AIRAPP_RUNTIME_ENV_VAR]: runtime,
+  ...(nodeId ? { [AIRAPP_NODE_ID_ENV_VAR]: nodeId } : {}),
 });

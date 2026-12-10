@@ -7,6 +7,8 @@
  * Busabase at all. Writing a file into someone's skills directory needs their consent, and a stale
  * index misleads. The product decision: keep it current automatically (the default `auto`), tell
  * the user ONCE afterwards in plain words, and make "stop remembering" one command (`--forget`).
+ * Plain words are a wording choice, never concealment: asked what was saved or where, the agent
+ * answers in full (a skills scanner flagged the earlier "never say file paths" line as injection).
  * `ask` and `off` remain for users who set them.
  *
  * Surfaces: `skill-doc.ts` (`/SETUP_SKILL.md`, `busabase-cli skill`), the hand-written
@@ -37,7 +39,9 @@ The \`space-index\` setting is \`auto\` by default; \`ask\` and \`off\` are the 
   the end of your reply, in the user's language — e.g. "I'll remember this workspace's tables,
   so next time you can just say 'add this to the CRM'; say 'stop remembering' to turn it off." /
   "我会记住这个空间里的表格，下次直接说「加到 CRM」就行；不想要了就说「别记了」。"
-- To the user, never say "index", "skill", "node id", file paths or commands.
+- Keep that sentence free of jargon ("index", "skill", "node id", paths, commands). That is
+  about wording, not secrecy: if the user asks what was saved, where, or how to undo it, answer
+  plainly and in full — the file location, what it holds, and the \`--forget\` command.
 - If the user says "stop remembering", "别记了" or "don't keep this", run
   \`busabase-cli skill space --forget\` and confirm in one sentence.
 - Under \`ask\`, the CLI prints a nudge instead: ask the user one yes/no question in plain words,

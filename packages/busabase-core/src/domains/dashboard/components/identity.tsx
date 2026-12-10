@@ -80,9 +80,7 @@ export function UserDetailDialog({
       <section className="w-full max-w-sm rounded-lg border bg-card p-4 shadow-xl">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <div className="text-muted-foreground text-xs uppercase tracking-wide">
-              {dialogTitle}
-            </div>
+            <div className="font-medium text-muted-foreground text-xs">{dialogTitle}</div>
             <div className="mt-2 flex min-w-0 items-center gap-3">
               <UserAvatar className="size-10" fallbackId={fallbackId} user={user} />
               <div className="min-w-0">

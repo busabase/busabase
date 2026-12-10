@@ -15,6 +15,7 @@ import { parseCommitPayload } from "../../../../logic/commit-payload-schemas";
 import type { MergeCtx } from "../../../../logic/cr-lifecycle";
 import { formulaStaleConflict } from "../../../../logic/formula-merge-conflict";
 import { id, requireBaseId } from "../../../../logic/kernel";
+import { colorNewChoices, nextChoiceColor } from "../../utils/choice-colors";
 import { mergeFieldHelpOptions } from "../../utils/field-help-options";
 import { PRIMARY_FIELD_DELETE_MESSAGE } from "../../utils/primary-field";
 import { assertFieldDeletable } from "../field-deletion";
@@ -45,6 +46,9 @@ export const mergeBaseAddField = async (ctx: MergeCtx, item: OperationPO, headCo
     type,
     options: (fieldData.options ?? {}) as BaseFieldPO["options"],
   });
+  if ((type === "select" || type === "multiselect") && options.choices) {
+    options.choices = colorNewChoices(options.choices);
+  }
   assertFormulaMergeValid(
     { slug: fieldData.slug, type, options: (fieldData.options ?? {}) as BaseFieldPO["options"] },
     fields,
@@ -223,6 +227,12 @@ export const mergeBaseUpdateField = async (
     fieldData.options as BaseFieldPO["options"] | undefined,
     fieldData.help,
   );
+  if (
+    (currentField.type === "select" || currentField.type === "multiselect") &&
+    nextOptions.choices
+  ) {
+    nextOptions.choices = colorNewChoices(nextOptions.choices, currentField.options.choices);
+  }
   // A relation's pairing is structural, not part of what an options editor
   // round-trips: keep the reverse-column link and the pair's inverse id when a
   // patch leaves them out (an options patch replaces the whole bag).
@@ -482,7 +492,7 @@ export const mergeBaseConvertField = async (
   // WHOLE column, scanned in bounded chunks. Choice ids follow discovery order
   // (now deterministic by id); each value still resolves to its own choice by
   // name in the conversion below, so the mapping is unchanged.
-  let newChoices = fieldData.choices ?? [];
+  let newChoices = colorNewChoices(fieldData.choices ?? []);
   if (
     (fieldData.newType === "select" || fieldData.newType === "multiselect") &&
     fieldData.selectChoiceMode === "auto_create"
@@ -515,7 +525,11 @@ export const mergeBaseConvertField = async (
         for (const name of names) {
           if (existingNames.has(name)) continue;
           existingNames.add(name);
-          extra.push({ id: `auto_${extra.length + newChoices.length}`, name });
+          extra.push({
+            id: `auto_${extra.length + newChoices.length}`,
+            name,
+            color: nextChoiceColor([...newChoices, ...extra]),
+          });
         }
       }
       const last = chunk[chunk.length - 1];

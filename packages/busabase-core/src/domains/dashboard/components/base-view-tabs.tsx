@@ -23,7 +23,10 @@ import { useEffect, useRef, useState } from "react";
 import { fmt, useCoreI18n } from "../../../i18n";
 import { mergeSearchIntoHref } from "../helpers/link-search";
 import { clearRecordFind } from "../helpers/record-find-url";
-import { ACTIVE_VIEW_CONTROL_CLASS_NAME } from "./view-control-styles";
+import {
+  ACTIVE_VIEW_CONTROL_CLASS_NAME,
+  INACTIVE_VIEW_CONTROL_CLASS_NAME,
+} from "./view-control-styles";
 
 // Per-view-type tab glyph (kept in one place so tabs and the type picker agree).
 export function ViewTypeIcon({ type }: { type: ViewType }) {
@@ -45,8 +48,7 @@ export function ViewTypeIcon({ type }: { type: ViewType }) {
 
 const TAB_CLASS_NAME =
   "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2.5 font-medium text-xs transition-colors";
-const INACTIVE_TAB_CLASS_NAME =
-  "border-transparent text-muted-foreground hover:bg-accent/60 hover:text-foreground";
+const INACTIVE_TAB_CLASS_NAME = INACTIVE_VIEW_CONTROL_CLASS_NAME;
 
 // Tabs only slide sideways; a vertical wobble while dragging reads as a bug.
 const restrictToHorizontalAxis: Modifier = ({ transform }) => ({ ...transform, y: 0 });

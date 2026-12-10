@@ -46,3 +46,16 @@
     white-space: nowrap;
   }
 }
+
+/* Sidebar section labels ("Favorites", "Workspace") read as sentence-case
+   micro labels, not uppercase tracked caps. NavMain is shared with other
+   products, so Busabase overrides its label typography here instead of in
+   the shared component. Unlayered, so it outranks the label's utilities. */
+[data-busabase-sidebar-nav] [data-sidebar="group-label"] {
+  color: var(--color-muted-foreground);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+  font-weight: 500;
+  letter-spacing: normal;
+  text-transform: none;
+}

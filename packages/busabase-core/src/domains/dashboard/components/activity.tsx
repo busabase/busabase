@@ -19,7 +19,7 @@ import {
   type ActivityEventTone,
   buildActivityEventFromItem,
 } from "../helpers/activity-events";
-import { formatFullTime, formatListDateTime, formatRelativeTime } from "../helpers/format";
+import { formatFullTime, formatRelativeTime } from "../helpers/format";
 import { ShimmerSkeleton as Skeleton } from "./shimmer-skeleton";
 import { InboxListSkeleton } from "./skeletons";
 import { SourceAttributionInline } from "./source-attribution";
@@ -131,10 +131,13 @@ export function ActivityRow({ event }: { event: ActivityEvent }) {
                 <span className="text-muted-foreground">{event.actionLabel}</span>
               </div>
             </div>
-            <div className="flex shrink-0 items-center gap-1 pt-0.5 font-mono text-muted-foreground text-xs">
-              <span title={formatFullTime(event.timestamp, locale)}>
-                {formatListDateTime(event.timestamp, locale)}
-              </span>
+            <div className="flex shrink-0 items-center gap-1 pt-0.5 text-muted-foreground text-xs">
+              {/* Relative time, like the compact panel below: a mono date with seconds
+                  took half the row on a phone and pushed the action onto two lines.
+                  The exact time stays one hover away. */}
+              <time dateTime={event.timestamp} title={formatFullTime(event.timestamp, locale)}>
+                {formatRelativeTime(event.timestamp, locale)}
+              </time>
               <ChevronRight
                 aria-hidden="true"
                 className="shrink-0 transition-colors group-hover:text-foreground"
@@ -232,7 +235,7 @@ export function NodeActivitySummary({
   return (
     <section className="mt-4 border-border/60 border-t pt-4">
       <div className="mb-2 flex items-center justify-between gap-3">
-        <h2 className="font-medium text-muted-foreground text-xs uppercase">
+        <h2 className="font-medium text-muted-foreground text-xs">
           {messages.nodeDetail.recentActivity}
         </h2>
         {activityHref ? (

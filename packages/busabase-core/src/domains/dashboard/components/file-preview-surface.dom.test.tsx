@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
+import { FileFetchService } from "previewfile-core/client/file-fetch";
+import * as svgPreview from "previewfile-core/client/svg-preview";
 import { type ReactNode, useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CoreI18nProvider } from "../../../i18n";
 import { coreMessagesByLocale } from "../../../i18n/catalog";
 import { AssetContentUrlProvider } from "../../assets/hooks/asset-content-url-context";
@@ -55,9 +57,29 @@ function LocalFullscreenHarness({ mimeType }: { mimeType: string }) {
   );
 }
 
+beforeEach(() => {
+  vi.spyOn(FileFetchService.getInstance(), "fetchAsArrayBuffer").mockResolvedValue(
+    new ArrayBuffer(8),
+  );
+  vi.spyOn(svgPreview, "rasterizeSvgToPng").mockResolvedValue({
+    blob: new Blob(["png-preview"], { type: "image/png" }),
+    width: 320,
+    height: 160,
+  });
+  vi.stubGlobal(
+    "URL",
+    Object.assign(class extends URL {}, {
+      createObjectURL: vi.fn(() => "blob:png-preview"),
+      revokeObjectURL: vi.fn(),
+    }),
+  );
+});
+
 afterEach(() => {
   cleanup();
   window.history.replaceState(null, "", "/");
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("FilePreviewSurface", () => {
@@ -125,11 +147,101 @@ describe("FilePreviewSurface", () => {
       "/embed/emb_example/assets/ast_image/raw?token=link-secret",
     );
   });
+
+  it("fetches the capability-scoped Embed SVG address and displays only its PNG preview", async () => {
+    const state: PreviewFullscreenState = { fullscreen: false, setFullscreen: () => undefined };
+    render(
+      <Providers>
+        <AssetContentUrlProvider
+          value={(id) => `/embed/emb_example/assets/${id}/raw?token=link-secret`}
+        >
+          <FilePreviewSurface
+            assetId="ast_svg"
+            fullscreenState={state}
+            mimeType="image/svg+xml"
+            name="diagram.svg"
+            url="/api/dev/attachment/original/diagram.svg"
+          />
+        </AssetContentUrlProvider>
+      </Providers>,
+    );
+
+    const image = await screen.findByRole("img", { name: "diagram.svg" });
+    expect(image.getAttribute("src")).toBe("blob:png-preview");
+    expect(FileFetchService.getInstance().fetchAsArrayBuffer).toHaveBeenCalledExactlyOnceWith(
+      "/embed/emb_example/assets/ast_svg/raw?token=link-secret",
+      svgPreview.SVG_PREVIEW_MAX_BYTES,
+    );
+    expect(image.getAttribute("src")).not.toBe("/api/dev/attachment/original/diagram.svg");
+  });
+
+  it("replaces SVG loading with a PNG after rasterization completes", async () => {
+    let resolvePreview!: (preview: svgPreview.SvgPreviewResult) => void;
+    vi.mocked(svgPreview.rasterizeSvgToPng).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePreview = resolve;
+        }),
+    );
+    const state: PreviewFullscreenState = { fullscreen: false, setFullscreen: () => undefined };
+    const { container } = render(
+      <Providers>
+        <FilePreviewSurface
+          fullscreenState={state}
+          mimeType="image/svg+xml"
+          name="diagram.svg"
+          url="/diagram.svg"
+        />
+      </Providers>,
+    );
+
+    await waitFor(() => expect(svgPreview.rasterizeSvgToPng).toHaveBeenCalledTimes(1));
+    expect(container.querySelector('[data-asset-preview="svg-loading"]')).not.toBeNull();
+    expect(screen.queryByRole("img")).toBeNull();
+    await act(async () =>
+      resolvePreview({
+        blob: new Blob(["png-preview"], { type: "image/png" }),
+        width: 320,
+        height: 160,
+      }),
+    );
+
+    const image = await screen.findByRole("img", { name: "diagram.svg" });
+    expect(image.getAttribute("src")).toBe("blob:png-preview");
+    expect(image.getAttribute("src")).not.toBe("/diagram.svg");
+    expect(container.querySelector('[data-asset-preview="svg-loading"]')).toBeNull();
+  });
+
+  it("offers the original download link when SVG rasterization fails without exposing a raw image", async () => {
+    vi.mocked(svgPreview.rasterizeSvgToPng).mockRejectedValueOnce(
+      new svgPreview.SvgPreviewError("decode-failed"),
+    );
+    const state: PreviewFullscreenState = { fullscreen: false, setFullscreen: () => undefined };
+    render(
+      <Providers>
+        <FilePreviewSurface
+          fullscreenState={state}
+          mimeType="image/svg+xml"
+          name="broken.svg"
+          url="/broken.svg"
+        />
+      </Providers>,
+    );
+
+    const download = await screen.findByRole("link", {
+      name: coreMessagesByLocale.en.assets.openFile,
+    });
+    expect(download.getAttribute("href")).toBe("/broken.svg");
+    expect(download.getAttribute("target")).toBe("_blank");
+    expect(download.getAttribute("rel")).toBe("noreferrer");
+    expect(screen.queryByRole("img")).toBeNull();
+  });
+
   it.each([
     ["image/svg+xml", "img"],
     ["video/mp4", "video"],
     ["application/pdf", "iframe"],
-  ])("renders the %s native media branch", (mimeType, selector) => {
+  ])("renders the %s native media branch", async (mimeType, selector) => {
     const state: PreviewFullscreenState = { fullscreen: false, setFullscreen: () => undefined };
     const { container } = render(
       <Providers>
@@ -142,6 +254,11 @@ describe("FilePreviewSurface", () => {
       </Providers>,
     );
 
+    if (mimeType === "image/svg+xml") {
+      const image = await screen.findByRole("img", { name: "native-preview" });
+      expect(image.getAttribute("src")).toBe("blob:png-preview");
+      expect(image.getAttribute("src")).not.toBe("/native-preview");
+    }
     expect(container.querySelector(selector)).not.toBeNull();
     expect(container.querySelector("[data-file-media-frame]")).not.toBeNull();
   });
@@ -180,31 +297,39 @@ describe("FilePreviewSurface", () => {
   it.each([
     ["image/svg+xml", "img"],
     ["video/mp4", "video"],
-  ])("keeps inline %s media contained within the existing viewport cap", (mimeType, selector) => {
-    const state: PreviewFullscreenState = { fullscreen: false, setFullscreen: () => undefined };
-    const { container } = render(
-      <Providers>
-        <FilePreviewSurface
-          fullscreenState={state}
-          mimeType={mimeType}
-          name="contained-preview"
-          url="/contained-preview"
-        />
-      </Providers>,
-    );
+  ])(
+    "keeps inline %s media contained within the existing viewport cap",
+    async (mimeType, selector) => {
+      const state: PreviewFullscreenState = { fullscreen: false, setFullscreen: () => undefined };
+      const { container } = render(
+        <Providers>
+          <FilePreviewSurface
+            fullscreenState={state}
+            mimeType={mimeType}
+            name="contained-preview"
+            url="/contained-preview"
+          />
+        </Providers>,
+      );
 
-    const body = container.querySelector<HTMLElement>("[data-preview-fullscreen-body]");
-    const frame = container.querySelector<HTMLElement>("[data-file-media-frame]");
-    const media = container.querySelector<HTMLElement>(selector);
-    expect(body?.classList.contains("p-4")).toBe(true);
-    expect(body?.classList.contains("md:p-6")).toBe(true);
-    expect(frame?.classList.contains("min-h-[320px]")).toBe(true);
-    expect(frame?.classList.contains("max-w-5xl")).toBe(true);
-    expect(frame?.classList.contains("rounded-md")).toBe(true);
-    expect(frame?.classList.contains("border")).toBe(true);
-    expect(media?.classList.contains("max-h-[65vh]")).toBe(true);
-    expect(media?.classList.contains("object-contain")).toBe(true);
-  });
+      if (mimeType === "image/svg+xml") {
+        const image = await screen.findByRole("img", { name: "contained-preview" });
+        expect(image.getAttribute("src")).toBe("blob:png-preview");
+        expect(image.getAttribute("src")).not.toBe("/contained-preview");
+      }
+      const body = container.querySelector<HTMLElement>("[data-preview-fullscreen-body]");
+      const frame = container.querySelector<HTMLElement>("[data-file-media-frame]");
+      const media = container.querySelector<HTMLElement>(selector);
+      expect(body?.classList.contains("p-4")).toBe(true);
+      expect(body?.classList.contains("md:p-6")).toBe(true);
+      expect(frame?.classList.contains("min-h-[320px]")).toBe(true);
+      expect(frame?.classList.contains("max-w-5xl")).toBe(true);
+      expect(frame?.classList.contains("rounded-md")).toBe(true);
+      expect(frame?.classList.contains("border")).toBe(true);
+      expect(media?.classList.contains("max-h-[65vh]")).toBe(true);
+      expect(media?.classList.contains("object-contain")).toBe(true);
+    },
+  );
 
   it("keeps the same main video and playback position through URL fullscreen", async () => {
     window.history.replaceState(null, "", "/dashboard/file?demo=node-types");
@@ -238,7 +363,9 @@ describe("FilePreviewSurface", () => {
   it("keeps Side Panel fullscreen local and preserves the current URL", async () => {
     window.history.replaceState(null, "", "/dashboard/home?demo=node-types");
     const { container } = render(<LocalFullscreenHarness mimeType="image/svg+xml" />);
-    const image = container.querySelector("img");
+    const image = await screen.findByRole("img", { name: "pinned-file" });
+    expect(image.getAttribute("src")).toBe("blob:png-preview");
+    expect(image.getAttribute("src")).not.toBe("/pinned-file");
 
     fireEvent.click(
       screen.getByRole("button", { name: coreMessagesByLocale.en.airapp.enterFullscreen }),
@@ -247,6 +374,17 @@ describe("FilePreviewSurface", () => {
       expect(container.querySelector('[data-file-fullscreen="true"]')).not.toBeNull(),
     );
     expect(container.querySelector("img")).toBe(image);
+    expect(window.location.pathname).toBe("/dashboard/home");
+    expect(window.location.search).toBe("?demo=node-types");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: coreMessagesByLocale.en.airapp.exitFullscreen }),
+    );
+    await waitFor(() =>
+      expect(container.querySelector('[data-file-fullscreen="true"]')).toBeNull(),
+    );
+    expect(container.querySelector("img")).toBe(image);
+    expect(image.getAttribute("src")).toBe("blob:png-preview");
     expect(window.location.pathname).toBe("/dashboard/home");
     expect(window.location.search).toBe("?demo=node-types");
   });
@@ -434,7 +572,7 @@ describe("FilePreviewSurface text File nodes", () => {
     }) as unknown as BusabaseQueryUtils;
 
   const renderText = (
-    file: { name: string; mimeType: string; size?: number },
+    file: { name: string; mimeType: string; size?: number; showToolbar?: boolean },
     read: Parameters<typeof textOrpc>[0],
     viewer: HostFileViewer | null = null,
   ) => {
@@ -444,6 +582,7 @@ describe("FilePreviewSurface text File nodes", () => {
         fullscreenState={state}
         mimeType={file.mimeType}
         name={file.name}
+        showToolbar={file.showToolbar}
         textSource={{
           orpc: textOrpc(read),
           asset: {
@@ -472,6 +611,37 @@ describe("FilePreviewSurface text File nodes", () => {
       </QueryClientProvider>,
     );
   };
+
+  it("previews a text/plain SVG File node as PNG and offers fullscreen", async () => {
+    const { container } = renderText(
+      { name: "diagram.svg", mimeType: "text/plain", showToolbar: true },
+      new Error("SVG must not use the text reader"),
+    );
+    const image = await screen.findByRole("img", { name: "diagram.svg" });
+    expect(image.getAttribute("src")).toBe("blob:png-preview");
+    expect(container.querySelector("[data-file-text-preview]")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: coreMessagesByLocale.en.airapp.enterFullscreen }),
+    ).toBeTruthy();
+  });
+
+  it("rejects an oversized SVG File node using its asset size before fetching", async () => {
+    renderText(
+      {
+        name: "large.svg",
+        mimeType: "text/plain",
+        size: svgPreview.SVG_PREVIEW_MAX_BYTES + 1,
+      },
+      new Error("SVG must not use the text reader"),
+    );
+    const download = await screen.findByRole("link", {
+      name: coreMessagesByLocale.en.assets.openFile,
+    });
+    expect(download.getAttribute("href")).toBe("/file.bin");
+    expect(FileFetchService.getInstance().fetchAsArrayBuffer).not.toHaveBeenCalled();
+    expect(svgPreview.rasterizeSvgToPng).not.toHaveBeenCalled();
+    expect(screen.queryByRole("img")).toBeNull();
+  });
 
   it("renders a Markdown file the way a Drive does", async () => {
     const { container } = renderText(

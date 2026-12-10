@@ -166,6 +166,11 @@ const agents = {
 
 const orpc = {
   agents,
+  spaces: {
+    members: {
+      queryOptions: () => ({ queryKey: ["spaces", "members"], queryFn: async () => [] }),
+    },
+  },
   nodes: {
     get: {
       queryOptions: ({ input }: { input: { type: string } }) => ({

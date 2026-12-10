@@ -532,7 +532,7 @@ export const countRecordsResponseSchema = z.object({
  * group's `count` (that one counts records, present value or not). Both are
  * useful and SQL distinguishes them, so both are available.
  *
- * `filled` works on any field type (except a reverse relation) and counts the
+ * `filled` works on any field type and counts the
  * records the `not_empty` view filter would keep, using the very same test.
  * `checked` works only on a checkbox and counts the records the `is_true`
  * filter would keep. Neither has a stored column to read, so a request

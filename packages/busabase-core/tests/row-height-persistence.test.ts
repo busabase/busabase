@@ -25,7 +25,7 @@ import { seedScenario } from "./helpers/seed-scenario";
 describe("row height normalization", () => {
   it("preserves supported presets and the omitted legacy default", () => {
     expect(normalizeViewConfig({}).rowHeight).toBeUndefined();
-    expect(getGridRowHeight(normalizeViewConfig({}).rowHeight)).toBe(48);
+    expect(getGridRowHeight(normalizeViewConfig({}).rowHeight)).toBe(40);
     for (const rowHeight of GRID_ROW_HEIGHT_PRESETS) {
       expect(normalizeViewConfig({ rowHeight }).rowHeight).toBe(rowHeight);
     }
@@ -36,7 +36,7 @@ describe("row height normalization", () => {
     (rowHeight) => {
       const normalized = normalizeViewConfig({ rowHeight } as unknown as ViewConfigVO);
       expect(normalized.rowHeight).toBeUndefined();
-      expect(getGridRowHeight(normalized.rowHeight)).toBe(48);
+      expect(getGridRowHeight(normalized.rowHeight)).toBe(40);
     },
   );
 });
@@ -53,7 +53,7 @@ it("persists view-local density through reviewed patches and a real portable pac
   if (!base.materialized) throw new Error("Expected the source Base to materialize");
   const [legacy] = await client.bases.listViews({ baseId: base.id });
   expect(legacy.config.rowHeight).toBeUndefined();
-  expect(getGridRowHeight(legacy.config.rowHeight)).toBe(48);
+  expect(getGridRowHeight(legacy.config.rowHeight)).toBe(40);
 
   const created = await client.views.changeRequest({
     operation: "create",

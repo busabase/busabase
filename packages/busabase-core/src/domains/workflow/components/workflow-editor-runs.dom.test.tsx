@@ -38,6 +38,7 @@ vi.mock("@xyflow/react", async () => {
     ReactFlow: ({
       nodes,
       nodeTypes,
+      onNodesChange,
     }: {
       nodes: {
         id: string;
@@ -47,6 +48,7 @@ vi.mock("@xyflow/react", async () => {
         selected?: boolean;
       }[];
       nodeTypes: Record<string, ComponentType<{ id: string; data: unknown; selected: boolean }>>;
+      onNodesChange: (changes: { type: string; id: string; selected: boolean }[]) => void;
     }) => {
       canvasMock.nodes = nodes;
       return (
@@ -54,10 +56,12 @@ vi.mock("@xyflow/react", async () => {
           {nodes.map((node) => {
             const NodeComponent = nodeTypes[node.type];
             return NodeComponent ? (
+              // biome-ignore lint/a11y/noStaticElementInteractions: Simulates React Flow selection in this mock.
               <div
                 data-flow-node={node.id}
                 data-flow-selected={String(Boolean(node.selected))}
                 key={node.id}
+                onClick={() => onNodesChange([{ type: "select", id: node.id, selected: true }])}
               >
                 <NodeComponent data={node.data} id={node.id} selected={false} />
               </div>
@@ -73,7 +77,21 @@ vi.mock("@xyflow/react", async () => {
     },
     useNodesState: (initial: unknown[]) => {
       const [nodes, setNodes] = React.useState(initial);
-      return [nodes, setNodes, vi.fn()] as const;
+      return [
+        nodes,
+        setNodes,
+        (changes: { type: string; id: string; selected: boolean }[]) => {
+          setNodes((current) =>
+            current.map((node: unknown) => {
+              const itemNode = node as { id: string };
+              const change = changes.find(
+                (item) => item.type === "select" && item.id === itemNode.id,
+              );
+              return change ? { ...itemNode, selected: change.selected } : node;
+            }),
+          );
+        },
+      ] as const;
     },
     useNodesInitialized: () => canvasMock.initialized,
     useReactFlow: () => ({
@@ -82,6 +100,8 @@ vi.mock("@xyflow/react", async () => {
         return node ? { ...node, measured: { width: 224, height: 78 } } : undefined;
       },
       fitView: vi.fn(async () => true),
+      setCenter: vi.fn(async () => true),
+      getZoom: vi.fn(() => 1),
       getViewport: vi.fn(() => ({ x: 0, y: 0, zoom: 1 })),
       setViewport: canvasMock.setViewport,
     }),
@@ -134,6 +154,8 @@ const workflowDetail: Extract<NodeDetailVO, { type: "workflow" }> = {
   },
 };
 
+let currentDetail = workflowDetail;
+
 const waitingRun: WorkflowRun = {
   id: "run-1",
   spaceId: "space-1",
@@ -175,6 +197,17 @@ const listBases = vi.fn(async () => [{ id: "base-leads", name: "Leads" }]);
 const saveContent = vi.fn(async (_input: unknown) => ({}));
 
 const orpc = {
+  spaces: {
+    members: {
+      queryOptions: () => ({
+        queryKey: ["spaces", "members"],
+        queryFn: async () => [
+          { id: "u1", email: "a@localhost", name: "Alice" },
+          { id: "u2", email: "bob@example.com", name: "Bob" },
+        ],
+      }),
+    },
+  },
   agents: {
     connections: {
       list: { queryOptions: () => ({ queryKey: ["agents"], queryFn: async () => [] }) },
@@ -186,7 +219,7 @@ const orpc = {
   nodes: {
     get: {
       key: () => ["nodes", "get"],
-      queryOptions: () => ({ queryKey: ["nodes", "get"], queryFn: async () => workflowDetail }),
+      queryOptions: () => ({ queryKey: ["nodes", "get"], queryFn: async () => currentDetail }),
     },
     list: { queryOptions: () => ({ queryKey: ["nodes", "list"] }) },
     updateContent: { mutationOptions: () => ({ mutationFn: saveContent }) },
@@ -233,6 +266,7 @@ const stepNode = (container: HTMLElement, id: string) =>
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  currentDetail = workflowDetail;
   canvasMock.setViewport.mockClear();
   canvasMock.initialized = true;
   listRuns.mockClear();
@@ -242,6 +276,108 @@ afterEach(() => {
 });
 
 describe("workflow editor Runs tab", () => {
+  it("keeps the approver picker between the input and its help text", async () => {
+    currentDetail = structuredClone(workflowDetail);
+    currentDetail.document.nodes[0] = {
+      id: "review",
+      kind: "approval",
+      position: { x: 0, y: 0 },
+      label: "Review",
+      description: "",
+      approver: "a@localhost",
+      allowAgents: false,
+    };
+    const { container } = renderEditor("member");
+    await waitFor(() => expect(container.querySelector("#rich-node-approver")).not.toBeNull());
+    const input = container.querySelector("#rich-node-approver") as HTMLElement;
+    const picker = container.querySelector("[data-workflow-approver-picker]") as HTMLElement;
+    const hint = container.querySelector("#rich-node-approver-hint") as HTMLElement;
+    expect(input.getAttribute("aria-describedby")).toBe(hint.id);
+    expect(input.compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(picker.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("shows member names for all accepted approver tokens with a full accessible title", async () => {
+    currentDetail = structuredClone(workflowDetail);
+    currentDetail.document.nodes.push({
+      id: "review",
+      kind: "approval",
+      position: { x: 600, y: 0 },
+      label: "Review",
+      description: "",
+      approver: "a@localhost, bob@example.com; external@localhost",
+      allowAgents: false,
+    });
+    const { container } = renderEditor("member");
+    await waitFor(() =>
+      expect(
+        stepNode(container, "review")?.querySelector('[title="Alice, Bob; external@localhost"]'),
+      ).not.toBeNull(),
+    );
+  });
+
+  it("asks for confirmation before keyboard deletion without intercepting text inputs", async () => {
+    const { container, unmount } = renderEditor("member");
+    const canvas = await screen.findByTestId("workflow-editor");
+    const input = document.createElement("input");
+    canvas.append(input);
+    fireEvent.keyDown(input, { key: "Backspace" });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    const node = container.querySelector('[data-flow-node="new-lead"]');
+    if (!node) throw new Error("Workflow node missing");
+    fireEvent.click(node);
+    fireEvent.keyDown(canvas, { key: "Delete" });
+    expect(screen.getByRole("alertdialog")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: messages.common.cancel }));
+    expect(stepNode(container, "new-lead")).not.toBeNull();
+    fireEvent.keyDown(canvas, { key: "Backspace" });
+    fireEvent.click(screen.getByRole("button", { name: messages.workflowRuns.confirmSwitch }));
+    expect(stepNode(container, "new-lead")).toBeNull();
+    expect(saveContent).not.toHaveBeenCalled();
+    unmount();
+    renderEditor("anonymous");
+    fireEvent.keyDown(await screen.findByTestId("workflow-editor"), { key: "Delete" });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("confirms deletion and saves the graph only when requested", async () => {
+    const { container } = renderEditor("member");
+    const label = (await screen.findByLabelText(messages.richNodes.label)) as HTMLInputElement;
+    fireEvent.change(label, { target: { value: "Draft before deletion" } });
+    fireEvent.click(screen.getByRole("button", { name: messages.richNodes.deleteSelection }));
+    expect(screen.getByRole("alertdialog")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: messages.common.cancel }));
+    expect(saveContent).not.toHaveBeenCalled();
+    expect(label.value).toBe("Draft before deletion");
+    fireEvent.click(screen.getByRole("button", { name: messages.richNodes.deleteSelection }));
+    fireEvent.click(screen.getByRole("button", { name: messages.workflowRuns.confirmSwitch }));
+    expect(saveContent).not.toHaveBeenCalled();
+    expect(stepNode(container, "new-lead")).toBeNull();
+    fireEvent.click(
+      screen.getAllByRole("button", { name: messages.richNodes.save })[0] as HTMLElement,
+    );
+    await waitFor(() => expect(saveContent).toHaveBeenCalledOnce());
+    const saved = saveContent.mock.calls[0]?.[0] as {
+      content: {
+        document: { nodes: { id: string }[]; edges: { source: string; target: string }[] };
+      };
+    };
+    expect(saved.content.document.nodes.some((node) => node.id === "new-lead")).toBe(false);
+    expect(
+      saved.content.document.edges.some(
+        (edge) => edge.source === "new-lead" || edge.target === "new-lead",
+      ),
+    ).toBe(false);
+    expect(stepNode(container, "new-lead")).toBeNull();
+  });
+
+  it("keeps adding steps in the toolbar without inline canvas buttons", async () => {
+    const { container } = renderEditor("member");
+    await screen.findByTestId("workflow-editor");
+    expect(container.querySelector("[data-workflow-inline-add]")).toBeNull();
+    expect(screen.getByRole("button", { name: messages.richNodes.addStep })).not.toBeNull();
+  });
+
   it("selects and reveals a newly added step without refitting the whole graph", async () => {
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(400);
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(300);
@@ -278,6 +414,7 @@ describe("workflow editor Runs tab", () => {
     // A normal editor update observes the measurement-ready transition.
     const runsTab = container.querySelector('[data-workflow-aside-tab="runs"]');
     if (!runsTab) throw new Error("Runs tab missing");
+    vi.spyOn(window, "confirm").mockReturnValue(true);
     fireEvent.mouseDown(runsTab, { button: 0, ctrlKey: false });
     await waitFor(() => expect(canvasMock.setViewport).toHaveBeenCalledTimes(1));
     expect(canvasMock.setViewport).toHaveBeenCalledWith(
@@ -285,7 +422,6 @@ describe("workflow editor Runs tab", () => {
       { duration: 0 },
     );
   });
-
   it("keeps a custom trigger event selectable and offers a Base only for record events", async () => {
     const { container } = renderEditor("member");
     const eventSelect = await waitFor(() => {
@@ -333,6 +469,9 @@ describe("workflow editor Runs tab", () => {
     expect(
       container.querySelector("[data-workflow-configuration] [data-workflow-runs-panel]"),
     ).not.toBeNull();
+    expect(container.querySelector("[data-workflow-run-details]")).toBeNull();
+    expect(container.querySelector("[data-run-state]")).toBeNull();
+    fireEvent.click(container.querySelector("[data-workflow-run-item]") as HTMLElement);
     await waitFor(() =>
       expect(stepNode(container, "cool-off")?.getAttribute("data-run-state")).toBe("paused"),
     );
@@ -340,6 +479,17 @@ describe("workflow editor Runs tab", () => {
     expect(stepNode(container, "cool-off")?.textContent).toContain(
       messages.workflowRuns.stepPaused,
     );
+    fireEvent.click(screen.getByRole("button", { name: messages.workflowRuns.runWorkflow }));
+    await waitFor(() => expect(container.querySelector("[data-workflow-run-details]")).toBeNull());
+    expect(container.querySelector("[data-run-state]")).toBeNull();
+    fireEvent.click(
+      await waitFor(() => {
+        const item = container.querySelector<HTMLElement>("[data-workflow-run-item]");
+        if (!item) throw new Error("waiting run missing");
+        return item;
+      }),
+    );
+    await waitFor(() => expect(container.querySelector("[data-run-state]")).not.toBeNull());
 
     // Radix tabs switch on mouse down.
     fireEvent.mouseDown(
@@ -350,11 +500,35 @@ describe("workflow editor Runs tab", () => {
     expect(screen.getByLabelText(messages.richNodes.label)).not.toBeNull();
   });
 
-  it("blocks starting a run while the canvas has unsaved edits", async () => {
+  it("opens a linked run and clears that selection on a manual Run", async () => {
+    const previousScroll = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = vi.fn();
+    try {
+      window.history.replaceState(null, "", "/workflow/example?demo=node-types#approval-run-1");
+      const { container } = renderEditor("member");
+      await waitFor(() =>
+        expect(
+          container.querySelector("[data-workflow-run-details]")?.getAttribute("data-run-id"),
+        ).toBe("run-1"),
+      );
+      fireEvent.click(screen.getByRole("button", { name: messages.workflowRuns.runWorkflow }));
+      await waitFor(() =>
+        expect(container.querySelector("[data-workflow-run-details]")).toBeNull(),
+      );
+      expect(window.location.search).toBe("?demo=node-types");
+      expect(window.location.hash).toBe("");
+      expect(container.querySelector("[data-run-state]")).toBeNull();
+    } finally {
+      HTMLElement.prototype.scrollIntoView = previousScroll;
+    }
+  });
+
+  it("opens Runs without a prompt and keeps starting a run blocked with unsaved edits", async () => {
     const { container } = renderEditor("member");
     const labelInput = (await screen.findByLabelText(messages.richNodes.label)) as HTMLInputElement;
     fireEvent.change(labelInput, { target: { value: "New lead (edited)" } });
     fireEvent.click(screen.getByRole("button", { name: messages.workflowRuns.runWorkflow }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
     const start = await waitFor(() => {
       const button = container.querySelector<HTMLButtonElement>("[data-workflow-run-start]");
       if (!button) throw new Error("start button missing");
@@ -362,6 +536,55 @@ describe("workflow editor Runs tab", () => {
     });
     expect(start.disabled).toBe(true);
     expect(screen.getByText(messages.workflowRuns.unsavedBlocked)).not.toBeNull();
+  });
+
+  it("keeps invalid action JSON in the inspector until it can be saved", async () => {
+    currentDetail = structuredClone(workflowDetail);
+    currentDetail.document.nodes[0] = {
+      id: "edit",
+      kind: "action",
+      label: "Update",
+      description: "",
+      position: { x: 0, y: 0 },
+      actionName: "update_record",
+      fields: { old: true },
+      baseId: "",
+      targetRecordId: "",
+    };
+    const { container } = renderEditor("member");
+    const fields = (await screen.findByLabelText(messages.richNodes.updateRecordFields, {
+      exact: false,
+    })) as HTMLTextAreaElement;
+    const alert = vi.spyOn(window, "alert").mockImplementation(() => {});
+    fireEvent.change(fields, { target: { value: '{"new":' } });
+    const otherNode = container.querySelector('[data-flow-node="cool-off"]');
+    if (!otherNode) throw new Error("Workflow node missing");
+    fireEvent.click(otherNode);
+    expect(alert).not.toHaveBeenCalled();
+    expect(fields.value).toBe('{"new":');
+    expect(screen.getByText(messages.richNodes.updateRecordFieldsInvalid)).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: messages.workflowRuns.runWorkflow }));
+    const saveButton = screen.getByRole("button", { name: messages.richNodes.save });
+    fireEvent.click(saveButton);
+    expect(alert).toHaveBeenCalledTimes(2);
+    expect(alert).toHaveBeenCalledWith(messages.richNodes.updateRecordFieldsInvalid);
+    expect(container.querySelector("[data-workflow-runs-panel]")).toBeNull();
+    expect(saveContent).not.toHaveBeenCalled();
+    expect(fields.value).toBe('{"new":');
+    fireEvent.change(fields, { target: { value: '{"new":true}' } });
+    fireEvent.click(saveButton);
+    await waitFor(() =>
+      expect(saveContent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          content: expect.objectContaining({
+            document: expect.objectContaining({
+              nodes: expect.arrayContaining([expect.objectContaining({ fields: { new: true } })]),
+            }),
+          }),
+        }),
+        expect.anything(),
+      ),
+    );
   });
 
   it("shows no run UI to anonymous visitors", async () => {
@@ -441,6 +664,47 @@ describe("workflow editor Runs tab", () => {
     expect(container.querySelector<HTMLInputElement>("[data-workflow-hook-url]")?.value).not.toBe(
       first,
     );
+  });
+
+  it("keeps the draft when leaving is cancelled and releases the guard after saving", async () => {
+    renderEditor("member");
+    const label = (await screen.findByLabelText(messages.richNodes.label)) as HTMLInputElement;
+    const link = document.createElement("a");
+    link.href = "/dashboard/local/doc/another-node";
+    const sidebar = document.createElement("div");
+    sidebar.setAttribute("data-busabase-sidebar-nav", "");
+    const row = document.createElement("div");
+    row.setAttribute("data-nav-url", link.pathname);
+    row.append(link);
+    sidebar.append(row);
+    document.body.append(sidebar);
+    const navigate = vi.fn((event: MouseEvent) => event.preventDefault());
+    link.addEventListener("click", navigate);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    try {
+      fireEvent.change(label, { target: { value: "Unsaved revision" } });
+      fireEvent.click(link);
+      expect(confirm).not.toHaveBeenCalled();
+      expect(screen.getByRole("alertdialog")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: messages.common.cancel }));
+      expect(navigate).not.toHaveBeenCalled();
+      expect(label.value).toBe("Unsaved revision");
+      expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(false);
+
+      confirm.mockClear();
+      fireEvent.click(
+        screen.getAllByRole("button", { name: messages.richNodes.save })[0] as HTMLElement,
+      );
+      await waitFor(() =>
+        expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(true),
+      );
+      fireEvent.click(link);
+      expect(navigate).toHaveBeenCalledOnce();
+      expect(confirm).not.toHaveBeenCalled();
+    } finally {
+      confirm.mockRestore();
+      sidebar.remove();
+    }
   });
 
   it("saves code written in a function step, and shows the step as code on the canvas", async () => {

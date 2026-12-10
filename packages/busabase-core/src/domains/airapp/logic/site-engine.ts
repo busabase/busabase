@@ -301,11 +301,27 @@ export const getSiteDomains = async (nodeId: string): Promise<AirAppSiteDomainsV
   return getContextAirAppSiteHost()?.readDomains?.(nodeId) ?? NO_DOMAINS;
 };
 
+/**
+ * The level that decides what the PUBLIC sees: going live, turning a site back
+ * on, rolling the live address back to another version, and putting the site
+ * on a domain (binding one, or making one primary).
+ *
+ * The same `manage` that sharing a node publicly demands (`setNodeShare`). A
+ * live website is at least as public as a share link — always on, at a fixed
+ * address — and it shows whatever the app reads, so it must not need less.
+ * Everything that changes nothing public stays at `write`: editing the app,
+ * the members-only preview, logs, and the two ways of taking a site down
+ * (unpublish, unbinding a domain), so any editor can still pull it offline.
+ *
+ * Mirrored for API keys in `api-key-level.ts` (`airapps.siteGoLive` etc.).
+ */
+const SITE_PUBLISH_LEVEL = "manage" as const;
+
 export const bindSiteDomain = async (
   nodeId: string,
   hostname: string,
 ): Promise<AirAppSiteDomainsVO> => {
-  await assertNodePermission(nodeId, "write");
+  await assertNodePermission(nodeId, SITE_PUBLISH_LEVEL);
   const { host } = await requireUsableHost(true);
   if (!host.bindDomain) {
     throw new ORPCError("PRECONDITION_FAILED", {
@@ -342,7 +358,7 @@ export const setSitePrimaryDomain = async (
   nodeId: string,
   hostname: string | null,
 ): Promise<AirAppSiteDomainsVO> => {
-  await assertNodePermission(nodeId, "write");
+  await assertNodePermission(nodeId, SITE_PUBLISH_LEVEL);
   const { host } = await requireUsableHost(true);
   if (!host.setPrimaryDomain) {
     throw new ORPCError("PRECONDITION_FAILED", {
@@ -405,7 +421,7 @@ export const deploySitePreview = async (nodeId: string): Promise<AirAppSiteActio
  * not require previewing the same files again.
  */
 export const goLiveWithSite = async (nodeId: string): Promise<AirAppSiteActionVO> => {
-  await assertNodePermission(nodeId, "write");
+  await assertNodePermission(nodeId, SITE_PUBLISH_LEVEL);
   const { host, access } = await requireUsableHost(true);
   const record = await host.readSite(nodeId);
   assertEnvironmentDeploymentAccess(record);
@@ -432,7 +448,7 @@ export const goLiveWithSite = async (nodeId: string): Promise<AirAppSiteActionVO
 
 /** Back on for the version that was already live. Publishes nothing new. */
 export const republishSite = async (nodeId: string): Promise<AirAppSiteActionVO> => {
-  await assertNodePermission(nodeId, "write");
+  await assertNodePermission(nodeId, SITE_PUBLISH_LEVEL);
   const { host, access } = await requireUsableHost(true);
   const record = await host.readSite(nodeId);
   assertEnvironmentDeploymentAccess(record);
@@ -503,7 +519,7 @@ export const rollbackSite = async (
   nodeId: string,
   version: string,
 ): Promise<AirAppSiteActionVO> => {
-  await assertNodePermission(nodeId, "write");
+  await assertNodePermission(nodeId, SITE_PUBLISH_LEVEL);
   const { host, access } = await requireUsableHost(true);
   assertEnvironmentDeploymentAccess(await host.readSite(nodeId));
   if (!host.rollback) {

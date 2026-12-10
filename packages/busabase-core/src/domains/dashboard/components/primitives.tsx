@@ -75,7 +75,7 @@ export function RailToggleButton({ onToggle, open }: { onToggle: () => void; ope
 }
 
 // `quiet` renders a low-chrome, Linear-style rail section: no card box, an
-// uppercase muted label, and a top divider between sections (used by the record
+// sentence-case muted label, and a top divider between sections (used by the record
 // detail rail). The default boxed style is kept for other panels (CR / schema).
 export function SidebarPanel({
   action,
@@ -100,7 +100,7 @@ export function SidebarPanel({
         <div
           className={
             quiet
-              ? "font-medium text-muted-foreground text-xs uppercase tracking-wide"
+              ? "font-medium text-muted-foreground text-xs"
               : "inline-flex items-center gap-1.5 font-medium text-muted-foreground text-sm"
           }
         >
@@ -232,9 +232,7 @@ export function StatusBadge({ status }: { status: string }) {
   const messages = useCoreI18n();
 
   return (
-    <span
-      className={`shrink-0 rounded-md border px-2.5 py-1 font-medium text-xs ${statusTone(status)}`}
-    >
+    <span className={`shrink-0 rounded-full px-2.5 py-1 font-medium text-xs ${statusTone(status)}`}>
       {changeRequestStatusLabel(status, messages)}
     </span>
   );

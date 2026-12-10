@@ -85,6 +85,7 @@ import {
 import { commitPayloadWithFields } from "./commit-payload-projection";
 import { isLatestProjectedField, selectDateOrderedPageRows } from "./date-window-page";
 import { lookupDependentFieldSlugs, lookupFormulaInputSlugs } from "./lookup-formulas";
+import { resolveRecordFilterFieldTypes } from "./record-filter-field-type";
 import { filterRecordsForFind, resolveRecordFindFields } from "./record-find";
 import {
   assertEvaluable,
@@ -96,7 +97,11 @@ import {
   type StatementBudget,
 } from "./record-list-guards";
 import { resolveRecordSort } from "./record-sort";
-import { assertNoReverseRelationQueryOrThrow, collectFieldSlugs } from "./reverse-relations";
+import {
+  assertNoReverseRelationQueryOrThrow,
+  collectFieldSlugs,
+  isReverseRelationField,
+} from "./reverse-relations";
 import {
   conditionsReadLookups,
   executeRows,
@@ -701,7 +706,8 @@ const sortHydratedRecords = (
 
 /**
  * Records per `hydrateRecords` call on the paths that must hydrate a whole
- * candidate set (lookup sorts and lookup matches). Hydration binds one
+ * candidate set (lookup sorts, lookup matches and grouped summaries). Hydration
+ * binds one
  * parameter per head commit, and Postgres refuses a statement with more than
  * 65,535 of them, so an unchunked call on a big enough set is a 500 rather
  * than a slow answer. The chunks are concatenated in input order, which is all
@@ -834,9 +840,10 @@ export const listRecordsPaged = async (input?: z.input<typeof listRecordsInputSc
   }
   // Best-effort server-side view-filter push-down (superset; the client filter
   // stays authoritative). Non-pushable filters are skipped here. Applies to both
-  // the sort and default paths below.
+  // the sort and default paths below. An omitted `fieldType` is read from the
+  // listed Bases' schema first — see `resolveRecordFilterFieldTypes`.
   if (parsed.filters) {
-    for (const filter of parsed.filters) {
+    for (const filter of resolveRecordFilterFieldTypes(parsed.filters, queriedBases)) {
       const condition = dynamicSlugs.has(filter.fieldSlug)
         ? null
         : buildPushableRecordFilter(db, filter);
@@ -2026,11 +2033,7 @@ export const groupRecords = async (input: z.input<typeof groupRecordsInputSchema
   // two long values can collide at the projection limit.
   const groupable = sqlBuckets ? SQL_GROUPABLE_FIELD_TYPES : GROUPABLE_FIELD_TYPES;
   const field = groupSlug ? base.fields.find((entry) => entry.slug === groupSlug) : undefined;
-  assertNoReverseRelationQueryOrThrow(
-    base.fields,
-    [...(groupSlug ? [groupSlug] : []), ...collectFieldSlugs(parsed.aggregates ?? [])],
-    "group or aggregate",
-  );
+  assertNoReverseRelationQueryOrThrow(base.fields, groupSlug ? [groupSlug] : [], "group");
   if (groupSlug) {
     if (!field) {
       throw new ORPCError("NOT_FOUND", {
@@ -2427,7 +2430,8 @@ export const groupRecords = async (input: z.input<typeof groupRecordsInputSchema
   // needs the same hydration a `not_empty` filter on it gets.
   const dynamicSlugs = lookupDependentFieldSlugs(base.fields);
   const needsHydration =
-    dependsOnLookup || filledFields.some((target) => dynamicSlugs.has(target.slug));
+    dependsOnLookup ||
+    filledFields.some((target) => dynamicSlugs.has(target.slug) || isReverseRelationField(target));
   if (!needsHydration) {
     const candidateRows = await budgeted(db, (tx) =>
       tx
@@ -2464,7 +2468,7 @@ export const groupRecords = async (input: z.input<typeof groupRecordsInputSchema
       .limit(EVALUATION_READ_LIMIT),
   );
   assertEvaluable(candidateRecordRows);
-  const candidates = await hydrateRecords(candidateRecordRows, {
+  const candidates = await hydrateRecordsInChunks(candidateRecordRows, {
     payloadFields: [...evaluatedSlugs, ...lookupFormulaInputSlugs(base.fields)],
   });
   const matched = await filterRecordsForFind(

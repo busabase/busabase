@@ -316,7 +316,7 @@ export function WhiteboardSidePanelPreview({ orpc, payload }: SidePanelTabProps)
       fullscreenState={fullscreenState}
       toolbar={
         <div className="flex min-h-11 items-center justify-between gap-2 border-border/60 border-b px-4 py-2">
-          <span className="font-medium text-muted-foreground text-xs uppercase">
+          <span className="font-medium text-muted-foreground text-xs">
             {messages.nodeDetail.whiteboard}
           </span>
           <PreviewFullscreenButton

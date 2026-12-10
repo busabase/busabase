@@ -1377,6 +1377,106 @@ describe("a Free space's website preview", () => {
   });
 });
 
+describe("going live needs manage", () => {
+  const note = coreMessagesByLocale.en.airapp.site.publish.ownerOrAdminRequired;
+  const footer = () => {
+    const element = document.querySelector<HTMLElement>("[data-airapp-publish-footer]");
+    if (!element) throw new Error("Expected publication footer");
+    return element;
+  };
+  const goLiveButton = () =>
+    within(footer()).getByRole<HTMLButtonElement>("button", { name: /^Publish$/ });
+
+  it("lets a write-only member prepare and review the preview but not go live", async () => {
+    const fetchPreview = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal("fetch", fetchPreview);
+    const { deploy, goLive } = renderPublish({ permission: "write" });
+    openPublish();
+    const iframe = await screen.findByTitle("Private website preview");
+    await waitFor(() => expect(deploy).toHaveBeenCalledExactlyOnceWith({ nodeId: "node" }));
+    fireEvent.load(iframe);
+    await waitFor(() => expect(fetchPreview).toHaveBeenCalled());
+    const refresh = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Refresh website preview",
+    });
+    await waitFor(() => expect(refresh.disabled).toBe(false));
+    expect(goLiveButton().disabled).toBe(true);
+    const manageNote = footer().querySelector("[data-airapp-site-publish-manage-required]");
+    expect(manageNote?.textContent).toBe(note);
+    // The status line does not contradict the note with "ready to publish".
+    expect(footer().textContent).not.toContain(
+      coreMessagesByLocale.en.airapp.site.publish.readyToPublish,
+    );
+    expect(
+      screen.queryByText(coreMessagesByLocale.en.airapp.site.publish.publishConsent),
+    ).toBeNull();
+    fireEvent.click(goLiveButton());
+    fireEvent.click(refresh);
+    await waitFor(() => expect(deploy).toHaveBeenCalledTimes(2));
+    expect(goLive).not.toHaveBeenCalled();
+  });
+
+  it("still lets a write-only member take a live site offline", async () => {
+    const { unpublish } = renderPublish({
+      permission: "write",
+      state: stateOf({ isPublic: true, liveVersion: "v1", publication: "live" }),
+      toolbar: true,
+      showButton: true,
+    });
+    fireEvent.pointerDown(await screen.findByRole("button", { name: "Publication actions" }), {
+      button: 0,
+      ctrlKey: false,
+      pointerType: "mouse",
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Unpublish" }));
+    fireEvent.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", { name: "Unpublish" }),
+    );
+    await waitFor(() => expect(unpublish).toHaveBeenCalledExactlyOnceWith({ nodeId: "node" }));
+  });
+
+  it("shows a manager no note and lets them go live", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true }));
+    const { goLive } = renderPublish({ permission: "manage" });
+    openPublish();
+    fireEvent.load(await screen.findByTitle("Private website preview"));
+    await waitFor(() => expect(goLiveButton().disabled).toBe(false));
+    expect(screen.queryByText(note)).toBeNull();
+    expect(document.querySelector("[data-airapp-site-publish-manage-required]")).toBeNull();
+    fireEvent.click(goLiveButton());
+    await waitFor(() => expect(goLive).toHaveBeenCalledExactlyOnceWith({ nodeId: "node" }));
+  });
+
+  it("explains a manage refusal from going live without taking the preview away", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true }));
+    const { deploy, goLive } = renderPublish({ permission: "manage" });
+    goLive.mockRejectedValueOnce(
+      new ORPCError("FORBIDDEN", {
+        message: "Requires manage access on this node",
+        data: { nodeId: "node", required: "manage", level: "write" },
+      }),
+    );
+    openPublish();
+    fireEvent.load(await screen.findByTitle("Private website preview"));
+    await waitFor(() => expect(goLiveButton().disabled).toBe(false));
+    fireEvent.click(goLiveButton());
+    await waitFor(() => expect(within(footer()).getByRole("alert").textContent).toBe(note));
+    expect(screen.getAllByText(note)).toHaveLength(1);
+    expect(screen.queryByText(/You do not have permission to manage this website/)).toBeNull();
+    expect(document.querySelector("[data-airapp-site-access-denied]")).toBeNull();
+    expect(document.body.textContent).not.toContain("Requires manage access on this node");
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(goLiveButton().disabled).toBe(true);
+    const refresh = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Refresh website preview",
+    });
+    expect(refresh.disabled).toBe(false);
+    fireEvent.click(refresh);
+    await waitFor(() => expect(deploy).toHaveBeenCalledTimes(2));
+    expect(goLive).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("Space Vault deployment permission", () => {
   it("explains the lock without automatically preparing a preview or enabling publication", async () => {
     const { deploy, goLive } = renderPublish({

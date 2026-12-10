@@ -8,7 +8,7 @@ import { Skeleton } from "kui/skeleton";
 import { Switch } from "kui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "kui/tabs";
 import { Eye, EyeOff, KeyRound, Loader2, Plus, Save, Trash2, Variable } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type InputHTMLAttributes, type ReactNode, useEffect, useRef, useState } from "react";
 
 const VAULT_ROW_SKELETON_IDS = ["vault-row-skel-1", "vault-row-skel-2", "vault-row-skel-3"];
 
@@ -41,7 +41,7 @@ export interface VaultRow {
   id: string;
   kind: VaultItemKind;
   key: string;
-  value: string;
+  value: string | undefined;
   description: string;
   access: Record<string, boolean>;
 }
@@ -53,7 +53,7 @@ export interface VaultSettingsPanelLabels {
   noVariables: () => string;
   nameLabel: () => string;
   valueLabel: () => string;
-  valuePlaceholder: () => string;
+  valuePlaceholder: (row?: VaultRow) => string;
   descriptionLabel: () => string;
   descriptionPlaceholder: () => string;
   secretsTab: () => string;
@@ -106,6 +106,18 @@ export interface VaultSettingsPanelProps {
     placeholder: string;
   };
 
+  /** Optional host-provided kind selector rendered between name and value. */
+  renderRowKind?: (row: VaultRow) => ReactNode;
+  renderRowInputProps?: (
+    row: VaultRow,
+    field: "key" | "value",
+  ) => InputHTMLAttributes<HTMLInputElement>;
+  renderRowProps?: (row: VaultRow) => Record<string, string>;
+  /** Normalize typed values while preserving a host's omitted/explicit-empty distinction. */
+  normalizeValue?: (row: VaultRow, value: string) => string | undefined;
+  showDescription?: boolean;
+  showItemTabs?: boolean;
+
   onUpdateRow: (
     id: string,
     patch: Partial<Omit<VaultRow, "access">> & { access?: Record<string, boolean> },
@@ -138,7 +150,7 @@ export interface VaultSettingsPanelProps {
 
 function hasRows(rows: VaultRow[], kind: VaultItemKind) {
   return rows.some(
-    (row) => row.kind === kind && (row.key.trim().length > 0 || row.value.length > 0),
+    (row) => row.kind === kind && (row.key.trim().length > 0 || (row.value?.length ?? 0) > 0),
   );
 }
 
@@ -159,6 +171,12 @@ export function VaultSettingsPanel({
   showSecrets,
   maskVariables = false,
   storedSecretControls,
+  renderRowKind,
+  renderRowInputProps,
+  renderRowProps,
+  normalizeValue,
+  showDescription = true,
+  showItemTabs = true,
   onUpdateRow,
   onRemoveRow,
   onAddRow,
@@ -209,7 +227,7 @@ export function VaultSettingsPanel({
     ? "text-sm"
     : "border-border/50 bg-muted/20 shadow-none transition-colors focus-visible:bg-card text-sm";
 
-  const renderRows = (kind: VaultItemKind) => {
+  const renderRows = (kind?: VaultItemKind) => {
     if (emptyState) return emptyState;
 
     if (isLoading) {
@@ -224,7 +242,7 @@ export function VaultSettingsPanel({
       );
     }
 
-    const visibleRows = rows.filter((row) => row.kind === kind);
+    const visibleRows = kind ? rows.filter((row) => row.kind === kind) : rows;
 
     return (
       <div
@@ -234,7 +252,7 @@ export function VaultSettingsPanel({
             : "divide-y divide-border/40 overflow-hidden rounded-lg bg-background"
         }
       >
-        {!hasRows(rows, kind) ? (
+        {kind && !hasRows(rows, kind) ? (
           <p
             className={
               isBoxed
@@ -247,29 +265,40 @@ export function VaultSettingsPanel({
         ) : null}
         {visibleRows.map((row) => {
           const storedSecret =
-            kind === "secret" && row.id.startsWith("vault_") && storedSecretControls;
+            storedSecretControls && kind === "secret" && row.id.startsWith("vault_")
+              ? storedSecretControls
+              : undefined;
           const replacing = replacingSecrets.has(row.id);
           return (
             <div
               key={row.id}
+              {...renderRowProps?.(row)}
               className={
                 isBoxed
                   ? "rounded-md border bg-card p-3"
                   : "group px-3 py-3 transition-colors hover:bg-muted/20"
               }
             >
-              <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_2.5rem]">
+              <div
+                className={
+                  renderRowKind
+                    ? "grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,.8fr)_minmax(0,1.25fr)_2.5rem]"
+                    : "grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_2.5rem]"
+                }
+              >
                 <div className="space-y-1.5">
                   <Label htmlFor={`vault-key-${row.id}`}>{labels.nameLabel()}</Label>
                   <Input
                     id={`vault-key-${row.id}`}
-                    placeholder={kind === "secret" ? "API_KEY" : "DEFAULT_MODEL"}
+                    placeholder={row.kind === "secret" ? "API_KEY" : "DEFAULT_MODEL"}
                     value={row.key}
                     onChange={(event) => onUpdateRow(row.id, { key: event.target.value })}
                     className={inputClassName}
                     disabled={readOnly || isRowReadOnly(row.id)}
+                    {...renderRowInputProps?.(row, "key")}
                   />
                 </div>
+                {renderRowKind?.(row)}
                 <div className="space-y-1.5">
                   <Label htmlFor={`vault-value-${row.id}`}>{labels.valueLabel()}</Label>
                   <div className="flex gap-2">
@@ -280,19 +309,26 @@ export function VaultSettingsPanel({
                           ? replacing
                             ? storedSecret.placeholder
                             : storedSecret.configuredLabel
-                          : labels.valuePlaceholder()
+                          : labels.valuePlaceholder(row)
                       }
                       type={
-                        (kind === "secret" && !showSecrets) ||
-                        (kind === "variable" && maskVariables && !visibleVariables.has(row.id))
+                        (row.kind === "secret" && !showSecrets) ||
+                        (row.kind === "variable" && maskVariables && !visibleVariables.has(row.id))
                           ? "password"
                           : "text"
                       }
-                      value={row.value}
+                      value={row.value ?? ""}
                       readOnly={Boolean(storedSecret) && !replacing}
-                      onChange={(event) => onUpdateRow(row.id, { value: event.target.value })}
+                      onChange={(event) =>
+                        onUpdateRow(row.id, {
+                          value: normalizeValue
+                            ? normalizeValue(row, event.target.value)
+                            : event.target.value,
+                        })
+                      }
                       className={inputClassName}
                       disabled={readOnly || isRowReadOnly(row.id)}
+                      {...renderRowInputProps?.(row, "value")}
                     />
                     {storedSecret ? (
                       <Button
@@ -302,7 +338,10 @@ export function VaultSettingsPanel({
                         disabled={readOnly || isRowReadOnly(row.id)}
                         aria-label={`${replacing ? storedSecret.cancelLabel : storedSecret.replaceLabel}: ${row.key}`}
                         onClick={() => {
-                          if (replacing) onUpdateRow(row.id, { value: "" });
+                          if (replacing)
+                            onUpdateRow(row.id, {
+                              value: "",
+                            });
                           else replacementFocusRef.current = row.id;
                           setReplacingSecrets((current) => {
                             const next = new Set(current);
@@ -315,7 +354,7 @@ export function VaultSettingsPanel({
                         {replacing ? storedSecret.cancelLabel : storedSecret.replaceLabel}
                       </Button>
                     ) : null}
-                    {kind === "variable" && maskVariables ? (
+                    {row.kind === "variable" && maskVariables ? (
                       <Button
                         variant="ghost"
                         size="icon"
@@ -340,7 +379,7 @@ export function VaultSettingsPanel({
                     ) : null}
                     {!storedSecret &&
                     onReveal &&
-                    kind === "secret" &&
+                    row.kind === "secret" &&
                     row.id.startsWith("vault_") ? (
                       <Button
                         variant="ghost"
@@ -374,65 +413,73 @@ export function VaultSettingsPanel({
                 )}
               </div>
               {renderRowExtra?.(row)}
-              <div
-                className={
-                  accessFlags.length === 0
-                    ? "mt-3"
-                    : isBoxed
-                      ? "mt-3 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]"
-                      : "mt-3 grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto]"
-                }
-              >
-                <div className="space-y-1.5">
-                  <Label htmlFor={`vault-description-${row.id}`}>{labels.descriptionLabel()}</Label>
-                  <Input
-                    id={`vault-description-${row.id}`}
-                    placeholder={labels.descriptionPlaceholder()}
-                    value={row.description}
-                    onChange={(event) => onUpdateRow(row.id, { description: event.target.value })}
-                    className={descriptionInputClassName}
-                    disabled={readOnly || isRowReadOnly(row.id)}
-                  />
+              {showDescription ? (
+                <div
+                  className={
+                    accessFlags.length === 0
+                      ? "mt-3"
+                      : isBoxed
+                        ? "mt-3 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]"
+                        : "mt-3 grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto]"
+                  }
+                >
+                  <div className="space-y-1.5">
+                    <Label htmlFor={`vault-description-${row.id}`}>
+                      {labels.descriptionLabel()}
+                    </Label>
+                    <Input
+                      id={`vault-description-${row.id}`}
+                      placeholder={labels.descriptionPlaceholder()}
+                      value={row.description}
+                      onChange={(event) => onUpdateRow(row.id, { description: event.target.value })}
+                      className={descriptionInputClassName}
+                      disabled={readOnly || isRowReadOnly(row.id)}
+                    />
+                  </div>
+                  {accessFlags.length === 0 ? null : isBoxed ? (
+                    <div className="flex items-end gap-2 pb-2">
+                      {accessFlags.map((flag) => (
+                        <div key={flag.key} className="flex items-center gap-2">
+                          <Switch
+                            id={`vault-${flag.key}-${row.id}`}
+                            checked={Boolean(row.access[flag.key])}
+                            disabled={readOnly || isRowReadOnly(row.id)}
+                            onCheckedChange={(checked) =>
+                              onUpdateRow(row.id, {
+                                access: { ...row.access, [flag.key]: checked },
+                              })
+                            }
+                          />
+                          <Label
+                            htmlFor={`vault-${flag.key}-${row.id}`}
+                            className="cursor-pointer whitespace-nowrap text-xs font-normal text-muted-foreground"
+                          >
+                            {flag.label}
+                          </Label>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1 text-xs text-muted-foreground lg:justify-end lg:pt-6">
+                      {accessFlags.map((flag) => (
+                        <div key={flag.key} className="flex items-center gap-2 whitespace-nowrap">
+                          <Switch
+                            aria-label={`${row.key || labels.nameLabel()}: ${flag.label}`}
+                            checked={Boolean(row.access[flag.key])}
+                            disabled={readOnly || isRowReadOnly(row.id)}
+                            onCheckedChange={(checked) =>
+                              onUpdateRow(row.id, {
+                                access: { ...row.access, [flag.key]: checked },
+                              })
+                            }
+                          />
+                          <span>{flag.label}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
-                {accessFlags.length === 0 ? null : isBoxed ? (
-                  <div className="flex items-end gap-2 pb-2">
-                    {accessFlags.map((flag) => (
-                      <div key={flag.key} className="flex items-center gap-2">
-                        <Switch
-                          id={`vault-${flag.key}-${row.id}`}
-                          checked={Boolean(row.access[flag.key])}
-                          disabled={readOnly || isRowReadOnly(row.id)}
-                          onCheckedChange={(checked) =>
-                            onUpdateRow(row.id, { access: { ...row.access, [flag.key]: checked } })
-                          }
-                        />
-                        <Label
-                          htmlFor={`vault-${flag.key}-${row.id}`}
-                          className="cursor-pointer whitespace-nowrap text-xs font-normal text-muted-foreground"
-                        >
-                          {flag.label}
-                        </Label>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1 text-xs text-muted-foreground lg:justify-end lg:pt-6">
-                    {accessFlags.map((flag) => (
-                      <div key={flag.key} className="flex items-center gap-2 whitespace-nowrap">
-                        <Switch
-                          aria-label={`${row.key || labels.nameLabel()}: ${flag.label}`}
-                          checked={Boolean(row.access[flag.key])}
-                          disabled={readOnly || isRowReadOnly(row.id)}
-                          onCheckedChange={(checked) =>
-                            onUpdateRow(row.id, { access: { ...row.access, [flag.key]: checked } })
-                          }
-                        />
-                        <span>{flag.label}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
+              ) : null}
             </div>
           );
         })}
@@ -468,37 +515,43 @@ export function VaultSettingsPanel({
       ) : null}
 
       <div className="space-y-4">
-        <Tabs
-          value={activeItemTab}
-          onValueChange={(value) => onActiveItemTabChange(value as "secrets" | "variables")}
-        >
-          <TabsList
-            className={
-              isBoxed ? "grid w-full grid-cols-2" : "grid h-9 w-full grid-cols-2 bg-muted/30 p-0.5"
-            }
+        {showItemTabs ? (
+          <Tabs
+            value={activeItemTab}
+            onValueChange={(value) => onActiveItemTabChange(value as "secrets" | "variables")}
           >
-            <TabsTrigger
-              value="secrets"
-              className={isBoxed ? undefined : "h-8 gap-2 data-[state=active]:bg-background"}
+            <TabsList
+              className={
+                isBoxed
+                  ? "grid w-full grid-cols-2"
+                  : "grid h-9 w-full grid-cols-2 bg-muted/30 p-0.5"
+              }
             >
-              <KeyRound className="h-4 w-4" />
-              {labels.secretsTab()}
-            </TabsTrigger>
-            <TabsTrigger
-              value="variables"
-              className={isBoxed ? undefined : "h-8 gap-2 data-[state=active]:bg-background"}
-            >
-              <Variable className="h-4 w-4" />
-              {labels.variablesTab()}
-            </TabsTrigger>
-          </TabsList>
-          <TabsContent value="secrets" className="mt-4">
-            {renderRows("secret")}
-          </TabsContent>
-          <TabsContent value="variables" className="mt-4">
-            {renderRows("variable")}
-          </TabsContent>
-        </Tabs>
+              <TabsTrigger
+                value="secrets"
+                className={isBoxed ? undefined : "h-8 gap-2 data-[state=active]:bg-background"}
+              >
+                <KeyRound className="h-4 w-4" />
+                {labels.secretsTab()}
+              </TabsTrigger>
+              <TabsTrigger
+                value="variables"
+                className={isBoxed ? undefined : "h-8 gap-2 data-[state=active]:bg-background"}
+              >
+                <Variable className="h-4 w-4" />
+                {labels.variablesTab()}
+              </TabsTrigger>
+            </TabsList>
+            <TabsContent value="secrets" className="mt-4">
+              {renderRows("secret")}
+            </TabsContent>
+            <TabsContent value="variables" className="mt-4">
+              {renderRows("variable")}
+            </TabsContent>
+          </Tabs>
+        ) : (
+          renderRows()
+        )}
 
         {bottomSlot}
 

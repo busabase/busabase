@@ -164,7 +164,7 @@ export function AirAppFilesPanel({ orpc, airapp }: { orpc: BusabaseQueryUtils; a
       <aside className="min-h-[220px] shrink-0 border-border/60 border-b bg-muted/20 md:min-h-0 md:w-[260px] md:border-r md:border-b-0">
         <div className="flex h-full min-h-0 flex-col">
           <div className="flex min-h-11 items-center justify-between gap-3 border-border/50 border-b px-4">
-            <div className="font-medium text-muted-foreground text-xs uppercase">
+            <div className="font-medium text-muted-foreground text-xs">
               {messages.nodeDetail.files}
             </div>
             <div className="flex items-center gap-1">

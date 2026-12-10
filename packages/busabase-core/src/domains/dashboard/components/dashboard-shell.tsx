@@ -1382,7 +1382,7 @@ function DashboardShellInner({
                   data-workspace-nodes-loading="true"
                 >
                   <div className="flex shrink-0 items-center px-2">
-                    <SidebarGroupLabel className="flex h-6 flex-1 items-center text-[11px] font-medium uppercase tracking-wider text-sidebar-foreground/50">
+                    <SidebarGroupLabel className="flex h-6 flex-1 items-center font-medium text-muted-foreground text-xs">
                       {/* This skeleton stands in for the whole group while it
                           loads, label included — so it renders the SAME filter
                           control, not a dead copy of the word "Workspace".

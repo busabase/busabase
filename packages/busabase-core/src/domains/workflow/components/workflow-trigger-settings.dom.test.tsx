@@ -212,14 +212,22 @@ describe("approver picker", () => {
     const { container } = wrap(
       <WorkflowApproverPicker onChange={onChange} orpc={orpc} value="alice@example.com" />,
     );
-    const picker = await waitFor(() => {
-      const element = select(container, "data-workflow-approver-picker");
-      if (!element) throw new Error("members not loaded");
-      return element;
-    });
-    // Alice is already named; the member without an email cannot be one.
-    expect([...picker.options].map((option) => option.value)).toEqual(["", "ben@example.com"]);
-    fireEvent.change(picker, { target: { value: "ben@example.com" } });
-    expect(onChange).toHaveBeenCalledWith("alice@example.com, ben@example.com");
+    await waitFor(() => expect(container.textContent).toContain("Alice"));
+    fireEvent.click(container.querySelector('[aria-label="Remove Alice"]') as HTMLElement);
+    expect(onChange).toHaveBeenCalledWith("");
+  });
+
+  it("removes only the exact email and preserves legacy text", async () => {
+    const onChange = vi.fn();
+    const { container } = wrap(
+      <WorkflowApproverPicker
+        onChange={onChange}
+        orpc={orpc}
+        value="Lead ba@example.com A@example.com a@example.com"
+      />,
+    );
+    await waitFor(() => expect(container.textContent).toContain("a@example.com"));
+    fireEvent.click(container.querySelector('[aria-label="Remove a@example.com"]') as HTMLElement);
+    expect(onChange).toHaveBeenCalledWith("Lead, ba@example.com");
   });
 });

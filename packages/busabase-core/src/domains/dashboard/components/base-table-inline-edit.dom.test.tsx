@@ -1011,6 +1011,90 @@ describe("editing a number (the price cell)", () => {
 });
 
 describe("select, checkbox and text cells", () => {
+  it("opens all selected multi-select labels on a single click and removes one", () => {
+    const tags = field("tags", "multiselect", {
+      choices: [
+        { id: "one", name: "One", color: "blue" },
+        { id: "two", name: "Two", color: "green" },
+      ],
+    });
+    const record = makeRecord(robot.id, { ...robot.headCommit.payload, tags: ["", "one", "two"] });
+    const { container, onUpdateRecordCell } = renderGrid({
+      base: { ...base, fields: [...fields, tags] },
+      records: [record],
+    });
+    fireEvent.click(cell(container, record.id, "tags"));
+    const selected = screen.getByTestId("inline-multiselect-selected");
+    expect(selected.textContent).toContain("One");
+    expect(selected.textContent).toContain("Two");
+    const remove = within(selected).getByRole("button", { name: "Remove choice “One”" });
+    act(() => remove.focus());
+    fireEvent.click(remove);
+    expect(selected.textContent).not.toContain("One");
+    expect(selected.textContent).toContain("Two");
+    const add = within(selected).getByRole("button", { name: "Add choice" });
+    expect(document.activeElement).toBe(add);
+    fireEvent.keyDown(add, { key: "Tab" });
+    expect(onUpdateRecordCell).toHaveBeenCalledWith(record, "tags", ["two"], expect.anything());
+  });
+
+  it("shows a validation error when a required multi-select is cleared", () => {
+    const tags = field(
+      "tags",
+      "multiselect",
+      { choices: [{ id: "one", name: "One", color: "blue" }] },
+      { required: true },
+    );
+    const record = makeRecord(robot.id, { ...robot.headCommit.payload, tags: ["one"] });
+    const { container, onUpdateRecordCell } = renderGrid({
+      base: { ...base, fields: [...fields, tags] },
+      records: [record],
+    });
+    fireEvent.click(cell(container, record.id, "tags"));
+    fireEvent.click(screen.getByRole("button", { name: "Remove choice “One”" }));
+    fireEvent.keyDown(screen.getByRole("button", { name: "Add choice" }), { key: "Tab" });
+    expect(screen.getByRole("alert").textContent).toMatch(/required/i);
+    expect(onUpdateRecordCell).not.toHaveBeenCalled();
+  });
+
+  it("edits multiple options together and saves on Tab", () => {
+    const tags = field("tags", "multiselect", {
+      choices: [
+        { id: "one", name: "One", color: "blue" },
+        { id: "two", name: "Two", color: "green" },
+      ],
+    });
+    const record = makeRecord(robot.id, { ...robot.headCommit.payload, tags: ["one"] });
+    const { container, onUpdateRecordCell } = renderGrid({
+      base: { ...base, fields: [...fields, tags] },
+      records: [record],
+    });
+    expect(cell(container, record.id, "tags").textContent).toContain("One");
+    expect(cell(container, record.id, "tags").textContent).not.toContain('["one"]');
+    fireEvent.doubleClick(cell(container, record.id, "tags"));
+    fireEvent.click(screen.getByRole("button", { name: "Add choice" }));
+    fireEvent.click(screen.getByRole("option", { name: "Two" }));
+    fireEvent.click(screen.getByRole("option", { name: "One" }));
+    expect(onUpdateRecordCell).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByRole("listbox", { name: "Tags" }), { key: "Tab" });
+    expect(onUpdateRecordCell).toHaveBeenCalledWith(record, "tags", ["two"], expect.anything());
+  });
+
+  it("cancels changes to an empty multi-select with Escape", () => {
+    const tags = field("tags", "multiselect", {
+      choices: [{ id: "one", name: "One", color: "blue" }],
+    });
+    const record = makeRecord(robot.id, { ...robot.headCommit.payload, tags: null });
+    const { container, onUpdateRecordCell } = renderGrid({
+      base: { ...base, fields: [...fields, tags] },
+      records: [record],
+    });
+    fireEvent.doubleClick(cell(container, record.id, "tags"));
+    fireEvent.click(screen.getByRole("button", { name: "Add choice" }));
+    fireEvent.click(screen.getByRole("option", { name: "One" }));
+    fireEvent.keyDown(screen.getByRole("listbox", { name: "Tags" }), { key: "Escape" });
+    expect(onUpdateRecordCell).not.toHaveBeenCalled();
+  });
   it("picks a single-select option from the keyboard", () => {
     const { container, onUpdateRecordCell } = renderGrid();
     const status = cell(container, robot.id, "status");
@@ -1048,6 +1132,25 @@ describe("select, checkbox and text cells", () => {
     fireEvent.doubleClick(status);
     fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
     expect(onUpdateRecordCell).toHaveBeenCalledWith(robot, "status", "", expect.anything());
+  });
+
+  it("clears an optional single selection directly in the cell", () => {
+    const { container, onUpdateRecordCell } = renderGrid();
+    const status = cell(container, robot.id, "status");
+    fireEvent.click(within(status).getByRole("button", { name: /remove/i }));
+    expect(onUpdateRecordCell).toHaveBeenCalledWith(robot, "status", "", expect.anything());
+  });
+
+  it("does not offer direct removal for a required single selection", () => {
+    const requiredBase = {
+      ...base,
+      fields: fields.map((item) => (item.slug === "status" ? { ...item, required: true } : item)),
+    };
+    const { container, onUpdateRecordCell } = renderGrid({ base: requiredBase });
+    expect(
+      within(cell(container, robot.id, "status")).queryByRole("button", { name: /remove/i }),
+    ).toBeNull();
+    expect(onUpdateRecordCell).not.toHaveBeenCalled();
   });
 
   it("edits a date with the record form's calendar: one pick saves the day", () => {
@@ -1146,20 +1249,21 @@ describe("select, checkbox and text cells", () => {
     },
   );
 
-  it("keeps long text read-only and says so instead of editing it", () => {
-    const { container, onUpdateRecordCell, onOpenRecord } = renderGrid();
+  it("edits long text with multiline input and saves on Tab", () => {
+    const { container, onUpdateRecordCell } = renderGrid();
     const notes = cell(container, robot.id, "notes");
-    expect(notes.getAttribute("aria-readonly")).toBe("true");
-    act(() => notes.focus());
-    fireEvent.keyDown(notes, { key: "x" });
-    expect(screen.getByTestId("inline-edit-notice").textContent).toBe(
-      "Notes can't be edited in the table. Press Enter to open the record.",
-    );
-    fireEvent.keyDown(notes, { key: "Enter" });
-    expect(onOpenRecord).toHaveBeenCalledWith(robot);
-    fireEvent.doubleClick(notes);
-    expect(notes.querySelector("[data-inline-cell-editor]")).toBeNull();
+    fireEvent.click(notes);
+    const input = screen.getByRole("textbox", { name: "Notes" });
+    fireEvent.change(input, { target: { value: "First line\nSecond line" } });
+    fireEvent.keyDown(input, { key: "Enter" });
     expect(onUpdateRecordCell).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Tab" });
+    expect(onUpdateRecordCell).toHaveBeenCalledWith(
+      robot,
+      "notes",
+      "First line\nSecond line",
+      expect.anything(),
+    );
   });
 });
 
@@ -1341,6 +1445,42 @@ describe("permissions", () => {
     expect(container.querySelector("[data-inline-cell-editor]")).toBeNull();
     fireEvent.click(priceLink);
     expect(onOpenRecord).toHaveBeenCalledWith(robot);
+    expect(onUpdateRecordCell).not.toHaveBeenCalled();
+  });
+
+  it("lets a read-only viewer expand all multi-select labels without editing", () => {
+    const tags = field("tags", "multiselect", {
+      choices: [
+        { id: "one", name: "One", color: "blue" },
+        { id: "two", name: "Two", color: "green" },
+      ],
+    });
+    const record = makeRecord(robot.id, { ...robot.headCommit.payload, tags: ["one", "two"] });
+    const { container, onUpdateRecordCell } = renderGrid({
+      level: "read",
+      base: { ...base, fields: [...fields, tags] },
+      records: [record],
+    });
+    const row = container.querySelector<HTMLElement>(`[data-record-id="${record.id}"]`);
+    fireEvent.click(within(row as HTMLElement).getByRole("button", { name: "Tags: One, Two" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toContain("One");
+    expect(dialog.textContent).toContain("Two");
+    expect(within(dialog).queryByRole("button")).toBeNull();
+    expect(onUpdateRecordCell).not.toHaveBeenCalled();
+  });
+
+  it("lets a read-only viewer expand long text without editing", () => {
+    const record = makeRecord(robot.id, { ...robot.headCommit.payload, notes: "First\nSecond" });
+    const { container, onUpdateRecordCell } = renderGrid({
+      level: "read",
+      records: [record],
+    });
+    const row = container.querySelector<HTMLElement>(`[data-record-id="${record.id}"]`);
+    fireEvent.click(
+      within(row as HTMLElement).getByRole("button", { name: /Notes: First\s+Second/ }),
+    );
+    expect(screen.getByRole("dialog").textContent).toContain("First\nSecond");
     expect(onUpdateRecordCell).not.toHaveBeenCalled();
   });
 

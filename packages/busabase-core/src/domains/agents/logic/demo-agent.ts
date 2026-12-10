@@ -29,6 +29,7 @@ import type {
   AgentContextResourceVO,
   AgentPromptPresentation,
   AgentSessionEventVO,
+  AgentSessionObservationVO,
   AgentSessionStatus,
   AgentSessionVO,
   PromptAttachmentInput,
@@ -275,6 +276,18 @@ export const createDemoAgentSession = (slug: string): AgentSessionVO => {
 };
 
 export const listDemoAgentSessions = (): AgentSessionVO[] => [...sessions().values()].map(toVO);
+
+export const getDemoAgentSessionObservation = (sessionId: string): AgentSessionObservationVO => {
+  const session = sessions().get(sessionId);
+  if (!session) return { state: "absent" };
+  return {
+    state: "present",
+    sessionId,
+    status: session.status,
+    transport: "local-subprocess",
+    head: session.seq,
+  };
+};
 
 const requireDemoSession = (sessionId: string): DemoSession => {
   const session = sessions().get(sessionId);

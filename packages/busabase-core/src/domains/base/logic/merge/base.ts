@@ -18,6 +18,7 @@ import { id } from "../../../../logic/kernel";
 import { type MaterializeArgs, registerMaterializer } from "../../../../logic/materialize";
 import { registerNodeRuntime } from "../../../../logic/node-runtime";
 import { findAvailableNodeSlug } from "../../../../logic/node-slug";
+import { colorNewChoices } from "../../utils/choice-colors";
 import { assertValidDateFieldOptionsOrThrow } from "../date-options";
 import { insertDefaultGridView } from "../default-view";
 import { assertFormulaMergeValid } from "../formula-recalculation";
@@ -96,7 +97,16 @@ export const materializeBaseNode = async (
         position: index,
         // Resolve targetBaseSlug → id on the SAME merge transaction (ctx.db), which
         // is where the node path's relation slug is resolved.
-        options: await resolveRelationFieldOptions(db, field.options ?? {}),
+        options: await resolveRelationFieldOptions(db, {
+          ...field.options,
+          ...((type === "select" || type === "multiselect") && Array.isArray(field.options?.choices)
+            ? {
+                choices: colorNewChoices(
+                  field.options.choices as Array<{ id: string; name: string; color?: string }>,
+                ),
+              }
+            : {}),
+        }),
       };
     }),
   );

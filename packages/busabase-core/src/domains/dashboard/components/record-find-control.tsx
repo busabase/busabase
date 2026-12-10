@@ -18,7 +18,10 @@ import {
   RECORD_FIND_KEY_SHORTCUTS,
   useRecordFindShortcut,
 } from "../hooks/use-record-find-shortcut";
-import { ACTIVE_VIEW_CONTROL_CLASS_NAME } from "./view-control-styles";
+import {
+  ACTIVE_VIEW_CONTROL_CLASS_NAME,
+  INACTIVE_VIEW_CONTROL_CLASS_NAME,
+} from "./view-control-styles";
 
 /** The field menu renders in a portal, outside the find box's DOM subtree. */
 const isInFieldMenu = (node: EventTarget | null): boolean =>
@@ -96,7 +99,7 @@ export function RecordFind({
       <button
         aria-label={active ? `${messages.label}: ${control.query}` : messages.label}
         className={`ml-auto hidden size-7 shrink-0 items-center justify-center rounded-md border transition-colors hover:bg-accent hover:text-foreground [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11 ${
-          active ? ACTIVE_VIEW_CONTROL_CLASS_NAME : "border-border/70 bg-card text-muted-foreground"
+          active ? ACTIVE_VIEW_CONTROL_CLASS_NAME : INACTIVE_VIEW_CONTROL_CLASS_NAME
         } ${open ? "" : "@max-[480px]/view-controls:inline-flex"}`}
         data-testid="base-record-find-open"
         onClick={() => setOpen(true)}

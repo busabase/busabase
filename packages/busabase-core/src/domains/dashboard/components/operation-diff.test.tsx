@@ -15,7 +15,7 @@ const changeRequest = {
 } as unknown as ChangeRequestVO;
 
 describe("view configuration diff", () => {
-  it("shows the default 48px before a row-height-only change and the selected 96px after it", () => {
+  it("shows the default 40px before a row-height-only change and the selected 96px after it", () => {
     const describeDensity = (config: unknown) =>
       describeViewConfig(
         changeRequest,
@@ -26,7 +26,7 @@ describe("view configuration diff", () => {
         true,
       ).filter((rule) => rule.kind === "density");
     expect(describeDensity({})).toEqual([
-      { key: "row-height:medium", kind: "density", label: "Row height · Medium (48px)" },
+      { key: "row-height:medium", kind: "density", label: "Row height · Medium (40px)" },
     ]);
     expect(describeDensity({ rowHeight: "tall" })).toEqual([
       { key: "row-height:tall", kind: "density", label: "Row height · Tall (96px)" },

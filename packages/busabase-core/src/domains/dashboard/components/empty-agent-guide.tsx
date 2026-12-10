@@ -1,6 +1,15 @@
 "use client";
 
-import { AppWindow, BookOpen, Database, Plus, Shapes, Sparkles, X } from "lucide-react";
+import {
+  AppWindow,
+  BookOpen,
+  ChevronRight,
+  Database,
+  Plus,
+  Shapes,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { SPALink } from "openlib/ui/dashboard";
 import { Fragment, useContext, useId, useState } from "react";
 import { type CoreI18nMessages, useCoreI18n } from "../../../i18n";
@@ -81,6 +90,11 @@ interface EmptyAgentGuideProps {
  * the node-type tour and one plain "Connect your agent". Either can be closed
  * per member. Elsewhere (Inbox, Assets, Activity empty states) there is no
  * context and the card renders exactly as it always has.
+ *
+ * The member card is a disclosure: Home opens it collapsed to a single
+ * "Getting started" row (`startCollapsed`) because the space already has
+ * content, and the row expands inline. A brand-new space keeps the full card —
+ * there it IS the content.
  */
 export function EmptyAgentGuide({
   edition = "desktop",
@@ -93,6 +107,8 @@ export function EmptyAgentGuide({
   const home = useContext(HomeGuideContext);
   const isMember = home?.audience === "member";
   const [open, setOpen] = useState(false);
+  const [memberExpanded, setMemberExpanded] = useState(!home?.startCollapsed);
+  const memberBodyId = useId();
   // What an agent fills this workspace with: the four bases the homepage hero
   // rotates through and the onboarding wizard's last step shows, with the same
   // names and icons, so the product picks up where the site left off. Review is
@@ -122,6 +138,93 @@ export function EmptyAgentGuide({
   const intro = home ? <NodeTypeTour /> : basesList;
   const { gettingStarted } = messages;
 
+  const integrationDialog = (
+    <AgentIntegrationDialog
+      open={open}
+      onOpenChange={setOpen}
+      defaultOrigin="https://busabase.com"
+      promptOrigin={promptOrigin}
+      edition={edition}
+      editionConfirmed
+      lang={lang}
+      // Close this dialog first: the host's New item modal is a sibling, and
+      // stacking it under an open Agent Integration dialog leaves the user
+      // creating a Base through a scrim they cannot dismiss.
+      onCreateNode={
+        onCreateNode
+          ? () => {
+              setOpen(false);
+              onCreateNode();
+            }
+          : undefined
+      }
+    />
+  );
+
+  if (home && isMember) {
+    return (
+      <>
+        <div
+          className="w-full rounded-lg border bg-card px-3 py-1.5 text-left"
+          data-getting-started={home.audience}
+          data-getting-started-state={memberExpanded ? "expanded" : "collapsed"}
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              aria-controls={memberExpanded ? memberBodyId : undefined}
+              aria-expanded={memberExpanded}
+              className="-ml-1 flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left font-medium text-foreground text-sm transition-colors hover:bg-accent/40"
+              onClick={() => setMemberExpanded((value) => !value)}
+              type="button"
+            >
+              <Sparkles aria-hidden="true" className="shrink-0 text-muted-foreground" size={14} />
+              <span className="truncate">{gettingStarted.title}</span>
+              <ChevronRight
+                aria-hidden="true"
+                className={`shrink-0 text-muted-foreground transition-transform ${
+                  memberExpanded ? "rotate-90" : ""
+                }`}
+                size={14}
+              />
+            </button>
+            <button
+              aria-label={gettingStarted.close}
+              className="-mr-1 grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent/40 hover:text-foreground"
+              onClick={home.onDismiss}
+              title={gettingStarted.close}
+              type="button"
+            >
+              <X aria-hidden="true" size={15} />
+            </button>
+          </div>
+          {memberExpanded ? (
+            <div className="pt-1 pb-2.5" id={memberBodyId}>
+              <p className="text-muted-foreground text-sm leading-6">{gettingStarted.body}</p>
+              {intro}
+              <div className="mt-4 flex flex-col gap-2">
+                <button
+                  className="inline-flex h-9 items-center gap-2 self-start rounded-md border border-border bg-background px-3 font-medium text-foreground text-sm transition hover:bg-muted"
+                  onClick={() => {
+                    agentCue?.onConnectClick?.();
+                    setOpen(true);
+                  }}
+                  type="button"
+                >
+                  <Sparkles aria-hidden="true" size={15} />
+                  {messages.emptyGuide.connectAgentPrimary}
+                </button>
+                <span className="text-muted-foreground text-xs leading-5">
+                  {gettingStarted.connectAgentHint}
+                </span>
+              </div>
+            </div>
+          ) : null}
+        </div>
+        {integrationDialog}
+      </>
+    );
+  }
+
   return (
     <>
       <div
@@ -137,11 +240,9 @@ export function EmptyAgentGuide({
             <Sparkles size={18} />
           </div>
           <div className="min-w-0 flex-1">
-            <h3 className="font-medium text-sm">
-              {isMember ? gettingStarted.title : messages.emptyGuide.title}
-            </h3>
+            <h3 className="font-medium text-sm">{messages.emptyGuide.title}</h3>
             <p className="mt-1 text-muted-foreground text-sm leading-6">
-              {isMember ? gettingStarted.body : messages.emptyGuide.body}
+              {messages.emptyGuide.body}
             </p>
           </div>
           {home ? (
@@ -156,27 +257,7 @@ export function EmptyAgentGuide({
             </button>
           ) : null}
         </div>
-        {isMember ? (
-          <>
-            {intro}
-            <div className="mt-4 flex flex-col gap-2">
-              <button
-                className="inline-flex h-9 items-center gap-2 self-start rounded-md border border-border bg-background px-3 font-medium text-foreground text-sm transition hover:bg-muted"
-                onClick={() => {
-                  agentCue?.onConnectClick?.();
-                  setOpen(true);
-                }}
-                type="button"
-              >
-                <Sparkles aria-hidden="true" size={15} />
-                {messages.emptyGuide.connectAgentPrimary}
-              </button>
-              <span className="text-muted-foreground text-xs leading-5">
-                {gettingStarted.connectAgentHint}
-              </span>
-            </div>
-          </>
-        ) : agentCue ? (
+        {agentCue ? (
           <>
             <AgentFirstActions
               cue={agentCue}
@@ -232,26 +313,7 @@ export function EmptyAgentGuide({
         )}
       </div>
 
-      <AgentIntegrationDialog
-        open={open}
-        onOpenChange={setOpen}
-        defaultOrigin="https://busabase.com"
-        promptOrigin={promptOrigin}
-        edition={edition}
-        editionConfirmed
-        lang={lang}
-        // Close this dialog first: the host's New item modal is a sibling, and
-        // stacking it under an open Agent Integration dialog leaves the user
-        // creating a Base through a scrim they cannot dismiss.
-        onCreateNode={
-          onCreateNode
-            ? () => {
-                setOpen(false);
-                onCreateNode();
-              }
-            : undefined
-        }
-      />
+      {integrationDialog}
     </>
   );
 }

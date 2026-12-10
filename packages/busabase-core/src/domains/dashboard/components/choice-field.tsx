@@ -23,6 +23,14 @@ import {
 
 type Choice = NonNullable<BaseFieldVO["options"]["choices"]>[number];
 
+/** Curated metadata is enough for a picker, including on public Forms. */
+interface ChoiceFieldDefinition {
+  slug: string;
+  type: BaseFieldVO["type"];
+  required?: boolean;
+  options: Pick<BaseFieldVO["options"], "choices">;
+}
+
 /**
  * Popover sizing for an option picker anchored to its trigger: as wide as the
  * trigger up to 480px, never narrower than 280px. Used by the record form's
@@ -53,7 +61,7 @@ export function ChoiceOptionsPanel({
   searchInputRef,
   value,
 }: {
-  field: BaseFieldVO;
+  field: ChoiceFieldDefinition;
   fieldName: string;
   /** Text already typed into the search box (type-to-edit in the grid). */
   initialQuery?: string;
@@ -225,7 +233,7 @@ export function ChoiceOptionsPanel({
                 ) : null}
               </span>
               <span
-                className={`min-w-0 truncate rounded border px-1.5 py-0.5 text-xs ${getChoiceBadgeClass(choice.color)}`}
+                className={`min-w-0 truncate rounded-full border px-2 py-0.5 text-xs ${getChoiceBadgeClass(choice.color)}`}
               >
                 {choice.name}
               </span>
@@ -262,6 +270,7 @@ export function ChoiceOptionsPanel({
 /** Controlled record draft editor: closing/searching never writes or clears a record. */
 export function ChoiceFieldEditor({
   ariaDescribedBy,
+  dataAttributes,
   field,
   fieldName,
   inputId,
@@ -269,7 +278,8 @@ export function ChoiceFieldEditor({
   value,
 }: {
   ariaDescribedBy?: string;
-  field: BaseFieldVO;
+  dataAttributes?: Record<`data-${string}`, string>;
+  field: ChoiceFieldDefinition;
   fieldName: string;
   inputId: string;
   onChange: (value: unknown) => void;
@@ -346,7 +356,7 @@ export function ChoiceFieldEditor({
   };
   const badge = (item: ResolvedChoice) => (
     <span
-      className={`inline-flex min-w-0 max-w-full items-center gap-1 rounded border px-1.5 py-0.5 text-xs ${item.issue ? "border-destructive/50 bg-destructive/5 text-destructive" : getChoiceBadgeClass(item.choice?.color)}`}
+      className={`inline-flex min-w-0 max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-xs ${item.issue ? "border-destructive/50 bg-destructive/5 text-destructive" : getChoiceBadgeClass(item.choice?.color)}`}
     >
       <span className="truncate">{item.choice?.name ?? item.raw}</span>
       {item.issue ? <span className="shrink-0">({copy[item.issue]})</span> : null}
@@ -355,6 +365,7 @@ export function ChoiceFieldEditor({
   const placeholder = multiple ? copy.selectMultiple : copy.select;
   const trigger = (
     <button
+      {...dataAttributes}
       aria-describedby={[ariaDescribedBy, `${inputId}-selection`].filter(Boolean).join(" ")}
       aria-label={fieldName}
       className="absolute inset-0 flex w-full items-center justify-end rounded-md pr-2.5 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary"
@@ -436,7 +447,21 @@ export function ChoiceFieldEditor({
         ) : (
           <div className="pointer-events-none relative z-10 flex min-h-5 min-w-0 items-center text-sm">
             {selected[0] ? (
-              badge(selected[0])
+              <span className="inline-flex min-w-0 items-center gap-1">
+                {badge(selected[0])}
+                {!field.required ? (
+                  <button
+                    aria-label={fmt(copy.remove, {
+                      name: selected[0].choice?.name ?? selected[0].raw,
+                    })}
+                    className="pointer-events-auto grid size-6 shrink-0 place-items-center rounded text-muted-foreground hover:bg-accent focus-visible:outline-primary max-sm:size-11"
+                    onClick={() => remove(0)}
+                    type="button"
+                  >
+                    <X aria-hidden className="size-3.5" />
+                  </button>
+                ) : null}
+              </span>
             ) : (
               <span className="truncate text-muted-foreground">{placeholder}</span>
             )}

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import type { AcpAttachment, AcpBlock, AcpResourceContext } from "@acp-ui/core/reduce";
+import type { AcpAttachment, AcpBlock, AcpResourceContext, AcpUsage } from "@acp-ui/core/reduce";
 import type { AcpConversationProps } from "@acp-ui/web/transcript";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -54,7 +54,7 @@ const historyActions = vi.hoisted(() => ({ copy: vi.fn(), expand: vi.fn() }));
 const agentSession = vi.hoisted(() => ({
   blocks: [] as AcpBlock[],
   title: null,
-  usage: null,
+  usage: null as AcpUsage | null,
   sending: false,
   committedCommandIds: new Set<string>(),
   subscriptionHealth: null as null | { sessionId: string; state: "connected" | "recovering" },
@@ -70,6 +70,8 @@ vi.mock("@acp-ui/web/composer", async (importOriginal) => ({
   AcpComposer: ({
     disabled,
     footerControls,
+    modelControls,
+    permissionControls,
     headerControls,
     labels,
     onSend,
@@ -83,6 +85,8 @@ vi.mock("@acp-ui/web/composer", async (importOriginal) => ({
   }: {
     disabled?: boolean;
     footerControls?: ReactNode;
+    modelControls?: ReactNode;
+    permissionControls?: ReactNode;
     headerControls?: ReactNode;
     labels?: { stopPrompt?: string };
     onSend: (
@@ -168,6 +172,8 @@ vi.mock("@acp-ui/web/composer", async (importOriginal) => ({
           {canStop ? "Stop" : "Send test prompt"}
         </button>
         <div data-testid="composer-footer">{footerControls}</div>
+        <div data-testid="composer-permission-controls">{permissionControls}</div>
+        <div data-testid="composer-model-controls">{modelControls}</div>
       </div>
     );
   },
@@ -216,10 +222,12 @@ vi.mock("./model-selector-row", () => ({
   ModelSelectorRow: ({
     modelOption,
     thinkingOption,
+    contextUsage,
     disabled,
   }: {
     modelOption: { name: string } | null;
     thinkingOption?: { name: string } | null;
+    contextUsage?: AcpUsage | null;
     disabled?: boolean;
   }) => (
     <span
@@ -227,6 +235,7 @@ vi.mock("./model-selector-row", () => ({
       data-disabled={disabled ? "true" : "false"}
       data-model={modelOption?.name ?? ""}
       data-thinking={thinkingOption?.name ?? ""}
+      data-context-usage={contextUsage ? JSON.stringify(contextUsage) : ""}
     >
       {modelOption?.name}
     </span>
@@ -1541,10 +1550,64 @@ describe("AgentDetailView — model selector availability", () => {
     options: [{ value: "gpt-5", name: "GPT-5" }],
   };
 
+  it("places confirmed model and native mode in their dedicated footer slots with one real usage source", async () => {
+    agentSession.usage = { used: 24_000, size: 200_000, cost: { amount: 0, currency: "EUR" } };
+    try {
+      renderView({
+        sessions: [
+          {
+            ...SESSION,
+            status: "idle",
+            modelOption: MODEL,
+            modeOption: {
+              id: "permission_mode",
+              name: "Permission mode",
+              source: "config",
+              currentValue: "default",
+              options: [{ value: "default", name: "Default" }],
+            },
+          },
+        ],
+      });
+      const picker = await screen.findByTestId("model-selector-row");
+      expect(
+        within(screen.getByTestId("composer-model-controls")).getByTestId("model-selector-row"),
+      ).toBe(picker);
+      expect(picker.dataset.contextUsage).toBe(
+        JSON.stringify({ used: 24_000, size: 200_000, cost: { amount: 0, currency: "EUR" } }),
+      );
+      expect(
+        within(screen.getByTestId("composer-permission-controls")).getByRole("button", {
+          name: "Permission mode",
+        }),
+      ).toBeTruthy();
+      expect(screen.getByTestId("composer-footer").textContent).toBe("");
+      expect(screen.queryByTestId("acp-session-usage")).toBeNull();
+    } finally {
+      agentSession.usage = null;
+    }
+  });
+
   it("enables the selector while idle", async () => {
     renderView({ sessions: [{ ...SESSION, status: "idle", modelOption: MODEL }] });
 
     expect((await screen.findByTestId("model-selector-row")).dataset.disabled).toBe("false");
+  });
+
+  it("retains reported context in the model slot even when the agent has no model selector", async () => {
+    agentSession.usage = { used: 0, size: 32_768 };
+    try {
+      renderView({ sessions: [{ ...SESSION, modelOption: null, thinkingOption: null }] });
+      const picker = await screen.findByTestId("model-selector-row");
+      expect(
+        within(screen.getByTestId("composer-model-controls")).getByTestId("model-selector-row"),
+      ).toBe(picker);
+      expect(picker.dataset.model).toBe("");
+      expect(picker.dataset.contextUsage).toBe(JSON.stringify({ used: 0, size: 32_768 }));
+      expect(screen.queryByTestId("acp-session-usage")).toBeNull();
+    } finally {
+      agentSession.usage = null;
+    }
   });
 
   it("enables the selector while connecting over remote-websocket, for the cached list", async () => {

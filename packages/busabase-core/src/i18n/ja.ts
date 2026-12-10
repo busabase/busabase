@@ -260,6 +260,9 @@ export const dashboardJa: CoreI18nMessages = {
     filePreviewPoweredBy: "PreviewFile によるプレビュー",
     filePreviewUnavailable: "プレビューを利用できません",
     filePreviewRetry: "再試行",
+    filePreviewRefreshPage: "ページを再読み込み",
+    filePreviewRecoveryHint:
+      "プレビューを再試行してください。解決しない場合はページを再読み込みしてください。未保存の変更は失われる可能性があります。",
     filePreviewUseBuiltin: "内蔵プレビューを使用",
     parsedText: "解析テキスト",
     parsedTextMissing: "このファイルの解析テキストはまだありません。",
@@ -393,6 +396,7 @@ export const dashboardJa: CoreI18nMessages = {
     couldNotCreateChangeRequest: "変更リクエストを作成できませんでした",
     docBody: "ドキュメント本文",
     tableOfContents: "このページの目次",
+    exportPdf: "PDF として書き出す",
     writePlaceholder: "入力…",
     emptyDoc: "このドキュメントは空です。編集をクリックして書き始めてください。",
     emptyFolderTitle: "空のフォルダー",
@@ -494,6 +498,18 @@ export const dashboardJa: CoreI18nMessages = {
       "訪問者はこの AirApp を実行できます。ファイルは訪問者のブラウザーに送信され、このワークスペース内の他の公開ノードを読み取れます。",
     capabilityRead: "閲覧のみ",
     capabilitySubmit: "送信を許可",
+    submissionModeLabel: "送信後の処理",
+    submissionModeDirect: "データテーブルに直接保存（既定）",
+    submissionModeDirectHint:
+      "送信された情報を、レビューなしでリンク先のデータテーブルにすぐ保存します。",
+    submissionModeReview: "レビュー後にデータテーブルに保存",
+    submissionModeReviewHint:
+      "送信された情報を変更リクエストにし、承認とマージ後にリンク先のデータテーブルに保存します。",
+    submissionModeScope:
+      "「訪問者としてプレビュー」を含む、公開リンクからの送信にのみ適用されます。",
+    submissionModeSaving: "送信設定を保存しています…",
+    submissionModeFailed: "設定を保存できませんでした。もう一度選択して再試行してください。",
+    formPreviewSubmitHint: "プレビューからの送信も、現在の設定に従って実際に保存されます。",
     requireSignInLabel: "送信にサインインを必須にする",
     requireSignInHint:
       "リンクを知っていれば誰でもフォームを開けますが、送信できるのはサインイン済みの訪問者だけです。",
@@ -884,6 +900,8 @@ export const dashboardJa: CoreI18nMessages = {
         previewTitle: "非公開サイトプレビュー",
         publishConsent:
           "Site のアドレスを知る人は、このバージョンと公開されるデータや操作にアクセスできます。",
+        ownerOrAdminRequired:
+          "このウェブサイトを公開できるのは、スペースのオーナーまたは管理者のみです。プレビューの作成は引き続き行えます。",
       },
       statusNotLive: "未公開",
       statusLive: "公開中",
@@ -1146,6 +1164,23 @@ export const dashboardJa: CoreI18nMessages = {
     composerWaitingPlaceholder: "上のリクエストに応答して続けてください…",
     composerDefaultPlaceholder: "{name} にメッセージを送る…",
     thinkingLevel: "思考レベル",
+    modelPicker: {
+      model: "モデル",
+      reasoning: "推論",
+      context: "コンテキスト",
+      contextValue: "コンテキスト {value}",
+      maxOutput: "最大出力 {value}",
+      contextTitle: "コンテキスト：{value}",
+      contextWindow: "コンテキストウィンドウ：{value}",
+      reportedContext: "直近の報告コンテキスト：{value} トークン",
+      contextCapacity: "コンテキストウィンドウ：{value} トークン",
+      contextUnreported: "コンテキストウィンドウは未報告です",
+      sessionCost: "セッション費用：{value}",
+      notReported: "未報告",
+      summary: "現在のモデル：{model}。コンテキストウィンドウ：{context}。",
+      summaryWithReasoning:
+        "現在のモデル：{model}。推論：{reasoning}。コンテキストウィンドウ：{context}。",
+    },
     mode: "モード",
     continueConversationFailed: "この会話を続けられませんでした。",
     sessionActions: "セッションの操作",
@@ -1215,6 +1250,42 @@ export const dashboardJa: CoreI18nMessages = {
     screenshot: "テンプレートのスクリーンショット {number}",
   },
   form: {
+    submissionChanged:
+      "この回答は異なる内容ですでに受け付けられています。別の回答を送るにはフォームを開き直してください。",
+    poweredBy: "{brand} が提供",
+    submissionSettings: "送信設定",
+    showSubmitAnother: "送信後に「もう一度回答する」を表示",
+    showSubmitAnotherHint:
+      "新しい回答を始めるボタンを表示します。非表示にしても、フォームを開き直して再送信できます。",
+    submissionLimit: "送信総数の上限",
+    submissionsUnlimited: "無制限",
+    submissionsLimited: "送信数を制限する",
+    submissionLimitCount: "最大送信数",
+    submissionLimitRange: "1〜{max} 件の整数で指定できます。",
+    submissionLimitInvalid: "1〜{max} の整数を入力してください。",
+    submissionLimitHint:
+      "全回答者で共有する上限です。審査待ちを含む、受け付け済みの送信が対象です。",
+    submissionsReceived: "{count} 件の送信を受け付けました",
+    submissionSettingsFailed: "送信設定を保存できませんでした。",
+    saveSubmissionSettings: "送信設定を保存",
+    submitAnother: "もう一度回答する",
+    collectionClosed: "このフォームは受付を終了しました",
+    collectionClosedBody: "送信数の上限に達しました。",
+    collectionClosedDuringFill:
+      "入力中に送信数の上限に達しました。回答内容はこのページに残っています。",
+    signInRequired: "このフォームに入力して送信するにはログインが必要です。",
+    signInAndFill: "ログインして入力",
+    sessionExpired:
+      "セッションの有効期限が切れました。再度ログインしてフォームを送信してください。",
+    signInAgain: "再度ログイン",
+    setUpLoadFailed: "フォームの設定に必要な情報を読み込めませんでした。もう一度お試しください。",
+    tabSettings: "設定",
+    title: "フォームのタイトル",
+    description: "フォームの説明（任意）",
+    detailsHint:
+      "標準フォームでは、項目の上にタイトルと説明が表示されます。カスタムページの見出しは、そのページで設定します。",
+    saveDetails: "タイトルと説明を保存",
+    detailsSaveFailed: "フォームのタイトルと説明を保存できませんでした。",
     alreadyExists:
       "このノードにはフォームが既にあります。新規作成せず、既存のフォームを更新してください。",
     invalidCursor: "フォームのページリンクが無効です。更新してもう一度お試しください。",
@@ -1242,6 +1313,10 @@ export const dashboardJa: CoreI18nMessages = {
     setUpSubmit: "フォームを保存",
     setUpSaving: "保存中…",
     setUpFailed: "このフォームを設定できませんでした。",
+    whiteboardUnsupported:
+      "フォームはホワイトボードを収集できません。管理者にホワイトボードの紐付けを解除してもらってください。",
+    requiredWhiteboard:
+      "この Base ではホワイトボードが必須です。管理者に任意項目へ変更してもらうか、別の Base を選択してください。",
     setUpNeedsManage:
       "フォームの設定には書き込み先 Base の管理権限が必要です。ワークスペース管理者か、エージェントに依頼してください。",
     targetBase: "書き込み先",
@@ -2128,6 +2203,25 @@ export const dashboardJa: CoreI18nMessages = {
     relationTargetRequired: "リレーションフィールドには対象ベースが必要です。",
     failedAddField: "フィールドの追加に失敗しました",
     failedRenameField: "フィールド名の変更に失敗しました",
+    choiceColorNames: {
+      slate: "Slate",
+      gray: "Gray",
+      red: "Red",
+      rose: "Rose",
+      orange: "Orange",
+      amber: "Amber",
+      yellow: "Yellow",
+      emerald: "Emerald",
+      green: "Green",
+      teal: "Teal",
+      cyan: "Cyan",
+      blue: "Blue",
+      indigo: "Indigo",
+      violet: "Violet",
+      purple: "Purple",
+      pink: "Pink",
+    },
+    choiceColor: "Change color of choice “{name}”",
     choices: "選択肢",
     addChoice: "選択肢を追加",
     choiceNamePlaceholder: "選択肢の名前",
@@ -2960,7 +3054,7 @@ export const dashboardJa: CoreI18nMessages = {
     days: "日",
     approver: "承認者",
     approverHint:
-      "メンバーのメールアドレスをカンマ区切りで入力します。承認・却下できるのはこの人たち（とスペース管理者）だけで、ワークフローの編集権限は不要です。メールアドレスがなければ、このワークフローを編集できる人が判断します。名前だけならラベルとして扱います。",
+      "メンバーのメールアドレスをカンマ区切りで入力します。承認・却下できるのはこの人たち（とスペース管理者）だけで、ワークフローの編集権限は不要です。メールアドレスがなければ、このワークフローを編集できる人が判断します。名前だけならラベルとして扱います。 指定された承認者のうち一人が決定できます。",
     allowAgents: "エージェントの判断を許可",
     allowAgentsHint:
       "オフ: このステップを承認・却下できるのは人だけです。オン: 書き込み権限の API キーを使うエージェントも判断できます（キーの所有者が上のルールを満たす場合）。",
@@ -3055,6 +3149,13 @@ export const dashboardJa: CoreI18nMessages = {
   },
   workflowRuns: {
     runWorkflow: "ワークフローを実行",
+    deleteStepTitle: "選択した項目を削除しますか？",
+    deleteStepBody: "ステップを削除すると接続も削除されます。削除しますか？",
+    deleteEdgeBody: "この接続を削除しますか？",
+    selectRunHint: "実行を選択して詳細を表示します。",
+    unsavedWorkflowTitle: "ワークフローは保存されていません",
+    confirmSwitch: "確認",
+    confirmSwitchUnsavedStep: "未保存の変更があります。変更を破棄して離れますか？",
     startTitle: "実行を開始",
     startHint: "このワークフローの最後に保存したバージョンをサーバーで実行します。",
     recordId: "レコード ID（任意）",

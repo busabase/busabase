@@ -22,6 +22,20 @@ export function readSiteAccessDenial(error: unknown): SiteAccessDenial | null {
   return reason === "SPACE_VAULT_MANAGE_REQUIRED" ? "space-vault-manage" : "forbidden";
 }
 
+/**
+ * A website action that changes what the public sees (go live, turn the site
+ * back on, roll back, bind or choose a domain) refused because it needs
+ * `manage` and this member has less. Unlike other refusals it takes nothing
+ * else away: the member keeps the private preview and every `write` action.
+ */
+export function isSitePublishManageDenial(error: unknown): boolean {
+  if (!(error instanceof ORPCError) || error.code !== "FORBIDDEN") return false;
+  const data = error.data;
+  return Boolean(
+    data && typeof data === "object" && "required" in data && data.required === "manage",
+  );
+}
+
 export const siteDeploymentDenial = (
   state: AirAppSiteStateVO | undefined,
 ): SiteAccessDenial | null =>

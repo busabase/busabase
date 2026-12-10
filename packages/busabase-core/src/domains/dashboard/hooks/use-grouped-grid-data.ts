@@ -1,7 +1,7 @@
 import { type QueryKey, type UseQueryResult, useQueries, useQuery } from "@tanstack/react-query";
 import type { BusabaseDashboardApiClient } from "busabase-contract/api-client";
 import type { BaseVO, RecordVO } from "busabase-contract/types";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getPrimaryField } from "../../base/utils/primary-field";
 import { getRelationRecordIds } from "../helpers/field";
 import { retryRecordRead } from "../helpers/query-state";
@@ -19,6 +19,7 @@ import { useLinkedRecords } from "./use-linked-records";
 export const GRID_GROUP_PAGE_SIZE = 50;
 
 type GroupPage = Awaited<ReturnType<BusabaseDashboardApiClient["listRecordsPage"]>>;
+type GroupResult = Awaited<ReturnType<BusabaseDashboardApiClient["groupRecords"]>>;
 
 /**
  * The part of each page query a grouped table reads. Module-level so its
@@ -37,7 +38,7 @@ export interface GroupedGridGroup extends GridGroupBucket {
   /** Loaded rows, in the view's order, de-duplicated across pages. */
   records: RecordVO[];
   collapsed: boolean;
-  status: "pending" | "error" | "ready";
+  status: "idle" | "pending" | "error" | "ready";
   hasMore: boolean;
   isLoadingMore: boolean;
 }
@@ -54,6 +55,7 @@ export interface GroupedGridData {
   relationRecords: RecordVO[];
   isFetching: boolean;
   toggleCollapsed: (groupId: string) => void;
+  activateGroup: (groupId: string) => void;
   loadMore: (groupId: string) => void;
   retry: () => void;
 }
@@ -63,7 +65,13 @@ export interface GroupedGridData {
  * ONE `records.groupBy` call gives every group's exact count (and the
  * aggregates its header summaries need), and each expanded group then pages
  * its own rows through `records.listPage` with the view, the find and a filter
- * selecting exactly that bucket. Collapsed groups fetch nothing.
+ * selecting exactly that bucket. Collapsed groups fetch nothing, and so does a
+ * group that has not been scrolled near yet (`status: "idle"`).
+ *
+ * Buckets always have `count > 0`: `orderGridGroups` drops empty ones, so no
+ * zero-count guard is needed here. A group stays active once activated and is
+ * not released when it leaves the viewport; that is a deliberate limit, not a
+ * bug (see `refetchOnWindowFocus` on the page queries for what it costs).
  *
  * Every key sits under the `records.listPage` prefix, so the invalidation that
  * refreshes an ungrouped grid after an edit (or a live-sync event) refreshes
@@ -89,19 +97,34 @@ export function useGroupedGridData({
   const orpc = useDashboardOrpc();
   const prefix = (orpc?.records.listPage.key() ?? ["busabase"]) as QueryKey;
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  // Keep visited groups subscribed so edits, refreshes and paging remain live.
+  const [activeGroups, setActiveGroups] = useState<ReadonlySet<string>>(() => new Set());
   const [pageCounts, setPageCounts] = useState<Readonly<Record<string, number>>>({});
   const field = grouping.field;
 
   const groupsQuery = useQuery({
     queryKey: [...prefix, "grid-groups", base.id, viewId, field.slug, find ?? null, aggregates],
-    queryFn: () =>
-      client.groupRecords({
+    queryFn: async (): Promise<GroupResult> => {
+      const scope = {
         baseId: base.id,
         viewId,
         fieldSlug: field.slug,
         ...(find ? { find } : {}),
-        ...(aggregates.length ? { aggregates } : {}),
-      }),
+      };
+      if (!aggregates.length) return client.groupRecords(scope);
+      try {
+        return await client.groupRecords({ ...scope, aggregates });
+      } catch (aggregateError) {
+        // Summary evaluation can be expensive (especially for reverse
+        // relations). Keep the groups and their rows usable if only the
+        // optional header summaries fail; each header renders a dash below.
+        try {
+          return await client.groupRecords(scope);
+        } catch {
+          throw aggregateError;
+        }
+      }
+    },
     placeholderData: (previous) => previous,
     retry: retryRecordRead,
   });
@@ -116,14 +139,14 @@ export function useGroupedGridData({
   const pageRequests = useMemo(
     () =>
       buckets.flatMap((bucket) =>
-        collapsed.has(bucket.id)
+        collapsed.has(bucket.id) || !activeGroups.has(bucket.id)
           ? []
           : Array.from({ length: pageCounts[bucket.id] ?? 1 }, (_, index) => ({
               bucket,
               page: index + 1,
             })),
       ),
-    [buckets, collapsed, pageCounts],
+    [buckets, collapsed, pageCounts, activeGroups],
   );
   // `combine` hands back a structurally shared array, so it keeps its identity
   // while no page changed — which is what keeps `groups` (and the table's row
@@ -158,6 +181,12 @@ export function useGroupedGridData({
         }),
       placeholderData: (previous: unknown) => previous,
       retry: retryRecordRead,
+      // Activation is one-way, so every group the person has scrolled past stays
+      // subscribed. Refetching all of them on window focus would recreate the
+      // request burst that lazy loading removes. Edits, live sync and a long
+      // absence already invalidate the `records.listPage` prefix, so a focus
+      // refetch adds nothing here.
+      refetchOnWindowFocus: false,
     })),
   });
 
@@ -179,17 +208,23 @@ export function useGroupedGridData({
         const last = pages.at(-1);
         const lastData = last?.data;
         const first = pages[0];
+        // A later page or a refresh can fail while earlier rows remain usable.
+        // Keep those rows and the group's retry footer instead of hiding the
+        // failure behind the first page's successful result.
+        const hasPageError = pages.some((page) => page?.isError);
         return {
           ...bucket,
           records,
           collapsed: isCollapsed,
           status: isCollapsed
             ? "ready"
-            : first?.isError && !first.data
-              ? "error"
-              : !first?.data
-                ? "pending"
-                : "ready",
+            : !activeGroups.has(bucket.id)
+              ? "idle"
+              : hasPageError
+                ? "error"
+                : !first?.data
+                  ? "pending"
+                  : "ready",
           hasMore: Boolean(
             !isCollapsed &&
               lastData &&
@@ -199,7 +234,7 @@ export function useGroupedGridData({
           isLoadingMore: Boolean(pages.length > 1 && last && !last.data && !last.isError),
         };
       }),
-    [buckets, collapsed, pageRequests, pageQueries],
+    [buckets, collapsed, activeGroups, pageRequests, pageQueries],
   );
   const records = useMemo(
     () => groups.flatMap((group) => (group.collapsed ? [] : group.records)),
@@ -232,12 +267,20 @@ export function useGroupedGridData({
       return next;
     });
   }, []);
+  const activateGroup = useCallback((groupId: string) => {
+    setActiveGroups((current) => {
+      if (current.has(groupId)) return current;
+      return new Set([...current, groupId]);
+    });
+  }, []);
   const loadMore = useCallback((groupId: string) => {
     setPageCounts((current) => ({ ...current, [groupId]: (current[groupId] ?? 1) + 1 }));
   }, []);
   const refetchGroups = groupsQuery.refetch;
   const pageQueriesRef = useRef(pageQueries);
-  pageQueriesRef.current = pageQueries;
+  useEffect(() => {
+    pageQueriesRef.current = pageQueries;
+  }, [pageQueries]);
   const retry = useCallback(() => {
     void refetchGroups();
     for (const query of pageQueriesRef.current) {
@@ -256,6 +299,7 @@ export function useGroupedGridData({
       relationRecords: linked.records,
       isFetching: groupsQuery.isFetching || pageQueries.some((query) => query.isFetching),
       toggleCollapsed,
+      activateGroup,
       loadMore,
       retry,
     }),
@@ -269,6 +313,7 @@ export function useGroupedGridData({
       linked.records,
       pageQueries,
       toggleCollapsed,
+      activateGroup,
       loadMore,
       retry,
     ],

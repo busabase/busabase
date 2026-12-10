@@ -107,11 +107,10 @@ const renderTable = ({
   level?: ApiKeyPermissionLevel;
   onUpdateView?: ReturnType<typeof vi.fn>;
 } = {}) => {
-  const activeView = view(config);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return {
-    onUpdateView,
-    ...render(
+  const tree = (nextConfig: Partial<ViewConfigVO>) => {
+    const activeView = view(nextConfig);
+    return (
       <QueryClientProvider client={queryClient}>
         <CoreI18nProvider locale="en">
           <SubmitPermissionProvider permissionLevel={level}>
@@ -137,8 +136,15 @@ const renderTable = ({
             />
           </SubmitPermissionProvider>
         </CoreI18nProvider>
-      </QueryClientProvider>,
-    ),
+      </QueryClientProvider>
+    );
+  };
+  const rendered = render(tree(config));
+  return {
+    onUpdateView,
+    ...rendered,
+    /** The saved view config changes (a merge, a live update), same session. */
+    setConfig: (nextConfig: Partial<ViewConfigVO>) => rendered.rerender(tree(nextConfig)),
   };
 };
 
@@ -253,8 +259,76 @@ describe("grid summary footer", () => {
       ),
     );
     expect((await screen.findByRole("status")).textContent).toContain("after approval and merge");
+    // Said in the cell itself, in words: an icon alone was easy to miss, and a
+    // proposer who misses it clicks again and queues a duplicate.
+    const pending = footerCell("notes").querySelector('[data-summary-feedback="pending"]');
+    expect(pending?.textContent).toBe("Pending review");
+    expect(pending?.getAttribute("title")).toContain("after approval and merge");
+    expect(within(footerCell("notes")).queryByText("Summarize")).toBeNull();
     // No summaries configured yet: nothing to fetch.
     expect(groupRecords).not.toHaveBeenCalled();
+  });
+
+  // Proposing a change to a column that already has a summary: the saved
+  // config still carries the OLD function, which must not count as "merged".
+  it("keeps the pending note when a proposer changes an existing summary", async () => {
+    groupRecords.mockResolvedValue({
+      groups: [{ value: null, count: 2, aggregates: { "sum:amount": 10, "avg:amount": 5 } }],
+      total: 2,
+    });
+    const { onUpdateView, setConfig } = renderTable({
+      level: "changeRequest",
+      config: { fieldSummaries: { amount: "sum" } },
+    });
+    fireEvent.click(footerCell("amount"));
+    fireEvent.click(within(await screen.findByRole("menu")).getByText("Average"));
+    await waitFor(() => expect(onUpdateView).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(
+        footerCell("amount").querySelector('[data-summary-feedback="pending"]')?.textContent,
+      ).toBe("Pending review"),
+    );
+    // Another change lands (say, a different proposal is merged): Amount still
+    // shows Sum, which is not what was proposed, so the note stays.
+    setConfig({ fieldSummaries: { amount: "sum", notes: "filled" } });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(footerCell("amount").querySelector('[data-summary-feedback="pending"]')).not.toBeNull();
+    // The proposal itself is merged: the note gives way.
+    setConfig({ fieldSummaries: { amount: "avg", notes: "filled" } });
+    await waitFor(() =>
+      expect(footerCell("amount").querySelector('[data-summary-feedback="pending"]')).toBeNull(),
+    );
+  });
+
+  it("keeps a pending note on every column with a proposal waiting", async () => {
+    const { onUpdateView } = renderTable({ level: "changeRequest" });
+    fireEvent.click(within(footerCell("notes")).getByText("Summarize"));
+    fireEvent.click(within(await screen.findByRole("menu")).getByText("Filled"));
+    await waitFor(() => expect(onUpdateView).toHaveBeenCalledTimes(1));
+    fireEvent.click(within(footerCell("amount")).getByText("Summarize"));
+    fireEvent.click(within(await screen.findByRole("menu", { name: /Amount/ })).getByText("Sum"));
+    await waitFor(() => expect(onUpdateView).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(
+        footerCell("amount").querySelector('[data-summary-feedback="pending"]'),
+      ).not.toBeNull(),
+    );
+    expect(
+      footerCell("notes").querySelector('[data-summary-feedback="pending"]')?.textContent,
+    ).toBe("Pending review");
+  });
+
+  it("says in the cell when a summary could not be saved", async () => {
+    const onUpdateView = vi.fn().mockRejectedValue(new Error("conflict"));
+    renderTable({ onUpdateView });
+    fireEvent.click(within(footerCell("notes")).getByText("Summarize"));
+    fireEvent.click(within(await screen.findByRole("menu")).getByText("Filled"));
+    await waitFor(() =>
+      expect(
+        footerCell("notes").querySelector('[data-summary-feedback="error"]')?.textContent,
+      ).toBe("Not saved"),
+    );
+    expect((await screen.findByRole("alert")).textContent).toContain("Could not save the summary");
   });
 
   it("shows saved values read-only and degrades to a dash when the aggregate fails", async () => {

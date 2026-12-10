@@ -30,8 +30,10 @@ import { TABLE_CELL_PREVIEW_MAX_CHARS } from "./table-cell-preview";
 export type InlineCellEditorKind = Extract<
   FieldInputKind,
   | "text"
+  | "textarea"
   | "number"
   | "select"
+  | "multiselect"
   | "checkbox"
   | "date"
   | "url"
@@ -44,14 +46,16 @@ export type InlineCellEditorKind = Extract<
 >;
 
 /**
- * Field types that edit in place. Long text, JSON and computed fields need the
+ * Field types that edit in place. JSON and computed fields need the
  * full record surface; members use a compact roster picker, relations use a
  * cell popover, and attachments reuse the record form's upload controls.
  */
 const INLINE_FIELD_TYPES: ReadonlySet<FieldType> = new Set<FieldType>([
   "text",
+  "longtext",
   "number",
   "select",
+  "multiselect",
   "checkbox",
   "date",
   "url",
@@ -79,12 +83,18 @@ export const getInlineCellEditorKind = (field: BaseFieldVO): InlineCellEditorKin
 export const canEditCellValueInline = (field: BaseFieldVO, value: unknown): boolean => {
   const kind = getInlineCellEditorKind(field);
   if (!kind || isListPayloadOmitted(value)) return false;
+  if (kind === "textarea") return value == null || typeof value === "string";
   if (kind === "text" || kind === "url" || kind === "email" || kind === "tel") {
     if (value === null || value === undefined) return true;
     return typeof value === "string" && value.length <= TABLE_CELL_PREVIEW_MAX_CHARS;
   }
   if (kind === "select" || kind === "appUser") {
     return value === null || value === undefined || typeof value === "string";
+  }
+  if (kind === "multiselect") {
+    return (
+      value == null || (Array.isArray(value) && value.every((item) => typeof item === "string"))
+    );
   }
   if (kind === "member") {
     return (
@@ -183,8 +193,10 @@ export type InlineCellDraftResult =
 
 const errorForKind: Record<InlineCellEditorKind, InlineCellDraftError> = {
   text: "invalid",
+  textarea: "invalid",
   number: "number",
   select: "choice",
+  multiselect: "choice",
   checkbox: "invalid",
   date: "date",
   url: "url",
@@ -264,7 +276,7 @@ export const isSameInlineCellValue = (
     const choices = field.options.choices ?? [];
     return (resolveChoiceValue(current, choices).choice?.id ?? current) === next;
   }
-  if (kind === "relation") {
+  if (kind === "relation" || kind === "multiselect") {
     const normalizedCurrent = normalizeEditorFieldValue(field, current);
     const normalizedNext = normalizeEditorFieldValue(field, next);
     return (

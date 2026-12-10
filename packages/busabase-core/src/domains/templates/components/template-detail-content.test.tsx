@@ -37,6 +37,21 @@ const getHeading = (markup: string, title: string) =>
   [...markup.matchAll(/<h2([^>]*)>([\s\S]*?)<\/h2>/g)].find((match) => match[2]?.includes(title));
 
 describe("TemplateDetailContent", () => {
+  it("annotates only authored title and description when contentLanguage is supplied", () => {
+    const markup = renderToStaticMarkup(
+      <TemplateDetailContent
+        template={template}
+        contentLanguage="en"
+        actions={<button type="button">安装</button>}
+      />,
+    );
+    expect(markup.match(/ lang="en"/g)).toHaveLength(2);
+    expect(markup).toMatch(/<h1 lang="en"[^>]*>busa-email<\/h1>/);
+    expect(markup).toMatch(/<p lang="en"[^>]*>Email operations workspace<\/p>/);
+    expect(markup).toContain('<button type="button">安装</button>');
+    const unchanged = renderToStaticMarkup(<TemplateDetailContent template={template} />);
+    expect(unchanged).not.toContain(" lang=");
+  });
   it("composes optional thumbnails with the chosen locale and original accessible labels", () => {
     const calls: Array<{ src: string; alt: string; index: number }> = [];
     const localized: TemplateCardVO = {

@@ -37,12 +37,12 @@ describe("saved grid row-height contract", () => {
       expect(viewConfigSchema.safeParse({ rowHeight }).success).toBe(false);
       expect(updateViewInputSchema.safeParse({ config: { rowHeight } }).success).toBe(false);
       expect(PackageViewConfigSchema.safeParse({ rowHeight }).success).toBe(false);
-      expect(getGridRowHeight(rowHeight)).toBe(48);
+      expect(getGridRowHeight(rowHeight)).toBe(40);
     },
   );
 
   it("keeps legacy and unrelated patches free of a synthetic density edit", () => {
-    expect(getGridRowHeight(undefined)).toBe(48);
+    expect(getGridRowHeight(undefined)).toBe(40);
     expect(Object.hasOwn(viewConfigSchema.parse({}), "rowHeight")).toBe(false);
     expect(Object.hasOwn(PackageViewConfigSchema.parse({}), "rowHeight")).toBe(false);
     expect(updateViewInputSchema.parse({ config: { fieldWidths: { title: 200 } } }).config).toEqual(

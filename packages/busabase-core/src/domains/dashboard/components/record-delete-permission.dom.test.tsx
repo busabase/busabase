@@ -17,9 +17,13 @@ import { SubmitPermissionProvider } from "./split-submit-button";
 // server refuses a read-only proposal, so the menu must not offer one — and a
 // refusal that still happens must be shown, not swallowed.
 const toastError = vi.hoisted(() => vi.fn());
+const toastSuccess = vi.hoisted(() => vi.fn());
 vi.mock("sonner", async (importOriginal) => {
   const actual = await importOriginal<typeof import("sonner")>();
-  return { ...actual, toast: Object.assign(vi.fn(), { ...actual.toast, error: toastError }) };
+  return {
+    ...actual,
+    toast: Object.assign(vi.fn(), { ...actual.toast, error: toastError, success: toastSuccess }),
+  };
 });
 
 Object.assign(globalThis, { React });
@@ -54,7 +58,14 @@ const record = {
     description: "",
     reviewPolicy: { kind: "single", requiredApprovals: 1 },
     createdAt: timestamp,
-    fields: [field("name", "Name", 0)],
+    fields: [
+      field("name", "Name", 0),
+      {
+        ...field("status", "Status", 1),
+        type: "select",
+        options: { choices: [{ id: "open", name: "Open" }] },
+      },
+    ],
   },
   headCommit: {
     id: "cmt_head",
@@ -63,7 +74,7 @@ const record = {
     nodeId: null,
     operationId: null,
     parentCommitId: null,
-    payload: { name: "Acme" },
+    payload: { name: "Acme", status: "open" },
     operation: "record_create",
     message: "Add Acme",
     author: "usr_kelly",
@@ -74,18 +85,52 @@ const record = {
 afterEach(() => {
   cleanup();
   toastError.mockReset();
+  toastSuccess.mockReset();
 });
 
 const renderDetail = (options: {
   basePermissionLevel?: ApiKeyPermissionLevel;
   workspaceLevel: ApiKeyPermissionLevel;
   onDeleteChangeRequest?: () => Promise<void>;
+  onUpdateRecordCell?: (
+    record: RecordVO,
+    fieldSlug: string,
+    value: unknown,
+    options: { baseCommitId: string; mergeImmediately: boolean },
+  ) => Promise<{ materialized: boolean }>;
+  required?: boolean;
+  primarySelect?: boolean;
+  archived?: boolean;
 }) => {
   const client = {
     listRecordChangeRequests: vi.fn(async () => []),
     listComments: vi.fn(async () => []),
   };
   const location = memoryLocation({ path: "/base/deals/rec_deal" });
+  const selectedRecord = options.primarySelect
+    ? {
+        ...record,
+        base: {
+          ...record.base,
+          fields: [record.base.fields[1], record.base.fields[0]].filter(
+            (item): item is BaseFieldVO => Boolean(item),
+          ),
+        },
+      }
+    : options.required
+      ? {
+          ...record,
+          base: {
+            ...record.base,
+            fields: record.base.fields.map((item) =>
+              item.slug === "status" ? { ...item, required: true } : item,
+            ),
+          },
+        }
+      : record;
+  const displayedRecord = options.archived
+    ? { ...selectedRecord, status: "archived" as const }
+    : selectedRecord;
   render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
@@ -99,8 +144,9 @@ const renderDetail = (options: {
                 baseSlug="deals"
                 client={client as unknown as BusabaseDashboardApiClient}
                 onDeleteChangeRequest={options.onDeleteChangeRequest ?? (async () => undefined)}
-                record={record}
-                records={[record]}
+                onUpdateRecordCell={options.onUpdateRecordCell}
+                record={displayedRecord}
+                records={[displayedRecord]}
               />
             </SubmitPermissionProvider>
           </DashboardVisitorProvider>
@@ -116,6 +162,95 @@ const deleteItems = () => [
 ];
 
 describe("record page delete actions", () => {
+  it.each(["write", "changeRequest"] as const)(
+    "does not offer choice removal on archived records for %s access",
+    (workspaceLevel) => {
+      const update = vi.fn(async () => ({ materialized: true }));
+      for (const primarySelect of [false, true]) {
+        renderDetail({ workspaceLevel, primarySelect, archived: true, onUpdateRecordCell: update });
+        expect(screen.queryByRole("button", { name: "Remove choice “Open”" })).toBeNull();
+        expect(update).not.toHaveBeenCalled();
+        cleanup();
+      }
+    },
+  );
+  it("offers removal on an optional primary single select for an authorized viewer", async () => {
+    const update = vi.fn(async () => ({ materialized: true }));
+    renderDetail({ workspaceLevel: "read", primarySelect: true, onUpdateRecordCell: update });
+    expect(screen.queryByRole("button", { name: "Remove choice “Open”" })).toBeNull();
+    cleanup();
+    renderDetail({ workspaceLevel: "write", primarySelect: true, onUpdateRecordCell: update });
+    fireEvent.click(screen.getByRole("button", { name: "Remove choice “Open”" }));
+    await waitFor(() =>
+      expect(update).toHaveBeenCalledWith(expect.anything(), "status", "", {
+        baseCommitId: "cmt_head",
+        mergeImmediately: true,
+      }),
+    );
+  });
+  it("only lets an authorized viewer remove the single selection", async () => {
+    const update = vi.fn(async () => ({ materialized: true }));
+    renderDetail({ workspaceLevel: "read", onUpdateRecordCell: update });
+    expect(screen.queryByRole("button", { name: "Remove choice “Open”" })).toBeNull();
+    cleanup();
+    renderDetail({ workspaceLevel: "write", onUpdateRecordCell: update });
+    fireEvent.click(screen.getByRole("button", { name: "Remove choice “Open”" }));
+    await waitFor(() =>
+      expect(update).toHaveBeenCalledWith(record, "status", "", {
+        baseCommitId: "cmt_head",
+        mergeImmediately: true,
+      }),
+    );
+  });
+
+  it("submits a change request when the viewer cannot merge", async () => {
+    const update = vi.fn(async () => ({ materialized: false }));
+    renderDetail({ workspaceLevel: "changeRequest", onUpdateRecordCell: update });
+    fireEvent.click(screen.getByRole("button", { name: "Remove choice “Open”" }));
+    await waitFor(() =>
+      expect(update).toHaveBeenCalledWith(record, "status", "", {
+        baseCommitId: "cmt_head",
+        mergeImmediately: false,
+      }),
+    );
+  });
+
+  it("keeps required selections and reports pending or failed requests", async () => {
+    const update = vi.fn(async () => ({ materialized: false }));
+    renderDetail({ workspaceLevel: "write", onUpdateRecordCell: update, required: true });
+    expect(screen.queryByRole("button", { name: "Remove choice “Open”" })).toBeNull();
+    cleanup();
+    renderDetail({ workspaceLevel: "write", onUpdateRecordCell: update });
+    fireEvent.click(screen.getByRole("button", { name: "Remove choice “Open”" }));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
+    cleanup();
+    renderDetail({
+      workspaceLevel: "write",
+      onUpdateRecordCell: async () => {
+        throw new Error("Save failed");
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Remove choice “Open”" }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Save failed"));
+  });
+
+  it("disables removal while a request is pending", async () => {
+    let finish: (value: { materialized: boolean }) => void = () => {};
+    const update = vi.fn(
+      () =>
+        new Promise<{ materialized: boolean }>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    renderDetail({ workspaceLevel: "write", onUpdateRecordCell: update });
+    const button = screen.getByRole("button", { name: "Remove choice “Open”" });
+    fireEvent.click(button);
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(button);
+    expect(update).toHaveBeenCalledTimes(1);
+    finish({ materialized: true });
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
+  });
   it("are not offered to a read-only workspace viewer", () => {
     renderDetail({ workspaceLevel: "read" });
     expect(deleteItems()).toEqual([null, null]);

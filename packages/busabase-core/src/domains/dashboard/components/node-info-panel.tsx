@@ -156,7 +156,7 @@ export function NodeInfoPanel({
       />
 
       {detail.type === "file" ? (
-        <h2 className="mt-4 mb-2 font-medium text-muted-foreground text-xs uppercase">
+        <h2 className="mt-4 mb-2 font-medium text-muted-foreground text-xs">
           {messages.nodeDetail.backingAsset}
         </h2>
       ) : null}

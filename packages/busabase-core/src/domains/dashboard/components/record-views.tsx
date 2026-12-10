@@ -28,9 +28,7 @@ import {
   Eye,
   GitMerge,
   History,
-  Maximize2,
   MoreHorizontal,
-  Paperclip,
   Pencil,
   RotateCcw,
   Share2,
@@ -70,17 +68,14 @@ import {
 } from "../helpers/change-request";
 import {
   defaultNewFieldValue,
-  getAttachmentRefs,
   getEditorFieldValue,
   getFieldChipEntries,
   getRelationRecordIds,
-  getSafeAttachmentUrl,
   isRecordLongField,
   normalizeEditorFieldValue,
 } from "../helpers/field";
 import {
   fieldValueToString,
-  formatAttachmentSize,
   formatDetailTime,
   formatFullTime,
   formatUserRefLabel,
@@ -89,18 +84,19 @@ import {
 import { mergeSearchIntoHref, useHrefWithCurrentSearch } from "../helpers/link-search";
 import { fetchRecordsByIds } from "../helpers/linked-records";
 import { emptyLookupValues } from "../helpers/lookup";
+import { getOperationPillClass } from "../helpers/operation-tone";
 import { recordHistoryQueryOptions } from "../helpers/record-history-query";
 import { useSourceViewSlug } from "../helpers/source-view-context";
 import { baseCrumbHref, readSourceViewSlug, withSourceView } from "../helpers/source-view-url";
 import type { RecordSubmitOptions } from "../helpers/view-types";
 import type { AttachmentUploadOptions } from "../hooks/use-attachment-upload";
 import { useNodeLocator } from "../hooks/use-copy-locator";
-import { type FieldFileUploader, useFieldFileUpload } from "../hooks/use-field-file-upload";
 import { useDashboardOrpc } from "../orpc-context";
 import { registerSidePanelTab, type SidePanelTabProps } from "../side-panel-registry";
 import { dashboardNodeShareUrl } from "../utils/share-url";
 import { useIsAnonymousVisitor } from "../visitor-context";
 import { AppUserFieldEditor } from "./app-user-field";
+import { AttachmentFieldEditor } from "./attachment-field-editor";
 import { ChoiceFieldEditor } from "./choice-field";
 import { renderMentionedText } from "./comments";
 import { CopyLocatorText } from "./copy-locator-button";
@@ -108,13 +104,7 @@ import { DateFieldInput } from "./date-field";
 import { DriveFieldEditor } from "./drive-field-editor";
 import { DriveFieldTree } from "./drive-field-tree";
 import { FieldHelp, hasFieldHelp } from "./field-help";
-import {
-  FieldBadgeList,
-  FieldValuePreview,
-  HtmlFieldPreview,
-  LookupFieldValue,
-  MarkdownFieldPreview,
-} from "./field-preview";
+import { FieldBadgeList, FieldValuePreview, LookupFieldValue } from "./field-preview";
 import { UserRefButton } from "./identity";
 import { DialogContent } from "./localized-dialog-content";
 import { MemberChips, MemberFieldEditor } from "./member-field";
@@ -138,6 +128,7 @@ import {
   RecordRevertDialog,
 } from "./record-revert-dialog";
 import { RelationFieldEditor } from "./relation-field";
+import { RichTextareaFieldEditor } from "./rich-textarea-field-editor";
 import { ShareLinkActions } from "./share-link-actions";
 import { ShimmerSkeleton as Skeleton } from "./shimmer-skeleton";
 import { WhiteboardContentSkeleton } from "./skeletons";
@@ -342,6 +333,7 @@ export function RecordDetailView({
   baseSlug,
   client,
   onDeleteChangeRequest,
+  onUpdateRecordCell,
   onReverted,
   records,
   record,
@@ -358,6 +350,12 @@ export function RecordDetailView({
   baseSlug: string;
   client: BusabaseDashboardApiClient;
   onDeleteChangeRequest: (record: RecordVO, options?: RecordSubmitOptions) => Promise<void>;
+  onUpdateRecordCell?: (
+    record: RecordVO,
+    fieldSlug: string,
+    value: unknown,
+    options: { baseCommitId: string; mergeImmediately: boolean },
+  ) => Promise<{ materialized: boolean }>;
   /** Refreshes the record after a revert from its History landed or was queued. */
   onReverted?: () => Promise<void>;
   records: RecordVO[];
@@ -435,6 +433,10 @@ export function RecordDetailView({
   const canProposeChanges = hasApiKeyLevel(
     basePermissionLevel ?? record.base.viewerPermissionLevel ?? workspacePermissionLevel,
     "changeRequest",
+  );
+  const canMerge = hasApiKeyLevel(
+    basePermissionLevel ?? record.base.viewerPermissionLevel ?? workspacePermissionLevel,
+    "write",
   );
   const recordUrl =
     typeof window === "undefined"
@@ -573,8 +575,17 @@ export function RecordDetailView({
         <main
           className={isAnon ? "min-w-0 w-full" : "min-w-0 w-full max-w-[860px] justify-self-center"}
         >
-          <RecordHero record={record} />
-          <RecordFieldPanel record={record} records={records} />
+          <RecordHero
+            canMerge={canMerge}
+            record={record}
+            onUpdateRecordCell={!isAnon && canProposeChanges ? onUpdateRecordCell : undefined}
+          />
+          <RecordFieldPanel
+            canMerge={canMerge}
+            record={record}
+            records={records}
+            onUpdateRecordCell={!isAnon && canProposeChanges ? onUpdateRecordCell : undefined}
+          />
           <RecordLinkedFromPanel key={record.id} record={record} />
           {!isAnon ? <RecordCommentsPanel client={client} record={record} /> : null}
         </main>
@@ -1404,6 +1415,7 @@ export function RecordFieldInput({
           ariaDescribedBy={helpId}
           field={field}
           inputId={inputId}
+          label={fieldName}
           onChange={onChange}
           onUploadAttachment={onUploadAttachment}
           value={value}
@@ -1522,106 +1534,6 @@ export function RecordFieldInput({
           value={fieldValueToString(value)}
         />
       )}
-    </div>
-  );
-}
-
-function RichTextareaFieldEditor({
-  ariaDescribedBy,
-  field,
-  inputId,
-  label,
-  onChange,
-  value,
-}: {
-  ariaDescribedBy?: string;
-  field: BaseFieldVO;
-  inputId: string;
-  label: string;
-  onChange: (value: unknown) => void;
-  value: unknown;
-}) {
-  const messages = useCoreI18n();
-  const text = fieldValueToString(value);
-  const [previewOpen, setPreviewOpen] = useState(false);
-  const [fullscreenOpen, setFullscreenOpen] = useState(false);
-  const canPreview = field.type === "markdown" || field.type === "html";
-  const isCodeLike = field.type === "code" || field.type === "json" || field.type === "yaml";
-
-  const textarea = (className = "min-h-28", withId = true) => (
-    <textarea
-      aria-describedby={withId ? ariaDescribedBy : `${inputId}-fullscreen-help`}
-      aria-label={label}
-      className={`${className} w-full resize-y rounded-md border border-border/70 bg-card px-2.5 py-2 font-mono text-sm leading-6 outline-none transition-colors focus:border-primary`}
-      id={withId ? inputId : undefined}
-      onChange={(event) => onChange(event.target.value)}
-      spellCheck={!isCodeLike}
-      value={text}
-    />
-  );
-
-  const preview = () => {
-    if (field.type === "markdown") {
-      return (
-        <div className="min-h-28 rounded-md border border-border/70 bg-card px-2.5 py-2">
-          <MarkdownFieldPreview value={text} />
-        </div>
-      );
-    }
-    if (field.type === "html") {
-      return (
-        <div className="min-h-28 rounded-md border border-border/70 bg-card px-2.5 py-2">
-          <HtmlFieldPreview value={text} />
-        </div>
-      );
-    }
-    return null;
-  };
-
-  return (
-    <div className="min-w-0">
-      {canPreview || isCodeLike ? (
-        <div className="mb-1.5 flex items-center justify-end gap-1.5">
-          {canPreview ? (
-            <button
-              aria-pressed={previewOpen}
-              className={`inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs transition-colors ${
-                previewOpen
-                  ? "border-primary/40 bg-primary/10 text-primary"
-                  : "border-border/70 bg-card text-muted-foreground hover:bg-accent hover:text-foreground"
-              }`}
-              onClick={() => setPreviewOpen((current) => !current)}
-              type="button"
-            >
-              <Eye size={13} />
-              {messages.recordView.preview}
-            </button>
-          ) : null}
-          <button
-            aria-label={messages.recordView.expandFullscreen}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border/70 bg-card text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-            onClick={() => setFullscreenOpen(true)}
-            title={messages.recordView.expandFullscreen}
-            type="button"
-          >
-            <Maximize2 size={13} />
-          </button>
-        </div>
-      ) : null}
-
-      {previewOpen && canPreview ? preview() : textarea()}
-
-      <Dialog onOpenChange={setFullscreenOpen} open={fullscreenOpen}>
-        <DialogContent className="flex h-[90vh] max-h-[90vh] w-[95vw] max-w-[1040px] flex-col gap-0 overflow-hidden p-0">
-          <DialogHeader className="shrink-0 border-b px-5 py-3 text-left">
-            <DialogTitle className="text-sm font-medium">{label}</DialogTitle>
-          </DialogHeader>
-          <div className="min-h-0 flex-1 overflow-auto px-5 py-4">
-            <FieldHelp help={field.options.help} id={`${inputId}-fullscreen-help`} />
-            {previewOpen && canPreview ? preview() : textarea("min-h-[58vh]", false)}
-          </div>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }
@@ -1894,103 +1806,6 @@ function TagFieldEditor({
   );
 }
 
-function AttachmentFieldEditor({
-  ariaDescribedBy,
-  field,
-  inputId,
-  onChange,
-  onUploadAttachment,
-  value,
-}: {
-  ariaDescribedBy?: string;
-  field: BaseFieldVO;
-  inputId: string;
-  onChange: (value: unknown) => void;
-  onUploadAttachment?: FieldFileUploader;
-  value: unknown;
-}) {
-  const messages = useCoreI18n();
-  const resolveIString = useIString();
-  const fieldName = resolveIString(field.name);
-  const attachments = getAttachmentRefs(value);
-  const upload = useFieldFileUpload(field, onUploadAttachment);
-
-  const handleFiles = (fileList: FileList | null) =>
-    upload.upload(fileList, (uploaded) =>
-      onChange(upload.merge(attachments, uploaded, (existing, added) => [...existing, ...added])),
-    );
-
-  return (
-    <div className="grid gap-2">
-      <label
-        className="relative inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-md border border-border/70 border-dashed bg-card px-3 py-1.5 text-sm transition-colors hover:bg-accent"
-        htmlFor={inputId}
-      >
-        <Paperclip size={14} />
-        {upload.label}
-        <input
-          accept={upload.accept}
-          aria-describedby={ariaDescribedBy}
-          aria-label={fieldName}
-          className="sr-only"
-          disabled={upload.isUploading || !upload.canUpload}
-          id={inputId}
-          multiple={upload.multiple}
-          onChange={(event) => {
-            void handleFiles(event.currentTarget.files);
-            event.currentTarget.value = "";
-          }}
-          type="file"
-        />
-      </label>
-      {upload.uploadError ? <p className="text-destructive text-xs">{upload.uploadError}</p> : null}
-      {attachments.length > 0 ? (
-        <ul className="grid gap-1">
-          {attachments.map((item) => {
-            const safeUrl = getSafeAttachmentUrl(item);
-            return (
-              <li
-                className="flex items-center gap-2 rounded-md border border-border/60 bg-muted/30 px-2.5 py-1.5 text-sm"
-                key={item.id}
-              >
-                <Paperclip className="shrink-0 text-muted-foreground" size={13} />
-                {safeUrl ? (
-                  <a
-                    className="min-w-0 flex-1 truncate text-primary underline-offset-2 hover:underline"
-                    href={safeUrl}
-                    rel="noreferrer"
-                    target="_blank"
-                    title={item.fileName}
-                  >
-                    {item.fileName}
-                  </a>
-                ) : (
-                  <span className="min-w-0 flex-1 truncate text-foreground" title={item.fileName}>
-                    {item.fileName}
-                  </span>
-                )}
-                {formatAttachmentSize(item.size) ? (
-                  <span className="shrink-0 text-muted-foreground text-xs">
-                    {formatAttachmentSize(item.size)}
-                  </span>
-                ) : null}
-                <button
-                  aria-label={fmt(messages.recordView.remove, { name: item.fileName })}
-                  className="shrink-0 rounded p-0.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
-                  onClick={() => onChange(attachments.filter((entry) => entry.id !== item.id))}
-                  type="button"
-                >
-                  <X size={13} />
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      ) : null}
-    </div>
-  );
-}
-
 /**
  * A reverse relation column in the record editor: the linking records as chips,
  * never an editor. The relationship is stored on the forward field of the
@@ -2189,7 +2004,22 @@ const normalizeEditorFields = (base: BaseVO, fields: Record<string, unknown>) =>
       .map((field) => [field.slug, normalizeEditorFieldValue(field, fields[field.slug])]),
   );
 
-function RecordFieldPanel({ record, records }: { record: RecordVO; records: RecordVO[] }) {
+function RecordFieldPanel({
+  canMerge,
+  record,
+  records,
+  onUpdateRecordCell,
+}: {
+  canMerge: boolean;
+  record: RecordVO;
+  records: RecordVO[];
+  onUpdateRecordCell?: (
+    record: RecordVO,
+    fieldSlug: string,
+    value: unknown,
+    options: { baseCommitId: string; mergeImmediately: boolean },
+  ) => Promise<{ materialized: boolean }>;
+}) {
   const messages = useCoreI18n();
   const resolveIString = useIString();
   const fieldEntries = record.base.fields.slice(1).map((field) => ({
@@ -2243,10 +2073,12 @@ function RecordFieldPanel({ record, records }: { record: RecordVO; records: Reco
               </section>
             ) : (
               <RecordPropertyItem
+                canMerge={canMerge}
                 field={field}
                 key={field.id}
                 record={record}
                 records={records}
+                onUpdateRecordCell={onUpdateRecordCell}
                 value={value}
               />
             ),
@@ -2319,15 +2151,24 @@ function CellAgentPromptsButton({ field, record }: { field: BaseFieldVO; record:
 }
 
 function RecordPropertyItem({
+  canMerge,
   field,
   record,
   records,
   value,
+  onUpdateRecordCell,
 }: {
+  canMerge: boolean;
   field: BaseFieldVO;
   record: RecordVO;
   records: RecordVO[];
   value: unknown;
+  onUpdateRecordCell?: (
+    record: RecordVO,
+    fieldSlug: string,
+    value: unknown,
+    options: { baseCommitId: string; mergeImmediately: boolean },
+  ) => Promise<{ materialized: boolean }>;
 }) {
   const resolveIString = useIString();
   const fieldName = resolveIString(field.name);
@@ -2368,7 +2209,16 @@ function RecordPropertyItem({
           <span className="truncate text-muted-foreground">{fieldName}</span>
           <CellAgentPromptsButton field={field} record={record} />
         </span>
-        <FieldBadgeList chips={chips} />
+        <div className="flex items-center gap-1">
+          <FieldBadgeList chips={chips} />
+          <SingleChoiceRemoveButton
+            canMerge={canMerge}
+            field={field}
+            record={record}
+            value={value}
+            onUpdateRecordCell={onUpdateRecordCell}
+          />
+        </div>
       </div>
     );
   }
@@ -2405,14 +2255,97 @@ function RecordPropertyItem({
   );
 }
 
-function RecordHero({ record }: { record: RecordVO }) {
+type SingleChoiceUpdate = (
+  record: RecordVO,
+  fieldSlug: string,
+  value: unknown,
+  options: { baseCommitId: string; mergeImmediately: boolean },
+) => Promise<{ materialized: boolean }>;
+
+function SingleChoiceRemoveButton({
+  canMerge,
+  field,
+  record,
+  value,
+  onUpdateRecordCell,
+}: {
+  canMerge: boolean;
+  field: BaseFieldVO | undefined;
+  record: RecordVO;
+  value: unknown;
+  onUpdateRecordCell?: SingleChoiceUpdate;
+}) {
+  const messages = useCoreI18n();
+  const [clearing, setClearing] = useState(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a refreshed record starts a new submission opportunity.
+  useEffect(() => setClearing(false), [record.id, record.headCommitId]);
+  if (
+    record.status !== "active" ||
+    !field ||
+    field.type !== "select" ||
+    field.required ||
+    !onUpdateRecordCell
+  )
+    return null;
+  const chip = getFieldChipEntries(field, value)[0];
+  if (!chip) return null;
+  return (
+    <button
+      type="button"
+      disabled={clearing}
+      aria-label={fmt(messages.base.removeChoice, { name: chip.label })}
+      className="grid size-6 shrink-0 place-items-center rounded text-muted-foreground hover:bg-accent focus-visible:outline-primary"
+      onClick={() => {
+        setClearing(true);
+        void onUpdateRecordCell(record, field.slug, "", {
+          baseCommitId: record.headCommitId,
+          mergeImmediately: canMerge,
+        })
+          .then((result) => {
+            toast.success(
+              result.materialized
+                ? messages.nodeSettings.saved
+                : messages.nodeSettings.changeRequestSubmitted,
+            );
+          })
+          .catch((error) => {
+            setClearing(false);
+            toast.error(
+              error instanceof Error ? error.message : messages.recordView.failedSaveChangeRequest,
+            );
+          });
+      }}
+    >
+      <X aria-hidden className="size-3.5" />
+    </button>
+  );
+}
+
+function RecordHero({
+  canMerge,
+  record,
+  onUpdateRecordCell,
+}: {
+  canMerge: boolean;
+  record: RecordVO;
+  onUpdateRecordCell?: SingleChoiceUpdate;
+}) {
   const messages = useCoreI18n();
 
   return (
     <div className="mt-2">
-      <h1 className="max-w-4xl font-semibold text-4xl leading-tight tracking-tight">
-        {getRecordTitle(record, messages)}
-      </h1>
+      <div className="flex items-center gap-2">
+        <h1 className="max-w-4xl font-semibold text-4xl leading-tight tracking-tight">
+          {getRecordTitle(record, messages)}
+        </h1>
+        <SingleChoiceRemoveButton
+          canMerge={canMerge}
+          field={record.base.fields[0]}
+          record={record}
+          value={record.headCommit.payload[record.base.fields[0]?.slug ?? ""]}
+          onUpdateRecordCell={onUpdateRecordCell}
+        />
+      </div>
     </div>
   );
 }
@@ -2476,7 +2409,7 @@ function RecordChangeRequestHistoryRow({
           ) : null}
           {relatedOperations.map((operation) => (
             <span
-              className={`rounded-md px-2 py-0.5 text-xs ${operationMeta[operation.operation].tone}`}
+              className={`rounded-full px-2 py-0.5 text-xs ${getOperationPillClass(operationMeta[operation.operation].tone)}`}
               key={operation.id}
             >
               {getOperationLabel(operation, messages)} · {shortIdentifier(operation.headCommitId)}

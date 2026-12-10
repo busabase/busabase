@@ -27,18 +27,22 @@ const nameToString = (value: unknown): string => {
 /**
  * Chip / pill styling for a change-request status.
  *
- * The fill is 17%. It used to be 10%, which was tuned against the old pure-white
- * ground; on the cool-cement ground the chips read as barely-there smudges. 17%
- * is the ceiling — measured on #F1F3F3, the `-strong` text colours hold WCAG AA
- * up to 17% and break at 20%:
+ * The fill is 17%. It used to be 10%, tuned against the old pure-white
+ * ground; on the cool-cement ground (#F1F3F3) the chips read as barely-there
+ * smudges, so it went up to 17% — the AA ceiling on that ground.
+ *
+ * The content ground is white again (#FFFFFF, 2026-12). White only raises the
+ * contrast of the `-strong` text colours; measured on #FFFFFF:
  *
  *   fill      8%     10%    12%    15%    17%    20%
- *   merged    5.01   4.91   4.81   4.66   4.53   4.40 ✗
- *   review    4.84   4.75   4.67   4.59   4.51   4.39 ✗
- *   rejected  5.25   5.11   4.99   4.80   4.67   4.52
+ *   merged    5.55   5.42   5.30   5.12   5.01   4.83
+ *   review    5.35   5.26   5.17   5.03   4.95   4.82
+ *   rejected  5.81   5.66   5.51   5.30   5.16   4.96
  *
- * Do not raise it past 17% without re-solving `--color-*-strong` in both apps'
- * global.css.
+ * 17% stays. Pills are borderless (the call site omits `border`); the
+ * `border-*` colour here is only drawn by the small status dots that pass
+ * `border`. Re-run the check before changing the fill or any
+ * `--color-*-strong` value in both apps' global.css.
  */
 export const statusTone = (status: string) => {
   if (status === "merged" || status === "approved") {

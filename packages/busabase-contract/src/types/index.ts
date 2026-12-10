@@ -251,17 +251,18 @@ export {
   getGridRowHeight,
   getViewSummaryFunctions,
   isGridRowHeight,
+  isReverseRelationField,
   isViewSummaryFunction,
   isViewSummaryFunctionAllowed,
   LOOKUP_SOURCE_LIMIT,
   NUMERIC_AGGREGATE_FIELD_TYPES,
   NUMERIC_VIEW_SUMMARY_FUNCTIONS,
+  reverseOfFieldIdOf,
   VIEW_FIELD_MAX_WIDTH,
   VIEW_FIELD_MIN_WIDTH,
   VIEW_GROUP_MAX_LEVELS,
   VIEW_SUMMARY_FUNCTIONS,
 } from "../domains/base/types";
-
 export type {
   CreateFormDTO,
   FormBoundFieldVO,
@@ -278,6 +279,7 @@ export type {
   SubmitFormDTO,
   UpdateFormDTO,
 } from "../domains/form/types";
+export { MAX_FORM_SUBMISSIONS } from "../domains/form/types";
 
 export interface CommitVO {
   id: string;

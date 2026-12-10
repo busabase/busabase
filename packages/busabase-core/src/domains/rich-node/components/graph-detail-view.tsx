@@ -37,11 +37,22 @@ import {
 } from "busabase-contract/domains/rich-node/types";
 import {
   isWorkflowRecordEvent,
+  parseWorkflowApprovers,
   WORKFLOW_FIND_RECORDS_ACTION,
   WORKFLOW_SCHEDULE_EVENT,
   WORKFLOW_WEBHOOK_EVENT,
 } from "busabase-contract/domains/workflow/run";
 import type { NodeVO } from "busabase-contract/types";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "kui/alert-dialog";
 import { Button } from "kui/button";
 import { DropdownMenuItem } from "kui/dropdown-menu";
 import { Input } from "kui/input";
@@ -61,7 +72,16 @@ import {
   Webhook,
   Zap,
 } from "lucide-react";
-import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { type CoreI18nMessages, fmt, useCoreI18n } from "../../../i18n";
 import { getGraphAriaLabels } from "../../../i18n/graph-aria";
 import {
@@ -105,6 +125,7 @@ import { newWorkflowHookToken } from "../../workflow/utils/hook";
 import type { WorkflowRunStepState } from "../../workflow/utils/run-view";
 import { parseWorkflowRunLink } from "../../workflow/utils/run-view";
 import { localTimeZone } from "../../workflow/utils/schedule";
+import { useRichNodeNavigationGuard } from "../hooks/use-rich-node-navigation-guard";
 import {
   RichNodeNotFound,
   RichNodeShell,
@@ -273,48 +294,66 @@ const runStateLabel = (state: WorkflowRunStepState, messages: CoreI18nMessages) 
         ? messages.workflowRuns.statusWaitingApproval
         : messages.workflowRuns.stepFailed;
 
+const WorkflowMemberNamesContext = createContext<Record<string, string>>({});
+
 function WorkflowStepNode({ data, id, selected }: NodeProps<WorkflowFlowNode>) {
   const messages = useCoreI18n();
   const runState = useWorkflowRunStepState(id);
+  const memberNames = useContext(WorkflowMemberNamesContext);
   const Icon = workflowIcon[data.kind];
+  const summary = workflowNodeSummary(data, messages);
+  const displaySummary =
+    data.kind === "approval"
+      ? summary
+          .split(/([\s,;]+)/)
+          .map((token) =>
+            parseWorkflowApprovers(token).length
+              ? memberNames[token.toLowerCase()] || token
+              : token,
+          )
+          .join("")
+      : summary;
   return (
-    <div
-      className={`w-56 border bg-card shadow-sm ${
-        runState
-          ? `${RUN_STATE_FRAME[runState]}${selected ? " shadow-md" : ""}`
-          : selected
-            ? "border-primary ring-2 ring-primary/15"
-            : "border-border"
-      }`}
-      data-run-state={runState ?? undefined}
-    >
-      <Handle
-        className="!size-2.5 !border-background !bg-muted-foreground"
-        position={Position.Left}
-        type="target"
-      />
-      <div className="flex h-10 items-center gap-2 border-border/60 border-b px-3">
-        <Icon className="size-3.5 shrink-0 text-primary" />
-        <span className="min-w-0 flex-1 truncate font-medium text-card-foreground text-xs">
-          {data.label}
-        </span>
-        <span className="text-[10px] text-muted-foreground">{messages.richNodes[data.kind]}</span>
-      </div>
-      <div className="flex min-h-9 items-center gap-2 px-3 py-2 text-muted-foreground text-xs">
-        <span className="min-w-0 flex-1 truncate">{workflowNodeSummary(data, messages)}</span>
-        {runState ? (
-          <span
-            className={`shrink-0 px-1.5 py-0.5 font-medium text-[10px] leading-none ${RUN_STATE_CHIP[runState]}`}
-          >
-            {runStateLabel(runState, messages)}
+    <div className="flex w-max items-center" data-run-state={runState ?? undefined}>
+      <div
+        className={`relative w-56 border bg-card shadow-sm ${
+          runState
+            ? `${RUN_STATE_FRAME[runState]}${selected ? " shadow-md" : ""}`
+            : selected
+              ? "border-primary ring-2 ring-primary/15"
+              : "border-border"
+        }`}
+      >
+        <Handle
+          className="!size-2.5 !border-background !bg-muted-foreground"
+          position={Position.Left}
+          type="target"
+        />
+        <div className="flex h-10 items-center gap-2 border-border/60 border-b px-3">
+          <Icon className="size-3.5 shrink-0 text-primary" />
+          <span className="min-w-0 flex-1 truncate font-medium text-card-foreground text-xs">
+            {data.label}
           </span>
-        ) : null}
+          <span className="text-[10px] text-muted-foreground">{messages.richNodes[data.kind]}</span>
+        </div>
+        <div className="flex min-h-9 items-center gap-2 px-3 py-2 text-muted-foreground text-xs">
+          <span className="min-w-0 flex-1 truncate" title={displaySummary}>
+            {displaySummary}
+          </span>
+          {runState ? (
+            <span
+              className={`shrink-0 px-1.5 py-0.5 font-medium text-[10px] leading-none ${RUN_STATE_CHIP[runState]}`}
+            >
+              {runStateLabel(runState, messages)}
+            </span>
+          ) : null}
+        </div>
+        <Handle
+          className="!size-2.5 !border-background !bg-primary"
+          position={Position.Right}
+          type="source"
+        />
       </div>
-      <Handle
-        className="!size-2.5 !border-background !bg-primary"
-        position={Position.Right}
-        type="source"
-      />
     </div>
   );
 }
@@ -332,27 +371,53 @@ function WorkflowCanvas({
   edges,
   nodes,
   readOnly,
+  onDeleteSelection,
   ...callbacks
 }: WorkflowCanvasCallbacks & {
   edges: Edge[];
   nodes: WorkflowFlowNode[];
   readOnly: boolean;
+  onDeleteSelection?: () => void;
 }) {
   const messages = useCoreI18n();
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: Delegates keyboard shortcuts from focusable React Flow nodes, not an interactive wrapper.
     <div
       className="h-full min-h-0 bg-muted/20"
       data-read-only={readOnly ? "true" : "false"}
       data-workflow-canvas=""
+      onKeyDown={(event) => {
+        if (
+          readOnly ||
+          event.defaultPrevented ||
+          event.repeat ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.altKey ||
+          event.shiftKey ||
+          (event.key !== "Delete" && event.key !== "Backspace")
+        )
+          return;
+        const target = event.target;
+        if (
+          target instanceof HTMLElement &&
+          (target.isContentEditable ||
+            target.closest("input, textarea, select, [contenteditable='true'], [role='textbox']"))
+        )
+          return;
+        event.preventDefault();
+        onDeleteSelection?.();
+      }}
     >
       <ReactFlow
         ariaLabelConfig={getGraphAriaLabels(messages)}
         colorMode="system"
         connectOnClick={!readOnly}
-        deleteKeyCode={readOnly ? null : ["Backspace", "Delete"]}
+        deleteKeyCode={null}
         edges={edges}
         edgesReconnectable={!readOnly}
         elementsSelectable
+        multiSelectionKeyCode={null}
         fitView
         maxZoom={1.8}
         minZoom={readOnly ? 0.4 : 0.2}
@@ -534,12 +599,19 @@ function GraphEditor({
   const permissionLevel = useWorkspacePermissionLevel();
   const readOnly =
     isAnonymous || !hasApiKeyLevel(viewerPermissionLevel ?? permissionLevel, "changeRequest");
+  const membersQuery = useQuery({ ...orpc.spaces.members.queryOptions(), enabled: !isAnonymous });
+  const memberNames = Object.fromEntries(
+    (membersQuery.data ?? []).flatMap((member) =>
+      member.email && member.name ? [[member.email.toLowerCase(), member.name]] : [],
+    ),
+  );
   const fullscreenState = usePreviewFullscreen({ syncWithUrl: true });
   const initialNodes = useMemo<WorkflowFlowNode[]>(
     () =>
-      workflowDocument.nodes.map((workflowNode) => ({
+      workflowDocument.nodes.map((workflowNode, index) => ({
         id: workflowNode.id,
         type: "workflowStep" as const,
+        selected: index === 0,
         position: workflowNode.position,
         data: workflowNodeData(workflowNode),
       })),
@@ -552,6 +624,8 @@ function GraphEditor({
   const [nodes, setNodes, applyNodeChanges] = useNodesState<WorkflowFlowNode>(initialNodes);
   const [edges, setEdges, applyEdgeChanges] = useEdgesState(initialEdges);
   const [selectedId, setSelectedId] = useState<string | null>(nodes[0]?.id ?? null);
+  const [pendingNavigation, setPendingNavigation] = useState<(() => void) | null>(null);
+  const [pendingDelete, setPendingDelete] = useState(false);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   const [pendingRevealId, setPendingRevealId] = useState<string | null>(null);
@@ -583,6 +657,8 @@ function GraphEditor({
     workflowDocument.settings,
   );
   const [asideTab, setAsideTab] = useState<"configure" | "runs">("configure");
+  const resetRunSelection = useRef<(() => void) | null>(null);
+  const [invalidFields, setInvalidFields] = useState(false);
   const [asideWidth, setAsideWidth] = useState(272);
   const [asideMaxWidth, setAsideMaxWidth] = useState(800);
   const layoutRef = useRef<HTMLDivElement>(null);
@@ -623,6 +699,15 @@ function GraphEditor({
     node,
     "workflow",
   );
+  const hasUnsavedEdits = invalidFields || status === "dirty" || status === "error";
+  const visibleStatus = invalidFields && status === "saved" ? "dirty" : status;
+  useRichNodeNavigationGuard({
+    dirty: hasUnsavedEdits,
+    saving: status === "saving",
+    fullscreen: fullscreenState.fullscreen,
+    message: messages.richNodes.discardChanges,
+    requestConfirmation: (proceed) => setPendingNavigation(() => proceed),
+  });
   // React Flow's `useNodesState`/`useEdgesState` (and `workflowSettings`) are
   // seeded from the server document only at mount, so a workflow edited
   // elsewhere — another tab, an agent's OpenAPI write — used to stay stale on
@@ -652,7 +737,7 @@ function GraphEditor({
     }),
     node,
     serverDocument: workflowDocument,
-    status,
+    status: visibleStatus,
   });
   const selectedNode = nodes.find((entry) => entry.id === selectedId) ?? null;
   const selectedEdge = edges.find((entry) => entry.id === selectedEdgeId) ?? null;
@@ -670,26 +755,62 @@ function GraphEditor({
 
   const onNodesChange = useCallback(
     (changes: NodeChange<WorkflowFlowNode>[]) => {
-      applyNodeChanges(changes);
+      const selection = changes.find((change) => change.type === "select" && change.selected);
+      if (selection?.type === "select" && selection.selected && !invalidFields) {
+        setSelectedId(selection.id);
+        setSelectedEdgeId(null);
+        setPendingRevealId(null);
+      } else if (!invalidFields) {
+        const deselected = changes.filter((change) => change.type === "select" && !change.selected);
+        setSelectedId((current) =>
+          deselected.some((change) => change.type === "select" && change.id === current)
+            ? null
+            : current,
+        );
+      }
+      applyNodeChanges(
+        invalidFields ? changes.filter((change) => change.type !== "select") : changes,
+      );
       if (changes.some((change) => change.type === "remove" && change.id === pendingRevealId)) {
         setPendingRevealId(null);
       }
       if (changes.some((change) => change.type === "position" || change.type === "remove"))
         markDirty();
     },
-    [applyNodeChanges, markDirty, pendingRevealId],
+    [applyNodeChanges, invalidFields, markDirty, pendingRevealId],
   );
 
   const onEdgesChange = useCallback(
     (changes: EdgeChange<Edge>[]) => {
-      applyEdgeChanges(changes);
+      const selection = changes.find((change) => change.type === "select" && change.selected);
+      if (selection?.type === "select" && selection.selected && !invalidFields) {
+        setSelectedId(null);
+        setSelectedEdgeId(selection.id);
+        setPendingRevealId(null);
+      } else if (!invalidFields) {
+        const deselected = changes.filter((change) => change.type === "select" && !change.selected);
+        setSelectedEdgeId((current) =>
+          deselected.some((change) => change.type === "select" && change.id === current)
+            ? null
+            : current,
+        );
+      }
+      applyEdgeChanges(
+        invalidFields ? changes.filter((change) => change.type !== "select") : changes,
+      );
       if (changes.some((change) => change.type === "add" || change.type === "remove")) markDirty();
     },
-    [applyEdgeChanges, markDirty],
+    [applyEdgeChanges, invalidFields, markDirty],
   );
 
+  const fieldsAreValid = () => {
+    if (!invalidFields) return true;
+    window.alert(messages.richNodes.updateRecordFieldsInvalid);
+    return false;
+  };
+
   const addNode = () => {
-    if (readOnly) return;
+    if (readOnly || !fieldsAreValid()) return;
     // Short, because people write this id in formulas.
     let id = newId("step").slice(0, 13);
     while (nodes.some((node) => node.id === id)) id = newId("step").slice(0, 13);
@@ -742,29 +863,38 @@ function GraphEditor({
       ...current.map((entry) => (entry.selected ? { ...entry, selected: false } : entry)),
       next,
     ]);
+    setEdges((current) => current.map((edge) => ({ ...edge, selected: false })));
     setPendingRevealId(id);
-    setAsideTab("configure");
     setSelectedId(id);
     setSelectedEdgeId(null);
+    setAsideTab("configure");
     markDirty();
   };
 
   const deleteSelected = () => {
+    if (readOnly || !fieldsAreValid() || status === "saving") return;
+    if (selectedId || selectedEdgeId) setPendingDelete(true);
+  };
+
+  const confirmDelete = () => {
+    let nextNodes = nodes;
+    let nextEdges = edges;
     if (readOnly) return;
     if (selectedEdgeId) {
-      setEdges((current) => current.filter((edge) => edge.id !== selectedEdgeId));
+      nextEdges = edges.filter((edge) => edge.id !== selectedEdgeId);
       setSelectedEdgeId(null);
     } else if (selectedId) {
       if (selectedId === pendingRevealId) setPendingRevealId(null);
-      setNodes((current) => current.filter((entry) => entry.id !== selectedId));
-      setEdges((current) =>
-        current.filter((edge) => edge.source !== selectedId && edge.target !== selectedId),
-      );
+      nextNodes = nodes.filter((entry) => entry.id !== selectedId);
+      nextEdges = edges.filter((edge) => edge.source !== selectedId && edge.target !== selectedId);
       setSelectedId(null);
     } else {
       return;
     }
+    setNodes(nextNodes);
+    setEdges(nextEdges);
     markDirty();
+    setPendingDelete(false);
   };
 
   const updateSelected = (patch: WorkflowNodePatch) => {
@@ -855,13 +985,45 @@ function GraphEditor({
     markDirty();
   };
 
-  const openRuns = () => {
+  const selectCanvasItem = (nodeId: string | null, edgeId: string | null) => {
+    if (nodeId === selectedId && edgeId === selectedEdgeId) return;
+    if (invalidFields) {
+      // React Flow also changes selection during the click (after our callback
+      // for pane clicks). Keep its selection in sync with the inspector.
+      queueMicrotask(() => {
+        setNodes((items) => items.map((item) => ({ ...item, selected: item.id === selectedId })));
+        setEdges((items) =>
+          items.map((item) => ({ ...item, selected: item.id === selectedEdgeId })),
+        );
+      });
+      return;
+    }
+    setSelectedId(nodeId);
+    setSelectedEdgeId(edgeId);
+    setPendingRevealId(null);
+  };
+
+  const showRuns = () => {
+    // A manual open starts a fresh selection, even after visiting a specific run.
+    if (parseWorkflowRunLink(window.location.hash).openRuns) {
+      window.history.replaceState(
+        window.history.state,
+        "",
+        window.location.pathname + window.location.search,
+      );
+    }
+    resetRunSelection.current?.();
     if (fullscreenState.fullscreen) fullscreenState.setFullscreen(false);
     setAsideTab("runs");
   };
 
+  const openRuns = () => {
+    if (!fieldsAreValid()) return;
+    showRuns();
+  };
+
   const saveGraph = () => {
-    if (readOnly) return;
+    if (readOnly || !fieldsAreValid()) return;
     const document: WorkflowDocument = {
       version: 2,
       nodes: nodes.map((entry) => persistedWorkflowNode(entry, messages)),
@@ -944,7 +1106,7 @@ function GraphEditor({
       nodeType="workflow"
       onSave={saveGraph}
       orpc={orpc}
-      status={status}
+      status={visibleStatus}
     >
       <div
         ref={layoutRef}
@@ -970,38 +1132,35 @@ function GraphEditor({
           </p>
           <div className="min-h-0 flex-1" ref={canvasRef}>
             <WorkflowRunHighlightContext.Provider value={runHighlight ?? EMPTY_RUN_HIGHLIGHT}>
-              <WorkflowCanvas
-                edges={edges}
-                nodes={nodes}
-                onConnect={(connection) => {
-                  if (readOnly) return;
-                  setEdges((current) =>
-                    addEdge(
-                      { ...connection, type: "smoothstep", data: { outcome: "default" } },
-                      current,
-                    ),
-                  );
-                  markDirty();
-                }}
-                onEdgeClick={(_, selected) => {
-                  setPendingRevealId(null);
-                  setSelectedEdgeId(selected.id);
-                  setSelectedId(null);
-                }}
-                onEdgesChange={onEdgesChange}
-                onNodeClick={(_, selected) => {
-                  setPendingRevealId(null);
-                  setSelectedId(selected.id);
-                  setSelectedEdgeId(null);
-                }}
-                onNodesChange={onNodesChange}
-                onPaneClick={() => {
-                  setPendingRevealId(null);
-                  setSelectedId(null);
-                  setSelectedEdgeId(null);
-                }}
-                readOnly={readOnly}
-              />
+              <WorkflowMemberNamesContext.Provider value={memberNames}>
+                <WorkflowCanvas
+                  edges={edges}
+                  nodes={nodes}
+                  onDeleteSelection={() => {
+                    if (nodes.some((item) => item.selected) || edges.some((item) => item.selected))
+                      deleteSelected();
+                  }}
+                  onConnect={(connection) => {
+                    if (readOnly) return;
+                    setEdges((current) =>
+                      addEdge(
+                        { ...connection, type: "smoothstep", data: { outcome: "default" } },
+                        current,
+                      ),
+                    );
+                    markDirty();
+                  }}
+                  onEdgeClick={(_, selected) => selectCanvasItem(null, selected.id)}
+                  onEdgesChange={onEdgesChange}
+                  onNodeClick={(event, selected) => {
+                    if ((event.target as Element).closest(".nodrag, [role='menu']")) return;
+                    selectCanvasItem(selected.id, null);
+                  }}
+                  onNodesChange={onNodesChange}
+                  onPaneClick={() => selectCanvasItem(null, null)}
+                  readOnly={readOnly}
+                />
+              </WorkflowMemberNamesContext.Provider>
             </WorkflowRunHighlightContext.Provider>
           </div>
         </div>
@@ -1053,7 +1212,11 @@ function GraphEditor({
           }
         >
           <Tabs
-            onValueChange={(value) => setAsideTab(value === "runs" ? "runs" : "configure")}
+            onValueChange={(value) => {
+              if (value === "runs") {
+                if (fieldsAreValid()) showRuns();
+              } else setAsideTab("configure");
+            }}
             value={isAnonymous ? "configure" : asideTab}
           >
             {isAnonymous ? null : (
@@ -1303,7 +1466,7 @@ function GraphEditor({
                         >
                           {messages.richNodes.functionCode}
                           <Textarea
-                            className="font-mono text-[12px]"
+                            className="resize-y font-mono text-[12px]"
                             data-workflow-function-code=""
                             id="rich-node-function-code"
                             onChange={(event) => updateSelected({ code: event.target.value })}
@@ -1418,16 +1581,18 @@ function GraphEditor({
                     ) : null}
                     {selectedNode.data.kind === "approval" ? (
                       <>
-                        <label
-                          className="grid gap-1.5 text-muted-foreground text-xs"
-                          htmlFor="rich-node-approver"
-                        >
-                          {messages.richNodes.approver}
+                        <div className="grid gap-1.5 text-muted-foreground text-xs">
+                          <label htmlFor="rich-node-approver">{messages.richNodes.approver}</label>
                           <Input
                             aria-describedby="rich-node-approver-hint"
                             id="rich-node-approver"
                             onChange={(event) => updateSelected({ approver: event.target.value })}
                             placeholder="lead@example.com"
+                            value={String(selectedNode.data.approver)}
+                          />
+                          <WorkflowApproverPicker
+                            onChange={(approver) => updateSelected({ approver })}
+                            orpc={orpc}
                             value={String(selectedNode.data.approver)}
                           />
                           <span
@@ -1436,12 +1601,7 @@ function GraphEditor({
                           >
                             {messages.richNodes.approverHint}
                           </span>
-                        </label>
-                        <WorkflowApproverPicker
-                          onChange={(approver) => updateSelected({ approver })}
-                          orpc={orpc}
-                          value={String(selectedNode.data.approver)}
-                        />
+                        </div>
                         <label className="flex items-start gap-2 text-muted-foreground text-xs">
                           <input
                             checked={selectedNode.data.allowAgents}
@@ -1472,6 +1632,7 @@ function GraphEditor({
                           forEach: selectedNode.data.forEach,
                         }}
                         onChange={updateSelected}
+                        onInvalidFieldsChange={setInvalidFields}
                         orpc={orpc}
                         stepId={selectedNode.id}
                         targetRecordId={selectedNode.data.targetRecordId}
@@ -1596,6 +1757,7 @@ function GraphEditor({
             {isAnonymous ? null : (
               <TabsContent className="m-0" value="runs">
                 <WorkflowRunsPanel
+                  resetSelectionRef={resetRunSelection}
                   hasUnsavedChanges={status !== "saved"}
                   onHighlightChange={setRunHighlight}
                   orpc={orpc}
@@ -1607,6 +1769,59 @@ function GraphEditor({
           </Tabs>
         </aside>
       </div>
+      <AlertDialog
+        open={pendingNavigation !== null || pendingDelete}
+        onOpenChange={(open) => {
+          if (!open) {
+            setPendingNavigation(null);
+            setPendingDelete(false);
+          }
+        }}
+      >
+        <AlertDialogContent className="w-[calc(100%-2rem)] max-w-[416px] gap-0 rounded-lg p-6 font-sans">
+          <AlertDialogHeader className="space-y-3 text-left">
+            <AlertDialogTitle className="flex items-center gap-2 font-sans text-base font-semibold">
+              <span
+                aria-hidden="true"
+                className="flex size-[18px] shrink-0 items-center justify-center rounded-full bg-destructive text-xs font-bold text-destructive-foreground"
+              >
+                !
+              </span>
+              {pendingDelete
+                ? messages.workflowRuns.deleteStepTitle
+                : messages.workflowRuns.unsavedWorkflowTitle}
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-[13px] text-foreground">
+              {pendingDelete
+                ? selectedEdgeId
+                  ? messages.workflowRuns.deleteEdgeBody
+                  : messages.workflowRuns.deleteStepBody
+                : messages.workflowRuns.confirmSwitchUnsavedStep}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="mt-10 flex-row justify-end gap-2 space-x-0">
+            <AlertDialogCancel className="mt-0 h-8 border-0 bg-transparent px-4 shadow-none hover:bg-muted">
+              {messages.common.cancel}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              className="h-8 bg-primary px-4 text-primary-foreground hover:bg-primary/90"
+              onClick={() => {
+                if (pendingDelete) {
+                  confirmDelete();
+                  return;
+                }
+                if (pendingNavigation) {
+                  setPendingNavigation(null);
+                  pendingNavigation();
+                  return;
+                }
+              }}
+            >
+              {messages.workflowRuns.confirmSwitch}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </RichNodeShell>
   );
 }
@@ -1689,7 +1904,7 @@ function WorkflowSidePanelCanvas({
       fullscreenState={fullscreenState}
       toolbar={
         <div className="flex min-h-11 items-center justify-between gap-2 border-border/60 border-b px-4 py-2">
-          <span className="font-medium text-muted-foreground text-xs uppercase">
+          <span className="font-medium text-muted-foreground text-xs">
             {messages.nodeDetail.workflow}
           </span>
           <PreviewFullscreenButton

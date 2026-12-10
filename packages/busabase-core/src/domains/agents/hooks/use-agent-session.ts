@@ -5,7 +5,7 @@ import type { AcpUiEvent } from "@acp-ui/core/reduce";
 import type { AcpSessionPort } from "@acp-ui/core/session";
 import { useAcpSession } from "@acp-ui/core/session";
 import { consumeEventIterator } from "@orpc/client";
-import { type QueryKey, useQueryClient } from "@tanstack/react-query";
+import { hashKey, type QueryKey, useQueryClient } from "@tanstack/react-query";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import { PromptResourceContextListSchema } from "busabase-contract/domains/agents/prompt-context";
 import type {
@@ -61,6 +61,22 @@ export interface AgentSessionSubscriptionHealth {
 }
 
 const NO_COMMITTED_COMMANDS: ReadonlySet<string> = new Set();
+const OBSERVATION_CONFIRMATION_TIMEOUT_MS = 15_000;
+
+const reconnectDelayMs = (attempt: number): number =>
+  Math.min(30_000, 1_000 * 2 ** Math.min(attempt, 5) * (1 + Math.random() * 0.1));
+
+function isObservationAccessDenied(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  try {
+    return (
+      ["UNAUTHORIZED", "FORBIDDEN"].includes(String(Reflect.get(error, "code"))) ||
+      [401, 403].includes(Number(Reflect.get(error, "status") ?? Reflect.get(error, "statusCode")))
+    );
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Translate one persisted busabase event into zero or more shared-model
@@ -235,12 +251,21 @@ export function useAgentSession(
 ) {
   const queryClient = useQueryClient();
   const supervised = options?.supervised === true;
+  const queryScope = hashKey(pagedSessionQueryKey ?? []);
+  const scope = useRef({ orpc, queryScope, generation: 0 });
+  if (scope.current.orpc !== orpc || scope.current.queryScope !== queryScope)
+    scope.current = { orpc, queryScope, generation: scope.current.generation + 1 };
+  const scopeGeneration = scope.current.generation;
+  const subscriptionKey = sessionId === null ? null : JSON.stringify([scopeGeneration, sessionId]);
   const [committedCommands, setCommittedCommands] = useState<{
+    key: string | null;
     sessionId: string;
     ids: ReadonlySet<string>;
   } | null>(null);
-  const [subscriptionHealth, setSubscriptionHealth] =
-    useState<AgentSessionSubscriptionHealth | null>(null);
+  const [subscriptionHealth, setSubscriptionHealth] = useState<{
+    key: string | null;
+    value: AgentSessionSubscriptionHealth;
+  } | null>(null);
   const callbacks = useRef({ onStatusUpdate, onMetadataRefresh });
   callbacks.current = { onStatusUpdate, onMetadataRefresh };
   const port = useMemo<AcpSessionPort>(
@@ -256,6 +281,29 @@ export function useAgentSession(
         let readinessRefreshed = false;
         let terminal = false;
         let connectionGeneration = 0;
+        let retryAttempt = 0;
+        let confirmation: AbortController | undefined;
+        let confirmationDeadline: ReturnType<typeof setTimeout> | undefined;
+        let confirmationAttempt = 0;
+        const current = (generation?: number) =>
+          !cancelled &&
+          !signal.aborted &&
+          scope.current.generation === scopeGeneration &&
+          (generation === undefined || generation === connectionGeneration);
+        const updateHealth = (value: AgentSessionSubscriptionHealth | null) => {
+          if (!current()) return;
+          setSubscriptionHealth((previous) => {
+            if (!value) return null;
+            if (
+              previous?.key === subscriptionKey &&
+              previous.value.sessionId === value.sessionId &&
+              previous.value.state === value.state &&
+              previous.value.reason === value.reason
+            )
+              return previous;
+            return { key: subscriptionKey, value };
+          });
+        };
 
         const refreshSessions = () => {
           void queryClient.invalidateQueries({
@@ -269,13 +317,92 @@ export function useAgentSession(
           if (!supervised || refreshTimer) return;
           refreshTimer = setTimeout(() => {
             refreshTimer = undefined;
-            if (!cancelled) refreshSessions();
+            if (current()) refreshSessions();
           }, 250);
         };
 
+        const cancelConfirmation = () => {
+          confirmationAttempt += 1;
+          if (confirmationDeadline) clearTimeout(confirmationDeadline);
+          confirmationDeadline = undefined;
+          confirmation?.abort();
+          confirmation = undefined;
+        };
+
+        const stopReconnecting = () => {
+          terminal = true;
+          cancelConfirmation();
+          if (retryTimer) clearTimeout(retryTimer);
+          retryTimer = undefined;
+          if (refreshTimer) clearTimeout(refreshTimer);
+          refreshTimer = undefined;
+          updateHealth(null);
+          // Refreshing authoritative lists reuses the parent's existing ended /
+          // unavailable conversation navigation; no synthetic journal status.
+          refreshSessions();
+        };
+        const scheduleRetry = (generation: number, retry: () => void) => {
+          if (!current(generation) || terminal || retryTimer) return;
+          retryTimer = setTimeout(() => {
+            retryTimer = undefined;
+            if (current(generation) && !terminal) retry();
+          }, reconnectDelayMs(retryAttempt++));
+        };
+        const confirmAndReconnect = async (generation: number): Promise<void> => {
+          if (!current(generation) || terminal) return;
+          const attempt = ++confirmationAttempt;
+          const controller = new AbortController();
+          confirmation = controller;
+          const deadline = new Promise<never>((_resolve, reject) => {
+            confirmationDeadline = setTimeout(() => {
+              reject(new Error("Conversation status confirmation timed out."));
+              controller.abort();
+            }, OBSERVATION_CONFIRMATION_TIMEOUT_MS);
+          });
+          try {
+            const observation = await Promise.race([
+              orpc.agents.sessions.observation.call(
+                { sessionId: id },
+                { signal: controller.signal },
+              ),
+              deadline,
+            ]);
+            if (!current(generation) || terminal || attempt !== confirmationAttempt) return;
+            if (observation.state === "absent") {
+              stopReconnecting();
+              return;
+            }
+            const ended = observation.status === "ended" || observation.status === "failed";
+            // A lost connection can miss the last durable events even though
+            // metadata is already terminal. Drain that tail before stopping.
+            if (ended && observation.head <= Math.max(lastSeq, 0)) {
+              stopReconnecting();
+              return;
+            }
+            scheduleRetry(generation, connect);
+          } catch (error) {
+            if (!current(generation) || terminal || attempt !== confirmationAttempt) return;
+            if (isObservationAccessDenied(error)) {
+              stopReconnecting();
+              return;
+            }
+            if (supervised) updateHealth({ sessionId: id, state: "recovering", reason: "error" });
+            // Storage failure is uncertain, so retry confirmation rather than
+            // treating it as absence or starting another unconfirmed stream.
+            scheduleRetry(generation, () => void confirmAndReconnect(generation));
+          } finally {
+            if (attempt === confirmationAttempt) {
+              if (confirmationDeadline) clearTimeout(confirmationDeadline);
+              confirmationDeadline = undefined;
+              confirmation = undefined;
+            }
+          }
+        };
+
         const connect = () => {
-          if (cancelled) return;
+          if (!current() || terminal) return;
           const generation = ++connectionGeneration;
+          let finished = false;
           const subscription = orpc.agents.sessions.subscribe.call(
             { sessionId: id, afterSeq: lastSeq },
             { signal },
@@ -286,13 +413,12 @@ export function useAgentSession(
           const observed = supervised
             ? Promise.resolve(subscription).then((iterator) => {
                 if (
-                  !cancelled &&
-                  !signal.aborted &&
-                  generation === connectionGeneration &&
+                  current(generation) &&
+                  !finished &&
                   iterator &&
                   typeof iterator.next === "function"
                 ) {
-                  setSubscriptionHealth({ sessionId: id, state: "connected" });
+                  updateHealth({ sessionId: id, state: "connected" });
                   refreshSupervisedSession();
                 }
                 return iterator;
@@ -300,20 +426,28 @@ export function useAgentSession(
             : subscription;
           unsubscribe = consumeEventIterator(observed, {
             onEvent: (event: AgentSessionEventVO) => {
-              if (cancelled || generation !== connectionGeneration || event.seq <= lastSeq) return;
+              if (
+                finished ||
+                !current(generation) ||
+                event.sessionId !== id ||
+                event.seq <= lastSeq
+              )
+                return;
               lastSeq = Math.max(lastSeq, event.seq);
+              retryAttempt = 0;
               if (supervised) {
-                setSubscriptionHealth((previous) =>
-                  previous?.sessionId === id && previous.state === "connected"
-                    ? previous
-                    : { sessionId: id, state: "connected" },
-                );
+                updateHealth({ sessionId: id, state: "connected" });
                 if (event.commandId) {
                   const commandId = event.commandId;
                   setCommittedCommands((previous) => {
-                    const ids = previous?.sessionId === id ? previous.ids : NO_COMMITTED_COMMANDS;
+                    const ids =
+                      previous?.key === subscriptionKey ? previous.ids : NO_COMMITTED_COMMANDS;
                     if (ids.has(commandId)) return previous;
-                    return { sessionId: id, ids: new Set([...ids, commandId]) };
+                    return {
+                      key: subscriptionKey,
+                      sessionId: id,
+                      ids: new Set([...ids, commandId]),
+                    };
                   });
                 }
                 refreshSupervisedSession();
@@ -351,30 +485,33 @@ export function useAgentSession(
               }
               for (const translated of translateAgentSessionEvent(event)) onEvent(translated);
             },
-            onError: () => {
-              if (!cancelled && generation === connectionGeneration && supervised) {
-                setSubscriptionHealth({ sessionId: id, state: "recovering", reason: "error" });
+            onError: (error: unknown) => {
+              if (finished || !current(generation)) return;
+              if (isObservationAccessDenied(error)) {
+                stopReconnecting();
+                return;
+              }
+              if (supervised) {
+                updateHealth({ sessionId: id, state: "recovering", reason: "error" });
                 refreshSupervisedSession();
               }
             },
             onFinish: () => {
-              // A retired owning socket may finish normally. Resume the
-              // durable subscription after either kind of transport close.
-              if (
-                !cancelled &&
-                generation === connectionGeneration &&
-                !signal.aborted &&
-                !terminal
-              ) {
+              if (finished) return;
+              finished = true;
+              if (current(generation) && !terminal) {
                 if (supervised) {
                   setSubscriptionHealth((previous) =>
-                    previous?.sessionId === id && previous.reason === "error"
+                    previous?.key === subscriptionKey && previous.value.reason === "error"
                       ? previous
-                      : { sessionId: id, state: "recovering", reason: "closed" },
+                      : {
+                          key: subscriptionKey,
+                          value: { sessionId: id, state: "recovering", reason: "closed" },
+                        },
                   );
                   refreshSupervisedSession();
                 }
-                retryTimer = setTimeout(connect, 3000);
+                void confirmAndReconnect(generation);
               }
             },
           });
@@ -384,6 +521,8 @@ export function useAgentSession(
 
         return () => {
           cancelled = true;
+          connectionGeneration += 1;
+          cancelConfirmation();
           if (retryTimer) clearTimeout(retryTimer);
           if (refreshTimer) clearTimeout(refreshTimer);
           unsubscribe?.();
@@ -439,13 +578,22 @@ export function useAgentSession(
       // are durable and user-created. Ending one is an explicit act, wired to
       // the explicit "End session" button in `agent-detail-view.tsx`.
     }),
-    [orpc, pagedSessionQueryKey, queryClient, sessionId, supervised],
+    [
+      orpc,
+      pagedSessionQueryKey,
+      queryClient,
+      sessionId,
+      supervised,
+      scopeGeneration,
+      subscriptionKey,
+    ],
   );
 
   return {
-    ...useAcpSession(port, sessionId),
+    ...useAcpSession(port, subscriptionKey),
     committedCommandIds:
-      committedCommands?.sessionId === sessionId ? committedCommands.ids : NO_COMMITTED_COMMANDS,
-    subscriptionHealth: subscriptionHealth?.sessionId === sessionId ? subscriptionHealth : null,
+      committedCommands?.key === subscriptionKey ? committedCommands.ids : NO_COMMITTED_COMMANDS,
+    subscriptionHealth:
+      subscriptionHealth?.key === subscriptionKey ? subscriptionHealth.value : null,
   };
 }

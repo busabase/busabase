@@ -60,6 +60,11 @@ describe("the public AirApp host using the shared viewport", () => {
     await waitFor(() => expect(runtime.runners[0]?.start).toHaveBeenCalledOnce());
     act(() => runtime.runners[0].ready?.("/__virtual__/fixture/3000"));
     const frame = screen.getByTitle("Published delivery app") as HTMLIFrameElement;
+    // Public pages can be framed by third-party sites: same sandbox as the
+    // workbench, minus the ability to raise dialogs over someone else's page.
+    const sandbox = frame.getAttribute("sandbox")?.split(" ") ?? [];
+    expect(sandbox).toContain("allow-scripts");
+    expect(sandbox).not.toContain("allow-modals");
     const post = vi
       .spyOn(frame.contentWindow as Window, "postMessage")
       .mockImplementation(() => {});

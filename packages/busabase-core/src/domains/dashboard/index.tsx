@@ -120,10 +120,7 @@ import {
 } from "./helpers/breadcrumbs";
 import { shouldQueryGlobalChangeRequests } from "./helpers/change-request-data-source";
 import { createChangeRequestQueryKeys } from "./helpers/change-request-query-keys";
-import {
-  formatDashboardDocumentTitle,
-  resolveDashboardDocumentTitle,
-} from "./helpers/document-title";
+import { resolveDashboardDocumentTitle } from "./helpers/document-title";
 import { getLinkedRecordIds } from "./helpers/field";
 import { homePendingListInput } from "./helpers/home";
 import {
@@ -178,10 +175,12 @@ import type {
 } from "./helpers/view-types";
 import { type AttachmentUploadOptions, useAttachmentUpload } from "./hooks/use-attachment-upload";
 import { useBaseCollectionState } from "./hooks/use-base-collection-state";
+import { useDashboardDocumentTitle } from "./hooks/use-dashboard-document-title";
 import { useDashboardRoutes } from "./hooks/use-dashboard-routes";
 import { useKeyboardShortcut } from "./hooks/use-keyboard-shortcut";
 import { useLinkedRecords } from "./hooks/use-linked-records";
 import { useBusabaseLiveSync } from "./hooks/use-live-sync";
+import { useLocalViewGrouping } from "./hooks/use-local-view-grouping";
 import { useRecordFind } from "./hooks/use-record-find";
 import { useRecordsPageQuery } from "./hooks/use-records-page-query";
 import { useReorderView } from "./hooks/use-reorder-view";
@@ -914,6 +913,17 @@ function BusabaseDashboardContent({
     }
     return baseViews.find((view) => view.slug === childId || view.id === childId) ?? null;
   }, [baseChildParams?.childId, baseViews]);
+  const workspaceLevel = useWorkspacePermissionLevel();
+  const {
+    effectiveView: effectiveBaseView,
+    setGrouping: setLocalGrouping,
+    canGroupLocally,
+  } = useLocalViewGrouping(
+    selectedBaseView,
+    activeBase?.id,
+    activeBase?.viewerPermissionLevel ?? workspaceLevel,
+    isAnon,
+  );
   const fieldCreationOriginView = useMemo(() => {
     const originViewId = new URLSearchParams(search).get("originViewId");
     return baseViews.find((view) => view.id === originViewId) ?? null;
@@ -1005,7 +1015,7 @@ function BusabaseDashboardContent({
   const { query: recordsPageQuery, readsOwnRecords: recordsLoadedByView } = useRecordsPageQuery({
     orpc,
     base: activeBase,
-    view: selectedBaseView,
+    view: effectiveBaseView,
     blocked: readOnlyRecordPreview || isResolvingBaseRoute,
     input: {
       baseId: activeBase?.id,
@@ -1481,7 +1491,6 @@ function BusabaseDashboardContent({
     nodeActivityName: activeActivityNode?.name,
     nodeName: activeDetailNode?.name,
   });
-  const initialDocumentTitle = useRef<string | null>(null);
   const isUnresolvedNodeRoute =
     (Boolean(nodeDetailRoute) && !activeDetailNode) ||
     (Boolean(nodeActivityRoute) && !activeActivityNode);
@@ -1490,13 +1499,13 @@ function BusabaseDashboardContent({
     (isUnresolvedNodeRoute &&
       nodeRouteState?.status !== "archived" &&
       nodeRouteState?.status !== "unavailable");
-  useEffect(() => {
-    // Keep the host's product suffix (for example, " | busabase") while the
-    // client-side router changes the current node.
-    if (isCurrentRouteTitleLoading || typeof document === "undefined") return;
-    initialDocumentTitle.current ??= document.title;
-    document.title = formatDashboardDocumentTitle(currentPageTitle, initialDocumentTitle.current);
-  }, [currentPageTitle, isCurrentRouteTitleLoading]);
+  useDashboardDocumentTitle({
+    formNodeId: nodeDetailRoute?.type === "form" ? nodeDetailRoute.slug : null,
+    isLoading: isCurrentRouteTitleLoading,
+    isPublicViewer: isAnon,
+    orpc,
+    pageTitle: currentPageTitle,
+  });
 
   const breadcrumbAncestors = useMemo(() => {
     const fromApi = breadcrumbAncestorsQuery.data?.ancestors;
@@ -3579,6 +3588,7 @@ function BusabaseDashboardContent({
           baseSlug={activeBase?.slug ?? activeBase?.nodeId ?? activeBase?.id ?? ""}
           client={client}
           onDeleteChangeRequest={submitDeleteRecord}
+          onUpdateRecordCell={submitCellEdit}
           onReverted={refresh}
           records={records}
           record={activeRecord}
@@ -3592,7 +3602,8 @@ function BusabaseDashboardContent({
           key={JSON.stringify([cacheSpaceKey, currentUserId, collectionScope])}
           viewState={baseTableViewState}
           client={client}
-          activeView={selectedBaseView}
+          activeView={effectiveBaseView}
+          onLocalGroupingChange={canGroupLocally ? setLocalGrouping : undefined}
           archivedViews={archivedViewsForBase}
           archivedRecords={archivedRecordsForBase}
           archivedPagination={archivedRecordsPagination}
@@ -3702,7 +3713,9 @@ function BusabaseDashboardContent({
     isBaseActivityRoute,
     isRecordActivityRoute,
     recordActivityParams,
-    selectedBaseView,
+    effectiveBaseView,
+    setLocalGrouping,
+    canGroupLocally,
     isNewRecordRoute,
     fieldCreationOriginView,
     pendingReviewAction,
@@ -3835,6 +3848,7 @@ function BusabaseDashboardContent({
             key={previewRecordId}
             onClose={closeRecordPreview}
             onDeleteChangeRequest={submitDeleteRecord}
+            onUpdateRecordCell={submitCellEdit}
             onReverted={refresh}
             record={fallbackRecordQuery.error ? null : activeRecord}
             records={records}

@@ -257,7 +257,10 @@ describe("runAirAppSandock", () => {
     // being alive to reap.
     expect(calls[0]?.args.activeDeadlineSeconds).toBeGreaterThan(0);
     // The app is told what it is running under, same as every other engine.
-    expect(calls[0]?.args.env).toMatchObject({ BUSABASE_AIRAPP_RUNTIME: "remote" });
+    expect(calls[0]?.args.env).toMatchObject({
+      BUSABASE_AIRAPP_RUNTIME: "remote",
+      BUSABASE_AIRAPP_NODE_ID: "n1",
+    });
 
     // Node defaults, unchanged — this engine adds no per-language handling.
     const install = calls.find((c) => c.op === "shell" && String(c.args.cmd).includes("npm"));
@@ -433,6 +436,7 @@ describe("runAirAppSandock", () => {
       ARGOCD_AWS_TOKEN: "private-vault-token",
       ARGOCD_AWS_BASE_URL: "https://private-argo.example",
       BUSABASE_AIRAPP_RUNTIME: "untrusted-runtime",
+      BUSABASE_AIRAPP_NODE_ID: "someone-elses-node",
       PORT: "9999",
     };
     const gen = mod.runAirAppSandock({ nodeId: "n1", files: NODE_FILES, owner: "u1", runtimeEnv });
@@ -440,6 +444,7 @@ describe("runAirAppSandock", () => {
     expect(calls.find((call) => call.op === "create")?.args.env).toEqual({
       ...runtimeEnv,
       BUSABASE_AIRAPP_RUNTIME: "remote",
+      BUSABASE_AIRAPP_NODE_ID: "n1",
       PORT: "3000",
     });
     expect(JSON.stringify(events)).not.toContain("private-vault-token");
@@ -484,6 +489,7 @@ describe("runAirAppSandock", () => {
         expect(calls.find((call) => call.op === "create")?.args.env).toEqual({
           ...nextEnv,
           BUSABASE_AIRAPP_RUNTIME: "remote",
+          BUSABASE_AIRAPP_NODE_ID: "n1",
           PORT: "3000",
         });
       // The fingerprint is an internal cache key, never part of replayed events.

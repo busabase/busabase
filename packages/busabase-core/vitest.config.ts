@@ -48,6 +48,7 @@ export default defineConfig({
       "src/domains/dashboard/utils/**/*.test.ts",
       "src/domains/dashboard/components/**/*.test.tsx",
       "src/domains/doc/components/**/*.test.tsx",
+      "src/domains/doc/utils/**/*.test.ts",
       "src/domains/embed-links/**/*.test.ts",
       "src/domains/embed-links/**/*.test.tsx",
       "src/domains/filetree/utils/**/*.test.ts",

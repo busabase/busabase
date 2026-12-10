@@ -4,7 +4,9 @@ import path from "node:path";
 import { createRouterClient } from "@orpc/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  getContextActorId,
   getContextIsSpaceManager,
+  getContextPublicSessionUserId,
   getContextRestrictedVisibility,
   isAnonymousVisitor,
   runWithAnonymousContext,
@@ -78,6 +80,26 @@ describe("anonymous visitor context", () => {
     await runWithAnonymousContext({}, async () => {
       expect(getContextRestrictedVisibility()).toBe(true);
     });
+  });
+
+  it("keeps a signed-in public visitor's identity separate from every authority signal", async () => {
+    await runWithAnonymousContext({ publicSessionUserId: "signed-in-visitor" }, async () => {
+      expect(getContextPublicSessionUserId()).toBe("signed-in-visitor");
+      expect(getContextActorId()).toBe("anonymous");
+      expect(isAnonymousVisitor()).toBe(true);
+      expect(getContextIsSpaceManager()).toBe(false);
+      expect(getContextRestrictedVisibility()).toBe(true);
+      expect(await getEffectiveNodeLevel(anyNodeId)).toBeNull();
+    });
+  });
+
+  it("does not reuse a public session proof for a member or Embed Link", async () => {
+    for (const visitorKind of ["member", "embed"] as const) {
+      await runWithBusabaseContext(
+        { visitorKind, publicSessionUserId: "signed-in-visitor" },
+        async () => expect(getContextPublicSessionUserId()).toBeUndefined(),
+      );
+    }
   });
 
   it("gets NO access level on a normal workspace node", async () => {

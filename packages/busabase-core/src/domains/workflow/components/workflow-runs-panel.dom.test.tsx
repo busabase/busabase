@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import type { ListWorkflowRunsOutput, WorkflowRun } from "busabase-contract/domains/workflow/run";
-import type { ReactNode } from "react";
+import { createRef, type ReactNode, type Ref } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CoreI18nProvider } from "../../../i18n";
 import { coreMessagesByLocale } from "../../../i18n/catalog";
@@ -198,13 +198,14 @@ function setup(
       <CoreI18nProvider locale="en">{children}</CoreI18nProvider>
     </QueryClientProvider>
   );
-  const renderPanel = (hasUnsavedChanges = false) =>
+  const renderPanel = (hasUnsavedChanges = false, resetSelectionRef?: Ref<() => void>) =>
     render(
       <Providers>
         <WorkflowRunsPanel
           hasUnsavedChanges={hasUnsavedChanges}
           onHighlightChange={onHighlightChange}
           orpc={orpc}
+          resetSelectionRef={resetSelectionRef}
           steps={steps}
           workflowNodeId="workflow-1"
         />
@@ -230,6 +231,10 @@ const runItem = (container: HTMLElement, runId: string) => {
   );
   if (!item) throw new Error(`run item ${runId} not rendered`);
   return item;
+};
+
+const openRun = async (container: HTMLElement, runId: string) => {
+  fireEvent.click(await waitFor(() => runItem(container, runId)));
 };
 
 afterEach(() => {
@@ -262,9 +267,18 @@ describe("WorkflowRunsPanel", () => {
     );
   });
 
-  it("shows the newest run's steps in execution order with their saved names and data", async () => {
+  it("prompts users to select a run before showing details", async () => {
+    const { renderPanel } = setup([completedRun]);
+    const { container } = renderPanel();
+    await screen.findByText(messages.workflowRuns.selectRunHint);
+    await openRun(container, completedRun.id);
+    expect(screen.queryByText(messages.workflowRuns.selectRunHint)).toBeNull();
+  });
+
+  it("shows the selected run's steps in execution order with their saved names and data", async () => {
     const { highlights, renderPanel } = setup([completedRun, waitingRun]);
     const { container } = renderPanel();
+    await openRun(container, completedRun.id);
     await waitFor(() =>
       expect(container.querySelectorAll("[data-workflow-run-step]")).toHaveLength(2),
     );
@@ -274,6 +288,23 @@ describe("WorkflowRunsPanel", () => {
     expect(stepElements[0]?.textContent).toContain('"score": 91');
     const latest = highlights.at(-1);
     expect(latest && Object.fromEntries(latest)).toEqual({ trigger: "done", end: "done" });
+  });
+
+  it("keeps a previous failure in history when preparing and starting a new run", async () => {
+    const { renderPanel, highlights } = setup([failedRun], { retryable: [failedRun.id] });
+    const { container } = renderPanel();
+    await waitFor(() => runItem(container, failedRun.id));
+    expect(runItem(container, failedRun.id).getAttribute("aria-pressed")).toBe("false");
+    expect(container.querySelector("[data-workflow-run-details]")).toBeNull();
+    expect(highlights.some((states) => states?.get("hook") === "failed")).toBe(false);
+    fireEvent.click(container.querySelector("[data-workflow-run-start]") as HTMLElement);
+    await waitFor(() =>
+      expect(
+        container.querySelector("[data-workflow-run-details]")?.getAttribute("data-run-id"),
+      ).toBe("run-started"),
+    );
+    expect(container.querySelector("[data-workflow-run-failure]")).toBeNull();
+    expect(runItem(container, failedRun.id).dataset.status).toBe("failed");
   });
 
   it("continues a waiting run now with force", async () => {
@@ -298,6 +329,7 @@ describe("WorkflowRunsPanel", () => {
   it("approves a run that waits for a decision, next to a Reject button", async () => {
     const { decide, renderPanel } = setup([approvalRun]);
     const { container } = renderPanel();
+    await openRun(container, approvalRun.id);
     const approve = await waitFor(() => {
       const button = container.querySelector<HTMLButtonElement>("[data-workflow-run-approve]");
       if (!button) throw new Error("approve button missing");
@@ -321,6 +353,7 @@ describe("WorkflowRunsPanel", () => {
       ),
     );
     expect(container.querySelectorAll("[data-workflow-run-item]")).toHaveLength(2);
+    await openRun(container, approvalRun.id);
     expect(container.querySelector("[data-workflow-run-pause='approval']")?.textContent).toContain(
       "Manager review",
     );
@@ -343,6 +376,7 @@ describe("WorkflowRunsPanel", () => {
       decidable: ["run-approval"],
     });
     const { container } = renderPanel();
+    await openRun(container, approvalRun.id);
     const approve = await waitFor(() => {
       const button = container.querySelector<HTMLButtonElement>("[data-workflow-run-approve]");
       if (!button) throw new Error("approve button missing");
@@ -362,6 +396,7 @@ describe("WorkflowRunsPanel", () => {
   it("cancels a run only after confirming, and shows who did it", async () => {
     const { renderPanel, cancel } = setup([waitingRun]);
     const { container } = renderPanel();
+    await openRun(container, waitingRun.id);
     const button = await waitFor(() => {
       const found = container.querySelector<HTMLButtonElement>("[data-workflow-run-cancel]");
       if (!found) throw new Error("cancel button missing");
@@ -439,6 +474,7 @@ describe("WorkflowRunsPanel", () => {
   it("hides cancelling from a viewer", async () => {
     const { renderPanel } = setup([waitingRun], { canRun: false });
     const { container } = renderPanel();
+    await openRun(container, waitingRun.id);
     await waitFor(() =>
       expect(container.querySelector("[data-workflow-run-readonly]")).not.toBeNull(),
     );
@@ -485,6 +521,23 @@ describe("WorkflowRunsPanel", () => {
     }
   });
 
+  it("clears the previous selection when opening a generic failure link", async () => {
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    try {
+      const { renderPanel } = setup([waitingRun, approvalRun]);
+      const { container } = renderPanel();
+      await openRun(container, waitingRun.id);
+      expect(container.querySelector("[data-workflow-run-details]")).not.toBeNull();
+      window.history.replaceState(null, "", "#failed");
+      fireEvent(window, new HashChangeEvent("hashchange"));
+      await waitFor(() =>
+        expect(container.querySelector("[data-workflow-run-details]")).toBeNull(),
+      );
+    } finally {
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
+  });
+
   it.each(["unmount", "switch notification"])(
     "stops legacy approval pagination on %s",
     async (action) => {
@@ -527,10 +580,47 @@ describe("WorkflowRunsPanel", () => {
     },
   );
 
+  it("does not follow a delayed legacy approval after manual reset", async () => {
+    window.history.replaceState(null, "", "#approval");
+    try {
+      const { list, renderPanel } = setup([]);
+      const page = {
+        runs: [],
+        canRun: true,
+        decidableRunIds: [],
+        retryableRunIds: [],
+        queuedCount: 0,
+        actorNames: {},
+        nextCursor: "page-2",
+      };
+      let finish!: (value: ListWorkflowRunsOutput) => void;
+      const delayed = new Promise<ListWorkflowRunsOutput>((resolve) => {
+        finish = resolve;
+      });
+      list.mockResolvedValueOnce(page).mockReturnValueOnce(delayed);
+      const reset = createRef<() => void>();
+      const { container } = renderPanel(false, reset);
+      await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+      act(() => reset.current?.());
+      await act(async () =>
+        finish({
+          ...page,
+          runs: [approvalRun],
+          decidableRunIds: [approvalRun.id],
+          nextCursor: null,
+        }),
+      );
+      expect(container.querySelector("[data-workflow-run-details]")).toBeNull();
+    } finally {
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
+  });
+
   it("shows the server's reason when continuing fails", async () => {
     const { renderPanel, resume } = setup([waitingRun]);
     resume.mockRejectedValueOnce(new Error("This run is not waiting on a Wait step"));
     const { container } = renderPanel();
+    await openRun(container, waitingRun.id);
     const continueButton = await waitFor(() => {
       const button = container.querySelector<HTMLButtonElement>("[data-workflow-run-continue]");
       if (!button) throw new Error("continue button missing");
@@ -590,18 +680,14 @@ describe("WorkflowRunsPanel", () => {
   it("clears the canvas highlight when it goes away", async () => {
     const { highlights, renderPanel } = setup([waitingRun]);
     const { container, unmount } = renderPanel();
-    await waitFor(() => runItem(container, "run-waiting"));
+    await openRun(container, waitingRun.id);
+    expect(highlights.at(-1)?.get("wait")).toBe("paused");
     unmount();
     expect(highlights.at(-1)).toBeNull();
   });
 });
 
 describe("WorkflowRunsPanel retry", () => {
-  const openRun = async (container: HTMLElement, runId: string) => {
-    await waitFor(() => runItem(container, runId));
-    fireEvent.click(runItem(container, runId));
-  };
-
   it("offers Retry from this step on a failed run the server says can run again, and opens the new run", async () => {
     const { renderPanel, retry } = setup([failedRun], { retryable: [failedRun.id] });
     const { container } = renderPanel();

@@ -112,7 +112,7 @@ export function ImportRecordsDialog({
         <div className="min-h-0 overflow-y-auto px-5 py-4">
           <Textarea
             aria-label={messages.base.importPasteLabel}
-            className="min-h-32 font-mono text-xs"
+            className="min-h-32 resize-y font-mono text-xs"
             data-testid="import-paste-box"
             onChange={(event) => setText(event.target.value)}
             placeholder={messages.base.importPastePlaceholder}

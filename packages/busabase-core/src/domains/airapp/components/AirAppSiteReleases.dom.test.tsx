@@ -580,3 +580,42 @@ describe("Space Vault release permission", () => {
     expect(rollback).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("rolling back needs manage", () => {
+  const note = coreMessagesByLocale.en.airapp.site.publish.ownerOrAdminRequired;
+  const manageNote = () => document.querySelector("[data-airapp-site-publish-manage-required]");
+
+  it("keeps versions, logs and the preview for a write-only member but disables rollback", async () => {
+    const { rollback } = renderReleases({ permission: "write" });
+    await open();
+    const rollbackButton = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Roll back to v1",
+    });
+    expect(rollbackButton.disabled).toBe(true);
+    expect(manageNote()?.textContent).toBe(note);
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "View logs for v1" }).disabled,
+    ).toBe(false);
+    // The publish dialog, and with it the private preview, stays one click away.
+    await waitFor(() =>
+      expect(
+        screen.getByRole<HTMLButtonElement>("button", { name: "Publish update" }).disabled,
+      ).toBe(false),
+    );
+    fireEvent.click(rollbackButton);
+    expect(screen.queryByRole("group", { name: "Roll back to v1?" })).toBeNull();
+    expect(rollback).not.toHaveBeenCalled();
+  });
+
+  it("offers a manager rollback with no note", async () => {
+    renderReleases({ permission: "manage" });
+    await open();
+    await waitFor(() =>
+      expect(
+        screen.getByRole<HTMLButtonElement>("button", { name: "Roll back to v1" }).disabled,
+      ).toBe(false),
+    );
+    expect(manageNote()).toBeNull();
+    expect(screen.queryByText(note)).toBeNull();
+  });
+});

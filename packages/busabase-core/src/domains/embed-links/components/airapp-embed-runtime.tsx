@@ -37,6 +37,7 @@ export function AirAppEmbedRuntime({ capability, expiresAt, files, labels, nodeI
       files={files}
       labels={labels}
       layout="fullscreen"
+      nodeId={nodeId}
       // `"embed"` reaches the app as `BUSABASE_AIRAPP_RUNTIME`: same in-browser
       // engine as the dashboard preview, but `/api/v1` here is relayed through a
       // capability-scoped read-only route rather than the viewer's session.

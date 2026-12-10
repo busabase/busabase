@@ -127,9 +127,7 @@ describe("Buda API-token connect — real WebSocket and encrypted PGlite", () =>
         { endpoint, agentId: "fixture-agent", apiToken: "invalid-secret" },
         { endpoint, agentId: "other-agent", apiToken: "fixture-api-token" },
       ]) {
-        await expect(connectBudaAcp(input)).rejects.toThrow(
-          "Could not connect to Buda. Check the endpoint, agent ID, and API token.",
-        );
+        await expect(connectBudaAcp(input)).rejects.toThrow("Buda rejected this credential.");
       }
       expect(await listBudaConnections()).toEqual([]);
     });
@@ -139,7 +137,7 @@ describe("Buda API-token connect — real WebSocket and encrypted PGlite", () =>
     await asOwner(async () => {
       await expect(
         connectBudaAcp({ endpoint, agentId: "silent", apiToken: "fixture-api-token" }),
-      ).rejects.toThrow("Buda did not respond in time.");
+      ).rejects.toThrow("Buda is temporarily unavailable.");
       expect(await listBudaConnections()).toEqual([]);
     });
   });
@@ -152,7 +150,7 @@ describe("Buda API-token connect — real WebSocket and encrypted PGlite", () =>
           agentId: "unsupported-protocol",
           apiToken: "fixture-api-token",
         }),
-      ).rejects.toThrow("Buda returned an unsupported ACP protocol version.");
+      ).rejects.toThrow("Buda returned an invalid connection response.");
       expect(await listBudaConnections()).toEqual([]);
     });
   });

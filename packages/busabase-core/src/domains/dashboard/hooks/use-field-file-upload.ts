@@ -17,7 +17,10 @@ export type FieldFileUploader = (
  * editor only decides WHERE the uploaded refs go — appended to a flat list, or
  * into a folder of a drive cell — through the `add` it passes to `merge`.
  */
-export function useFieldFileUpload(field: BaseFieldVO, onUploadAttachment?: FieldFileUploader) {
+export function useFieldFileUpload(
+  field: { options: Pick<BaseFieldVO["options"], "attachment"> },
+  onUploadAttachment?: FieldFileUploader,
+) {
   const messages = useCoreI18n();
   const locale = useCoreLocale();
   const uploadLimits = useUploadLimits();

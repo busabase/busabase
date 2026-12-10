@@ -18,7 +18,7 @@ export function createAirAppRunner(
 ): AirAppRunner {
   switch (kind) {
     case "browser":
-      return new NodepodRunner();
+      return new NodepodRunner(undefined, "browser", context.nodeId);
     // One client for both server-side engines, on purpose: where the process
     // runs is decided server-side, and a remote machine reaches the browser
     // through the identical event sequence.

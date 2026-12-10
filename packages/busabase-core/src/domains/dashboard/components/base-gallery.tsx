@@ -52,7 +52,7 @@ function CardField({
   return (
     <div className="min-w-0 text-xs" data-field-slug={field.slug}>
       {showFieldLabels ? (
-        <div className="truncate text-[10px] text-muted-foreground uppercase tracking-wide">
+        <div className="truncate font-medium text-muted-foreground text-xs">
           {resolveIString(field.name)}
         </div>
       ) : null}

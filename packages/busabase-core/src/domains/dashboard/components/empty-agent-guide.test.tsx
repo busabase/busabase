@@ -104,8 +104,12 @@ describe("EmptyAgentGuide", () => {
 });
 
 describe("EmptyAgentGuide as Home's Getting started", () => {
-  const inHome = (node: ReactNode, audience: HomeGuideMode["audience"]) => (
-    <HomeGuideContext.Provider value={{ audience, onDismiss: () => {} }}>
+  const inHome = (
+    node: ReactNode,
+    audience: HomeGuideMode["audience"],
+    startCollapsed?: boolean,
+  ) => (
+    <HomeGuideContext.Provider value={{ audience, onDismiss: () => {}, startCollapsed }}>
       {node}
     </HomeGuideContext.Provider>
   );
@@ -144,6 +148,17 @@ describe("EmptyAgentGuide as Home's Getting started", () => {
       // No pulsing cue in somebody else's populated space.
       expect(markup).not.toContain("data-agent-cue");
     }
+  });
+
+  it("renders the member card as one closable row when Home starts it collapsed", () => {
+    const markup = render(inHome(<EmptyAgentGuide onCreateNode={() => {}} />, "member", true));
+    expect(markup).toContain('data-getting-started-state="collapsed"');
+    expect(markup).toContain('aria-expanded="false"');
+    expect(markup).toContain("Getting started");
+    expect(markup).toContain('aria-label="Close getting started"');
+    // Nothing below the row until it is expanded.
+    expect(markup).not.toContain("data-node-type=");
+    expect(markup).not.toContain("Connect your agent");
   });
 
   it("localizes the member card, calling the Agent 智能体", () => {

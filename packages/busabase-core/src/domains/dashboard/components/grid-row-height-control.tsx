@@ -5,6 +5,10 @@ import { useEffect, useId, useState } from "react";
 import { useCoreLocale } from "../../../i18n";
 import { gridRowHeightMessages } from "../../../i18n/grid-row-height";
 import { SplitSubmitButton } from "./split-submit-button";
+import {
+  ACTIVE_VIEW_CONTROL_CLASS_NAME,
+  INACTIVE_VIEW_CONTROL_CLASS_NAME,
+} from "./view-control-styles";
 
 export function GridRowHeightControl({
   value,
@@ -56,7 +60,11 @@ export function GridRowHeightControl({
           <button
             aria-describedby={feedback ? feedbackId : undefined}
             aria-label={`${copy.title}: ${copy[value]}`}
-            className="relative inline-flex size-7 shrink-0 items-center justify-center gap-1.5 rounded-md border border-border/70 bg-card font-medium text-muted-foreground text-xs transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 @min-[640px]/view-controls:w-auto @min-[640px]/view-controls:px-2 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11"
+            className={`relative inline-flex size-7 shrink-0 items-center justify-center gap-1.5 rounded-md border font-medium text-xs transition-colors ${
+              value === "medium"
+                ? INACTIVE_VIEW_CONTROL_CLASS_NAME
+                : `${ACTIVE_VIEW_CONTROL_CLASS_NAME} hover:bg-accent`
+            } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 @min-[640px]/view-controls:w-auto @min-[640px]/view-controls:px-2 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11`}
             data-testid="row-height-control"
             disabled={disabled || Boolean(saving)}
             title={feedback ?? `${copy.title}: ${copy[value]}`}

@@ -427,11 +427,62 @@ describe("Home built-in Getting started", () => {
     expect(recentSection()).toBeNull();
   });
 
+  it("keeps the full card expanded in a brand-new space", async () => {
+    setup();
+    await waitFor(() => expect(guideCard()?.getAttribute("data-getting-started")).toBe("newSpace"));
+    // No disclosure row: the guide is the content of an empty space.
+    expect(guideCard()?.hasAttribute("data-getting-started-state")).toBe(false);
+    expect(screen.queryByRole("button", { name: "Getting started" })).toBeNull();
+    expect(document.querySelector('[data-node-type="base"]')).toBeTruthy();
+  });
+
+  it("collapses to one row in a space that already has content, and expands inline", async () => {
+    setup({ activity: [{ id: "evt_1" }] });
+    await waitFor(() => expect(guideCard()?.getAttribute("data-getting-started")).toBe("member"));
+    const card = guideCard() as HTMLElement;
+    expect(card.getAttribute("data-getting-started-state")).toBe("collapsed");
+    const toggle = screen.getByRole("button", { name: "Getting started" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(document.querySelector('[data-node-type="base"]')).toBeNull();
+    expect(screen.queryByRole("button", { name: /Connect your agent/ })).toBeNull();
+    // The space's own sections are not pushed down by a big card.
+    expect(recentSection()).toBeTruthy();
+
+    fireEvent.click(toggle);
+    expect(card.getAttribute("data-getting-started-state")).toBe("expanded");
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    const body = document.getElementById(toggle.getAttribute("aria-controls") ?? "");
+    expect(body?.querySelector('[data-node-type="base"]')).toBeTruthy();
+
+    fireEvent.click(toggle);
+    expect(card.getAttribute("data-getting-started-state")).toBe("collapsed");
+    expect(document.querySelector('[data-node-type="base"]')).toBeNull();
+  });
+
+  it("can be dismissed from the collapsed row, and stays dismissed on the next visit", async () => {
+    const first = setup({ activity: [{ id: "evt_1" }] });
+    await waitFor(() => expect(guideCard()?.getAttribute("data-getting-started")).toBe("member"));
+    fireEvent.click(screen.getByRole("button", { name: "Close getting started" }));
+    expect(guideCard()).toBeNull();
+    first.unmount();
+
+    setup({ activity: [{ id: "evt_1" }], scope: first.scope });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Getting started" })).toBeTruthy(),
+    );
+    // That button is the reopen control, not the guide's row.
+    expect(document.querySelector("[data-home-reopen]")).toBeTruthy();
+    expect(guideCard()).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Getting started" }));
+    expect(guideCard()?.getAttribute("data-getting-started-state")).toBe("collapsed");
+  });
+
   it("greets an invited member of a populated space without a template CTA", async () => {
     setup({ activity: [{ id: "evt_1" }] });
     await waitFor(() => expect(guideCard()?.getAttribute("data-getting-started")).toBe("member"));
     const card = guideCard() as HTMLElement;
     expect(card.textContent).toContain("Getting started");
+    fireEvent.click(screen.getByRole("button", { name: "Getting started" }));
     expect(card.querySelector('a[href="/templates"]')).toBeNull();
     expect(card.textContent).not.toContain("Create a Base or document");
     fireEvent.click(screen.getByRole("button", { name: /Connect your agent/ }));

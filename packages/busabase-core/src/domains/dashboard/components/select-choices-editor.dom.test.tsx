@@ -47,6 +47,13 @@ describe("SelectChoicesEditor", () => {
     expect(current()).toEqual([{ id: expect.stringMatching(/^opt_/), name: "", color: "blue" }]);
   });
 
+  it("changes only the selected choice color while keeping its id", () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: "Change color of choice “Todo”" }));
+    fireEvent.click(screen.getByRole("button", { name: "Blue" }));
+    expect(current()).toEqual([{ id: "todo", name: "Todo", color: "blue" }, seed[1]]);
+  });
+
   it("renames in place and keeps the choice id", () => {
     render(<Harness />);
     fireEvent.change(nameInputs()[0] as HTMLElement, { target: { value: "Backlog" } });
@@ -59,6 +66,12 @@ describe("SelectChoicesEditor", () => {
     expect(current().map((draft) => draft.id)).toEqual(["done", "todo"]);
     fireEvent.click(screen.getByRole("button", { name: "Remove choice “Todo”" }));
     expect(current().map((draft) => draft.id)).toEqual(["done"]);
+  });
+
+  it("provides a labelled reorder handle for each choice", () => {
+    render(<Harness />);
+    expect(screen.getByRole("button", { name: /Drag to reorder: Todo/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Drag to reorder: Done/i })).toBeTruthy();
   });
 
   it("disables moves past either end", () => {

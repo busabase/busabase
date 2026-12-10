@@ -65,6 +65,15 @@ type Choice = { id: string; name: string; color?: string };
 // Tailwind-safe swatch classes per choice color (mirrors the select chip palette).
 const COLOR_DOT: Record<string, string> = {
   slate: "bg-slate-400",
+  gray: "bg-gray-400",
+  red: "bg-red-400",
+  yellow: "bg-yellow-400",
+  green: "bg-green-400",
+  teal: "bg-teal-400",
+  blue: "bg-blue-400",
+  indigo: "bg-indigo-400",
+  purple: "bg-purple-400",
+  pink: "bg-pink-400",
   violet: "bg-violet-400",
   cyan: "bg-cyan-400",
   emerald: "bg-emerald-400",

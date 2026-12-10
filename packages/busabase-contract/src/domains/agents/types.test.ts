@@ -3,10 +3,53 @@ import {
   AgentConnectionVOSchema,
   AgentSessionModelOptionVOSchema,
   AgentSessionModeOptionVOSchema,
+  AgentSessionObservationVOSchema,
   ConnectBudaAcpInputSchema,
   PromptAgentSessionInputSchema,
   SetAgentSessionConfigOptionInputSchema,
 } from "./types";
+
+describe("lightweight session observation contract", () => {
+  const present = {
+    state: "present",
+    sessionId: "ags_observed",
+    status: "idle",
+    transport: "remote-websocket",
+    head: 30,
+  };
+
+  it("keeps absence opaque and strips writer-only fields from visible state", () => {
+    expect(
+      AgentSessionObservationVOSchema.parse({ state: "absent", sessionId: "foreign" }),
+    ).toEqual({ state: "absent" });
+    expect(
+      AgentSessionObservationVOSchema.parse({
+        ...present,
+        writerOwnerId: "private",
+        writerEpoch: 9,
+      }),
+    ).toEqual(present);
+  });
+
+  it.each([-1, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1])(
+    "rejects an invalid outer cursor %s",
+    (head) => {
+      expect(AgentSessionObservationVOSchema.safeParse({ ...present, head }).success).toBe(false);
+    },
+  );
+
+  it("preserves independent recovery state without requiring a full session payload", () => {
+    const observation = {
+      ...present,
+      reliability: {
+        connection: "disconnected",
+        execution: "unknown",
+        synchronization: "degraded",
+      },
+    };
+    expect(AgentSessionObservationVOSchema.parse(observation)).toEqual(observation);
+  });
+});
 
 describe("Buda ACP credentials input", () => {
   it("requires separate endpoint, agent ID and a nonempty single-line token", () => {

@@ -9,6 +9,7 @@ import {
   createDemoAgentSession,
   DEMO_AGENT_SLUG,
   demoAgentCatalogEntry,
+  getDemoAgentSessionObservation,
   listDemoAgentSessions,
   promptDemoAgentSession,
   resetDemoAgentSessions,
@@ -68,6 +69,22 @@ describe("the demo catalog entry", () => {
 });
 
 describe("sessions", () => {
+  it("confirms the in-memory demo head and closed absence without replaying its script", () => {
+    expect(getDemoAgentSessionObservation("absent")).toEqual({ state: "absent" });
+    const created = createDemoAgentSession(DEMO_AGENT_SLUG);
+    const initial = getDemoAgentSessionObservation(created.id);
+    expect(initial).toMatchObject({
+      state: "present",
+      sessionId: created.id,
+      status: "idle",
+      transport: "local-subprocess",
+    });
+    closeDemoAgentSession(created.id);
+    const ended = getDemoAgentSessionObservation(created.id);
+    expect(ended).toEqual({ state: "absent" });
+    if (initial.state === "present") expect(initial.head).toBeGreaterThan(0);
+  });
+
   it("creates a session and lists it — the thing the old demo refused to do", () => {
     const created = createDemoAgentSession(DEMO_AGENT_SLUG);
 

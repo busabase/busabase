@@ -259,6 +259,9 @@ export const dashboardVi: CoreI18nMessages = {
     filePreviewPoweredBy: "Xem trước bởi PreviewFile",
     filePreviewUnavailable: "Không thể xem trước",
     filePreviewRetry: "Thử lại",
+    filePreviewRefreshPage: "Tải lại trang",
+    filePreviewRecoveryHint:
+      "Hãy thử xem trước lại. Nếu vẫn thất bại, hãy tải lại trang; các thay đổi chưa lưu có thể bị mất.",
     filePreviewUseBuiltin: "Dùng bản xem trước tích hợp",
     parsedText: "Văn bản đã phân tích",
     parsedTextMissing: "Chưa có văn bản đã phân tích cho tệp này.",
@@ -390,6 +393,7 @@ export const dashboardVi: CoreI18nMessages = {
     couldNotCreateChangeRequest: "Không thể tạo yêu cầu thay đổi",
     docBody: "Nội dung tài liệu",
     tableOfContents: "Trên trang này",
+    exportPdf: "Xuất PDF",
     writePlaceholder: "Viết…",
     emptyDoc: "Tài liệu này đang trống. Nhấp Chỉnh sửa để bắt đầu viết.",
     emptyFolderTitle: "Thư mục trống",
@@ -489,6 +493,18 @@ export const dashboardVi: CoreI18nMessages = {
     shareToWebAirAppHint:
       "Người truy cập có thể chạy AirApp này. Các tệp của nó sẽ được gửi đến trình duyệt của họ, và nó có thể đọc các nút khác được chia sẻ công khai của không gian làm việc này.",
     capabilitySubmit: "Cho phép gửi biểu mẫu",
+    submissionModeLabel: "Sau khi gửi",
+    submissionModeDirect: "Lưu trực tiếp vào Base (mặc định)",
+    submissionModeDirectHint:
+      "Thông tin được gửi sẽ được lưu ngay vào Base liên kết mà không cần xem xét.",
+    submissionModeReview: "Lưu sau khi xem xét",
+    submissionModeReviewHint:
+      "Thông tin được gửi sẽ trở thành yêu cầu thay đổi và được lưu vào Base liên kết sau khi phê duyệt và hợp nhất.",
+    submissionModeScope:
+      "Chỉ áp dụng cho nội dung gửi qua liên kết công khai, bao gồm xem trước với vai trò người truy cập.",
+    submissionModeSaving: "Đang lưu cài đặt gửi…",
+    submissionModeFailed: "Không thể lưu cài đặt này. Chọn lại một tùy chọn để thử lại.",
+    formPreviewSubmitHint: "Nội dung gửi trong bản xem trước cũng được lưu theo cài đặt hiện tại.",
     requireSignInLabel: "Yêu cầu đăng nhập để gửi",
     requireSignInHint:
       "Bất kỳ ai có liên kết vẫn có thể mở biểu mẫu; chỉ người truy cập đã đăng nhập mới có thể gửi.",
@@ -883,6 +899,8 @@ export const dashboardVi: CoreI18nMessages = {
         previewTitle: "Bản xem trước website riêng tư",
         publishConsent:
           "Bất kỳ ai có địa chỉ Site đều có thể truy cập phiên bản này cùng dữ liệu và thao tác được cung cấp.",
+        ownerOrAdminRequired:
+          "Chỉ chủ sở hữu hoặc quản trị viên của không gian mới có thể xuất bản trang web này. Bạn vẫn có thể chuẩn bị bản xem trước.",
       },
       statusNotLive: "Chưa xuất bản",
       statusLive: "Đang hoạt động",
@@ -1142,6 +1160,23 @@ export const dashboardVi: CoreI18nMessages = {
     composerWaitingPlaceholder: "Hãy phản hồi yêu cầu ở trên để tiếp tục…",
     composerDefaultPlaceholder: "Nhắn tin cho {name}…",
     thinkingLevel: "Mức độ suy luận",
+    modelPicker: {
+      model: "Mô hình",
+      reasoning: "Suy luận",
+      context: "Ngữ cảnh",
+      contextValue: "Ngữ cảnh: {value}",
+      maxOutput: "Đầu ra tối đa: {value}",
+      contextTitle: "Ngữ cảnh: {value}",
+      contextWindow: "Cửa sổ ngữ cảnh: {value}",
+      reportedContext: "Ngữ cảnh được báo cáo gần nhất: {value} token",
+      contextCapacity: "Cửa sổ ngữ cảnh: {value} token",
+      contextUnreported: "Chưa có thông tin về cửa sổ ngữ cảnh",
+      sessionCost: "Chi phí phiên: {value}",
+      notReported: "Chưa được báo cáo",
+      summary: "Mô hình hiện tại: {model}. Cửa sổ ngữ cảnh: {context}.",
+      summaryWithReasoning:
+        "Mô hình hiện tại: {model}. Suy luận: {reasoning}. Cửa sổ ngữ cảnh: {context}.",
+    },
     mode: "Chế độ",
     continueConversationFailed: "Không thể tiếp tục cuộc trò chuyện này.",
     sessionActions: "Thao tác phiên",
@@ -1211,6 +1246,41 @@ export const dashboardVi: CoreI18nMessages = {
     screenshot: "Ảnh chụp màn hình mẫu {number}",
   },
   form: {
+    submissionChanged:
+      "Câu trả lời này đã được nhận với nội dung khác. Hãy mở lại biểu mẫu để gửi câu trả lời mới.",
+    poweredBy: "Được cung cấp bởi {brand}",
+    submissionSettings: "Cài đặt gửi",
+    showSubmitAnother: "Hiện “Gửi câu trả lời khác” sau khi gửi",
+    showSubmitAnotherHint:
+      "Thêm nút để bắt đầu câu trả lời mới. Ẩn nút không ngăn người dùng mở lại biểu mẫu và gửi lần nữa.",
+    submissionLimit: "Giới hạn tổng số lượt gửi",
+    submissionsUnlimited: "Không giới hạn",
+    submissionsLimited: "Giới hạn số lượt gửi",
+    submissionLimitCount: "Số lượt gửi tối đa",
+    submissionLimitRange: "Từ 1 đến {max} lượt gửi, chỉ dùng số nguyên.",
+    submissionLimitInvalid: "Nhập số nguyên từ 1 đến {max}.",
+    submissionLimitHint:
+      "Mọi người trả lời dùng chung giới hạn này. Các lượt gửi đã nhận, kể cả đang chờ duyệt, đều được tính.",
+    submissionsReceived: "Đã nhận {count} lượt gửi",
+    submissionSettingsFailed: "Không thể lưu cài đặt gửi.",
+    saveSubmissionSettings: "Lưu cài đặt gửi",
+    submitAnother: "Gửi câu trả lời khác",
+    collectionClosed: "Biểu mẫu này không còn nhận câu trả lời",
+    collectionClosedBody: "Đã đạt giới hạn số lượt gửi.",
+    collectionClosedDuringFill:
+      "Đã đạt giới hạn trong khi bạn điền biểu mẫu. Câu trả lời vẫn được giữ trên trang này.",
+    signInRequired: "Bạn cần đăng nhập để điền và gửi biểu mẫu này.",
+    signInAndFill: "Đăng nhập và điền",
+    sessionExpired: "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại để gửi biểu mẫu này.",
+    signInAgain: "Đăng nhập lại",
+    setUpLoadFailed: "Không thể tải thông tin cần thiết để thiết lập biểu mẫu này. Hãy thử lại.",
+    tabSettings: "Cài đặt",
+    title: "Tiêu đề biểu mẫu",
+    description: "Mô tả biểu mẫu (không bắt buộc)",
+    detailsHint:
+      "Biểu mẫu mặc định hiển thị tiêu đề và mô tả phía trên các trường. Trang tùy chỉnh tự quyết định tiêu đề của mình.",
+    saveDetails: "Lưu tiêu đề và mô tả",
+    detailsSaveFailed: "Không thể lưu tiêu đề và mô tả biểu mẫu.",
     alreadyExists:
       "Nút này đã có một biểu mẫu. Hãy cập nhật biểu mẫu hiện có thay vì tạo thêm biểu mẫu khác.",
     invalidCursor: "Liên kết trang biểu mẫu này không hợp lệ. Hãy làm mới và thử lại.",
@@ -1239,6 +1309,10 @@ export const dashboardVi: CoreI18nMessages = {
     setUpSubmit: "Lưu biểu mẫu",
     setUpSaving: "Đang lưu…",
     setUpFailed: "Không thể thiết lập biểu mẫu này.",
+    whiteboardUnsupported:
+      "Biểu mẫu không thu thập bảng trắng. Hãy nhờ người quản lý bỏ liên kết bảng trắng trước khi nhận bài gửi.",
+    requiredWhiteboard:
+      "Base này yêu cầu bảng trắng mà biểu mẫu không thể thu thập. Hãy nhờ quản lý đặt thành tùy chọn hoặc chọn Base khác.",
     setUpNeedsManage:
       "Thiết lập biểu mẫu cần quyền quản trị trên cơ sở dữ liệu mà nó ghi vào. Hãy nhờ quản trị viên không gian làm việc, hoặc một tác nhân AI.",
     targetBase: "Ghi vào",
@@ -2126,6 +2200,25 @@ export const dashboardVi: CoreI18nMessages = {
     relationTargetRequired: "Trường quan hệ cần một cơ sở dữ liệu đích.",
     failedAddField: "Không thể thêm trường",
     failedRenameField: "Không thể đổi tên trường",
+    choiceColorNames: {
+      slate: "Slate",
+      gray: "Gray",
+      red: "Red",
+      rose: "Rose",
+      orange: "Orange",
+      amber: "Amber",
+      yellow: "Yellow",
+      emerald: "Emerald",
+      green: "Green",
+      teal: "Teal",
+      cyan: "Cyan",
+      blue: "Blue",
+      indigo: "Indigo",
+      violet: "Violet",
+      purple: "Purple",
+      pink: "Pink",
+    },
+    choiceColor: "Change color of choice “{name}”",
     choices: "Lựa chọn",
     addChoice: "Thêm lựa chọn",
     choiceNamePlaceholder: "Tên lựa chọn",
@@ -2961,7 +3054,7 @@ export const dashboardVi: CoreI18nMessages = {
     days: "Ngày",
     approver: "Người phê duyệt",
     approverHint:
-      "Email của thành viên, phân tách bằng dấu phẩy. Chỉ những người này (và quản trị viên không gian) mới có thể phê duyệt hoặc từ chối bước này, kể cả khi không có quyền chỉnh sửa quy trình. Nếu không có email, ai chỉnh sửa được quy trình này đều có thể quyết định; chỉ ghi tên thì chỉ là nhãn.",
+      "Email của thành viên, phân tách bằng dấu phẩy. Chỉ những người này (và quản trị viên không gian) mới có thể phê duyệt hoặc từ chối bước này, kể cả khi không có quyền chỉnh sửa quy trình. Nếu không có email, ai chỉnh sửa được quy trình này đều có thể quyết định; chỉ ghi tên thì chỉ là nhãn. Bất kỳ người phê duyệt được chỉ định nào cũng có thể quyết định.",
     allowAgents: "Cho phép tác nhân quyết định",
     allowAgentsHint:
       "Tắt: chỉ con người mới có thể phê duyệt hoặc từ chối bước này. Bật: tác nhân dùng khóa API có quyền ghi cũng có thể, nếu chủ khóa đáp ứng quy tắc ở trên.",
@@ -3057,6 +3150,13 @@ export const dashboardVi: CoreI18nMessages = {
   },
   workflowRuns: {
     runWorkflow: "Chạy quy trình",
+    deleteStepTitle: "Xóa mục đã chọn?",
+    deleteStepBody: "Xóa bước cũng sẽ xóa các kết nối của bước đó. Bạn có chắc muốn xóa?",
+    deleteEdgeBody: "Xóa kết nối này?",
+    selectRunHint: "Chọn một lượt chạy để xem chi tiết.",
+    unsavedWorkflowTitle: "Quy trình có thay đổi chưa lưu",
+    confirmSwitch: "Xác nhận",
+    confirmSwitchUnsavedStep: "Quy trình có thay đổi chưa lưu. Rời đi và bỏ các thay đổi này?",
     startTitle: "Bắt đầu lượt chạy",
     startHint: "Chạy trên máy chủ với phiên bản đã lưu gần nhất của quy trình này.",
     recordId: "ID bản ghi (không bắt buộc)",

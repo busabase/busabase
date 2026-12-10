@@ -74,10 +74,8 @@ describe("which cells edit in place", () => {
       "attachment",
     ]);
     for (const type of [
-      "longtext",
       "markdown",
       "json",
-      "multiselect",
       "lookup",
       "formula",
       "ai_summary",
@@ -89,6 +87,11 @@ describe("which cells edit in place", () => {
   });
 
   it("never edits a value the list left out, or text too long for one line", () => {
+    expect(canEditCellValueInline(field("multiselect"), LIST_OMITTED_FIELD_VALUE)).toBe(false);
+    expect(canEditCellValueInline(field("multiselect"), null)).toBe(true);
+    expect(getInlineCellEditorKind(field("longtext"))).toBe("textarea");
+    expect(canEditCellValueInline(field("longtext"), LIST_OMITTED_FIELD_VALUE)).toBe(false);
+    expect(canEditCellValueInline(field("longtext"), "x".repeat(10000))).toBe(true);
     expect(canEditCellValueInline(field("text"), LIST_OMITTED_FIELD_VALUE)).toBe(false);
     expect(canEditCellValueInline(field("text"), "x".repeat(TABLE_CELL_PREVIEW_MAX_CHARS))).toBe(
       true,

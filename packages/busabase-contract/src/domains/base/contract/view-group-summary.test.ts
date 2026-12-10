@@ -2,13 +2,17 @@ import { describe, expect, it } from "vitest";
 import { PackageViewConfigSchema } from "../../package/types";
 import {
   ALWAYS_SET_FIELD_TYPES,
+  type BaseFieldVO,
   GROUPABLE_FIELD_TYPES,
   getViewSummaryFunctions,
+  isReverseRelationField,
   isViewSummaryFunctionAllowed,
   NUMERIC_AGGREGATE_FIELD_TYPES,
+  reverseOfFieldIdOf,
   VIEW_GROUP_MAX_LEVELS,
   VIEW_SUMMARY_FUNCTIONS,
 } from "../types";
+import { getRecordFindFieldSupport } from "./record-find";
 import { groupRecordsInputSchema, listRecordsPageInputSchema } from "./record-schemas";
 import {
   createViewInputSchema,
@@ -105,7 +109,7 @@ describe("column summary config", () => {
 
   it("offers numeric functions only for number-shaped fields", () => {
     expect([...NUMERIC_AGGREGATE_FIELD_TYPES]).toEqual(["number", "auto_number"]);
-    expect(getViewSummaryFunctions("number")).toEqual([
+    expect(getViewSummaryFunctions({ type: "number", options: {} })).toEqual([
       "sum",
       "avg",
       "min",
@@ -114,45 +118,104 @@ describe("column summary config", () => {
       "empty",
       "percent_filled",
     ]);
-    for (const type of ["text", "select", "multiselect", "relation", "lookup", "date"]) {
-      expect(getViewSummaryFunctions(type)).toEqual(["filled", "empty", "percent_filled"]);
+    for (const type of ["text", "select", "multiselect", "relation", "lookup", "date"] as const) {
+      expect(getViewSummaryFunctions({ type, options: {} })).toEqual([
+        "filled",
+        "empty",
+        "percent_filled",
+      ]);
     }
     // The write-time check the server applies per supplied summary.
-    expect(isViewSummaryFunctionAllowed("number", "sum")).toBe(true);
-    expect(isViewSummaryFunctionAllowed("text", "sum")).toBe(false);
-    expect(isViewSummaryFunctionAllowed("text", "avg")).toBe(false);
-    expect(isViewSummaryFunctionAllowed("text", "filled")).toBe(true);
-    expect(isViewSummaryFunctionAllowed("number", "median")).toBe(false);
+    expect(isViewSummaryFunctionAllowed({ type: "number", options: {} }, "sum")).toBe(true);
+    expect(isViewSummaryFunctionAllowed({ type: "text", options: {} }, "sum")).toBe(false);
+    expect(isViewSummaryFunctionAllowed({ type: "text", options: {} }, "avg")).toBe(false);
+    expect(isViewSummaryFunctionAllowed({ type: "text", options: {} }, "filled")).toBe(true);
+    expect(isViewSummaryFunctionAllowed({ type: "number", options: {} }, "median")).toBe(false);
   });
 
   it("counts checked boxes on a checkbox instead of filled values", () => {
     // An unchecked box is still a value, so "filled" would always read 100%.
-    expect(getViewSummaryFunctions("checkbox")).toEqual([
+    expect(getViewSummaryFunctions({ type: "checkbox", options: {} })).toEqual([
       "checked",
       "unchecked",
       "percent_checked",
     ]);
     for (const fn of ["filled", "empty", "percent_filled", "sum", "avg"]) {
-      expect(isViewSummaryFunctionAllowed("checkbox", fn)).toBe(false);
+      expect(isViewSummaryFunctionAllowed({ type: "checkbox", options: {} }, fn)).toBe(false);
     }
-    for (const type of ["text", "number", "select", "auto_number"]) {
+    for (const type of ["text", "number", "select", "auto_number"] as const) {
       for (const fn of ["checked", "unchecked", "percent_checked"]) {
-        expect(isViewSummaryFunctionAllowed(type, fn)).toBe(false);
+        expect(isViewSummaryFunctionAllowed({ type, options: {} }, fn)).toBe(false);
       }
     }
+  });
+
+  it("offers filled summaries on both sides of a relation", () => {
+    const forward: Pick<BaseFieldVO, "type" | "options"> = {
+      type: "relation",
+      options: { targetBaseId: "companies" },
+    };
+    const reverse = { ...forward, options: { reverseOfFieldId: "fld_company" } };
+    expect(getViewSummaryFunctions(forward)).toEqual(["filled", "empty", "percent_filled"]);
+    expect(getViewSummaryFunctions(reverse)).toEqual(["filled", "empty", "percent_filled"]);
+    for (const fn of VIEW_SUMMARY_FUNCTIONS) {
+      expect(isViewSummaryFunctionAllowed(reverse, fn)).toBe(
+        ["filled", "empty", "percent_filled"].includes(fn),
+      );
+    }
+  });
+
+  it.each([
+    { label: "missing", reverseOfFieldId: undefined },
+    { label: "null", reverseOfFieldId: null },
+    { label: "empty string", reverseOfFieldId: "" },
+    { label: "true", reverseOfFieldId: true },
+    { label: "false", reverseOfFieldId: false },
+    { label: "zero", reverseOfFieldId: 0 },
+    { label: "nonzero number", reverseOfFieldId: 1 },
+    { label: "object", reverseOfFieldId: {} },
+    { label: "array", reverseOfFieldId: [] },
+  ])("treats $label reverse relation marker as a forward field", ({ reverseOfFieldId }) => {
+    // Persisted legacy data can predate the field-options input schema.
+    const field = {
+      type: "relation",
+      options: { reverseOfFieldId },
+    } as unknown as Pick<BaseFieldVO, "type" | "options">;
+    expect(reverseOfFieldIdOf(field)).toBeNull();
+    expect(isReverseRelationField(field)).toBe(false);
+    expect(getViewSummaryFunctions(field)).toEqual(["filled", "empty", "percent_filled"]);
+    expect(getRecordFindFieldSupport(field)).toMatchObject({ supported: true });
+  });
+
+  it("recognizes only relation fields with a non-empty forward-field id", () => {
+    expect(reverseOfFieldIdOf({ type: "relation", options: null })).toBeNull();
+    expect(reverseOfFieldIdOf({ type: "relation" })).toBeNull();
+    expect(
+      reverseOfFieldIdOf({ type: "text", options: { reverseOfFieldId: "fld_company" } }),
+    ).toBeNull();
+    const reverse = { type: "relation", options: { reverseOfFieldId: "fld_company" } };
+    expect(reverseOfFieldIdOf(reverse)).toBe("fld_company");
+    expect(isReverseRelationField(reverse)).toBe(true);
   });
 
   it("offers no filled family on always-set system fields; auto numbers keep the math", () => {
     expect([...ALWAYS_SET_FIELD_TYPES].sort()).toEqual(
       ["auto_number", "created_by", "created_time", "updated_by", "updated_time"].sort(),
     );
-    expect(getViewSummaryFunctions("auto_number")).toEqual(["sum", "avg", "min", "max"]);
-    for (const type of ["created_time", "updated_time", "created_by", "updated_by"]) {
-      expect(getViewSummaryFunctions(type)).toEqual([]);
-      expect(isViewSummaryFunctionAllowed(type, "filled")).toBe(false);
+    expect(getViewSummaryFunctions({ type: "auto_number", options: {} })).toEqual([
+      "sum",
+      "avg",
+      "min",
+      "max",
+    ]);
+    for (const type of ["created_time", "updated_time", "created_by", "updated_by"] as const) {
+      expect(getViewSummaryFunctions({ type, options: {} })).toEqual([]);
+      expect(isViewSummaryFunctionAllowed({ type, options: {} }, "filled")).toBe(false);
     }
-    expect(isViewSummaryFunctionAllowed("auto_number", "percent_filled")).toBe(false);
-    expect(isViewSummaryFunctionAllowed("auto_number", "max")).toBe(true);
+    expect(
+      isViewSummaryFunctionAllowed({ type: "auto_number", options: {} }, "percent_filled"),
+    ).toBe(false);
+    expect(isViewSummaryFunctionAllowed({ type: "auto_number", options: {} }, "max")).toBe(true);
   });
 });
 

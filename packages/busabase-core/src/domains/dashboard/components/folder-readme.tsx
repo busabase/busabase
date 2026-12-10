@@ -35,7 +35,7 @@ export function FolderReadme({ body: storedBody, bodyFormat, node }: Props) {
       data-readme-format={bodyFormat}
       data-testid="folder-readme"
     >
-      <p className="mb-2 font-semibold text-[11px] uppercase tracking-widest text-muted-foreground/60">
+      <p className="mb-2 font-medium text-muted-foreground text-xs">
         {messages.nodeDetail.folderReadme}
       </p>
       {bodyFormat === "html" ? (

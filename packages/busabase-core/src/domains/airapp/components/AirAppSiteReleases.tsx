@@ -8,6 +8,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { fmt, useCoreI18n, useCoreLocale } from "../../../i18n";
 import { ShareLinkActions } from "../../dashboard/components/share-link-actions";
+import { useHasSitePublishAccess } from "../hooks/use-site-publish-access";
 import {
   readSiteAccessDenial,
   type SiteAccessDenial,
@@ -35,6 +36,7 @@ export function AirAppSiteReleaseSettings({
   const messages = useCoreI18n();
   const copy = messages.airapp.site.releases;
   const locale = useCoreLocale();
+  const hasPublishAccess = useHasSitePublishAccess();
   const client = useQueryClient();
   const id = useId();
   const confirmationRef = useRef<HTMLDivElement>(null);
@@ -110,6 +112,7 @@ export function AirAppSiteReleaseSettings({
     site.data?.engine === "available" &&
     !site.data.publicationLock &&
     !denial &&
+    hasPublishAccess &&
     Boolean(data?.available);
   const checking = site.isFetching || releases.isFetching || !active;
   const stamp = (value: string) =>
@@ -351,6 +354,10 @@ export function AirAppSiteReleaseSettings({
         ) : null}
         {site.data?.engine === "locked" || site.data?.publicationLock ? (
           <p className="text-muted-foreground text-xs">{copy.planLocked}</p>
+        ) : !hasPublishAccess && !denial ? (
+          <p className="text-muted-foreground text-xs" data-airapp-site-publish-manage-required="">
+            {messages.airapp.site.publish.ownerOrAdminRequired}
+          </p>
         ) : null}
         {data?.status === "deploying" ? (
           <p className="flex items-center gap-2 text-muted-foreground text-sm" role="status">

@@ -1513,6 +1513,82 @@ describe("AirApp site engine", () => {
     });
   });
 
+  describe("publishing needs manage, like a public share", () => {
+    // A write member who is not a Space manager: can edit the app, so can
+    // preview it and take the site down, but cannot decide what the public sees.
+    const member = {
+      actorId: "site-write-member",
+      isSpaceManager: false,
+      permissionLevel: "write" as const,
+    };
+    const domainState: AirAppSiteDomainsVO = {
+      available: true,
+      cnameTarget: "sites.company.test",
+      bindings: [],
+      primaryHostname: null,
+      primarySupported: true,
+    };
+
+    it("lets a write member preview and take the site down, but not publish it", async () => {
+      const nodeId = await createApp();
+      const bindDomain = vi.fn(async () => domainState);
+      const unbindDomain = vi.fn(async () => domainState);
+      const setPrimaryDomain = vi.fn(async () => domainState);
+      const { host, calls } = createFakeHost({
+        readDomains: async () => domainState,
+        bindDomain,
+        unbindDomain,
+        setPrimaryDomain,
+      });
+      // A manager has already put the site live, so every publish path exists.
+      await runWithBusabaseContext({ airAppSiteHost: host }, async () => {
+        await client.airapps.siteDeployPreview({ nodeId });
+        await client.airapps.siteGoLive({ nodeId });
+      });
+      const hostname = "shop.company.test";
+
+      await runWithBusabaseContext({ airAppSiteHost: host, ...member }, async () => {
+        await editFile(nodeId, "public/index.html", "<h1>member edit</h1>");
+        await expect(client.airapps.siteDeployPreview({ nodeId })).resolves.toMatchObject({
+          outcome: "ok",
+        });
+        const publishActions = {
+          goLive: () => client.airapps.siteGoLive({ nodeId }),
+          republish: () => client.airapps.siteRepublish({ nodeId }),
+          rollback: () => client.airapps.siteRollback({ nodeId, version: "any-version" }),
+          bindDomain: () => client.airapps.siteBindDomain({ nodeId, hostname }),
+          setPrimaryDomain: () => client.airapps.siteSetPrimaryDomain({ nodeId, hostname }),
+        };
+        for (const [name, action] of Object.entries(publishActions)) {
+          await expect(action(), name).rejects.toMatchObject({
+            code: "FORBIDDEN",
+            data: { required: "manage" },
+          });
+        }
+        // Taking it down stays with every editor.
+        await expect(client.airapps.siteUnbindDomain({ nodeId, hostname })).resolves.toBeDefined();
+        await expect(client.airapps.siteUnpublish({ nodeId })).resolves.toMatchObject({
+          outcome: "ok",
+        });
+      });
+
+      expect(calls.goLive).toHaveLength(1);
+      expect(bindDomain).not.toHaveBeenCalled();
+      expect(setPrimaryDomain).not.toHaveBeenCalled();
+      expect(unbindDomain).toHaveBeenCalledTimes(1);
+
+      // A manager publishes the member's previewed version.
+      await runWithBusabaseContext({ airAppSiteHost: host }, async () => {
+        await expect(client.airapps.siteRepublish({ nodeId })).resolves.toMatchObject({
+          outcome: "ok",
+        });
+        await expect(client.airapps.siteGoLive({ nodeId })).resolves.toMatchObject({
+          outcome: "ok",
+        });
+      });
+    });
+  });
+
   describe("node lifecycle", () => {
     const archive = async (nodeId: string) => {
       const result = await client.nodes.createChangeRequest({

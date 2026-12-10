@@ -166,6 +166,7 @@ describe("Direct Site environment values", () => {
       ],
     });
     await screen.findByText(copy.valueSaved);
+    expect(directValue().placeholder).toBe(copy.valuePlaceholder);
     expect(JSON.stringify(view.client.getQueriesData({}))).not.toContain('"value":');
   });
 

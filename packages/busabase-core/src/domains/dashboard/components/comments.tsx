@@ -23,6 +23,7 @@ import {
 } from "./mention-picker";
 import { ShimmerSkeleton as Skeleton } from "./shimmer-skeleton";
 import { openAgentChatTab } from "./side-panel-sources";
+import { PRIMARY_ACTION_BUTTON_CLASS_NAME } from "./view-control-styles";
 
 export const getAuthorInitials = (authorId: string) => {
   const clean = authorId.replace(/[^a-zA-Z0-9]+/g, " ").trim();
@@ -433,7 +434,7 @@ export function SubjectCommentThread({
         <div className="relative mt-2">
           <textarea
             aria-label={messages.comments.addComment}
-            className="min-h-16 w-full resize-y rounded-md border border-border/70 bg-card px-2.5 py-2 text-sm leading-6 outline-none transition-colors focus:border-primary"
+            className="max-h-64 min-h-16 w-full resize-none field-sizing-content rounded-md border border-border/70 bg-card px-2.5 py-2 text-sm leading-6 outline-none transition-colors focus:border-primary"
             onBlur={composer.dismiss}
             onChange={(event) =>
               composer.setBody(event.target.value, event.target.selectionStart ?? 0)
@@ -478,7 +479,7 @@ export function SubjectCommentThread({
               </span>
             )}
             <button
-              className="rounded-md bg-foreground px-3 py-1.5 font-medium text-background text-xs transition-colors hover:bg-foreground/85 disabled:cursor-not-allowed disabled:opacity-60"
+              className={PRIMARY_ACTION_BUTTON_CLASS_NAME}
               disabled={createMutation.isPending || composer.body.trim().length === 0}
               onClick={submit}
               type="button"

@@ -32,6 +32,16 @@ const done = field({ slug: "done", type: "checkbox" });
 const createdAt = field({ slug: "created_at", type: "created_time" });
 const serial = field({ slug: "serial", type: "auto_number" });
 const fields = [title, amount, price, stage, done, createdAt, serial];
+const company = field({
+  slug: "company",
+  type: "relation",
+  options: { targetBaseId: "companies" },
+});
+const deals = field({
+  slug: "deals",
+  type: "relation",
+  options: { reverseOfFieldId: "fld_company", targetBaseId: "deals" },
+});
 
 describe("summary functions per field type", () => {
   it("offers numeric functions only on number-shaped fields", () => {
@@ -62,6 +72,31 @@ describe("summary functions per field type", () => {
       ["amount", "sum"],
       ["stage", "percent_filled"],
     ]);
+  });
+
+  it("offers and retains reverse-relation summaries", () => {
+    const relationFields = [...fields, company, deals];
+    const config = {
+      fieldSummaries: { amount: "sum", company: "filled", deals: "percent_filled" } as const,
+    };
+    expect(getFieldSummaryFunctions(company)).toEqual(["filled", "empty", "percent_filled"]);
+    expect(getFieldSummaryFunctions(deals)).toEqual(["filled", "empty", "percent_filled"]);
+    const resolved = resolveViewFieldSummaries(config, relationFields);
+    expect([...resolved.keys()]).toEqual(["amount", "company", "deals"]);
+    expect(buildSummaryAggregates(resolved.values())).toEqual([
+      { fn: "filled", fieldSlug: "company" },
+      { fn: "filled", fieldSlug: "deals" },
+      { fn: "sum", fieldSlug: "amount" },
+    ]);
+    expect(setViewFieldSummary(config, relationFields, "title", "filled")).toEqual({
+      amount: "sum",
+      company: "filled",
+      deals: "percent_filled",
+      title: "filled",
+    });
+    expect(setViewFieldSummary(undefined, relationFields, "deals", "filled")).toEqual({
+      deals: "filled",
+    });
   });
 });
 

@@ -285,7 +285,7 @@ export function ViewConfigRuleLine({
       }`}
     >
       <span className="mt-0.5 shrink-0">{marker}</span>
-      <span className="mt-px shrink-0 rounded border bg-muted/40 px-1.5 text-[10px] uppercase tracking-wide text-muted-foreground">
+      <span className="mt-px shrink-0 rounded-full bg-muted px-1.5 font-medium text-[11px] text-muted-foreground">
         {kindLabel}
       </span>
       <span className="min-w-0">{rule.label}</span>
@@ -571,9 +571,7 @@ function FieldOrderList({
 }) {
   return (
     <div className="min-w-0">
-      <div className="mb-2 font-medium text-muted-foreground text-xs uppercase tracking-wide">
-        {title}
-      </div>
+      <div className="mb-2 font-medium text-muted-foreground text-xs">{title}</div>
       <ol className="flex flex-col gap-1.5">
         {ids.map((id, index) => (
           <FieldOrderRow

@@ -16,6 +16,7 @@ import { ExternalLink, Globe, Loader2, TriangleAlert } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { fmt, useCoreI18n } from "../../../i18n";
+import { useHasSitePublishAccess } from "../hooks/use-site-publish-access";
 import type { AirAppRunStatus } from "../store/airapp-runner-store";
 import {
   readSiteAccessDenial,
@@ -147,6 +148,7 @@ export function AirAppSiteGoLive({
 }) {
   const messages = useCoreI18n();
   const planGate = useAirAppEnginePlanGate();
+  const hasPublishAccess = useHasSitePublishAccess();
   const client = useQueryClient();
   const [accessDenied, setAccessDenied] = useState<SiteAccessDenial | null>(null);
   const { data: state, refetch } = useQuery({
@@ -205,7 +207,11 @@ export function AirAppSiteGoLive({
       <DropdownMenuItem
         data-airapp-site-go-live=""
         disabled={
-          Boolean(accessDenied) || !canGoLive(state) || goLive.isPending || runStatus === "starting"
+          Boolean(accessDenied) ||
+          !hasPublishAccess ||
+          !canGoLive(state) ||
+          goLive.isPending ||
+          runStatus === "starting"
         }
         onSelect={() => goLive.mutate()}
       >
@@ -216,7 +222,12 @@ export function AirAppSiteGoLive({
     );
   const note = accessDenied
     ? siteAccessMessage(messages.airapp.site.environment, accessDenied)
-    : goLiveNote(messages, state);
+    : !hasPublishAccess &&
+        !state.publicationLock &&
+        state.engine === "available" &&
+        state.blockers.length === 0
+      ? messages.airapp.site.publish.ownerOrAdminRequired
+      : goLiveNote(messages, state);
   const address =
     (!domains.isError &&
       domains.data?.bindings.find((binding) => binding.status === "active")?.url) ||
@@ -250,7 +261,7 @@ export function AirAppSiteGoLive({
         data-airapp-site-go-live=""
         disabled={
           Boolean(accessDenied) ||
-          (state.publicationLock ? !planGate?.onUpgrade : !canGoLive(state)) ||
+          (state.publicationLock ? !planGate?.onUpgrade : !hasPublishAccess || !canGoLive(state)) ||
           goLive.isPending ||
           runStatus === "starting"
         }
@@ -339,6 +350,7 @@ export function AirAppSiteSettings({
   const messages = useCoreI18n();
   const copy = messages.airapp.site;
   const publicSwitchId = useId();
+  const hasPublishAccess = useHasSitePublishAccess();
   const [accessDenied, setAccessDenied] = useState<SiteAccessDenial | null>(null);
   const { data: state, refetch } = useSiteState(orpc, nodeId, enabled);
 
@@ -358,12 +370,22 @@ export function AirAppSiteSettings({
   if (!state?.address) return null;
   if (!showsAirAppSiteSettings(state)) return null;
   const hasLiveVersion = state.liveVersion !== null;
-  // A locked plan may take a site down but not put one back up.
+  // A locked plan, or a member without manage, may take a site down but not put one back up.
   const switchDisabled =
     !hasLiveVersion ||
     setPublic.isPending ||
-    (!state.isPublic && (Boolean(accessDenied) || Boolean(state.environmentDeploymentLock))) ||
+    (!state.isPublic &&
+      (Boolean(accessDenied) || Boolean(state.environmentDeploymentLock) || !hasPublishAccess)) ||
     ((state.engine !== "available" || Boolean(state.publicationLock)) && !state.isPublic);
+  // Only when the switch could otherwise come on: the Vault and plan locks explain themselves.
+  const showsPublishNote =
+    !hasPublishAccess &&
+    hasLiveVersion &&
+    !state.isPublic &&
+    !accessDenied &&
+    !state.environmentDeploymentLock &&
+    state.engine === "available" &&
+    !state.publicationLock;
 
   return (
     <div
@@ -403,6 +425,14 @@ export function AirAppSiteSettings({
                 ? copy.publicOnHint
                 : copy.publicOffHint}
           </p>
+          {showsPublishNote ? (
+            <p
+              className="text-muted-foreground text-xs"
+              data-airapp-site-publish-manage-required=""
+            >
+              {copy.publish.ownerOrAdminRequired}
+            </p>
+          ) : null}
         </div>
         <Switch
           checked={state.isPublic}

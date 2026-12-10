@@ -7,7 +7,6 @@ import type { NodeVO } from "busabase-contract/types";
 import { Button } from "kui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "kui/tabs";
 import { Eye, FileCode2 } from "lucide-react";
-import { registerPopstateInterceptor } from "openlib/ui/dashboard";
 import { useEffect, useState } from "react";
 import { fmt, useCoreI18n } from "../../../i18n";
 import { NodeActionsMenu } from "../../dashboard/components/node-actions-menu";
@@ -29,6 +28,7 @@ import { useReportLoadedNode } from "../../dashboard/hooks/use-report-loaded-nod
 import type { NodeDetailProps } from "../../dashboard/node-detail-registry";
 import type { SidePanelTabProps } from "../../dashboard/side-panel-registry";
 import { useIsAnonymousVisitor } from "../../dashboard/visitor-context";
+import { useRichNodeNavigationGuard } from "../hooks/use-rich-node-navigation-guard";
 import { HtmlPreviewFrame } from "./html-preview-frame";
 import {
   RichNodeNotFound,
@@ -38,103 +38,6 @@ import {
   useNodeContentSave,
   useServerDocumentSync,
 } from "./rich-node-shell";
-
-const historyPositionKey = "__busabaseHtmlHistoryPosition";
-const readHistoryPosition = (state: unknown = window.history.state) => {
-  const position =
-    state && typeof state === "object" && historyPositionKey in state
-      ? state[historyPositionKey]
-      : null;
-  return typeof position === "number" && Number.isSafeInteger(position) ? position : null;
-};
-let historyGuard: {
-  current: ((event: PopStateEvent) => void) | null;
-  protect?: (event: PopStateEvent) => void;
-  position?: number;
-  restoringPosition?: number | null;
-  trackingLegacyHistory?: boolean;
-} = { current: null };
-const nativeHistoryNavigation = () => {
-  const navigation = window.navigation;
-  return !historyGuard.trackingLegacyHistory &&
-    readHistoryPosition() === null &&
-    typeof navigation?.addEventListener === "function" &&
-    typeof navigation.removeEventListener === "function" &&
-    navigation.currentEntry?.url === window.location.href
-    ? navigation
-    : null;
-};
-if (typeof window !== "undefined") {
-  // Keep the forwarding cell through development hot reloads. The shared
-  // browser-location module installs the listener before router subscriptions.
-  const key = Symbol.for("busabase.html-history-guard");
-  const registry = window as unknown as Record<symbol, typeof historyGuard | undefined>;
-  const existing = registry[key];
-  if (existing) {
-    historyGuard = existing;
-  } else {
-    registry[key] = historyGuard;
-  }
-  registerPopstateInterceptor((event) => historyGuard.current?.(event));
-  if (historyGuard.position === undefined) {
-    const storedPosition = readHistoryPosition();
-    historyGuard.position = storedPosition ?? window.navigation?.currentEntry?.index ?? 0;
-    historyGuard.trackingLegacyHistory = nativeHistoryNavigation() === null;
-    historyGuard.restoringPosition = null;
-    let writingPosition = false;
-    const stampPosition = () => {
-      if (
-        !historyGuard.trackingLegacyHistory ||
-        writingPosition ||
-        readHistoryPosition() === historyGuard.position
-      )
-        return;
-      const state: unknown = window.history.state;
-      if (state !== null && typeof state !== "object") return;
-      writingPosition = true;
-      try {
-        // Preserve Next.js and other callers' state; wouter already emits these
-        // events, so no second History API patch is needed.
-        window.history.replaceState({ ...state, [historyPositionKey]: historyGuard.position }, "");
-      } finally {
-        writingPosition = false;
-      }
-    };
-    window.addEventListener("pushState", () => {
-      if (writingPosition) return;
-      historyGuard.position = (historyGuard.position ?? 0) + 1;
-      // A partially implemented Navigation API can leave currentEntry at the
-      // previous URL. Use the fallback before trusting its cancellation.
-      if (!nativeHistoryNavigation()) historyGuard.trackingLegacyHistory = true;
-      stampPosition();
-    });
-    window.addEventListener("replaceState", () => {
-      if (writingPosition) return;
-      if (!nativeHistoryNavigation()) historyGuard.trackingLegacyHistory = true;
-      stampPosition();
-    });
-    historyGuard.current = (event) => {
-      if (!historyGuard.trackingLegacyHistory) return;
-      const destinationPosition = readHistoryPosition(event.state);
-      if (historyGuard.restoringPosition !== null) {
-        // The router never saw the rejected destination. Keep the restoration
-        // traversal private too, and never ask the same question a second time.
-        event.stopImmediatePropagation();
-        historyGuard.position = destinationPosition ?? historyGuard.restoringPosition;
-        historyGuard.restoringPosition = null;
-        stampPosition();
-        return;
-      }
-      historyGuard.protect?.(event);
-      if (historyGuard.restoringPosition !== null) return;
-      // The dashboard loads this module before SPA navigation. An untagged
-      // same-document entry therefore predates its initial tagged entry.
-      historyGuard.position = destinationPosition ?? (historyGuard.position ?? 0) - 1;
-      stampPosition();
-    };
-    stampPosition();
-  }
-}
 
 /** The sandboxed HTML preview frame; also Home's welcome card when the welcome page is HTML. */
 export function HtmlPreviewSurface({
@@ -160,7 +63,7 @@ export function HtmlPreviewSurface({
       toolbar={
         showToolbar ? (
           <div className="flex min-h-11 items-center justify-between gap-2 border-border/60 border-b px-4 py-2">
-            <span className="font-medium text-muted-foreground text-xs uppercase">
+            <span className="font-medium text-muted-foreground text-xs">
               {messages.richNodes.preview}
             </span>
             <PreviewFullscreenButton
@@ -223,82 +126,12 @@ function HtmlEditor({ document: htmlDocument, node, orpc }: HtmlEditorProps) {
     }
   }, [isEditing, source, status, submittedSource]);
 
-  // Match the existing record editor's protection for refresh and link navigation.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Fullscreen rewrites the URL, so refresh the protected history entry too.
-  useEffect(() => {
-    if (!dirty && !saving) return;
-    const currentHref = window.location.href;
-    const currentHistoryPosition = historyGuard.position ?? 0;
-    const navigation =
-      typeof window.navigation?.addEventListener === "function" &&
-      typeof window.navigation.removeEventListener === "function"
-        ? window.navigation
-        : null;
-    const mayLeave = () => !saving && window.confirm(messages.richNodes.discardChanges);
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    const confirmNavigation = (event: MouseEvent) => {
-      if (
-        event.defaultPrevented ||
-        event.button !== 0 ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.shiftKey ||
-        event.altKey
-      )
-        return;
-      const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null;
-      if (
-        !(anchor instanceof HTMLAnchorElement) ||
-        anchor.download ||
-        (anchor.target && anchor.target !== "_self")
-      )
-        return;
-      const target = new URL(anchor.href, window.location.href);
-      if (target.href === window.location.href || target.protocol === "javascript:") return;
-      if (!mayLeave()) {
-        event.preventDefault();
-        event.stopPropagation();
-      }
-    };
-    const confirmTraversal = (event: NavigateEvent) => {
-      if (
-        !nativeHistoryNavigation() ||
-        event.navigationType !== "traverse" ||
-        !event.destination.sameDocument ||
-        !event.cancelable ||
-        new URL(event.destination.url).pathname === new URL(currentHref).pathname
-      )
-        return;
-      // Intercept before the URL changes or a router can discard the draft.
-      if (!mayLeave()) event.preventDefault();
-    };
-    const confirmHistoryNavigation = (event: PopStateEvent) => {
-      if (new URL(window.location.href).pathname === new URL(currentHref).pathname) return;
-      if (!mayLeave()) {
-        event.stopImmediatePropagation();
-        const destinationPosition = readHistoryPosition(event.state) ?? currentHistoryPosition - 1;
-        historyGuard.restoringPosition = currentHistoryPosition;
-        // Traverse back to the protected entry, in either direction. Appending
-        // an entry here would truncate Forward and change the meaning of Back.
-        window.history.go(currentHistoryPosition - destinationPosition);
-      }
-    };
-    window.addEventListener("beforeunload", warn);
-    // Keep both entry points ready: a later History API write can reveal a
-    // partial Navigation API without causing another React render.
-    navigation?.addEventListener("navigate", confirmTraversal);
-    historyGuard.protect = confirmHistoryNavigation;
-    document.addEventListener("click", confirmNavigation, true);
-    return () => {
-      window.removeEventListener("beforeunload", warn);
-      navigation?.removeEventListener("navigate", confirmTraversal);
-      if (historyGuard.protect === confirmHistoryNavigation) historyGuard.protect = undefined;
-      document.removeEventListener("click", confirmNavigation, true);
-    };
-  }, [dirty, fullscreenState.fullscreen, messages.richNodes.discardChanges, saving]);
+  useRichNodeNavigationGuard({
+    dirty,
+    saving,
+    fullscreen: fullscreenState.fullscreen,
+    message: messages.richNodes.discardChanges,
+  });
 
   const finishEditing = () => {
     if (saving || (dirty && !window.confirm(messages.richNodes.discardChanges))) return;

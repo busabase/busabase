@@ -16,7 +16,7 @@ export interface ResolvedFieldSummary {
 
 /** Summary functions offered for a field, in menu order. */
 export const getFieldSummaryFunctions = (field: BaseFieldVO): readonly ViewSummaryFunction[] =>
-  getViewSummaryFunctions(field.type);
+  getViewSummaryFunctions(field);
 
 /**
  * The view's footer summaries that still apply, keyed by field slug. Entries
@@ -30,7 +30,7 @@ export const resolveViewFieldSummaries = (
   const resolved = new Map<string, ResolvedFieldSummary>();
   for (const [slug, fn] of Object.entries(config?.fieldSummaries ?? {})) {
     const field = fields.find((candidate) => candidate.slug === slug);
-    if (field && isViewSummaryFunctionAllowed(field.type, fn)) resolved.set(slug, { field, fn });
+    if (field && isViewSummaryFunctionAllowed(field, fn)) resolved.set(slug, { field, fn });
   }
   return resolved;
 };
@@ -171,6 +171,6 @@ export const setViewFieldSummary = (
     if (slug !== fieldSlug) next[slug] = summary.fn;
   }
   const field = fields.find((candidate) => candidate.slug === fieldSlug);
-  if (fn && field && isViewSummaryFunctionAllowed(field.type, fn)) next[fieldSlug] = fn;
+  if (fn && field && isViewSummaryFunctionAllowed(field, fn)) next[fieldSlug] = fn;
   return next;
 };

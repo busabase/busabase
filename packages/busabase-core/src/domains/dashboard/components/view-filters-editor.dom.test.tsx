@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { BaseFieldVO, ViewConfigVO } from "busabase-contract/types";
 import { useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -40,9 +40,23 @@ describe("nested view filter editor", () => {
     fireEvent.click(within(groups[0]).getByRole("button", { name: "Add condition group" }));
     groups = screen.getAllByTestId("view-filter-group");
     expect(within(groups[1]).queryByRole("button", { name: "Add condition group" })).toBeNull();
-    fireEvent.change(screen.getAllByLabelText("Condition combination")[0], {
-      target: { value: "or" },
-    });
+    const rootConjunction = screen.getAllByTestId("view-filter-conjunction")[0];
+    expect(rootConjunction.tagName).toBe("BUTTON");
+    expect(rootConjunction.getAttribute("data-value")).toBe("and");
+    expect(rootConjunction.getAttribute("aria-label")).toBe(
+      "Condition combination: All conditions (AND)",
+    );
+    fireEvent.pointerDown(rootConjunction, { button: 0, ctrlKey: false, pointerType: "mouse" });
+    const options = screen.getAllByRole("menuitemradio");
+    expect(options.map((option) => option.textContent)).toEqual([
+      "All conditions (AND)",
+      "Any condition (OR)",
+    ]);
+    expect(options[0].getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Any condition (OR)" }));
+    expect(screen.getAllByTestId("view-filter-conjunction")[0].getAttribute("data-value")).toBe(
+      "or",
+    );
     const config = JSON.parse(screen.getByTestId("config").textContent ?? "{}");
     expect(config.filterConjunction).toBe("or");
     expect(config.filters[1].conjunction).toBe("or");
@@ -53,6 +67,24 @@ describe("nested view filter editor", () => {
     expect(screen.getByText("1 filters")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Clear all filters" }));
     expect(screen.getByText("0 filters")).toBeTruthy();
+  });
+  it("opens the Match menu from the keyboard and leaves nested groups untouched", async () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: "Add filter" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add condition group" }));
+    const [root, nested] = screen.getAllByTestId("view-filter-conjunction");
+    expect(nested.getAttribute("data-value")).toBe("or");
+    root.focus();
+    fireEvent.keyDown(root, { key: "Enter" });
+    const menu = await screen.findByRole("menu");
+    await waitFor(() => expect(menu.contains(document.activeElement)).toBe(true));
+    fireEvent.keyDown(document.activeElement ?? menu, { key: "ArrowDown" });
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Any condition (OR)"));
+    fireEvent.keyDown(document.activeElement ?? menu, { key: "Enter" });
+    const config = JSON.parse(screen.getByTestId("config").textContent ?? "{}");
+    expect(config.filterConjunction).toBe("or");
+    expect(config.filters[1].conjunction).toBe("or");
+    expect(screen.queryByRole("menu")).toBeNull();
   });
   it("shows missing fields explicitly and lets the user remove the broken rule", () => {
     let result: ViewConfigVO | undefined;
