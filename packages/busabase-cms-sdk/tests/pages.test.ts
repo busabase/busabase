@@ -243,6 +243,81 @@ describe("createCmsPageHelpers — structured data", () => {
       jsonLdSite: SITE,
     });
 
+  it.each([
+    [null, "https://buda.im/legacy/leaf"],
+    ["", "https://buda.im/legacy/leaf"],
+    ["https://buda.im/legacy/leaf", "https://buda.im/legacy/leaf"],
+    ["https://buda.im/owner", "https://buda.im/owner"],
+    ["/owner", "https://buda.im/owner"],
+    ["owner", "https://buda.im/owner"],
+    [
+      "https://buda.im/owner?source=original#answer",
+      "https://buda.im/owner?source=original#answer",
+    ],
+    ["/owner?source=original#answer", "https://buda.im/owner?source=original#answer"],
+  ])(
+    "uses canonical %s consistently in WebPage and leaf breadcrumb",
+    async (canonicalUrl, expected) => {
+      const original = { ...page("/legacy/leaf", "en"), canonicalUrl };
+      const helpers = jsonLdHelpersFor([page("/legacy", "en"), original]);
+      const nodes = await helpers.buildCmsPageJsonLd(original, "en");
+      expect(nodes[0]).toMatchObject({ "@id": expected, url: expected, inLanguage: "en" });
+      const trail = nodes[1]?.itemListElement as Array<{ item: string }>;
+      expect(trail.at(-1)?.item).toBe(expected);
+      if (!expected?.includes("/legacy/leaf")) {
+        expect(trail.map((item) => item.item)).not.toContain("https://buda.im/legacy");
+      }
+      expect(original.canonicalUrl).toBe(canonicalUrl);
+      expect(original.path).toBe("/legacy/leaf");
+    },
+  );
+
+  it("uses only real ancestors of the canonical target and keeps body language on fallback", async () => {
+    const original = {
+      ...page("/legacy/leaf", "en"),
+      canonicalUrl: "https://buda.im/ja/owners/canonical",
+    };
+    const helpers = jsonLdHelpersFor([page("/legacy", "en"), page("/ja/owners", "ja"), original]);
+    const nodes = await helpers.buildCmsPageJsonLd(original, "pt");
+    expect(nodes[0]).toMatchObject({
+      url: original.canonicalUrl,
+      "@id": original.canonicalUrl,
+      inLanguage: "en",
+    });
+    expect(nodes[1]).toMatchObject({
+      itemListElement: [
+        { item: "https://buda.im" },
+        { item: "https://buda.im/ja/owners" },
+        { item: original.canonicalUrl },
+      ],
+    });
+  });
+
+  it("does not invent this site's ancestors for an external canonical", async () => {
+    const original = {
+      ...page("/legacy/leaf", "en"),
+      canonicalUrl: "https://publisher.example/legacy/leaf?edition=1#answer",
+    };
+    const helpers = jsonLdHelpersFor([page("/legacy", "en"), original]);
+    const nodes = await helpers.buildCmsPageJsonLd(original, "en");
+    expect(nodes.map((node) => node["@type"])).toEqual(["WebPage"]);
+    expect(nodes[0]).toMatchObject({ url: original.canonicalUrl, "@id": original.canonicalUrl });
+  });
+
+  it.each([
+    "javascript:alert(1)",
+    "mailto:owner@example.com",
+    "https://user:password@buda.im/owner",
+    "http://[",
+  ])(
+    "retains the valid page identity for an unsafe or invalid override %s",
+    async (canonicalUrl) => {
+      const original = { ...page("/legacy/leaf", "en"), canonicalUrl };
+      const nodes = await jsonLdHelpersFor([original]).buildCmsPageJsonLd(original, "en");
+      expect(nodes[0]).toMatchObject({ url: "https://buda.im/legacy/leaf" });
+    },
+  );
+
   it("emits WebPage + BreadcrumbList, and FAQPage when the body has one", async () => {
     const withFaq = {
       ...page("/gpt-6-astra", "en"),

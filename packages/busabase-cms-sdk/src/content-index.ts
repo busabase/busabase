@@ -63,6 +63,30 @@ const canonicalUrlPath = (canonicalUrl: string): string | null => {
   }
 };
 
+/** The minimum content identity needed to decide whether an index should list a record. */
+export interface CmsCanonicalRecord {
+  path: string;
+  canonicalUrl?: string | null;
+}
+
+/**
+ * Preserve complete records, in order, only where their canonical URL names their own path.
+ * The path-only comparison matches the existing CMS page/index convention: preview hosts,
+ * trailing slashes, query strings and fragments do not manufacture another content owner.
+ * Published status and locale ownership remain the caller's input/validation contract.
+ */
+export const selectCmsCanonicalRecords = <T extends CmsCanonicalRecord>(
+  records: readonly T[],
+  { parsePath }: Pick<SelectCmsIndexEntriesOptions, "parsePath">,
+): T[] =>
+  records.filter((record) => {
+    const parsed = parsePath(record.path);
+    return Boolean(
+      parsed &&
+        (!record.canonicalUrl || canonicalUrlPath(record.canonicalUrl) === parsed.canonicalPath),
+    );
+  });
+
 /**
  * The records that are `locale`'s own canonical page, in input order, one per path.
  *
@@ -81,13 +105,10 @@ export const selectCmsIndexEntries = (
   const seen = new Set<string>();
   const entries: CmsIndexEntry[] = [];
 
-  for (const record of records) {
+  for (const record of selectCmsCanonicalRecords(records, { parsePath })) {
     const parsed = parsePath(record.path);
     if (!parsed || parsed.locale !== locale || record.locale !== locale) continue;
     if (!hasText(record.title)) continue;
-    if (record.canonicalUrl && canonicalUrlPath(record.canonicalUrl) !== parsed.canonicalPath) {
-      continue;
-    }
     if (seen.has(parsed.canonicalPath)) continue;
     seen.add(parsed.canonicalPath);
 
