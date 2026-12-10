@@ -538,7 +538,30 @@ export const createCmsPageHelpers = <TMetadata, TPage extends CmsPageIdentity = 
     if (!parsed) return [];
 
     const contentLocale = isCmsContentForLocale(page, lang) ? lang : parsed.locale;
-    const url = `${jsonLdSite.baseUrl}${parsed.canonicalPath}`;
+    const ownUrl = `${jsonLdSite.baseUrl}${parsed.canonicalPath}`;
+    const canonicalUrl = (page as { canonicalUrl?: string | null }).canonicalUrl?.trim();
+    let url = ownUrl;
+    if (canonicalUrl) {
+      try {
+        const resolved = new URL(canonicalUrl, `${jsonLdSite.baseUrl}/`);
+        if (
+          (resolved.protocol === "https:" || resolved.protocol === "http:") &&
+          !resolved.username &&
+          !resolved.password
+        ) {
+          url = resolved.href;
+        }
+      } catch {
+        // An invalid override must not turn valid page identity into unusable structured data.
+      }
+    }
+    const canonical = new URL(url);
+    const sameOrigin = canonical.origin === new URL(jsonLdSite.baseUrl).origin;
+    const canonicalPath = sameOrigin
+      ? canonical.pathname === new URL(ownUrl).pathname
+        ? parsed
+        : parseCmsPath(canonical.pathname)
+      : null;
     const title = stringFieldOf(page, "seoTitle") ?? stringFieldOf(page, "title") ?? "";
 
     return buildCmsPageJsonLd(jsonLdSite, {
@@ -550,13 +573,17 @@ export const createCmsPageHelpers = <TMetadata, TPage extends CmsPageIdentity = 
       // structured data that is worse than none.
       lang: contentLocale,
       dateModified: (page as { updatedAt?: string }).updatedAt ?? null,
-      breadcrumbs: await buildBreadcrumbTrail(
-        contentLocale,
-        parsed.segments,
-        title,
-        url,
-        jsonLdSite.baseUrl,
-      ),
+      // Ancestors belong to the canonical path, not a duplicate's old route. Cross-site
+      // consolidation cannot establish the other site's navigation hierarchy.
+      breadcrumbs: canonicalPath?.segments.length
+        ? await buildBreadcrumbTrail(
+            canonicalPath.locale,
+            canonicalPath.segments,
+            title,
+            url,
+            jsonLdSite.baseUrl,
+          )
+        : [],
       bodyHtml: stringFieldOf(page, "body") ?? undefined,
     });
   };

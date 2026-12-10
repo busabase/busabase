@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BusabaseCmsOptions, BusabaseCmsRecord, BusabaseCmsSource } from "../src";
-import { type CmsIndexRecord, createBusabaseCms, selectCmsIndexEntries } from "../src";
+import {
+  type CmsIndexRecord,
+  createBusabaseCms,
+  selectCmsCanonicalRecords,
+  selectCmsIndexEntries,
+} from "../src";
 import { createCmsPathHelpers } from "../src/routing";
 
 // The integration's cached client wraps `unstable_cache`, which needs a Next request context.
@@ -30,6 +35,42 @@ const record = (path: string, title: string, extra: Partial<CmsIndexRecord> = {}
     updatedAt: "2026-09-01T00:00:00.000Z",
     ...extra,
   }) satisfies CmsIndexRecord;
+
+describe("selectCmsCanonicalRecords", () => {
+  it("keeps unconfigured and self-canonical owners without changing their records", () => {
+    const records = [
+      { path: "/solutions/no-canonical", title: "No explicit canonical" },
+      { path: "/solutions/null-canonical", canonicalUrl: null, payload: { keep: true } },
+      { path: "/solutions/empty-canonical", canonicalUrl: "" },
+      {
+        path: "/solutions/self",
+        canonicalUrl: "https://busabase.com/solutions/self/?source=editor#summary",
+      },
+      {
+        path: "/zh-CN/solutions/self",
+        canonicalUrl: "https://preview.example/zh-CN/solutions/self/",
+      },
+    ];
+    const selected = selectCmsCanonicalRecords(records, { parsePath });
+    expect(selected).toEqual(records);
+    for (const [index, item] of selected.entries()) expect(item).toBe(records[index]);
+  });
+
+  it("excludes other canonical paths, locale consolidations and invalid identities", () => {
+    expect(
+      selectCmsCanonicalRecords(
+        [
+          { path: "/solutions/alias", canonicalUrl: "https://busabase.com/solutions/owner" },
+          { path: "/zh-CN/solutions/owner", canonicalUrl: "https://busabase.com/solutions/owner" },
+          { path: "/solutions/remote-alias", canonicalUrl: "https://external.example/original" },
+          { path: "/solutions/invalid", canonicalUrl: "not a url" },
+          { path: "/en/solutions/noncanonical-path" },
+        ],
+        { parsePath },
+      ),
+    ).toEqual([]);
+  });
+});
 
 describe("selectCmsIndexEntries", () => {
   it("keeps one locale's own canonical records, in input order", () => {
