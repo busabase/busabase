@@ -9,7 +9,7 @@
 
 <p>Suggested pronunciation: <code>/ˈbuː.sə.beɪs/</code></p>
 
-<h3>The Base for Agents</h3>
+<h3>The Brain for Agents</h3>
 
 <p>Different agents. One shared base.<br/>
 The open-source context database &amp; workspace where Claude Code, Codex, Cursor, and your own agents keep the records, docs, skills, and apps the next task builds on.</p>
