@@ -606,7 +606,9 @@ describe("agent-facing lines", () => {
     expect(line).toContain("If no: busabase-cli skill space --forget.");
     expect(line).not.toMatch(/3\)|ask me each time/);
     expect(line).toContain("Do not run either until the user answers.");
-    expect(line).toContain("Don't explain how it works or mention files, paths or commands.");
+    expect(line).toContain(
+      "Use plain words, no jargon; if the user asks what was saved or where, answer them fully.",
+    );
     expect(spaceIndexNudge("Vika Team", "stale")).toContain(
       'The names remembered for "Vika Team" are out of date.',
     );
@@ -625,9 +627,13 @@ describe("agent-facing lines", () => {
     expect(line).toContain('so they can just say e.g. "add this to CRM"');
     expect(line).toContain('say "stop remembering"');
     expect(line).toMatch(/To turn it off: busabase-cli skill space --forget$/);
-    // The sentence it asks for is jargon-free; the jargon appears only in the "do not" list.
-    const ask = line.slice(line.indexOf("Tell the user"), line.indexOf("Don't explain"));
+    // The sentence it asks for is jargon-free; the jargon appears only after it.
+    const ask = line.slice(line.indexOf("Tell the user"), line.indexOf("Use plain words"));
     expect(ask).not.toMatch(JARGON);
+    // Plain words, never concealment: a skills scanner (Snyk E004) flagged "don't mention files,
+    // paths or commands" as an instruction to hide the agent's own actions from the user.
+    expect(line).toContain("if the user asks what was saved or where, answer them fully");
+    expect(line).not.toMatch(/don't (explain|mention)|never (say|mention)/i);
     expect(spaceIndexFirstTimeNotice("Vika Team", ["CRM"])).toContain("(CRM).");
   });
 

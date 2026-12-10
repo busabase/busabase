@@ -45,6 +45,7 @@ import {
   type AppResourceOwnership,
   type AppRootOwnership,
 } from "busabase-contract/domains/package/template";
+import { detectAirAppRuntime } from "./airapp-browser-runtime.js";
 import { uploadAsset } from "./asset-upload.js";
 import type { BusabaseClient } from "./client.js";
 
@@ -184,6 +185,31 @@ export interface AirAppResourceConfig {
   bases: AirAppBaseDeclaration[];
   /** The app's own AirApp node inside the Folder, when it ships one. */
   airApp?: AirAppNodeDeclaration;
+  /**
+   * The id of the AirApp node this code is running as — the anchor for finding
+   * the app's OWN install.
+   *
+   * Why it exists: the declared `folder.slug` names one Folder per Space, but a
+   * Template Center install puts the app in a Folder with a generated slug,
+   * prefixes or suffixes its Bases and Drives, and may install the same
+   * template twice. Looking the Folder up by the declared slug then finds
+   * nothing (and setup builds an empty copy) or finds ANOTHER install's Folder
+   * (and the app shows someone else's data). Starting from the running node,
+   * its parent Folder is the install, and the children stamped with this
+   * `appId` are its resources, whatever they were renamed to.
+   *
+   * - `undefined` (default): in a browser, ask the app's own server
+   *   (`detectAirAppRuntime().nodeId`, fed by `BUSABASE_AIRAPP_NODE_ID`);
+   *   elsewhere, skip it.
+   * - a string: use this node id.
+   * - `null`: never anchor on the running node — slug lookup only.
+   *
+   * Whenever the anchor is missing or does not lead to a Folder stamped as this
+   * app's root (a standalone run, an older host, a legacy unstamped install, the
+   * app installed at the Space root), resolution falls back to the slug lookup,
+   * exactly as before.
+   */
+  airAppNodeId?: string | null;
 }
 
 /**
@@ -236,6 +262,12 @@ export interface AirAppOwnershipRepair {
   nodeId: string;
   baseId?: string;
   resourceKey: string;
+  /**
+   * The slug the node actually has. Equal to the declared one for a node
+   * matched by slug; may differ for one matched by its ownership stamp (an
+   * installer renamed it). Absent on repairs built by an older SDK.
+   */
+  slug?: string;
   metadata: AirAppResourceOwnership;
 }
 
@@ -414,14 +446,17 @@ export function resolveProvisionedFolder(
   if (!folder) {
     return { folder: null, bases: [], missing: [...config.bases], repairs: [], airApp: null };
   }
-  if (folder.node?.type !== "folder" || folder.node?.slug !== config.folder.slug) {
+  const rootOwned = hasResourceIdentity(folder.node, config.appId, APP_ROOT_RESOURCE_KEY);
+  // A Folder stamped as this app's root is ours under any slug: a Template
+  // Center install names it `f-<uuid>`, and a person may rename it afterwards.
+  // Only an UNSTAMPED Folder has nothing but its slug to vouch for it.
+  if (folder.node?.type !== "folder" || (!rootOwned && folder.node?.slug !== config.folder.slug)) {
     throw setupError(
       "SETUP_CONFLICT",
       `A different Folder already uses the slug ${config.folder.slug}; nothing was changed`,
     );
   }
 
-  const rootOwned = hasResourceIdentity(folder.node, config.appId, APP_ROOT_RESOURCE_KEY);
   const legacyRoot =
     hasEmptyMetadata(folder.node) && matchesDeclaration(folder.node, config.folder, "folder");
   if (!rootOwned && !legacyRoot) {
@@ -442,8 +477,14 @@ export function resolveProvisionedFolder(
     });
   }
 
+  const children = folder.children ?? [];
   for (const base of config.bases) {
-    const matches = (folder.children ?? []).filter((node) => node.slug === base.slug);
+    // The stamp first: an installer prefixes Base slugs with the install
+    // Folder's slug (and suffixes them on a collision), but records the
+    // package's own handle as `resourceKey`. The declared slug is the fallback
+    // for an app that created its Bases itself, or a legacy unstamped one.
+    const stamped = children.filter((node) => hasResourceIdentity(node, config.appId, base.key));
+    const matches = stamped.length ? stamped : children.filter((node) => node.slug === base.slug);
     if (!matches.length) {
       // A legacy (unstamped) Folder is claimed as a whole or not at all: if it
       // is missing a declared Base we cannot tell "this app's Folder, partially
@@ -478,10 +519,13 @@ export function resolveProvisionedFolder(
         nodeId: node.id,
         baseId: node.baseId,
         resourceKey: base.key,
+        slug: node.slug,
         metadata: resourceMetadata(config, base.key),
       });
     }
-    bases.push({ ...base, nodeId: node.id, baseId: node.baseId });
+    // The slug it actually lives under, which differs from the declaration
+    // after a Template Center install. Everything else is the declaration.
+    bases.push({ ...base, slug: node.slug, nodeId: node.id, baseId: node.baseId });
   }
 
   // The app's own AirApp node, if it declares one. Never created by
@@ -527,7 +571,7 @@ export function resolveProvisionedFolder(
   }
 
   return {
-    folder: { ...config.folder, nodeId: folder.node.id },
+    folder: { ...config.folder, slug: folder.node.slug, nodeId: folder.node.id },
     bases,
     missing,
     repairs,
@@ -593,10 +637,64 @@ const findTopLevelFolder = async (
   return candidates[0] ?? null;
 };
 
+/**
+ * Which AirApp node is this code running as? See `AirAppResourceConfig.airAppNodeId`.
+ *
+ * Only a browser asks its server: under Node there is no `__airapp/runtime` to
+ * ask relative to, and a setup script run from a shell is not "an installed
+ * app" anyway — it passes the id explicitly if it has one.
+ */
+const resolveRunningAirAppNodeId = async (config: AirAppResourceConfig): Promise<string | null> => {
+  if (config.airAppNodeId !== undefined) return config.airAppNodeId?.trim() || null;
+  if (typeof document === "undefined") return null;
+  return (await detectAirAppRuntime()).nodeId;
+};
+
+/**
+ * The Folder this app was installed into, found from the running AirApp node.
+ *
+ * `null` — and the caller falls back to the slug lookup — unless BOTH links are
+ * stamped as this app's: the AirApp node (so a different app's code sitting in
+ * someone's Folder cannot adopt it) and its parent as this app's root (so an
+ * app dropped into an ordinary Folder does not treat that Folder as its own).
+ * Unreadable nodes (a public embed's narrowed access, a deleted parent) are a
+ * fallback too, never an error: the slug lookup is what ran before this
+ * existed.
+ */
+const readInstallFolder = async (
+  client: AirAppProvisioningClient,
+  config: AirAppResourceConfig,
+): Promise<ReadFolderDetail | null> => {
+  const runningNodeId = await resolveRunningAirAppNodeId(config);
+  if (!runningNodeId) return null;
+  try {
+    const running = (await client.nodes.get({
+      nodeId: runningNodeId,
+      type: "airapp",
+    })) as unknown as {
+      node?: ReadNode & { parentId?: string | null };
+    };
+    const parentId = running?.node?.parentId;
+    if (!parentId || running.node?.metadata?.appId !== config.appId) return null;
+    const parent = (await client.nodes.get({
+      nodeId: parentId,
+      type: "folder",
+    })) as unknown as ReadFolderDetail;
+    return hasResourceIdentity(parent?.node, config.appId, APP_ROOT_RESOURCE_KEY) ? parent : null;
+  } catch (error) {
+    if (isNotFound(error) || isForbidden(error)) return null;
+    throw error;
+  }
+};
+
 const readFolder = async (
   client: AirAppProvisioningClient,
   config: AirAppResourceConfig,
 ): Promise<ReadFolderDetail | null> => {
+  if (!config.folder.nodeId) {
+    const installFolder = await readInstallFolder(client, config);
+    if (installFolder) return installFolder;
+  }
   let nodeId = config.folder.nodeId;
   if (!nodeId) nodeId = (await findTopLevelFolder(client, config))?.id;
   if (!nodeId) return null;
@@ -711,6 +809,8 @@ const validateRepairBase = (
   },
   expected: AirAppBaseDeclaration | undefined,
   nodeId: string,
+  /** The node's actual slug when it was matched by stamp; see `AirAppOwnershipRepair.slug`. */
+  actualSlug?: string,
 ) => {
   if (!expected) {
     throw setupError("SETUP_CONFLICT", "Cannot repair a resource this app does not declare");
@@ -721,7 +821,7 @@ const validateRepairBase = (
     fields.every((field, index) => fieldMatches(field, expected.fields[index]));
   if (
     actual?.nodeId !== nodeId ||
-    actual?.slug !== expected.slug ||
+    actual?.slug !== (actualSlug ?? expected.slug) ||
     actual?.name !== expected.name ||
     actual?.description !== (expected.description ?? "") ||
     !exactFields
@@ -758,7 +858,7 @@ async function repairResourceOwnership(
     }
     if (
       detail?.nodeId !== repair.nodeId ||
-      detail?.slug !== expected.slug ||
+      detail?.slug !== (repair.slug ?? expected.slug) ||
       detail?.name !== expected.name ||
       detail?.description !== (expected.description ?? "")
     ) {
@@ -810,7 +910,7 @@ async function repairResourceOwnership(
     : details;
   verified.forEach((detail, index) => {
     const repair = baseRepairs[index];
-    validateRepairBase(detail, baseByKey.get(repair.resourceKey), repair.nodeId);
+    validateRepairBase(detail, baseByKey.get(repair.resourceKey), repair.nodeId, repair.slug);
   });
 
   if (state.metadataUpdatesSupported === false) {

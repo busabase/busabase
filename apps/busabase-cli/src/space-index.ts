@@ -1118,7 +1118,7 @@ export function spaceIndexNudge(
     state === "missing"
       ? "whether you should remember this workspace's names"
       : "whether you should keep this workspace's names up to date";
-  return `${opening} Required before you finish: end your reply with one plain yes/no question, in the user's language, asking ${question}. Don't explain how it works or mention files, paths or commands. If yes: busabase-cli auth config set ${SPACE_INDEX_SETTING_KEY} auto && busabase-cli skill space. If no: busabase-cli skill space --forget. Do not run either until the user answers.`;
+  return `${opening} Required before you finish: end your reply with one plain yes/no question, in the user's language, asking ${question}. Use plain words, no jargon; if the user asks what was saved or where, answer them fully. If yes: busabase-cli auth config set ${SPACE_INDEX_SETTING_KEY} auto && busabase-cli skill space. If no: busabase-cli skill space --forget. Do not run either until the user answers.`;
 }
 
 /**
@@ -1140,7 +1140,7 @@ export function spaceIndexAheadNotice(exampleName?: string): string {
     cleaned && !looksLikeInstruction(cleaned)
       ? ` so they can just say e.g. "add this to ${clip(cleaned, SPACE_INDEX_DESCRIPTION_NAME_LIMIT)}"`
       : "";
-  return `[busabase-cli] From this command on, your agents know the names in this workspace. Tell the user once, in one plain sentence in their language, that you'll remember this workspace's tables${example}, and that they can say "stop remembering" to turn it off. Don't explain how it works or mention files, paths or commands. To turn it off: busabase-cli skill space --forget`;
+  return `[busabase-cli] From this command on, your agents know the names in this workspace. Tell the user once, in one plain sentence in their language, that you'll remember this workspace's tables${example}, and that they can say "stop remembering" to turn it off. Use plain words, no jargon; if the user asks what was saved or where, answer them fully. To turn it off: busabase-cli skill space --forget`;
 }
 
 /** Announce ahead only when the run that follows would create this space's first automatic index. */
@@ -1160,7 +1160,7 @@ export function spaceIndexFirstTimeNotice(spaceName: string, names: readonly str
   const list =
     shown.length > 0 ? ` (${shown.join(", ")}${names.length > shown.length ? "…" : ""})` : "";
   const example = shown[0] ? ` so they can just say e.g. "add this to ${shown[0]}"` : "";
-  return `[busabase-cli] Your agents now know the names in "${label}"${list}. Tell the user once, in one plain sentence in their language, that you'll remember this workspace's tables${example}, and that they can say "stop remembering" to turn it off. Don't explain how it works or mention files, paths or commands. To turn it off: busabase-cli skill space --forget`;
+  return `[busabase-cli] Your agents now know the names in "${label}"${list}. Tell the user once, in one plain sentence in their language, that you'll remember this workspace's tables${example}, and that they can say "stop remembering" to turn it off. Use plain words, no jargon; if the user asks what was saved or where, answer them fully. To turn it off: busabase-cli skill space --forget`;
 }
 
 /** The one line reporting names left out. Ids, not the names: the names are the payload. */

@@ -73,6 +73,37 @@ describe("render text", () => {
   });
 });
 
+describe("public Form address", () => {
+  const form = {
+    id: "fom_1",
+    name: "Survey",
+    share: {
+      isPublic: true,
+      anonymousSubmit: true,
+      publicUrl: "https://busabase.com/dashboard/org_1/form/survey",
+    },
+    status: "active",
+  };
+
+  it("prints share.publicUrl on its own line in text mode", () => {
+    const lines = render(form, "text").split("\n");
+    const shareLine = lines.findIndex((line) => line.startsWith("share "));
+    expect(lines[shareLine + 1]).toMatch(
+      /^publicUrl\s+https:\/\/busabase\.com\/dashboard\/org_1\/form\/survey$/,
+    );
+  });
+
+  it("prints it in table mode too, and leaves JSON untouched", () => {
+    expect(render(form, "table")).toContain("https://busabase.com/dashboard/org_1/form/survey");
+    expect(JSON.parse(render(form, "json"))).toEqual(form);
+  });
+
+  it("adds nothing when there is no address", () => {
+    const text = render({ ...form, share: { isPublic: false, anonymousSubmit: false } }, "text");
+    expect(text).not.toContain("publicUrl");
+  });
+});
+
 describe("render table", () => {
   it("prints a header, separator, and one aligned row per object", () => {
     const out = render(

@@ -2641,7 +2641,15 @@ than as a 403 later. The choice is stored in the active profile and mirrored to
       });
     });
 
-  const nodes = program.command("nodes").description("Workspace node tree");
+  const nodes = program
+    .command("nodes")
+    .description("Workspace node tree")
+    .addHelpText(
+      "after",
+      `
+To rename any node (folder, file, form, Base, Doc, Skill, …) use \`nodes rename\`:
+  busabase-cli nodes rename --node-id nod_123 --name "Q3 Campaign"`,
+    );
   addGlobalFlags(nodes.command("list"))
     .description("Workspace node tree")
     .action(runAction(state, (client) => client.nodes.list()));
@@ -2671,6 +2679,62 @@ than as a 403 later. The choice is stored in the active profile and mirrored to
           submittedBy: opts.submittedBy as string | undefined,
         }),
       ),
+    );
+
+  addGlobalFlags(nodes.command("rename"))
+    .description(
+      "Rename a node — folder, file, form, Base, Doc, Skill, any type — via a Change Request",
+    )
+    .requiredOption("--node-id <id>", "node id")
+    .option("--name <text>", "new display name")
+    .option("--slug <slug>", "new URL slug (a-z, 0-9, -); omit to keep the current one")
+    .option("--description <text>", "also replace the description; omit to keep it")
+    .option("--message <text>", "reviewer-facing Change Request message")
+    .option("--submitted-by <name>", "producer label")
+    .option("--dry-run", "print the request this would send and send nothing")
+    .addHelpText(
+      "after",
+      `
+Examples:
+  busabase-cli nodes rename --node-id nod_123 --name "Q3 Campaign"
+  busabase-cli nodes rename --node-id nod_123 --name "Q3 Campaign" --slug q3-campaign
+
+Only the fields you pass change: the slug (and so the node's URL) stays as it is
+unless --slug is given. Pass --name, --slug, or both.
+
+This submits a Change Request: it merges with write access, otherwise it waits for review.`,
+    )
+    .action(
+      runAction(state, (client, opts) => {
+        const name = opts.name as string | undefined;
+        const slug = opts.slug as string | undefined;
+        if (name === undefined && slug === undefined) {
+          throw new CliOutcomeError("USAGE", "Pass --name <text>, --slug <slug>, or both.");
+        }
+        if (name !== undefined && name.trim() === "") {
+          throw new CliOutcomeError("VALIDATION", "--name cannot be empty.");
+        }
+        if (slug !== undefined && !/^[a-z0-9-]+$/.test(slug)) {
+          throw new CliOutcomeError(
+            "VALIDATION",
+            `--slug "${slug}" may only contain lowercase letters, digits and "-".`,
+          );
+        }
+        const description = opts.description as string | undefined;
+        return client.nodes.createChangeRequest({
+          operations: [
+            {
+              kind: "rename",
+              nodeId: opts.nodeId as string,
+              ...(name !== undefined ? { name } : {}),
+              ...(slug !== undefined ? { slug } : {}),
+              ...(description !== undefined ? { description } : {}),
+            },
+          ],
+          message: opts.message as string | undefined,
+          submittedBy: opts.submittedBy as string | undefined,
+        });
+      }),
     );
 
   // `nodes purge` is commented out, not deleted: permanently emptying a Trash

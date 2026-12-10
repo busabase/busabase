@@ -63,6 +63,13 @@ export interface AirAppRuntimeInfo {
   devProxy: boolean;
   /** `false` when the probe did not answer — the `unknown` outcome. */
   determined: boolean;
+  /**
+   * The AirApp node the host is running, as the server reported it, or `null`
+   * (standalone, unknown, or a server/host that predates the field). This is
+   * what lets the app resolve its own install Folder — see
+   * `inspectProvisionedResources`.
+   */
+  nodeId: string | null;
 }
 
 /** Relative on purpose; see the module comment. */
@@ -77,6 +84,7 @@ export const AIRAPP_RUNTIME_UNKNOWN: Readonly<AirAppRuntimeInfo> = Object.freeze
   hosted: false,
   devProxy: false,
   determined: false,
+  nodeId: null,
 });
 
 /**
@@ -96,6 +104,7 @@ export function normalizeAirAppRuntime(
     hosted: report.hosted === true,
     devProxy: report.devProxy === true,
     determined: true,
+    nodeId: typeof report.nodeId === "string" && report.nodeId.trim() ? report.nodeId.trim() : null,
   };
 }
 

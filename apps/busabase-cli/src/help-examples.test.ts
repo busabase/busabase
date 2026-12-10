@@ -50,8 +50,25 @@ const examplesIn = (cmd: Command): string[] =>
     .map((line) => line.trim())
     .filter((line) => line.startsWith("busabase-cli "));
 
+/**
+ * The command an example actually runs. A group's help may point at one of its
+ * subcommands (`nodes --help` shows a `nodes rename …` line), whose flags are
+ * that subcommand's, not the group's. Follows the example's leading words down
+ * from the root; stops at the first word that is not a subcommand.
+ */
+const commandFor = (root: Command, example: string, fallback: Command): Command => {
+  let node = root;
+  for (const word of example.split(/\s+/).slice(1)) {
+    const child = node.commands.find((c) => c.name() === word || c.aliases().includes(word));
+    if (!child) break;
+    node = child;
+  }
+  return node === root ? fallback : node;
+};
+
 describe("help examples", () => {
-  const commands = walk(buildProgram());
+  const program = buildProgram();
+  const commands = walk(program);
 
   it("walks a command tree worth checking", () => {
     expect(commands.length).toBeGreaterThan(100);
@@ -66,9 +83,9 @@ describe("help examples", () => {
   it.each(withExamples.map(({ cmd, path }) => [path.join(" "), cmd] as const))(
     "every example under `%s` uses flags that command actually registers",
     (_label, cmd) => {
-      const accepted = acceptedFlags(cmd);
       const broken: string[] = [];
       for (const example of examplesIn(cmd)) {
+        const accepted = acceptedFlags(commandFor(program, example, cmd));
         for (const [, flag] of example.matchAll(/(?:^|\s)(--[a-z][a-z0-9-]*)/g)) {
           if (!accepted.has(flag)) broken.push(`${flag} in: ${example}`);
         }

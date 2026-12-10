@@ -1019,3 +1019,215 @@ describe("binary files in a bundle", () => {
     ).rejects.toThrow(/no assetId/);
   });
 });
+
+/**
+ * A Template Center install puts the app in a Folder with a generated slug
+ * (`f-<uuid>`), prefixes its Base slugs with that slug, and allows the same
+ * template twice in one Space. These pin down that the app finds ITS OWN
+ * install from the node it is running as, and never wanders into another
+ * install that happens to own the declared slug.
+ */
+describe("install-folder anchoring (Template Center installs)", () => {
+  const INSTALL_ID = "node-install";
+  const APP_NODE_ID = "node-app";
+  const installFolder = () =>
+    node({
+      id: INSTALL_ID,
+      slug: "f-1b2c3d4e-0000-4000-8000-000000000000",
+      name: "Kelly CRM 验收",
+      description: "A copy installed from the gallery",
+      metadata: { ...owned("app-root"), version: "0.3.1" },
+    });
+  const installBase = (overrides: Record<string, unknown> = {}) =>
+    baseChild({
+      id: "node-install-base",
+      slug: "f-1b2c3d4e-0000-4000-8000-000000000000-contacts",
+      baseId: "base-install",
+      metadata: owned("contacts"),
+      ...overrides,
+    });
+  const runningApp = (overrides: Record<string, unknown> = {}) => ({
+    node: {
+      ...node({ id: APP_NODE_ID, type: "airapp", slug: "kelly-crm-app-2", name: "Kelly CRM" }),
+      parentId: INSTALL_ID,
+      metadata: { ...owned("kelly-crm-app"), version: "1" },
+      ...overrides,
+    },
+  });
+  // An older install (CLI-installed, or from an earlier version) that owns the
+  // declared slug — the Folder the bug used to read instead.
+  const legacyFolder = () => node({ id: "node-legacy", metadata: owned("app-root") });
+  const legacyBase = () =>
+    baseChild({ id: "node-legacy-base", baseId: "base-legacy", metadata: owned("contacts") });
+
+  const anchoredClient = (options: { app?: unknown; install?: unknown; appError?: unknown }) => {
+    const nodes: Record<string, unknown> = {
+      "node-legacy": { node: legacyFolder(), children: [legacyBase()] },
+    };
+    if (options.install !== undefined) nodes[INSTALL_ID] = options.install;
+    const client = {
+      nodes: {
+        list: vi.fn(async () => [
+          { ...node({ id: "root", slug: "root" }), children: [legacyFolder()] },
+        ]),
+        get: vi.fn(async ({ nodeId, type }: { nodeId: string; type: string }) => {
+          if (type === "airapp" && nodeId === APP_NODE_ID) {
+            if (options.appError) throw options.appError;
+            return options.app ?? runningApp();
+          }
+          const found = nodes[nodeId];
+          if (!found) throw Object.assign(new Error("nope"), { code: "NOT_FOUND" });
+          return found;
+        }),
+      },
+      bases: { get: vi.fn(async () => ({})) },
+    };
+    return { client: client as unknown as AirAppProvisioningClient, spies: client };
+  };
+
+  it("resolves a stamped root under a generated slug, and its prefixed Bases by stamp", () => {
+    const result = resolveProvisionedFolder(asFolder(installFolder(), [installBase()]), config());
+    expect(result.folder).toMatchObject({ nodeId: INSTALL_ID, slug: installFolder().slug });
+    expect(result.bases[0]).toMatchObject({
+      key: "contacts",
+      nodeId: "node-install-base",
+      baseId: "base-install",
+      slug: "f-1b2c3d4e-0000-4000-8000-000000000000-contacts",
+    });
+    expect(result.missing).toHaveLength(0);
+    expect(result.repairs).toHaveLength(0);
+  });
+
+  it("repairs a stale stamp on a renamed Base against the slug it really has", () => {
+    const result = resolveProvisionedFolder(
+      asFolder(installFolder(), [installBase({ metadata: owned("contacts", 0) })]),
+      config(),
+    );
+    expect(result.repairs).toEqual([
+      expect.objectContaining({
+        resourceKey: "contacts",
+        slug: "f-1b2c3d4e-0000-4000-8000-000000000000-contacts",
+      }),
+    ]);
+  });
+
+  it("still refuses an UNSTAMPED Folder whose slug differs from the declaration", () => {
+    expect(() =>
+      resolveProvisionedFolder(asFolder(node({ slug: "f-anything" }), [baseChild()]), config()),
+    ).toThrow(/SETUP_CONFLICT/);
+  });
+
+  it("reads its own install, not the Folder that owns the declared slug", async () => {
+    const { client } = anchoredClient({
+      install: { node: installFolder(), children: [installBase()] },
+    });
+    const result = await inspectProvisionedResources(client, config({ airAppNodeId: APP_NODE_ID }));
+    expect(result.folder?.nodeId).toBe(INSTALL_ID);
+    expect(result.bases.map((base) => base.baseId)).toEqual(["base-install"]);
+  });
+
+  it.each([
+    ["the running node is another app's", { app: runningApp({ metadata: owned("x") }) }],
+    ["the running node belongs to no one", { app: runningApp({ metadata: { version: "1" } }) }],
+    ["the app sits at the Space root", { app: runningApp({ parentId: null }) }],
+    [
+      "the parent is an ordinary Folder, not this app's root",
+      { install: { node: node({ id: INSTALL_ID, slug: "notes" }), children: [] } },
+    ],
+    [
+      "the running node cannot be read",
+      { appError: Object.assign(new Error("gone"), { code: "NOT_FOUND" }) },
+    ],
+    [
+      "the running node is not readable by this viewer",
+      { appError: Object.assign(new Error("no"), { code: "FORBIDDEN" }) },
+    ],
+    ["the parent Folder cannot be read", {}],
+  ])("falls back to the slug lookup when %s", async (_label, options) => {
+    const { client } = anchoredClient(options);
+    const result = await inspectProvisionedResources(client, config({ airAppNodeId: APP_NODE_ID }));
+    expect(result.folder?.nodeId).toBe("node-legacy");
+    expect(result.bases.map((base) => base.baseId)).toEqual(["base-legacy"]);
+  });
+
+  it("does not swallow a real failure reading the running node", async () => {
+    const { client } = anchoredClient({ appError: new Error("socket hang up") });
+    await expect(
+      inspectProvisionedResources(client, config({ airAppNodeId: APP_NODE_ID })),
+    ).rejects.toThrow(/socket hang up/);
+  });
+
+  it("never asks for the running node when told not to, or outside a browser", async () => {
+    for (const airAppNodeId of [null, undefined]) {
+      const { client, spies } = anchoredClient({
+        install: { node: installFolder(), children: [installBase()] },
+      });
+      const result = await inspectProvisionedResources(client, config({ airAppNodeId }));
+      expect(result.folder?.nodeId).toBe("node-legacy");
+      expect(spies.nodes.get).not.toHaveBeenCalledWith(expect.objectContaining({ type: "airapp" }));
+    }
+  });
+
+  it("a pinned Folder id still wins over the running node", async () => {
+    const { client, spies } = anchoredClient({
+      install: { node: installFolder(), children: [installBase()] },
+    });
+    const result = await inspectProvisionedResources(
+      client,
+      config({
+        airAppNodeId: APP_NODE_ID,
+        folder: { ...config().folder, nodeId: "node-legacy" },
+      }),
+    );
+    expect(result.folder?.nodeId).toBe("node-legacy");
+    expect(spies.nodes.get).not.toHaveBeenCalledWith(expect.objectContaining({ type: "airapp" }));
+  });
+
+  it("upgrades a renamed Base's schema without calling it a stranger", async () => {
+    const stamps = new Map<string, Record<string, unknown>>();
+    let upgraded = false;
+    const withStamp = (source: TestNode) => ({
+      ...source,
+      metadata: stamps.get(source.id) ?? source.metadata,
+    });
+    const base = () => withStamp(installBase({ metadata: owned("contacts", 0) }));
+    const client = {
+      nodes: {
+        list: vi.fn(async () => []),
+        get: vi.fn(async ({ type }: { type: string }) =>
+          type === "airapp"
+            ? runningApp()
+            : { node: withStamp(installFolder()), children: [base()] },
+        ),
+        createChangeRequest: vi.fn(async () => ({ id: "cr-1", status: "merged" })),
+        updateMetadata: vi.fn(
+          async ({ nodeId, metadata }: { nodeId: string; metadata: Record<string, unknown> }) => {
+            stamps.set(nodeId, metadata);
+            return {};
+          },
+        ),
+      },
+      bases: {
+        get: vi.fn(async () => ({
+          nodeId: "node-install-base",
+          slug: "f-1b2c3d4e-0000-4000-8000-000000000000-contacts",
+          name: "Contacts",
+          description: "People",
+          fields: upgraded ? FIELDS : [FIELDS[0]],
+        })),
+        fieldChangeRequest: vi.fn(async () => {
+          upgraded = true;
+          return { id: "cr-f", status: "merged" };
+        }),
+      },
+    };
+    const result = await provisionDeclaredResources(
+      client as unknown as AirAppProvisioningClient,
+      config({ airAppNodeId: APP_NODE_ID }),
+    );
+    expect(result.folder?.nodeId).toBe(INSTALL_ID);
+    expect(result.bases[0]?.baseId).toBe("base-install");
+    expect(client.bases.fieldChangeRequest).toHaveBeenCalledTimes(1);
+    expect(client.nodes.createChangeRequest).not.toHaveBeenCalled();
+  });
+});
