@@ -1,7 +1,7 @@
 {
   "name": "busabase-core",
   "description": "Shared Busabase open-core protocol, local store, API helpers, and dashboard components.",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -316,6 +316,18 @@
     "./dashboard": {
       "types": "./src/domains/dashboard/index.tsx",
       "default": "./src/domains/dashboard/index.tsx"
+    },
+    "./domains/form/components/public-form-session": {
+      "types": "./src/domains/form/components/public-form-session.tsx",
+      "default": "./src/domains/form/components/public-form-session.tsx"
+    },
+    "./domains/form/components/form-branding": {
+      "types": "./src/domains/form/components/form-branding.tsx",
+      "default": "./src/domains/form/components/form-branding.tsx"
+    },
+    "./domains/form/logic/form-ops": {
+      "types": "./src/domains/form/logic/form-ops.ts",
+      "default": "./src/domains/form/logic/form-ops.ts"
     },
     "./dashboard/create-node-modal": {
       "types": "./src/domains/dashboard/components/create-node-modal.tsx",
