@@ -30,7 +30,7 @@ overrides:
   prosemirror-view: 1.42.1
   shiki: 3.23.0
   xlsx: 0.18.5
-  zod: 4.4.3
+  zod: 4.5.4
 
 patchedDependencies:
   '@ffmpeg/ffmpeg@0.12.15': patches/@ffmpeg__ffmpeg@0.12.15.patch

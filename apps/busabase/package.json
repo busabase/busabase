@@ -18,7 +18,7 @@
     "pglite",
     "cli"
   ],
-  "version": "1.6.0",
+  "version": "1.7.0",
   "private": false,
   "license": "MIT",
   "homepage": "https://github.com/busabase/busabase/tree/main/apps/busabase",
@@ -46,6 +46,7 @@
     "start": "next start -p 15419",
     "test": "vitest run",
     "test:e2e": "playwright test tests/e2e",
+    "test:e2e:group-summary": "playwright test --config=playwright.group-summary.config.ts",
     "test:e2e:agent-chat": "playwright test --config=playwright.agent-chat.config.ts",
     "test:e2e:agent-chat-live": "playwright test --config=playwright.agent-chat-live.config.ts",
     "typecheck": "next typegen && tsc --noEmit",
