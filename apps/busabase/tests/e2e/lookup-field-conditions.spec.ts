@@ -18,11 +18,10 @@ test("lookup columns are offered as view filter and sort conditions", async ({ p
   // Add a row rather than relying on the view already having one — otherwise
   // this passes or fails on seed state instead of on the picker's contents.
   await page.getByRole("button", { name: /^add filter$/i }).click();
-  await expect(
-    filters
-      .getByLabel("Filter 1 field", { exact: true })
-      .locator("option", { hasText: "PO Budget" }),
-  ).toHaveCount(1);
+  // The field picker is a popover list: open it to see what it offers.
+  await filters.getByLabel("Filter 1 field", { exact: true }).click();
+  await expect(page.getByRole("option", { name: "PO Budget" })).toHaveCount(1);
+  await page.keyboard.press("Escape");
 
   // Escape is intentionally swallowed once the draft is dirty, so discard
   // explicitly — this also throws away the filter row, leaving the view untouched.
@@ -30,7 +29,7 @@ test("lookup columns are offered as view filter and sort conditions", async ({ p
   await page.getByTestId("view-control-sorts").click();
   const sorts = page.getByTestId("shared-view-sorts");
   await page.getByRole("button", { name: /add sort/i }).click();
-  await expect(
-    sorts.locator("select").first().locator("option", { hasText: "PO Budget" }),
-  ).toHaveCount(1);
+  await sorts.getByLabel("Sort 1 field", { exact: true }).click();
+  await expect(page.getByRole("option", { name: "PO Budget" })).toHaveCount(1);
+  await page.keyboard.press("Escape");
 });

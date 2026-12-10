@@ -28,6 +28,7 @@ export default defineConfig({
     "app-user-grid-fallback.spec.ts",
     "agent-prompt-context.spec.ts",
     "agent-chat.spec.ts",
+    "agent-picker-workspace.spec.ts",
     "agent-context.spec.ts",
     "agent-chat-live.spec.ts",
     "agent-context-live.spec.ts",

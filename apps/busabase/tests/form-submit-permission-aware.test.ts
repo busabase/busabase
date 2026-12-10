@@ -4,7 +4,8 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 /**
- * A form submission is permission-aware, and an ANONYMOUS one still is not.
+ * Internal Form submissions remain permission-aware. Public ones follow the
+ * stored direct/review policy without granting Base access to the visitor.
  *
  * `submitForm` used to pin `autoMerge: false`, so every submission queued —
  * including one from the workspace owner, who then had to go and approve their
@@ -85,7 +86,7 @@ describe("form submission — permission-aware, but never for a visitor", () => 
       targetBaseId: baseId,
       name: "Signup",
       bindings: [{ inputName: "email", fieldSlug: "email", required: true }],
-      share: { isPublic: true, anonymousSubmit: true },
+      share: { isPublic: true, anonymousSubmit: true, submissionMode: "review" },
     });
 
     // Make the node genuinely publicly submittable — `submitForm` refuses an
@@ -135,5 +136,24 @@ describe("form submission — permission-aware, but never for a visitor", () => 
     expect(result.status).toBe("pending_review");
     expect(result.recordId).toBeUndefined();
     expect(await liveRecordCount()).toBe(before);
+  });
+
+  it("saves a public response when the Form policy allows it", async () => {
+    const client = await routerClient();
+    await client.forms.update({
+      nodeId: formNodeId,
+      share: { isPublic: true, anonymousSubmit: true, submissionMode: "direct" },
+    });
+    const before = await liveRecordCount();
+    const { runWithAnonymousContext, LOCAL_SPACE_ID } = await import("busabase-core/context");
+    const result = await runWithAnonymousContext({ spaceId: LOCAL_SPACE_ID }, () =>
+      client.forms.submit({ nodeId: formNodeId, values: { email: "direct@example.com" } }),
+    );
+    expect(result.status).toBe("merged");
+    expect(result.recordId).toBeUndefined();
+    expect(await liveRecordCount()).toBe(before + 1);
+    await runWithAnonymousContext({ spaceId: LOCAL_SPACE_ID }, async () => {
+      await expect(client.bases.get({ baseId })).rejects.toThrow(/not found/i);
+    });
   });
 });

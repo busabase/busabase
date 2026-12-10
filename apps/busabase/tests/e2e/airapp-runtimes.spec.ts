@@ -46,6 +46,48 @@ const createFromDemo = async (
 const preview = (page: Page) =>
   page.locator('[data-dashboard-active-view] iframe[title="AirApp preview"]:visible');
 
+/**
+ * A zero-dependency Node app whose only job is to ask before acting. Busabase
+ * frames AirApps in a sandboxed iframe; without `allow-modals` the browser
+ * skips `window.confirm` and it returns false at once, so this button would
+ * silently answer "declined" instead of asking.
+ */
+const CONFIRM_PAGE = [
+  '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Confirm</title></head><body>',
+  '<button id="delete" type="button">Delete draft</button><p id="answer">not asked</p>',
+  "<script>",
+  'document.getElementById("delete").addEventListener("click", () => {',
+  '  const accepted = window.confirm("Delete this draft?");',
+  '  document.getElementById("answer").textContent = accepted ? "accepted" : "declined";',
+  "});",
+  "</script></body></html>",
+].join("\n");
+const CONFIRM_APP_FILES = [
+  {
+    path: "package.json",
+    content: JSON.stringify({
+      name: "confirm-dialog-app",
+      private: true,
+      type: "module",
+      scripts: { dev: "node server.js" },
+    }),
+  },
+  {
+    path: "server.js",
+    content: [
+      'import http from "node:http";',
+      "const port = Number(process.env.PORT || 3000);",
+      `const page = ${JSON.stringify(CONFIRM_PAGE)};`,
+      "http",
+      "  .createServer((_req, res) => {",
+      '    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });',
+      "    res.end(page);",
+      "  })",
+      '  .listen(port, () => console.log("listening on port " + port));',
+    ].join("\n"),
+  },
+];
+
 const openLogs = async (page: Page) => {
   await page.getByRole("tab", { name: "Logs" }).click();
 };
@@ -191,6 +233,29 @@ test.describe("AirApp runtimes", () => {
 
     await page.getByRole("tab", { name: "App" }).click();
     await expect(preview(page)).toBeVisible({ timeout: RUN_READY_TIMEOUT });
+  });
+});
+
+test.describe("AirApp preview dialogs", () => {
+  test("an app's window.confirm reaches the member in the workbench", async ({ page, request }) => {
+    const app = await createFromDemo(request, CONFIRM_APP_FILES, "e2e confirm dialog");
+    const dialogs: string[] = [];
+    page.on("dialog", async (dialog) => {
+      dialogs.push(dialog.message());
+      await dialog.accept();
+    });
+
+    await page.goto(`/dashboard/local/airapp/${app.slug}`);
+    await expect(preview(page)).toBeVisible({ timeout: RUN_READY_TIMEOUT });
+    const frame = page.frameLocator(
+      '[data-dashboard-active-view] iframe[title="AirApp preview"]:visible',
+    );
+    await frame.getByRole("button", { name: "Delete draft" }).click({ timeout: RUN_READY_TIMEOUT });
+
+    // "declined" with no dialog is the sandbox swallowing confirm().
+    await expect(frame.locator("#answer")).toHaveText("accepted");
+    expect(dialogs).toEqual(["Delete this draft?"]);
+    await preview(page).screenshot({ path: test.info().outputPath("confirm-answer.png") });
   });
 });
 

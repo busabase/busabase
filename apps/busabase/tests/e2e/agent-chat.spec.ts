@@ -872,13 +872,16 @@ test("node side-panel chat keeps a post-cancel follow-up separate", async ({
   await expect(userMessages.nth(0)).not.toContainText(secondTurn);
   await expect(userMessages.nth(1)).toContainText(secondTurn);
   await expect(userMessages.nth(1)).not.toContainText(firstTurn);
-  await expectLatestProcess(detail, "running");
+  const followUpProcess = await expectLatestProcess(detail, "running");
   await expect(stoppedProcess).toHaveAttribute("data-status", "cancelled");
 
   await controlPrompt("release-progress", secondTurn);
-  await expect(
-    detail.getByText(`Inspect context for: ${secondTurn}`, { exact: true }),
-  ).toBeVisible();
+  const followUpTool = followUpProcess.getByTestId("acp-tool-call");
+  await expect(followUpTool.getByTestId("acp-tool-summary")).toHaveText(secondTurn);
+  await expect(followUpTool.getByTestId("acp-tool-status")).toHaveAttribute(
+    "aria-label",
+    "Running",
+  );
   await controlPrompt("release-reply", secondTurn);
   await expect(
     detail.getByText(`Auto completed controlled prompt: ${secondTurn}`, { exact: true }),
@@ -899,12 +902,23 @@ test("node side-panel chat keeps a post-cancel follow-up separate", async ({
   // Completed work folds away while its final answer remains visible. Opening
   // that process must reveal the original tool parameters and falsy result.
   await completedProcess.getByTestId("acp-process-summary").click();
-  const toolCall = completedProcess.getByTestId("acp-tool-call").filter({
-    hasText: `Inspect context for: ${secondTurn}`,
-  });
-  await toolCall.getByRole("button").first().click();
-  await expect(toolCall.getByTestId("acp-tool-input")).toContainText(secondTurn);
-  await expect(toolCall.getByTestId("acp-tool-output")).toContainText("false");
+  const toolCall = completedProcess.getByTestId("acp-tool-call");
+  await expect(toolCall).toHaveCount(1);
+  await expect(toolCall.getByTestId("acp-tool-summary")).toHaveText(secondTurn);
+  await toolCall.getByTestId("acp-tool-call-trigger").click();
+  await expect(toolCall.getByRole("heading", { name: "Query", exact: true })).toBeVisible();
+  await expect(toolCall.getByTestId("acp-tool-input").locator("pre")).toHaveText(secondTurn);
+  await expect(toolCall.getByTestId("acp-tool-output").locator("pre")).toHaveText("false");
+  const rawTool = toolCall.getByTestId("acp-tool-raw");
+  await rawTool.locator("summary").click();
+  await expect(
+    rawTool.getByText(`Inspect context for: ${secondTurn}`, { exact: true }),
+  ).toBeVisible();
+  await expect(toolCall.getByTestId("acp-tool-raw-input").locator("pre")).toHaveText(
+    JSON.stringify({ query: secondTurn }, null, 2),
+  );
+  await rawTool.locator("summary").click();
+  await expect(rawTool).toHaveJSProperty("open", false);
   await capture(page, testInfo, "13-node-side-panel-tool-result-expanded");
 });
 
@@ -982,9 +996,10 @@ test("keeps active work scoped while switching sessions and can reply after retu
   await submit.click();
   await expect(page.locator(".is-user").getByText(issuePrompt, { exact: true })).toBeVisible();
   await controlPrompt("release-progress", issuePrompt);
-  await expect(
-    page.getByText(`Inspect context for: ${issuePrompt}`, { exact: true }),
-  ).toBeVisible();
+  const issueProcess = await expectLatestProcess(detail, "running");
+  const issueTool = issueProcess.getByTestId("acp-tool-call");
+  await expect(issueTool.getByTestId("acp-tool-summary")).toHaveText(issuePrompt);
+  await expect(issueTool.getByTestId("acp-tool-status")).toHaveAttribute("aria-label", "Running");
   await controlPrompt("release-reply", issuePrompt);
   await expect(
     page.getByText(`Auto completed controlled prompt: ${issuePrompt}`, { exact: true }),

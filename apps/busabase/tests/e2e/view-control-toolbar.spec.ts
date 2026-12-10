@@ -4,7 +4,15 @@ import {
   getVisibleViewFieldSlugs,
   type ViewVO,
 } from "busabase-contract/types";
-import { dragSortableTo, expect, json, mergeOne, reviewOne, test } from "./_fixtures";
+import {
+  dragSortableTo,
+  expect,
+  json,
+  mergeOne,
+  pickViewOption,
+  reviewOne,
+  test,
+} from "./_fixtures";
 
 test("staged view controls recover a hidden conditioned field with one update CR", async ({
   page,
@@ -120,15 +128,15 @@ test("staged view controls recover a hidden conditioned field with one update CR
   await expect(panel).toHaveAttribute("data-editor-source", "toolbar");
   const filterRow = panel.locator(`[data-condition-field-slug="${hiddenField.slug}"]`);
   await expect(filterRow).toContainText("Hidden");
-  await panel.getByLabel("Filter 1 operator").selectOption("not_empty");
+  await pickViewOption(panel.getByLabel("Filter 1 operator"), "not_empty");
   await panel.getByRole("button", { name: "Add filter", exact: true }).click();
-  await panel.getByLabel("Filter 2 field").selectOption(visibleFields[0].id);
+  await pickViewOption(panel.getByLabel("Filter 2 field"), visibleFields[0].id);
   await panel.getByLabel("Filter 2 value").fill("E2E shared editor");
 
   await panel.getByRole("button", { name: /Sort/ }).click();
   const sortRow = panel.locator(`[data-condition-field-slug="${hiddenField.slug}"]`);
   await expect(sortRow).toContainText("Hidden");
-  await panel.getByLabel("Sort 2 direction").selectOption("asc");
+  await pickViewOption(panel.getByLabel("Sort 2 direction"), "asc");
   await panel.getByRole("button", { name: "Add sort" }).click();
   await panel.getByLabel("Move sort 3 up").click();
 

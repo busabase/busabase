@@ -1,6 +1,13 @@
 import { writeFile } from "node:fs/promises";
 import type { APIRequestContext, Locator, Page, TestInfo } from "@playwright/test";
-import type { BaseVO, ChangeRequestVO, FieldType, RecordVO, ViewVO } from "busabase-contract/types";
+import {
+  type BaseVO,
+  type ChangeRequestVO,
+  type FieldType,
+  GRID_ROW_HEIGHTS,
+  type RecordVO,
+  type ViewVO,
+} from "busabase-contract/types";
 import sharp from "sharp";
 import { expect, json, mergeOne, reviewOne, test } from "./_fixtures";
 import { splitBatches } from "./helpers/split-batches";
@@ -10,7 +17,8 @@ test.describe.configure({ mode: "serial" });
 test.setTimeout(300_000);
 test.use({ viewport: { width: 1512, height: 982 }, video: "on" });
 
-const presets = { short: 32, medium: 48, tall: 96, "extra-tall": 144 } as const;
+// The shipped preset pixels, so this follows a deliberate retune instead of pinning old values.
+const presets = GRID_ROW_HEIGHTS;
 type Preset = keyof typeof presets;
 type Attachment = {
   id: string;
@@ -341,6 +349,39 @@ async function assertCellBounds(cell: Locator, pixels: number, type: string) {
 
 test.beforeAll(async ({ request }) => {
   fixture = await createFixture(request);
+});
+
+test("a compact horizontal scrollbar reaches both ends of a wide table", async ({ page }, info) => {
+  await page.goto(`/dashboard/local/base/${fixture.base.slug}/${fixture.views[0]?.slug}`);
+  const track = page.getByTestId("grid-horizontal-scrollbar");
+  const thumb = page.getByTestId("grid-horizontal-scrollbar-thumb");
+  const scroller = page.locator("[data-base-table-scroll]");
+  await expect(track).toBeVisible();
+  const box = await track.boundingBox();
+  const thumbBox = await thumb.boundingBox();
+  if (!box || !thumbBox) throw new Error("Scrollbar is not visible");
+  expect(box.width).toBeGreaterThan(480);
+  expect(thumbBox.width).toBeLessThanOrEqual(160);
+  expect(await track.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe(
+    "rgba(0, 0, 0, 0)",
+  );
+  await page.mouse.move(thumbBox.x + thumbBox.width / 2, thumbBox.y + thumbBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - thumbBox.width / 2 + 10, box.y + box.height / 2, {
+    steps: 10,
+  });
+  await page.mouse.up();
+  await expect
+    .poll(() =>
+      scroller.evaluate(
+        (element) => element.scrollWidth - element.clientWidth - element.scrollLeft,
+      ),
+    )
+    .toBeLessThanOrEqual(4);
+  await beat(page, info, "compact-scrollbar-right");
+  await track.focus();
+  await page.keyboard.press("Home");
+  await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBe(0);
 });
 
 test("reviewer reads all 30 column types at four saved heights and returns from full previews", async ({

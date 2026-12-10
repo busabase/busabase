@@ -76,7 +76,10 @@ test("field header actions require a saved view and support keyboard quick sorti
   await expect(editor).toHaveAttribute("data-editor-source", "header");
   await expect(editor.getByTestId("header-contextual-view-editor")).toContainText("Title");
   const focusedSort = editor.locator('[data-focused-condition="true"]');
-  await expect(focusedSort.getByLabel("Sort 1 field")).toHaveValue(blog.fields[0].id);
+  await expect(focusedSort.getByLabel("Sort 1 field")).toHaveAttribute(
+    "data-value",
+    blog.fields[0].id,
+  );
   await expect(focusedSort.getByLabel("Sort 1 field")).toBeFocused();
   await editor.getByTestId("view-editor-discard").click();
 
@@ -86,7 +89,10 @@ test("field header actions require a saved view and support keyboard quick sorti
   await expect(editor).toHaveAttribute("data-editor-source", "header");
   await expect(editor.getByTestId("header-contextual-view-editor")).toContainText("Title");
   const focusedFilter = editor.locator('[data-focused-condition="true"]');
-  await expect(focusedFilter.getByLabel("Filter 1 field")).toHaveValue(blog.fields[0].id);
+  await expect(focusedFilter.getByLabel("Filter 1 field")).toHaveAttribute(
+    "data-value",
+    blog.fields[0].id,
+  );
   await expect(focusedFilter.getByLabel("Filter 1 field")).toBeFocused();
   await editor.getByTestId("view-editor-discard").click();
 
