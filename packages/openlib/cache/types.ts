@@ -14,6 +14,8 @@
  */
 export type CacheProviderType = "redis" | "lmdb";
 
+export type LockAcquisition = "acquired" | "occupied" | "unavailable";
+
 /**
  * Configuration for cache provider
  */
@@ -85,6 +87,13 @@ export interface CacheProvider {
    * @returns true if lock acquired, false if already held
    */
   acquireLock(key: string, ttlSeconds: number, ownerToken?: string): Promise<boolean>;
+
+  /** Distinguishes an occupied lock from an unavailable coordinator. */
+  acquireLockWithResult?(
+    key: string,
+    ttlSeconds: number,
+    ownerToken?: string,
+  ): Promise<LockAcquisition>;
 
   /** Release a lock. When provided, ownerToken prevents deleting a newer owner's lease. */
   releaseLock(key: string, ownerToken?: string): Promise<void>;

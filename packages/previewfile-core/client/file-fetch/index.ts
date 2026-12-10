@@ -105,6 +105,7 @@
 
 // Export the main service class
 export { FileFetchService } from "./FileFetchService";
+export { FileSizeLimitError, readResponseWithLimit } from "./read-response-with-limit";
 // Export types
 export type {
   CacheEntry,

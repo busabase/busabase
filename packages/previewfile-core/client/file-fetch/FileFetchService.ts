@@ -14,6 +14,7 @@
  * ```
  */
 
+import { FileSizeLimitError, readResponseWithLimit } from "./read-response-with-limit";
 import { FileFetchError, FormatConversionError } from "./types";
 
 export class FileFetchService {
@@ -88,22 +89,30 @@ export class FileFetchService {
    * @returns Promise resolving to the file data as ArrayBuffer
    * @throws {FileFetchError} If the fetch fails or returns non-OK status
    */
-  public async fetchAsArrayBuffer(url: string): Promise<ArrayBuffer> {
+  public async fetchAsArrayBuffer(url: string, maxBytes?: number): Promise<ArrayBuffer> {
+    if (maxBytes !== undefined && (!Number.isSafeInteger(maxBytes) || maxBytes < 0)) {
+      throw new RangeError("The file size limit must be a non-negative safe integer");
+    }
     // Check cache first
     if (this.cache.has(url)) {
-      return this.cache.get(url) as ArrayBuffer;
+      const cached = this.cache.get(url) as ArrayBuffer;
+      if (maxBytes !== undefined && cached.byteLength > maxBytes) {
+        throw new FileSizeLimitError(maxBytes, cached.byteLength);
+      }
+      return cached;
     }
 
     // Check if fetch is already in progress
-    if (this.pendingRequests.has(url)) {
-      return this.pendingRequests.get(url) as Promise<ArrayBuffer>;
+    const pendingKey = JSON.stringify([url, maxBytes ?? null]);
+    if (this.pendingRequests.has(pendingKey)) {
+      return this.pendingRequests.get(pendingKey) as Promise<ArrayBuffer>;
     }
 
     // Start new fetch operation
-    const fetchPromise = this.performFetch(url);
+    const fetchPromise = this.performFetch(url, maxBytes);
 
     // Store promise to deduplicate concurrent requests
-    this.pendingRequests.set(url, fetchPromise);
+    this.pendingRequests.set(pendingKey, fetchPromise);
 
     try {
       const arrayBuffer = await fetchPromise;
@@ -114,7 +123,7 @@ export class FileFetchService {
       return arrayBuffer;
     } finally {
       // Always clean up pending request
-      this.pendingRequests.delete(url);
+      this.pendingRequests.delete(pendingKey);
     }
   }
 
@@ -126,7 +135,7 @@ export class FileFetchService {
    * @returns Promise resolving to ArrayBuffer
    * @throws {FileFetchError} If fetch fails or returns non-OK status
    */
-  private async performFetch(url: string): Promise<ArrayBuffer> {
+  private async performFetch(url: string, maxBytes?: number): Promise<ArrayBuffer> {
     try {
       const response = await fetch(url);
 
@@ -138,10 +147,12 @@ export class FileFetchService {
         );
       }
 
-      return await response.arrayBuffer();
+      return maxBytes === undefined
+        ? await response.arrayBuffer()
+        : await readResponseWithLimit(response, maxBytes);
     } catch (error) {
       // If it's already a FileFetchError, re-throw it
-      if (error instanceof FileFetchError) {
+      if (error instanceof FileFetchError || error instanceof FileSizeLimitError) {
         throw error;
       }
 

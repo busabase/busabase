@@ -1,7 +1,12 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import ImageViewer from "./ImageViewer";
+import { useSvgPngPreview } from "./use-svg-png-preview";
 import { ViewerLayoutProvider } from "./viewer-layout";
+
+vi.mock("./use-svg-png-preview", () => ({
+  useSvgPngPreview: vi.fn(() => ({ pngUrl: null, loading: false, failure: null })),
+}));
 
 describe("ImageViewer container fitting", () => {
   it("uses a definite height and intrinsic sizing so portrait, landscape and small images stay proportional", () => {
@@ -49,5 +54,39 @@ describe("ImageViewer container fitting", () => {
     expect(screen.getByRole("img")).toHaveClass("max-w-full", "max-h-full", "object-contain");
     expect(screen.getByRole("img")).not.toHaveClass("object-scale-down");
     expect(fireEvent.contextMenu(screen.getByRole("img"))).toBe(true);
+  });
+});
+
+describe("ImageViewer SVG routing", () => {
+  it("hands SVG to the rasterizing preview instead of the raw attachment URL", () => {
+    const { container } = render(
+      <ImageViewer
+        fileName="logo.svg"
+        mimeType="image/svg+xml"
+        fileUrl="/api/attachment/logo.svg"
+      />,
+    );
+    // The SVG path renders the rasterizing component, which fetches and shows a
+    // PNG; the raw attachment URL never reaches an <img>.
+    expect(container.querySelector('img[src="/api/attachment/logo.svg"]')).toBeNull();
+  });
+
+  it("preserves the SVG's CSS dimensions while displaying its PNG raster", () => {
+    vi.mocked(useSvgPngPreview).mockReturnValue({
+      pngUrl: "blob:png-preview",
+      width: 320,
+      height: 160,
+      loading: false,
+      failure: null,
+    });
+    render(
+      <ImageViewer
+        fileName="logo.svg"
+        mimeType="image/svg+xml"
+        fileUrl="/api/attachment/logo.svg"
+      />,
+    );
+    expect(screen.getByRole("img")).toHaveAttribute("width", "320");
+    expect(screen.getByRole("img")).toHaveAttribute("height", "160");
   });
 });

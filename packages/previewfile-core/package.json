@@ -124,6 +124,14 @@
     "./utils/text-preview": {
       "types": "./client/text-preview/text-preview.ts",
       "default": "./client/text-preview/text-preview.ts"
+    },
+    "./client/svg-preview": {
+      "types": "./client/viewers/svg-preview.ts",
+      "default": "./client/viewers/svg-preview.ts"
+    },
+    "./client/use-svg-png-preview": {
+      "types": "./client/viewers/use-svg-png-preview.ts",
+      "default": "./client/viewers/use-svg-png-preview.ts"
     }
   },
   "scripts": {

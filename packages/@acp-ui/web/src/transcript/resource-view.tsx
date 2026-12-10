@@ -7,6 +7,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 export type AcpResourceResolver = (resource: AcpResource) => Promise<AcpResource>;
 export interface AcpResourceLabels {
+  agentImage?: string;
+  agentAudio?: string;
+  previousContent?: string;
+  updatedContent?: string;
   open: string;
   download: string;
   resolve: string;
@@ -26,6 +30,14 @@ export const defaultResourceLabels: AcpResourceLabels = {
   loading: "Loading preview…",
   tooLarge: "This file is too large to preview. Download it to open it.",
 };
+
+class ResourceViewError extends Error {
+  constructor(readonly key: "unavailable" | "tooLarge") {
+    super(key);
+  }
+}
+const resourceErrorLabel = (error: Error, labels: AcpResourceLabels): string =>
+  error instanceof ResourceViewError ? labels[error.key] : error.message;
 
 /** A remote sandbox path must never become a browser file:// link. */
 export function safeResourceUrl(uri: string | undefined): string | undefined {
@@ -55,10 +67,10 @@ export function AcpResourceView({
   const labels = { ...defaultResourceLabels, ...supplied };
   const [resolved, setResolved] = useState<AcpResource | null>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Error | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewText, setPreviewText] = useState<string | null>(null);
-  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previewError, setPreviewError] = useState<Error | null>(null);
   const generation = useRef(0);
   const identity = useMemo(() => JSON.stringify(resource), [resource]);
   const resourceIdentity = useRef(identity);
@@ -102,9 +114,9 @@ export function AcpResourceView({
     setPreviewError(null);
     void (async () => {
       const response = await fetch(preview, { signal: controller.signal, cache: "no-store" });
-      if (!response.ok) throw new Error(labels.unavailable);
+      if (!response.ok) throw new ResourceViewError("unavailable");
       const reader = response.body?.getReader();
-      if (!reader) throw new Error(labels.unavailable);
+      if (!reader) throw new ResourceViewError("unavailable");
       const decoder = new TextDecoder();
       let size = 0;
       let text = "";
@@ -113,7 +125,7 @@ export function AcpResourceView({
           const { done, value } = await reader.read();
           if (value) {
             size += value.byteLength;
-            if (size > 1_048_576) throw new Error(labels.tooLarge);
+            if (size > 1_048_576) throw new ResourceViewError("tooLarge");
             text += decoder.decode(value, { stream: true });
           }
           if (done) break;
@@ -126,10 +138,10 @@ export function AcpResourceView({
       }
     })().catch((failure) => {
       if (!controller.signal.aborted)
-        setPreviewError(failure instanceof Error ? failure.message : labels.unavailable);
+        setPreviewError(failure instanceof Error ? failure : new ResourceViewError("unavailable"));
     });
     return () => controller.abort();
-  }, [visiblePreview, preview, isText, labels.unavailable, labels.tooLarge]);
+  }, [visiblePreview, preview, isText]);
   const resolve = async () => {
     if (!resolveResource || visibleLoading) return;
     const requestGeneration = generation.current;
@@ -141,13 +153,14 @@ export function AcpResourceView({
     try {
       const next = await resolveResource(resource);
       if (!isCurrent()) return;
-      if (next.id !== resource.id) throw new Error(labels.unavailable);
+      if (next.id !== resource.id) throw new ResourceViewError("unavailable");
       if (!safeResourceUrl(next.uri) && !safeResourceUrl(next.previewUri))
-        throw new Error(labels.unavailable);
+        throw new ResourceViewError("unavailable");
       setResolved(next);
       setPreviewOpen(true);
     } catch (failure) {
-      if (isCurrent()) setError(failure instanceof Error ? failure.message : labels.unavailable);
+      if (isCurrent())
+        setError(failure instanceof Error ? failure : new ResourceViewError("unavailable"));
     } finally {
       if (isCurrent()) setLoading(false);
     }
@@ -217,14 +230,14 @@ export function AcpResourceView({
       </div>
       {visibleError ? (
         <p className="mt-2 break-words text-destructive text-xs" role="alert">
-          {visibleError}
+          {resourceErrorLabel(visibleError, labels)}
         </p>
       ) : null}
       {visiblePreview && preview && isText ? (
         <div className="mt-3" data-testid="acp-text-preview">
           {previewError ? (
             <p role="alert" className="text-destructive text-xs">
-              {previewError}
+              {resourceErrorLabel(previewError, labels)}
             </p>
           ) : previewText === null ? (
             <p role="status" className="text-muted-foreground text-xs">

@@ -51,7 +51,14 @@ export function AcpPermissionView({
   retryLabel = "Retry the same decision",
   timeoutLabel = (count) => `Times out in ${count}s if left unanswered.`,
   timingOutLabel = "Timing out…",
-}: AcpPermissionViewProps) {
+  disabled: hostDisabled = false,
+  onCancel,
+  cancelLabel = "Cancel",
+}: AcpPermissionViewProps & {
+  disabled?: boolean;
+  onCancel?: () => void;
+  cancelLabel?: string;
+}) {
   const { resolution } = block;
   const answered = typeof resolution === "object";
   const remainingMs = useCountdown(block.timeoutAt, resolution === "pending");
@@ -74,7 +81,7 @@ export function AcpPermissionView({
           <Button
             type="button"
             size="sm"
-            disabled={!block.submittedOptionId}
+            disabled={hostDisabled || !block.submittedOptionId}
             onClick={() => {
               if (block.submittedOptionId) onAnswer(block.submittedOptionId);
             }}
@@ -92,12 +99,24 @@ export function AcpPermissionView({
                 variant={option.kind?.startsWith("reject") ? "destructive" : "default"}
                 // Disabled while the answer is in flight so a second click
                 // cannot race the first.
-                disabled={resolution === "answering"}
+                disabled={hostDisabled || resolution === "answering"}
+                className="h-auto min-h-9 min-w-0 max-w-full whitespace-normal break-words [overflow-wrap:anywhere] py-2 text-left"
                 onClick={() => onAnswer(option.optionId)}
               >
                 {option.name}
               </Button>
             ))}
+            {onCancel ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={hostDisabled || resolution === "answering"}
+                onClick={onCancel}
+              >
+                {cancelLabel}
+              </Button>
+            ) : null}
           </div>
           {remainingMs !== null && (
             <span className="text-muted-foreground text-xs" data-testid="acp-permission-countdown">

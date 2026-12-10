@@ -8,6 +8,7 @@ export default defineConfig({
     "transcript/index": "src/transcript/index.ts",
     "composer/index": "src/composer/index.ts",
     "session-meta/index": "src/session-meta/index.ts",
+    "model-picker/index": "src/model-picker/index.ts",
   },
   format: ["esm"],
   target: "node20",

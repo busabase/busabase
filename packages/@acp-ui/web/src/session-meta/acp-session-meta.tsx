@@ -1,6 +1,7 @@
 "use client";
 
 import type { AcpUsage } from "@acp-ui/core/reduce";
+import { formatAcpCost } from "./format-cost";
 
 export interface AcpSessionMetaProps {
   /** The agent's own title for this conversation, from `session_info_update`. */
@@ -13,22 +14,6 @@ export interface AcpSessionMetaProps {
 function formatTokens(n: number): string {
   if (n < 1000) return String(n);
   return `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}K`;
-}
-
-function formatCost(cost: NonNullable<AcpUsage["cost"]>): string {
-  // Intl.NumberFormat over a hand-rolled `$${amount}` on purpose: `currency`
-  // is whatever ISO 4217 code the agent reports (real Claude sessions send
-  // "USD", but nothing in the protocol guarantees that), and formatting a
-  // EUR/GBP/etc. amount as a bare `$` would misstate it.
-  try {
-    return new Intl.NumberFormat("en-US", { style: "currency", currency: cost.currency }).format(
-      cost.amount,
-    );
-  } catch {
-    // An unrecognized ISO 4217 code (Intl throws on those) is still worth
-    // showing something for, rather than hiding the cost entirely.
-    return `${cost.amount} ${cost.currency}`;
-  }
 }
 
 /**
@@ -50,7 +35,7 @@ export function AcpSessionMeta({ title, usage, className }: AcpSessionMetaProps)
       {usage && (
         <span data-testid="acp-session-usage">
           {formatTokens(usage.used)} / {formatTokens(usage.size)} tokens
-          {usage.cost && ` · ${formatCost(usage.cost)}`}
+          {usage.cost && ` · ${formatAcpCost(usage.cost)}`}
         </span>
       )}
     </p>

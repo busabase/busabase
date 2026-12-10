@@ -3,6 +3,7 @@ import { isLocalStorageProvider, storage } from "./factory";
 import { LocalMultipartError, type LocalStorage } from "./local";
 import { invalidStorageKeyResponse, isSafeStorageKey } from "./storage-key";
 import type { IStorage } from "./types";
+import { userContentHeaders } from "./user-content-headers";
 
 /**
  * Shared factories for the per-app storage route handlers, named for their
@@ -413,7 +414,10 @@ export function createDevAttachmentRoute(opts?: CreateDevAttachmentRouteOptions)
 
         return new Response(response.body, {
           headers: {
-            "Content-Type": response.headers.get("content-type") || "application/octet-stream",
+            ...userContentHeaders({
+              storageKey: key,
+              contentType: response.headers.get("content-type") || "application/octet-stream",
+            }).headers,
             "Cache-Control": CACHE_CONTROL,
           },
         });
@@ -423,9 +427,13 @@ export function createDevAttachmentRoute(opts?: CreateDevAttachmentRouteOptions)
       console.log("[Dev Attachment] Fetching:", key);
 
       const ext = key.split(".").pop()?.toLowerCase();
-      const contentType = (ext && MIME_TYPES[ext]) || "application/octet-stream";
+      const mimeFromExtension = (ext && MIME_TYPES[ext]) || "application/octet-stream";
+      // User content is served under a fixed hardening policy: no MIME sniffing,
+      // no inline rendering for scriptable documents, and a CSP sandbox. See
+      // `user-content-headers.ts` for why an upload is a trust boundary.
+      const policy = userContentHeaders({ storageKey: key, contentType: mimeFromExtension });
       const headers = new Headers({
-        "Content-Type": contentType,
+        ...policy.headers,
         "Cache-Control": CACHE_CONTROL,
         "Accept-Ranges": "bytes",
       });

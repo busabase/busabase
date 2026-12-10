@@ -23,7 +23,7 @@ import { AcpPermissionView } from "./permission-view";
 import { AcpPlanView, type AcpProcessLabels, AcpProcessView, AcpStepView } from "./process-view";
 import { type AcpResourceLabels, type AcpResourceResolver, AcpResourceView } from "./resource-view";
 import type { AcpCitationLabels, AcpReasoningLabels, AcpTranscriptSlots } from "./slots";
-import { AcpToolCallView } from "./tool-call-view";
+import { AcpToolCallView, type AcpToolDetailLabels } from "./tool-call-view";
 import { type AcpToolRunLabels, AcpToolRunView } from "./tool-run-view";
 
 export interface AcpTranscriptLabels {
@@ -41,6 +41,7 @@ export interface AcpTranscriptLabels {
   tools?: AcpToolRunLabels;
   reasoning?: AcpReasoningLabels;
   toolStatuses?: Partial<Record<ToolPart["state"], string>>;
+  toolDetails?: Partial<AcpToolDetailLabels>;
 }
 
 export interface AcpTranscriptProps {
@@ -110,6 +111,7 @@ export function AcpTranscript({
             key={block.id}
             block={block}
             statusLabels={labels?.toolStatuses}
+            detailLabels={labels?.toolDetails}
             outcomeLabels={labels?.process}
             resolveResource={resolveResource}
             resourceLabels={labels?.resources}
@@ -202,6 +204,7 @@ export function AcpTranscript({
           key={`run:${group.blocks.map((block) => block.id).join(":")}:${index}`}
           labels={labels?.tools}
           statusLabels={labels?.toolStatuses}
+          detailLabels={labels?.toolDetails}
           outcomeLabels={labels?.process}
           resolveResource={resolveResource}
           resourceLabels={labels?.resources}
@@ -264,7 +267,9 @@ export function AcpTranscript({
         <AcpProcessView turn={block} blocks={owned} summary={summary} labels={labels?.process}>
           {renderFlat(process)}
         </AcpProcessView>
-        {renderFlat(answers)}
+        {answers.length > 0 && (
+          <div className="mt-3 px-1 leading-relaxed">{renderFlat(answers)}</div>
+        )}
         {renderFlat(resources)}
       </Fragment>,
     );

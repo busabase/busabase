@@ -162,6 +162,117 @@ describe("createLlmsRoutes /llms-full.txt", () => {
   });
 });
 
+describe("Markdown documentation index links", () => {
+  const indexSource = () =>
+    loader({
+      baseUrl: "/docs",
+      source: {
+        files: [
+          mdxPage("index.mdx", "Welcome [Guide]", "Start here.", "Hello"),
+          mdxPage("guides/index.mdx", "Start (here)", "Folder introduction.", "Overview"),
+          mdxPage("guides/setup(quick).mdx", "Quick setup", "Install it.", "Run this"),
+          mdxPage("index.zh.mdx", "欢迎", "从这里开始。", "你好"),
+          mdxPage("guides/index.zh.mdx", "指南", "指南简介。", "概览"),
+          {
+            type: "meta" as const,
+            path: "meta.json",
+            data: {
+              title: "Docs",
+              description: "Read these guides.",
+              pages: [
+                "index",
+                "guides",
+                "---Other resources---",
+                "[Home](/)",
+                "[Demo](/dashboard?demo=1)",
+                "[GitHub](https://github.com/example/repo)",
+              ],
+            },
+          },
+          {
+            type: "meta" as const,
+            path: "guides/meta.json",
+            data: { title: "Guides", description: "Follow this order.", pages: ["index", "..."] },
+          },
+        ],
+      },
+      i18n: { languages: ["en", "zh", "ja"], defaultLanguage: "en", parser: "dot" },
+    });
+
+  it("links source-backed documents to absolute canonical Markdown, preserving hierarchy and manual navigation", async () => {
+    const source = indexSource();
+    const root = source.getPageTree("en").children.find((node) => node.type === "page");
+    if (!root || root.type !== "page") throw new Error("Missing docs index fixture");
+    root.url += "?context=(agent)#top";
+    const github = source
+      .getPageTree("en")
+      .children.find(
+        (node) => node.type === "page" && node.url === "https://github.com/example/repo",
+      );
+    if (!github || github.type !== "page") throw new Error("Missing external link fixture");
+    github.url += "?branch=(main)";
+    const before = ["en", "zh", "ja"].map((language) =>
+      JSON.stringify(source.getPageTree(language)),
+    );
+    const routes = createLlmsRoutes({
+      baseUrl: `${BASE_URL}/`,
+      intro: "# Site",
+      docsSource: source,
+      docsIndexLinks: "markdown",
+    });
+    const text = await (await routes.llmsTxt()).text();
+    expect(text).toContain("> Read these guides.");
+    expect(text).toContain(
+      "- [Welcome \\[Guide\\]](https://site.test/docs.mdx?context=\\(agent\\)#top): Start here.",
+    );
+    expect(text).toContain("- Guides: Follow this order.\n  - [Start (here)]");
+    expect(text).toContain(
+      "  - [Start (here)](https://site.test/docs/guides.mdx): Folder introduction.",
+    );
+    expect(text).toContain(
+      "  - [Quick setup](https://site.test/docs/guides/setup\\(quick\\).mdx): Install it.",
+    );
+    expect(text).toContain("- [Home](/)");
+    expect(text).toContain("- [Demo](/dashboard?demo=1)");
+    expect(text).toContain("- [GitHub](https://github.com/example/repo?branch=\\(main\\))");
+    expect(text).toContain("- **Other resources**");
+    expect(text).not.toContain("/en/docs");
+    expect(text).not.toContain("/ja/docs");
+    expect(text).toContain("- [欢迎](https://site.test/zh/docs.mdx): 从这里开始。");
+    expect(text).toContain("  - [指南](https://site.test/zh/docs/guides.mdx): 指南简介。");
+    expect(text).not.toContain("/zh/docs/guides/setup");
+    expect(
+      ["en", "zh", "ja"].map((language) => JSON.stringify(source.getPageTree(language))),
+    ).toEqual(before);
+  });
+
+  it("supports a non-localized source without changing its page records", async () => {
+    const before = JSON.stringify(docsSource.getPages());
+    const routes = createLlmsRoutes({
+      baseUrl: BASE_URL,
+      intro: "# Site",
+      docsSource,
+      docsIndexLinks: "markdown",
+    });
+    expect(await (await routes.llmsTxt()).text()).toBe(
+      "# Site\n\n## Documentation\n\n- [Welcome](https://site.test/docs.mdx): Start here.\n- Guides\n  - [Setup](https://site.test/docs/guides/setup.mdx)",
+    );
+    expect(JSON.stringify(docsSource.getPages())).toBe(before);
+  });
+
+  it("leaves generated HTML links byte-compatible unless an app opts in", async () => {
+    const source = indexSource();
+    const before = JSON.stringify(source.getPageTree("en"));
+    const routes = createLlmsRoutes({ baseUrl: BASE_URL, intro: "# Site", docsSource: source });
+    const text = await (await routes.llmsTxt()).text();
+    expect(text).toContain("- [Welcome \\[Guide\\]](/en/docs): Start here.");
+    expect(text).toContain("- [Home](/)");
+    expect(text).toContain("- [欢迎](/zh/docs): 从这里开始。");
+    expect(text).not.toContain(".mdx");
+    expect(JSON.stringify(source.getPageTree("en"))).toBe(before);
+  });
+});
+
 describe("createLlmsRoutes docMarkdown", () => {
   const routes = createLlmsRoutes({ baseUrl: BASE_URL, intro: "# Site", docsSource });
 
@@ -180,6 +291,106 @@ describe("createLlmsRoutes docMarkdown", () => {
     await expect(routes.docMarkdown(Promise.resolve({ slug: ["nope"] }))).rejects.toThrow(
       "NEXT_HTTP_ERROR_FALLBACK;404",
     );
+  });
+});
+
+describe("canonical documentation representations", () => {
+  const localized = loader({
+    baseUrl: "/docs",
+    source: {
+      files: [
+        mdxPage("index.mdx", "Welcome", "", "Hello"),
+        mdxPage("index.zh-CN.mdx", "欢迎", "", "你好"),
+        mdxPage("setup.mdx", "Setup", "", "Install it"),
+        mdxPage("local-only.ja.mdx", "日本語のみ", "", "日本語の記事"),
+      ],
+    },
+    i18n: { languages: ["en", "zh-CN", "ja"], defaultLanguage: "en", parser: "dot" },
+  });
+  const routes = createLlmsRoutes({
+    baseUrl: `${BASE_URL}/`,
+    intro: "# Site",
+    docsSource: localized,
+    docsCanonicalMetadata: true,
+    docsErrorMode: "fail",
+  });
+
+  it.each([
+    { lang: undefined, slug: undefined, title: "Welcome", owner: "/docs", language: "en" },
+    { lang: "en", slug: ["setup"], title: "Setup", owner: "/docs/setup", language: "en" },
+    { lang: "zh-CN", slug: undefined, title: "欢迎", owner: "/zh-CN/docs", language: "zh-CN" },
+    { lang: "ja", slug: ["setup"], title: "Setup", owner: "/docs/setup", language: "en" },
+    {
+      lang: "ja",
+      slug: ["local-only"],
+      title: "日本語のみ",
+      owner: "/ja/docs/local-only",
+      language: "ja",
+    },
+  ])("identifies the HTML owner and language for $lang / $owner", async (item) => {
+    const response = await routes.docMarkdown(Promise.resolve(item));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
+    expect(response.headers.get("link")).toBe(`<${BASE_URL}${item.owner}>; rel="canonical"`);
+    expect(response.headers.get("content-language")).toBe(item.language);
+    expect(await response.text()).toMatch(`# ${item.title} (${BASE_URL}${item.owner})\n\n`);
+  });
+
+  it("names absolute HTML owners in the full export without adding fallback copies", async () => {
+    const response = await routes.llmsFullTxt();
+    const text = await response.text();
+    expect(text).toContain(`# Welcome (${BASE_URL}/docs)`);
+    expect(text).toContain(`# 欢迎 (${BASE_URL}/zh-CN/docs)`);
+    expect(text).toContain(`# 日本語のみ (${BASE_URL}/ja/docs/local-only)`);
+    expect(text.match(/^# Setup /gm)).toHaveLength(1);
+    expect(text).not.toContain("/ja/docs/setup");
+    // A concatenation of different documents has no single canonical or audience language.
+    expect(response.headers.get("link")).toBeNull();
+    expect(response.headers.get("content-language")).toBeNull();
+  });
+
+  it("preserves existing Markdown bytes and headers for applications that have not opted in", async () => {
+    const legacy = createLlmsRoutes({ baseUrl: BASE_URL, intro: "# Site", docsSource: localized });
+    const response = await legacy.docMarkdown(Promise.resolve({ lang: "ja", slug: ["setup"] }));
+    expect(await response.text()).toBe("# Setup (/ja/docs/setup)\n\nprocessed: Install it");
+    expect(response.headers.get("link")).toBeNull();
+    expect(response.headers.get("content-language")).toBeNull();
+  });
+
+  it("keeps missing pages as 404 and failing documents as retryable responses without identity headers", async () => {
+    await expect(
+      routes.docMarkdown(Promise.resolve({ lang: "ja", slug: ["missing"] })),
+    ).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK;404");
+    const unavailable = createLlmsRoutes({
+      baseUrl: BASE_URL,
+      intro: "# Site",
+      docsSource: loader({
+        baseUrl: "/docs",
+        source: {
+          files: [
+            {
+              type: "page",
+              path: "index.mdx",
+              data: {
+                title: "Unavailable",
+                getText: async () => {
+                  throw new Error("upstream failed");
+                },
+              },
+            },
+          ],
+        },
+      }),
+      docsCanonicalMetadata: true,
+      docsErrorMode: "fail",
+    });
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const response = await unavailable.docMarkdown(Promise.resolve({}));
+    expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("retry-after")).toBe("60");
+    expect(response.headers.get("link")).toBeNull();
+    expect(response.headers.get("content-language")).toBeNull();
   });
 });
 

@@ -4,10 +4,12 @@ import type {
   AcpNoteBlock,
   AcpPermissionBlock,
   AcpToolCallBlock,
+  ContentBlock,
 } from "@acp-ui/core/reduce";
 import type { ToolPart } from "kui/ai-elements/tool";
 import type { ComponentType, ReactNode } from "react";
 import type { AcpResourceLabels, AcpResourceResolver } from "./resource-view";
+import type { AcpToolDetailLabels } from "./tool-call-view";
 import type { AcpToolRunLabels } from "./tool-run-view";
 
 export interface AcpReasoningLabels {
@@ -42,6 +44,8 @@ export interface AcpMessageViewProps {
   resourceLabels?: Partial<AcpResourceLabels>;
   /** Host-specific resource cards; undefined retains the default attachment view. */
   renderAttachment?: (attachment: AcpAttachment, index: number) => ReactNode | undefined;
+  /** Host-specific non-text content; undefined retains the shared content view. */
+  renderContent?: (content: ContentBlock, index: number) => ReactNode | undefined;
 }
 
 export interface AcpToolCallViewProps {
@@ -50,11 +54,13 @@ export interface AcpToolCallViewProps {
   resolveResource?: AcpResourceResolver;
   resourceLabels?: Partial<AcpResourceLabels>;
   statusLabels?: Partial<Record<ToolPart["state"], string>>;
+  detailLabels?: Partial<AcpToolDetailLabels>;
 }
 
 export interface AcpToolRunViewProps {
   /** Two or more consecutive tool calls, collapsed into one row. */
   blocks: AcpToolCallBlock[];
+  detailLabels?: Partial<AcpToolDetailLabels>;
   outcomeLabels?: { cancelled?: string; interrupted?: string };
   resolveResource?: AcpResourceResolver;
   resourceLabels?: Partial<AcpResourceLabels>;

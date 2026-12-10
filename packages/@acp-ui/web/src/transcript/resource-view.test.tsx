@@ -14,6 +14,26 @@ const version = (fingerprint: string): AcpResource => ({
 });
 
 describe("resource content revisions", () => {
+  it("translates a stored preview failure without fetching the same resource again", async () => {
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response("Unavailable", { status: 503 }));
+    const resource = version("same");
+    const { rerender } = render(<AcpResourceView resource={resource} />);
+    await userEvent.click(screen.getByRole("button", { name: "Preview" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This resource cannot be opened here.",
+    );
+    rerender(
+      <AcpResourceView
+        resource={resource}
+        labels={{ unavailable: "无法打开资源", preview: "预览" }}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("无法打开资源");
+    expect(screen.getByRole("button", { name: "预览" })).toHaveAttribute("aria-expanded", "true");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
   it("invalidates an open text preview when the same physical URI gets new content", async () => {
     const fetch = vi
       .spyOn(globalThis, "fetch")

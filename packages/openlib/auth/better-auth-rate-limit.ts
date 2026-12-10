@@ -48,6 +48,7 @@ interface RedisStorageOptions {
 
 interface RateLimitConfigOptions {
   appName: string;
+  changeEmail?: boolean;
   env?: Record<string, string | undefined>;
   getClient?: () => Promise<RedisCommandClient>;
 }
@@ -124,6 +125,70 @@ const connectRedis = (url: string): Promise<RedisCommandClient> => {
   return connection;
 };
 
+/**
+ * Last-resort limiter used when Redis is unavailable.
+ *
+ * Failing open is the right call for *availability* — a Redis blip must not lock
+ * every signed-in user out — but failing open to "unlimited" also hands an
+ * attacker an unbounded budget for exactly as long as the outage lasts, which is
+ * the window they would choose to attack in. So the fallback is not "allow": it
+ * is a per-process counter with the same window/max rule. Limits become
+ * per-replica instead of global (weaker), but brute-force protection does not
+ * disappear.
+ */
+const MAX_LOCAL_ENTRIES = 10_000;
+
+export const createLocalFallbackLimiter = (maxEntries = MAX_LOCAL_ENTRIES) => {
+  // Map iteration is insertion order, so the first entry is always the oldest.
+  const counters = new Map<string, { count: number; resetAt: number; max: number }>();
+
+  /**
+   * Make room for one more key without ever forgetting a key that is currently
+   * over its limit.
+   *
+   * The previous bound was `counters.clear()` at 10k entries — so 10k junk keys
+   * during an outage reset every attacker's counter at once. Evicting "the
+   * oldest" instead is not enough on its own: the attacker controls which keys
+   * are new, so a flood can still push the victim's key out. Blocked keys are
+   * therefore never evicted; only expired or still-under-limit keys are. If
+   * every slot is a blocked key, the new key is refused rather than admitted —
+   * fail closed, the same direction as the rest of this limiter.
+   */
+  const makeRoom = (now: number): boolean => {
+    for (const [key, entry] of counters) {
+      if (entry.resetAt <= now) counters.delete(key);
+    }
+    if (counters.size < maxEntries) return true;
+    for (const [key, entry] of counters) {
+      if (entry.count < entry.max) {
+        counters.delete(key);
+        return true;
+      }
+    }
+    return false;
+  };
+
+  return {
+    consume: (key: string, rule: { window: number; max: number }) => {
+      const now = Date.now();
+      const entry = counters.get(key);
+      if (!entry || entry.resetAt <= now) {
+        if (entry) counters.delete(key);
+        if (counters.size >= maxEntries && !makeRoom(now)) {
+          return { allowed: false, retryAfter: rule.window };
+        }
+        counters.set(key, { count: 1, resetAt: now + rule.window * 1000, max: rule.max });
+        return { allowed: true, retryAfter: null as number | null };
+      }
+      if (entry.count >= rule.max) {
+        return { allowed: false, retryAfter: Math.max(Math.ceil((entry.resetAt - now) / 1000), 1) };
+      }
+      entry.count += 1;
+      return { allowed: true, retryAfter: null as number | null };
+    },
+  };
+};
+
 const CONSUME_SCRIPT = `
 local raw = redis.call("GET", KEYS[1])
 local now = tonumber(ARGV[1])
@@ -170,6 +235,8 @@ export function createBetterAuthRedisRateLimitStorage(
   const clientFor = options.getClient ?? (() => connectRedis(redisUrl as string));
   const namespacedKey = (key: string) => `better-auth:${namespace}:rate-limit:${key}`;
   const commandTimeoutMs = positiveInteger(process.env.BETTER_AUTH_REDIS_COMMAND_TIMEOUT_MS, 1_000);
+  const fallbackLimiter = createLocalFallbackLimiter();
+  let lastFallbackWarningAt = 0;
 
   // better-auth's `onRequestRateLimit` calls `storage.consume()` with no try/catch
   // of its own — an exception here isn't "deny this request", it's "crash this
@@ -181,9 +248,12 @@ export function createBetterAuthRedisRateLimitStorage(
   //
   // A Redis that accepts the connection but never answers throws nothing, so the
   // command needs its own deadline for failing open to apply at all.
+  // `fallback` is a thunk: it must only run when Redis actually failed. Passing
+  // a value would evaluate it on every request, so the local limiter would count
+  // healthy traffic too and fill up before the outage it exists for.
   const run = async <T>(
     operation: (client: RedisCommandClient) => Promise<T>,
-    fallback: T,
+    fallback: () => T,
   ): Promise<T> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -197,11 +267,17 @@ export function createBetterAuthRedisRateLimitStorage(
         }),
       ]);
     } catch (cause) {
-      console.warn(
-        `[Better Auth Rate Limit] Redis storage failed for ${namespace}, failing open:`,
-        cause,
-      );
-      return fallback;
+      const now = Date.now();
+      // Throttle the log: an outage would otherwise write one warning per request
+      // to every replica, which is its own denial of service on the log sink.
+      if (now - lastFallbackWarningAt > 60_000) {
+        lastFallbackWarningAt = now;
+        console.warn(
+          `[Better Auth Rate Limit] Redis storage failed for ${namespace}; using the per-process fallback limiter:`,
+          cause,
+        );
+      }
+      return fallback();
     } finally {
       clearTimeout(timer);
     }
@@ -209,26 +285,36 @@ export function createBetterAuthRedisRateLimitStorage(
 
   return {
     get: (key) =>
-      run(async (client) => {
-        const raw = await client.get(namespacedKey(key));
-        if (!raw) return null;
-        const parsed = JSON.parse(raw) as Partial<BetterAuthRateLimitValue>;
-        if (!Number.isFinite(parsed.count) || !Number.isFinite(parsed.lastRequest)) {
-          throw new Error("Invalid Better Auth rate-limit value in Redis");
-        }
-        return {
-          key,
-          count: Number(parsed.count),
-          lastRequest: Number(parsed.lastRequest),
-        };
-      }, null),
+      run(
+        async (client) => {
+          const raw = await client.get(namespacedKey(key));
+          if (!raw) return null;
+          const parsed = JSON.parse(raw) as Partial<BetterAuthRateLimitValue>;
+          if (!Number.isFinite(parsed.count) || !Number.isFinite(parsed.lastRequest)) {
+            throw new Error("Invalid Better Auth rate-limit value in Redis");
+          }
+          return {
+            key,
+            count: Number(parsed.count),
+            lastRequest: Number(parsed.lastRequest),
+          };
+        },
+        () => null,
+      ),
     set: (key, value, update = false) =>
-      run(async (client) => {
-        await client.eval(UPDATE_SCRIPT, {
-          keys: [namespacedKey(key)],
-          arguments: [JSON.stringify({ ...value, key }), update ? "1" : "0", String(defaultWindow)],
-        });
-      }, undefined),
+      run(
+        async (client) => {
+          await client.eval(UPDATE_SCRIPT, {
+            keys: [namespacedKey(key)],
+            arguments: [
+              JSON.stringify({ ...value, key }),
+              update ? "1" : "0",
+              String(defaultWindow),
+            ],
+          });
+        },
+        () => undefined,
+      ),
     consume: (key, rule) =>
       run(
         async (client) => {
@@ -245,9 +331,14 @@ export function createBetterAuthRedisRateLimitStorage(
             retryAfter: allowed ? null : Math.max(Number(result[1]) || 1, 1),
           };
         },
-        { allowed: true, retryAfter: null },
+        // Degraded, not disabled: the same rule is enforced locally.
+        () => fallbackLimiter.consume(key, rule),
       ),
-    delete: (key) => run(async (client) => void (await client.del(namespacedKey(key))), undefined),
+    delete: (key) =>
+      run(
+        async (client) => void (await client.del(namespacedKey(key))),
+        () => undefined,
+      ),
   };
 }
 
@@ -279,6 +370,9 @@ export function getBetterAuthRateLimitConfig(
       "/sign-up/email": rule("BETTER_AUTH_RATE_LIMIT_SIGN_UP", 300, 5),
       "/request-password-reset": rule("BETTER_AUTH_RATE_LIMIT_PASSWORD_RESET", 300, 3),
       "/send-verification-email": rule("BETTER_AUTH_RATE_LIMIT_VERIFICATION", 60, 1),
+      ...(options.changeEmail
+        ? { "/change-email": rule("BETTER_AUTH_RATE_LIMIT_CHANGE_EMAIL", 3600, 10) }
+        : {}),
       "/sign-in/wechat-miniapp": rule("BETTER_AUTH_RATE_LIMIT_WECHAT_MINIAPP", 60, 5),
     },
   };
