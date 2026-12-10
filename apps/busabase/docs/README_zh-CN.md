@@ -9,7 +9,7 @@
 
 <p>中文近似读音：布萨贝斯</p>
 
-<h3>AI Agent 的底座</h3>
+<h3>AI Agent 的大脑</h3>
 
 <p>不同 Agent，同一个共享底座。<br/>
 一个开源的上下文数据库与工作区：Claude Code、Codex、Cursor 和你自研的 Agent，把记录、文档、Skill 和应用都存在这里，下一个任务直接接着用。</p>
