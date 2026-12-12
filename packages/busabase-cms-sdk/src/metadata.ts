@@ -48,7 +48,28 @@ export interface CmsContentMetadataInput {
    * enough to put a post's cover on its share card.
    */
   coverImageUrl?: string;
+  /** Optional editor-authored canonical, supplied only by integrations that opt in. */
+  canonicalUrl?: string;
 }
+
+/**
+ * Editor-authored Post canonical accepted by opt-in integrations. Keep the same
+ * HTTP(S), no-credentials boundary as Page structured data; malformed legacy
+ * values mean no override. This is a fact normalizer, not an indexing policy.
+ */
+export const resolveCmsPostCanonicalUrl = (post: {
+  canonicalUrl?: string | null;
+}): string | undefined => {
+  if (!post.canonicalUrl?.trim()) return undefined;
+  try {
+    const url = new URL(post.canonicalUrl.trim());
+    return (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password
+      ? url.href
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
 
 /** The CMS fields `buildCmsContentMetadataInput` reads — structurally a slice of `PostVO`. */
 export interface CmsContentMetadataFields {

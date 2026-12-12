@@ -1,12 +1,14 @@
 import "server-only";
 
 import { cache } from "react";
+import { selectCmsCanonicalRecords } from "../content-index";
 import { type CmsRead, readCmsOrFallback, readCmsStatus, requireCmsRead } from "../fallback";
 import { buildCmsPostJsonLd, type CmsBreadcrumbItem, type CmsJsonLdSite } from "../jsonld";
 import {
   buildCmsContentMetadataInput,
   type CmsContentMetadataInput,
   type LocalContentMetadataFields,
+  resolveCmsPostCanonicalUrl,
 } from "../metadata";
 import { type CmsCanonicalPath, normalizeCmsPath } from "../routing";
 import type { PostVO, TagVO } from "../types";
@@ -295,6 +297,8 @@ export interface CmsPostResolverOptions<TPage> {
    * requested locale's own.
    */
   defaultLocale?: string;
+  /** Honor an editor's HTTP(S) canonical in metadata, locale ownership and JSON-LD. Off by default. */
+  respectCmsCanonicalUrl?: boolean;
   /**
    * Title/description/image of a LOCAL post, for `resolvePostMetadataInput`. Omitted, they are
    * read from the fumadocs page shape (`page.data.title` / `.description` / `.image`).
@@ -438,6 +442,7 @@ export const createCmsPostResolver = <TPage>({
   localSource,
   supportedLocales = [],
   defaultLocale,
+  respectCmsCanonicalUrl = false,
   getLocalPostMetadata = readFumadocsPostMetadata,
   jsonLdSite,
   homeLabel = () => "Home",
@@ -451,6 +456,19 @@ export const createCmsPostResolver = <TPage>({
     isCmsContentForLocale,
     parseCmsPath,
   } = integration;
+
+  const canonicalOverrideFor = (post: PostVO): string | undefined =>
+    respectCmsCanonicalUrl ? resolveCmsPostCanonicalUrl(post) : undefined;
+
+  const ownsCanonicalPath = (post: PostVO): boolean => {
+    const override = canonicalOverrideFor(post);
+    if (!override) return true;
+    return (
+      selectCmsCanonicalRecords([{ path: post.path, canonicalUrl: override }], {
+        parsePath: parseCmsPath,
+      }).length > 0
+    );
+  };
 
   const getCachedCmsPost = cache(async (locale: string, slugPath: string) => {
     const path = buildCmsPath(locale, ["blog", ...slugPath.split("/").filter(Boolean)]);
@@ -584,7 +602,10 @@ export const createCmsPostResolver = <TPage>({
         // on a page ISR caches, and a narrowed set would be served as if it were true. A rejected
         // generateMetadata fails the render, which is not cached and retries on the next request.
         try {
-          if (await dependencies.getCmsPost(locale, slugs)) return true;
+          const post = await dependencies.getCmsPost(locale, slugs);
+          // A CMS record wins over local MDX at its path; an alias must not
+          // re-enter the owner's locale cluster through its shadowed local file.
+          if (post) return ownsCanonicalPath(post);
         } catch (error) {
           if (!tolerateFailedReads) throw error;
         }
@@ -607,15 +628,21 @@ export const createCmsPostResolver = <TPage>({
   const toMetadataInput = (
     resolved: ResolvedCmsPostPage<TPage>,
     availableLocales: readonly string[],
-  ): CmsContentMetadataInput =>
-    buildCmsContentMetadataInput({
-      requestedLocale: resolved.requestedLocale,
-      contentLocale: resolved.contentLocale,
-      canonicalPath: resolved.canonicalPath,
-      availableLocales,
-      cms: resolved.source === "busabase" ? resolved.content : null,
-      local: resolved.source === "local" ? getLocalPostMetadata(resolved.content) : null,
-    });
+  ): CmsContentMetadataInput => {
+    const canonicalUrl =
+      resolved.source === "busabase" ? canonicalOverrideFor(resolved.content) : undefined;
+    return {
+      ...buildCmsContentMetadataInput({
+        requestedLocale: resolved.requestedLocale,
+        contentLocale: resolved.contentLocale,
+        canonicalPath: resolved.canonicalPath,
+        availableLocales,
+        cms: resolved.source === "busabase" ? resolved.content : null,
+        local: resolved.source === "local" ? getLocalPostMetadata(resolved.content) : null,
+      }),
+      ...(canonicalUrl ? { canonicalUrl } : {}),
+    };
+  };
 
   // Without the English retry: only the requested locale's own post counts.
   const resolveExactLocale = async (
@@ -688,7 +715,9 @@ export const createCmsPostResolver = <TPage>({
     // The language of the BODY: on a fallback this is English even though the visitor asked
     // for another locale, and the canonical URL is the English one.
     const locale = resolved.contentLocale;
-    const url = absoluteUrlFor(baseUrl, locale, resolved.canonicalPath);
+    const url =
+      (resolved.source === "busabase" ? canonicalOverrideFor(resolved.content) : undefined) ??
+      absoluteUrlFor(baseUrl, locale, resolved.canonicalPath);
     if (!url) return [];
 
     const fields: LocalPostJsonLdFields =

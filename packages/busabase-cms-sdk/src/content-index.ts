@@ -54,7 +54,7 @@ export interface SelectCmsIndexEntriesOptions {
 
 const hasText = (value: string | null | undefined): value is string => Boolean(value?.trim());
 
-/** The pathname a `canonical-url` names, or `null` when it is not a URL. */
+/** The encoded pathname a `canonical-url` names, or `null` when it is not a URL. */
 const canonicalUrlPath = (canonicalUrl: string): string | null => {
   try {
     return new URL(canonicalUrl).pathname.replace(/\/+$/, "") || "/";
@@ -83,7 +83,11 @@ export const selectCmsCanonicalRecords = <T extends CmsCanonicalRecord>(
     const parsed = parsePath(record.path);
     return Boolean(
       parsed &&
-        (!record.canonicalUrl || canonicalUrlPath(record.canonicalUrl) === parsed.canonicalPath),
+        (!record.canonicalUrl ||
+          // The path parser decodes segments; URL.pathname encodes spaces/Unicode.
+          // Compare both as URL pathnames, as Page metadata ownership already does.
+          canonicalUrlPath(record.canonicalUrl) ===
+            canonicalUrlPath(`https://cms-canonical.invalid${parsed.canonicalPath}`)),
     );
   });
 
