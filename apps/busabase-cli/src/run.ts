@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, extname } from "node:path";
+import { basename } from "node:path";
 import { customAgentPromptsSchema } from "busabase-contract/contract/node-agent-prompt-schemas";
 import {
   BUSABASE_PLAYBOOK_HEADER,
@@ -94,6 +94,7 @@ import {
   isRouteMissing,
   toIssues,
 } from "./errors.js";
+import { type UploadedVersionAsset, uploadFileVersion } from "./file-version-command.js";
 import { type OutputFormat, render, slim } from "./format.js";
 import {
   assertCredentialNotExpired,
@@ -104,6 +105,7 @@ import {
   runLogout,
   runRefresh,
 } from "./login.js";
+import { guessMimeType } from "./mime-type.js";
 import { type CheckLayer, runCheck } from "./package/check.js";
 import { runExport, runIndex, runInstall } from "./package/commands.js";
 import { paginateAll } from "./paginate.js";
@@ -384,21 +386,6 @@ const parseBoolean = (value: string): boolean => {
 };
 
 const collectValues = (value: string, previous: string[] = []): string[] => [...previous, value];
-
-const MIME_BY_EXT: Record<string, string> = {
-  ".gif": "image/gif",
-  ".jpeg": "image/jpeg",
-  ".jpg": "image/jpeg",
-  ".md": "text/markdown",
-  ".pdf": "application/pdf",
-  ".png": "image/png",
-  ".svg": "image/svg+xml",
-  ".txt": "text/plain",
-  ".webp": "image/webp",
-};
-
-const guessMimeType = (filePath: string) =>
-  MIME_BY_EXT[extname(filePath).toLowerCase()] ?? "application/octet-stream";
 
 function createAttachmentOptions(opts: OptionValues) {
   const maxFiles = opts.maxFiles as number | undefined;
@@ -2700,7 +2687,7 @@ Examples:
   busabase-cli nodes rename --node-id nod_123 --name "Q3 Campaign" --slug q3-campaign
 
 Only the fields you pass change: the slug (and so the node's URL) stays as it is
-unless --slug is given. Pass --name, --slug, or both.
+unless --slug is given. Pass --name, --slug, --description, or any combination.
 
 This submits a Change Request: it merges with write access, otherwise it waits for review.`,
     )
@@ -2708,8 +2695,12 @@ This submits a Change Request: it merges with write access, otherwise it waits f
       runAction(state, (client, opts) => {
         const name = opts.name as string | undefined;
         const slug = opts.slug as string | undefined;
-        if (name === undefined && slug === undefined) {
-          throw new CliOutcomeError("USAGE", "Pass --name <text>, --slug <slug>, or both.");
+        const description = opts.description as string | undefined;
+        if (name === undefined && slug === undefined && description === undefined) {
+          throw new CliOutcomeError(
+            "USAGE",
+            "Pass --name <text>, --slug <slug>, --description <text>, or a combination.",
+          );
         }
         if (name !== undefined && name.trim() === "") {
           throw new CliOutcomeError("VALIDATION", "--name cannot be empty.");
@@ -2720,7 +2711,6 @@ This submits a Change Request: it merges with write access, otherwise it waits f
             `--slug "${slug}" may only contain lowercase letters, digits and "-".`,
           );
         }
-        const description = opts.description as string | undefined;
         return client.nodes.createChangeRequest({
           operations: [
             {
@@ -3721,6 +3711,70 @@ To copy a still-live space's current content into another space, use
       .action(
         runAction(state, (client, opts) =>
           client.nodes.get({ nodeId: opts.nodeId as string, type: facade.type }),
+        ),
+      );
+  }
+
+  // A new version of an existing File node — the same node, link and name, with
+  // the replaced file kept in `files list-versions`. Hand-written because it
+  // chains the byte upload in front of the content write (see
+  // file-version-command.ts); `files list-versions` itself is generated.
+  const filesGroup = program.commands.find((c) => c.name() === "files");
+  if (filesGroup) {
+    addGlobalFlags(filesGroup.command("upload-version"))
+      .description(
+        "Upload a new version of a File node (same node and link; the old file stays in its version history)",
+      )
+      .requiredOption("--node-id <id>", "File node id, or a slug unique to files")
+      .requiredOption("--file <path>", "local file to upload as the new version")
+      .option("--file-name <name>", "stored file name (default: basename of --file)")
+      .option("--mime-type <mime>", "MIME type (default: inferred from extension)")
+      .option("--message <text>", "change message shown in the version history and review")
+      .option("--require-review", "submit for review even when you could write directly")
+      .addHelpText(
+        "after",
+        `
+Use this instead of \`files create\` when a file you already published gets a
+new revision (r2, v3, a fixed PDF): links and agents keep pointing at the same
+node, and the earlier file stays downloadable and restorable.
+
+Examples:
+  busabase-cli files upload-version --node-id nod_123 --file ./price-list.pdf --message "Update prices for Q1"
+  busabase-cli files list-versions --node-id nod_123
+
+To make an earlier version current again, write its assetId as the node's content:
+\`nodes update-content\` with --content-json '{"kind":"file","assetId":"<assetId from list-versions>"}'.
+
+OpenAPI: GET /files/{nodeId}/versions, POST /assets/upload-urls, POST /assets/confirmations, PUT /nodes/{nodeId}/content`,
+      )
+      .action(
+        runAction(
+          state,
+          (_client, opts, config) =>
+            uploadFileVersion(
+              {
+                nodeId: opts.nodeId as string,
+                message: opts.message as string | undefined,
+                requireReview: Boolean(opts.requireReview),
+              },
+              {
+                listVersions: (nodeId) =>
+                  rawRequest(config, "GET", `/api/v1/files/${encodeURIComponent(nodeId)}/versions`),
+                uploadAsset: () =>
+                  uploadAsset(config, {
+                    ...opts,
+                    context: "file-node",
+                  }) as Promise<UploadedVersionAsset>,
+                updateContent: (nodeId, body) =>
+                  rawRequest(
+                    config,
+                    "PUT",
+                    `/api/v1/nodes/${encodeURIComponent(nodeId)}/content`,
+                    body,
+                  ),
+              },
+            ),
+          "PUT",
         ),
       );
   }
