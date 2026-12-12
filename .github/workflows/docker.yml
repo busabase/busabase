@@ -156,9 +156,17 @@ jobs:
             --arg image "ghcr.io/${{ github.repository_owner }}/busabase:${version}" \
             --arg arch "$(uname -m)" \
             '{event_type:$event_type,client_payload:{SEMVER_FULL:$semver,edition:"busabase",app:"busabase",containerName:"busabase",image:$image,arch:$arch}}')
-          curl --fail -sS -X POST "https://api.github.com/repos/${DEPLOY_REPOSITORY}/dispatches" \
+          # The image is already published at this point. A rejected dispatch (for
+          # example an expired token) must not turn the whole run red: the Release
+          # workflow only fires after a successful Docker run, so a failure here
+          # used to block the GitHub Release for an otherwise complete publish.
+          # Surface it as a warning instead.
+          if curl --fail -sS -X POST "https://api.github.com/repos/${DEPLOY_REPOSITORY}/dispatches" \
             -H "Authorization: token ${DEPLOY_TOKEN}" \
             -H "Accept: application/vnd.github.everest-preview+json" \
             -H "Content-Type: application/json" \
-            --data "${PAYLOAD}"
-          echo "Deploy dispatch sent."
+            --data "${PAYLOAD}"; then
+            echo "Deploy dispatch sent."
+          else
+            echo "::warning title=Deploy dispatch failed::The image was published, but the deploy dispatch was rejected. Check that the CR_PAT secret is valid and can dispatch to DEPLOY_REPOSITORY."
+          fi
