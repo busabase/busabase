@@ -189,6 +189,11 @@ export interface CmsPageHelpersIntegration<TPage extends CmsPageIdentity = PageV
 export interface CmsPageHelpersOptions<TMetadata, TPage extends CmsPageIdentity = PageVO> {
   integration: CmsPageHelpersIntegration<TPage>;
   /**
+   * Exclude Pages canonicalized onto another path from sibling hreflang probes.
+   * Opt in per app; rendering, canonical overrides and default integrations stay unchanged.
+   */
+  filterCanonicalLocaleAliases?: boolean;
+  /**
    * The app's own CONTENT metadata helper (openlib's `generateContentPageMetadata`). Injected
    * and typed structurally so the SDK does not depend on any app's site config. Always called
    * with `availableLocales`, so a helper that requires it — or one that treats it as
@@ -276,7 +281,7 @@ export interface CmsPageHelpers<TMetadata, TPage extends CmsPageIdentity = PageV
    * responds by discarding the entire hreflang cluster — so the untranslated
    * locales gain nothing and the real one loses its annotation too.
    *
-   * Backed by a single `list()` read, not one probe per locale.
+   * Uses strict per-locale reads. Opted-in integrations omit canonical aliases.
    */
   getAvailableCmsPageLocales: (path: string | readonly string[]) => Promise<string[]>;
   /**
@@ -302,6 +307,7 @@ export interface CmsPageHelpers<TMetadata, TPage extends CmsPageIdentity = PageV
 
 export const createCmsPageHelpers = <TMetadata, TPage extends CmsPageIdentity = PageVO>({
   integration,
+  filterCanonicalLocaleAliases = false,
   generatePageMetadata,
   jsonLdSite,
   homeLabel = () => "Home",
@@ -316,6 +322,31 @@ export const createCmsPageHelpers = <TMetadata, TPage extends CmsPageIdentity = 
     parseCmsPath,
     readBusabaseLandingPageByPath,
   } = integration;
+
+  const ownsCanonicalPath = (page: TPage): boolean => {
+    const canonicalUrl = (page as { canonicalUrl?: string | null }).canonicalUrl;
+    if (!filterCanonicalLocaleAliases || !canonicalUrl) return true;
+    // Match openlib's metadata isSamePath: absolute URLs compare by pathname;
+    // other values are bare paths, with a leading slash and no trailing slash.
+    // Host, query and fragment of absolute canonicals do not change ownership.
+    const pathOf = (value: string): string => {
+      let path = value;
+      try {
+        path = new URL(value).pathname;
+      } catch {
+        // Bare/root-relative canonical paths are supported by the metadata helper.
+      }
+      const leading = path.startsWith("/") ? path : `/${path}`;
+      return leading.replace(/\/+$/, "") || "/";
+    };
+    const parsed = parseCmsPath(page.path);
+    // Metadata uses the parsed path in an absolute URL. Parsing that URL also
+    // encodes spaces/Unicode, so compare the same representation here.
+    return Boolean(
+      parsed &&
+        pathOf(canonicalUrl) === pathOf(`https://cms-canonical.invalid${parsed.canonicalPath}`),
+    );
+  };
 
   const getForLocale = async (
     locale: string,
@@ -422,11 +453,13 @@ export const createCmsPageHelpers = <TMetadata, TPage extends CmsPageIdentity = 
     const probes = await Promise.all(
       // Status-aware for the same reason as the Post probe: a failed read must fail the render, not
       // cache a hreflang set that silently lost a locale.
-      supportedLocales.map(async (locale) =>
-        requireCmsRead(await readForLocale(locale, path), `the ${locale} version of a Page`)
-          ? locale
-          : null,
-      ),
+      supportedLocales.map(async (locale) => {
+        const page = requireCmsRead(
+          await readForLocale(locale, path),
+          `the ${locale} version of a Page`,
+        );
+        return page && ownsCanonicalPath(page) ? locale : null;
+      }),
     );
 
     return probes.filter((locale): locale is string => locale !== null);

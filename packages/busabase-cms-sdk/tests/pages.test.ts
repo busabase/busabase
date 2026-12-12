@@ -30,13 +30,19 @@ const page = (path: string, locale: string): PageVO =>
  */
 interface HelpersForOptions {
   unavailable?: boolean;
+  filterCanonicalLocaleAliases?: boolean;
   filterPage?: (page: PageVO) => boolean;
   resolveSeoFields?: (page: PageVO) => CmsPageSeoFields;
 }
 
 const helpersFor = (
   pages: PageVO[],
-  { unavailable = false, filterPage, resolveSeoFields }: HelpersForOptions = {},
+  {
+    unavailable = false,
+    filterCanonicalLocaleAliases,
+    filterPage,
+    resolveSeoFields,
+  }: HelpersForOptions = {},
 ) => {
   const byPath = new Map(pages.map((p) => [p.path, p]));
   const reads: string[] = [];
@@ -59,6 +65,7 @@ const helpersFor = (
       },
     },
     generatePageMetadata: (options) => options,
+    filterCanonicalLocaleAliases,
     filterPage,
     resolveSeoFields,
   });
@@ -388,6 +395,111 @@ describe("createCmsPageHelpers — structured data", () => {
 });
 
 describe("createCmsPageHelpers — getAvailableCmsPageLocales", () => {
+  it("preserves legacy locale probes unless the integration opts in", async () => {
+    const alias = { ...page("/ja/gpt-6-astra", "ja"), canonicalUrl: "https://buda.im/models" };
+    const { helpers } = helpersFor([EN_ONLY[0], alias]);
+    expect(await helpers.getAvailableCmsPageLocales("/gpt-6-astra")).toEqual(["en", "ja"]);
+  });
+
+  it("omits translated canonical aliases from an owner's locale cluster without hiding the alias", async () => {
+    const alias = { ...page("/ja/gpt-6-astra", "ja"), canonicalUrl: "https://buda.im/models" };
+    const { helpers, reads } = helpersFor([EN_ONLY[0], alias], {
+      filterCanonicalLocaleAliases: true,
+    });
+    expect(await helpers.generateCmsPageMetadata(EN_ONLY[0], "en")).toMatchObject({
+      availableLocales: ["en"],
+      canonicalUrl: undefined,
+    });
+    expect(reads.sort()).toEqual([
+      "/gpt-6-astra",
+      "/ja/gpt-6-astra",
+      "/pt/gpt-6-astra",
+      "/zh-CN/gpt-6-astra",
+    ]);
+    expect(await helpers.getCmsPageForLocale("ja", "/gpt-6-astra")).toBe(alias);
+    expect(await helpers.resolveCmsPageForRequest("ja", "/gpt-6-astra")).toMatchObject({
+      page: alias,
+      contentLocale: "ja",
+      isLocaleFallback: false,
+    });
+    expect(await helpers.generateCmsPageMetadata(alias, "ja")).toMatchObject({
+      canonicalUrl: alias.canonicalUrl,
+      contentLang: "ja",
+    });
+  });
+
+  it.each([
+    null,
+    "",
+    "/ja/gpt-6-astra",
+    "ja/gpt-6-astra/",
+    "https://buda.im/ja/gpt-6-astra/?editor=1#answer",
+    "https://preview.example/ja/gpt-6-astra/",
+  ])(
+    "keeps a genuine self-canonical sibling using metadata path semantics: %s",
+    async (canonicalUrl) => {
+      const translation = { ...page("/ja/gpt-6-astra", "ja"), canonicalUrl };
+      const { helpers } = helpersFor([EN_ONLY[0], translation], {
+        filterCanonicalLocaleAliases: true,
+      });
+      expect(await helpers.getAvailableCmsPageLocales("/gpt-6-astra")).toEqual(["en", "ja"]);
+    },
+  );
+
+  it("removes an English alias while retaining a real translated owner", async () => {
+    const original = { ...EN_ONLY[0], canonicalUrl: "https://external.example/original" };
+    const translation = page("/ja/gpt-6-astra", "ja");
+    const { helpers } = helpersFor([original, translation], { filterCanonicalLocaleAliases: true });
+    expect(await helpers.generateCmsPageMetadata(translation, "ja")).toMatchObject({
+      availableLocales: ["ja"],
+    });
+  });
+
+  it.each([
+    ["/ja//gpt-6-astra/", "https://buda.im/ja/gpt-6-astra"],
+    ["/ja/hello%20world", "https://buda.im/ja/hello%20world"],
+    ["/ja/%E4%BD%A0%E5%A5%BD", "https://buda.im/ja/%E4%BD%A0%E5%A5%BD"],
+    ["/ja/你好", "https://buda.im/ja/%E4%BD%A0%E5%A5%BD"],
+  ])(
+    "compares the normalized, URL-encoded metadata path for stored %s",
+    async (storedPath, canonicalUrl) => {
+      const translation = { ...page(storedPath, "ja"), canonicalUrl };
+      const parsed = paths.parsePath(storedPath);
+      if (!parsed) throw new Error("Expected the stored fixture path to parse");
+      const reads: string[] = [];
+      const helpers = createCmsPageHelpers({
+        integration: {
+          buildCmsPath: paths.buildPath,
+          parseCmsPath: paths.parsePath,
+          isCmsContentForLocale: paths.isForLocale,
+          cmsPathHelpers: paths,
+          getBusabaseLandingPageByPathOrFallback: async () => null,
+          readBusabaseLandingPageByPath: async (path) => {
+            reads.push(path);
+            return { status: "ok", data: path === parsed.canonicalPath ? translation : null };
+          },
+        },
+        generatePageMetadata: (options) => options,
+        filterCanonicalLocaleAliases: true,
+      });
+      expect(await helpers.getAvailableCmsPageLocales(parsed.pathWithoutLocale)).toEqual(["ja"]);
+      expect(reads).toHaveLength(paths.options.supportedLocales.length);
+      expect(await helpers.generateCmsPageMetadata(translation, "ja")).toMatchObject({
+        canonicalUrl,
+        path: parsed.pathWithoutLocale,
+        availableLocales: ["ja"],
+      });
+    },
+  );
+
+  it("still fails the owner's metadata when an opted-in locale probe is unavailable", async () => {
+    const { helpers } = helpersFor(EN_AND_JA, {
+      unavailable: true,
+      filterCanonicalLocaleAliases: true,
+    });
+    await expect(helpers.generateCmsPageMetadata(EN_ONLY[0], "en")).rejects.toThrow("unreachable");
+  });
+
   it("returns the locales that have the Page, in the app's locale order", async () => {
     const { helpers } = helpersFor(EN_AND_JA);
 

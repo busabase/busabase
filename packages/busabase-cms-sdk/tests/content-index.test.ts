@@ -56,6 +56,18 @@ describe("selectCmsCanonicalRecords", () => {
     for (const [index, item] of selected.entries()) expect(item).toBe(records[index]);
   });
 
+  it.each([
+    ["/blog/你好", "https://buda.im/blog/你好"],
+    ["/blog/你好", "https://buda.im/blog/%E4%BD%A0%E5%A5%BD"],
+    ["/blog/%E4%BD%A0%E5%A5%BD", "https://buda.im/blog/你好"],
+    ["/blog/agent memory", "https://buda.im/blog/agent%20memory"],
+    ["/blog/agent%20memory", "https://buda.im/blog/agent%20memory/?source=editor#summary"],
+    ["/ja/blog/你好", "https://preview.example/ja/blog/%E4%BD%A0%E5%A5%BD/"],
+  ])("keeps an encoded self-canonical Post path: %s / %s", (path, canonicalUrl) => {
+    const records = [{ path, canonicalUrl, title: "Encoded self owner" }];
+    expect(selectCmsCanonicalRecords(records, { parsePath })).toEqual(records);
+  });
+
   it("excludes other canonical paths, locale consolidations and invalid identities", () => {
     expect(
       selectCmsCanonicalRecords(
@@ -64,6 +76,8 @@ describe("selectCmsCanonicalRecords", () => {
           { path: "/zh-CN/solutions/owner", canonicalUrl: "https://busabase.com/solutions/owner" },
           { path: "/solutions/remote-alias", canonicalUrl: "https://external.example/original" },
           { path: "/solutions/invalid", canonicalUrl: "not a url" },
+          { path: "/blog/你好", canonicalUrl: "https://buda.im/blog/%E4%BD%A0%E5%A5%BD-other" },
+          { path: "/blog/agent memory", canonicalUrl: "https://buda.im/blog/other%20article" },
           { path: "/en/solutions/noncanonical-path" },
         ],
         { parsePath },
@@ -73,6 +87,23 @@ describe("selectCmsCanonicalRecords", () => {
 });
 
 describe("selectCmsIndexEntries", () => {
+  it("keeps encoded self-canonical articles in the AI index but excludes true aliases", () => {
+    const entries = selectCmsIndexEntries(
+      [
+        record("/blog/你好", "Chinese slug", { canonicalUrl: "https://buda.im/blog/你好" }),
+        record("/blog/agent%20memory", "Space slug", {
+          canonicalUrl: "https://buda.im/blog/agent%20memory",
+        }),
+        record("/blog/知识", "True alias", { canonicalUrl: "https://buda.im/blog/你好" }),
+      ],
+      { parsePath },
+    );
+    expect(entries.map((entry) => entry.canonicalPath)).toEqual([
+      "/blog/你好",
+      "/blog/agent memory",
+    ]);
+  });
+
   it("keeps one locale's own canonical records, in input order", () => {
     const entries = selectCmsIndexEntries(
       [
