@@ -17,6 +17,15 @@ export interface NavItemAction {
   separatorBefore?: boolean;
 }
 
+/** A row's extra hover control (`NavItem.rowAction`). */
+export interface NavItemRowAction {
+  icon: LucideIcon;
+  /** Tooltip and accessible name. */
+  title: string;
+  href?: string;
+  onSelect?: () => void;
+}
+
 export interface NavItem {
   title: string;
   url: string;
@@ -67,6 +76,21 @@ export interface NavItem {
    */
   onAddChild?: () => void;
   addChildTitle?: string;
+  /**
+   * Optional extra hover control, drawn in the row's hover cluster just before
+   * the "+" (e.g. busabase's "Enter" on a folder row, which narrows the sidebar
+   * to it). `onSelect` wins over `href`; an internal `href` navigates in place
+   * (wouter `~` paths included), an external one opens a new tab. Omit it and
+   * the row renders exactly as before.
+   */
+  rowAction?: NavItemRowAction;
+  /**
+   * Optional double-click handler for the whole row. A double-click on the row
+   * no longer selects its text. A single click keeps its usual behavior (the
+   * row link navigates, the chevron toggles), so a double-click still runs
+   * that first click before this. Omit it and nothing about the row changes.
+   */
+  onRowDoubleClick?: () => void;
   /**
    * Optional dropdown actions rendered from a row's hover "more" affordance.
    */
