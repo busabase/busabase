@@ -89,6 +89,7 @@ import {
 import { getFileUploadFolderSegments } from "../helpers/file-upload-task";
 import { mergeSearchIntoHref } from "../helpers/link-search";
 import { asNodeDetail } from "../helpers/node-detail";
+import { NodeAvatar } from "../helpers/node-icons";
 import { useNodeLocator } from "../hooks/use-copy-locator";
 import { useNodeAgentPrompts } from "../hooks/use-node-agent-prompts";
 import { useRegisterTopbarNodeActions } from "../hooks/use-register-topbar-node-actions";
@@ -134,6 +135,7 @@ import {
   FileTreeUploadControl,
 } from "./file-tree-file-actions";
 import { useOptionalFileUploadTasks } from "./file-upload-tasks";
+import { FileVersionsButton } from "./file-versions-dialog";
 import { FolderReadme } from "./folder-readme";
 import { NodeActionsMenu } from "./node-actions-menu";
 import { NodeAgentPromptsButton } from "./node-agent-prompts-button";
@@ -2057,6 +2059,7 @@ export function FileNodeDetailView({
           tabType="file-preview"
           title={detail.node.name}
         />
+        <FileVersionsButton nodeId={detail.node.id} orpc={orpc} />
         <FileDownloadButton assetId={detail.asset.id} fileName={detail.asset.name} />
         <PreviewFullscreenButton
           available={fullscreenAvailable}
@@ -2602,12 +2605,19 @@ export function FolderDetailView({
               const isActive = location === `/${child.type}/${child.slug}`;
               const content = (
                 <>
-                  <Icon
-                    className={cn(
-                      "size-4 shrink-0 text-muted-foreground",
-                      isActive && "text-foreground",
-                    )}
-                  />
+                  {child.type === "file" && (child.file || child.icon) ? (
+                    // Same order as the sidebar: custom icon, then the file's format.
+                    <span className="flex size-4 shrink-0 items-center justify-center">
+                      <NodeAvatar node={child} />
+                    </span>
+                  ) : (
+                    <Icon
+                      className={cn(
+                        "size-4 shrink-0 text-muted-foreground",
+                        isActive && "text-foreground",
+                      )}
+                    />
+                  )}
                   <span
                     className={cn(
                       "flex-1 truncate text-sm",

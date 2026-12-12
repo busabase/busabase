@@ -66,9 +66,9 @@ export function NodeIconPicker({ orpc, nodeId, nodeType, icon, onChange }: NodeI
               <img alt="" className="size-full object-cover" src={resolved.url} />
             ) : resolved.kind === "emoji" ? (
               <span aria-hidden="true">{resolved.value}</span>
-            ) : (
+            ) : resolved.kind === "type" ? (
               <resolved.Icon aria-hidden="true" className="size-6 text-muted-foreground" />
-            )}
+            ) : null}
           </button>
         </PopoverTrigger>
         <PopoverContent align="start" className="w-fit p-0">

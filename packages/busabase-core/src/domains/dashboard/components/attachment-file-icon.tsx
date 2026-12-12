@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { type AttachmentFileKind, attachmentFileType } from "../utils/attachment-file-type";
 
 // Original, deliberately simple marks remain recognizable in compact rows.
@@ -67,21 +67,26 @@ export function AttachmentFileIcon({
   fileName,
   mimeType,
   size = 20,
+  className,
+  ref,
 }: {
   fileName: string;
   mimeType: string;
   /** Artwork height; its page aspect ratio stays constant as rows grow. */
   size?: number;
+  className?: string;
+  ref?: Ref<SVGSVGElement>;
 }) {
   const { kind } = attachmentFileType(fileName, mimeType);
   return (
     <svg
       aria-hidden="true"
-      className="block shrink-0"
+      className={className ? `block shrink-0 ${className}` : "block shrink-0"}
       data-attachment-file-kind={kind}
       data-attachment-icon-style="colorful-folded"
       focusable="false"
       height={size}
+      ref={ref}
       role="presentation"
       style={{ color: `var(--attachment-file-${kind})` }}
       viewBox="0 0 40 48"

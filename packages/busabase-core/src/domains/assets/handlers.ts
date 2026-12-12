@@ -61,6 +61,7 @@ import {
   busabaseAssetUsages,
 } from "./schema/assets";
 import { extractAssetContentIds } from "./utils/asset-content-url";
+import { contentKindForMimeType } from "./utils/content-kind";
 
 interface AssetRow {
   id: string;
@@ -86,16 +87,6 @@ interface UpdateAssetMetadataInput {
 
 const assetNotFound = (assetId: string) =>
   new ORPCError("NOT_FOUND", { message: `Asset not found: ${assetId}` });
-
-export const contentKindForMimeType = (mimeType: string): AssetContentKind =>
-  mimeType.startsWith("text/") ||
-  mimeType.includes("json") ||
-  mimeType.includes("xml") ||
-  mimeType.includes("yaml") ||
-  mimeType.includes("javascript") ||
-  mimeType.includes("typescript")
-    ? "text"
-    : "binary";
 
 export interface ResolvedAssetFile {
   id: string;

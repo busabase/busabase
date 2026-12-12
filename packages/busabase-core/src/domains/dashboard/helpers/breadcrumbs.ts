@@ -63,6 +63,28 @@ export const withAncestorFolders = (
 };
 
 /**
+ * Folder mode: the trail starts at the focused folder. The leading Workspace
+ * crumb and every folder above the focus give way to one crumb — the folder,
+ * linking to its home (`/home` inside the folder-mode router). The folder's
+ * own home shows just its name. A trail that never passes the folder and has
+ * no Workspace crumb (Inbox, Activity, Search) is left alone.
+ */
+export const scopeBreadcrumbToFolder = (
+  items: readonly BusabaseBreadcrumbItem[],
+  folder: { slug: string; name: string } | null,
+  options: { isHome: boolean },
+): BusabaseBreadcrumbItem[] => {
+  if (!folder) return [...items];
+  if (options.isHome) return [{ label: folder.name }];
+  const head: BusabaseBreadcrumbItem = { href: "/home", label: folder.name };
+  const folderHref = nodeHref({ type: "folder", slug: folder.slug });
+  const at = items.findIndex((item) => item.href === folderHref);
+  if (at >= 0) return [head, ...items.slice(at + 1)];
+  if (items[0]?.href === "/home") return [head, ...items.slice(1)];
+  return [...items];
+};
+
+/**
  * Ancestors of `target` that are already in `nodes`, root-first, excluding the
  * target and the workspace root (`parentId === null`). Used while
  * `nodes.ancestors` is still in flight, and for anonymous renders that never

@@ -3,6 +3,7 @@ import "server-only";
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { ORPCError } from "@orpc/server";
+import type { NodeFileFormat } from "busabase-contract/contract/schemas";
 import {
   SHARE_PASSWORD_MAX_LENGTH,
   SHARE_PASSWORD_MIN_LENGTH,
@@ -30,6 +31,7 @@ import {
   getEffectiveNodeLevel,
   hasNodePermission,
 } from "./node-acl";
+import { loadFileNodeFormats } from "./node-file-formats";
 
 /**
  * Public link sharing (see `busabase_node_shares`). The second, orthogonal axis
@@ -247,6 +249,8 @@ export interface OwnLiveShareSummary {
   slug: string;
   type: BusabaseNodeType;
   icon: NodeIcon | null;
+  /** A File node's current file; picks its icon. */
+  file?: NodeFileFormat;
   capability: NodeShareCapability;
   hasPassword: boolean;
   expiresAt: Date | null;
@@ -324,6 +328,9 @@ export async function listOwnLiveShares(): Promise<OwnLiveShareSummary[]> {
       ),
     );
   const nodeById = new Map(nodes.map((node) => [node.id, node]));
+  const fileFormats = await loadFileNodeFormats(
+    nodes.filter((node) => node.type === "file").map((node) => node.id),
+  );
 
   // Driven by the SHARE order (already newest-first above), filtered by what
   // the node lookup returned — so an ACL-invisible node simply drops out
@@ -338,6 +345,7 @@ export async function listOwnLiveShares(): Promise<OwnLiveShareSummary[]> {
         slug: node.slug,
         type: node.type,
         icon: node.icon ?? null,
+        file: fileFormats.get(node.id),
         capability: share.capability,
         // SECURITY: the hash is read only to answer "is a password in the
         // way?" and never travels any further than this boolean.
@@ -472,19 +480,26 @@ export async function recomputeEffectivePublicScope(
 export async function expireElapsedNodeShares(at = now()): Promise<number> {
   const db = await getDb();
   const spaceId = getContextSpaceId();
+  const expiredWhere = and(
+    eq(busabaseNodeShares.spaceId, spaceId),
+    eq(busabaseNodeShares.scope, "public"),
+    isNotNull(busabaseNodeShares.expiresAt),
+    lte(busabaseNodeShares.expiresAt, at),
+  );
+  // Form reads call this helper to keep their public URLs truthful. Avoid
+  // issuing a write statement when there is nothing to expire.
+  const [expired] = await db
+    .select({ id: busabaseNodeShares.id })
+    .from(busabaseNodeShares)
+    .where(expiredWhere)
+    .limit(1);
+  if (!expired) return 0;
+
   const elapsed = await db
     .update(busabaseNodeShares)
     .set({ scope: "none" })
-    .where(
-      and(
-        eq(busabaseNodeShares.spaceId, spaceId),
-        eq(busabaseNodeShares.scope, "public"),
-        isNotNull(busabaseNodeShares.expiresAt),
-        lte(busabaseNodeShares.expiresAt, at),
-      ),
-    )
+    .where(expiredWhere)
     .returning();
-  if (elapsed.length === 0) return 0;
 
   for (const nodeId of new Set(elapsed.map((share) => share.nodeId))) {
     await recomputeEffectivePublicScope(nodeId);

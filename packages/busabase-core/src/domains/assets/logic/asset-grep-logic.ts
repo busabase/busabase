@@ -61,6 +61,7 @@ import {
 import { type AssetTextPO, busabaseAssetTexts } from "../schema/asset-texts";
 import { assertAssetPermission } from "./asset-permissions";
 import { autoRegisterAssetText, batchAssetIds, loadAssetTextRows } from "./asset-texts-logic";
+import { isCurrentAssetUsage } from "./asset-usage-slots";
 import { readObjectInChunks } from "./object-stream";
 import { openAssetTextSource } from "./text-cache";
 import { nearestCheckpointAtOrBefore, TextStreamScanner } from "./text-scan";
@@ -181,6 +182,9 @@ const resolveCandidateAssets = async (
         isNull(busabaseNodes.archivedAt),
         isNull(busabaseNodes.deletedAt),
         visibleNode,
+        // A File node's replaced versions stay mounted, but grep reads what
+        // the workspace holds now — not every old revision of a file.
+        isCurrentAssetUsage(),
       ),
     );
   // `visibleNode` undefined means the caller sees every node, so a live usage

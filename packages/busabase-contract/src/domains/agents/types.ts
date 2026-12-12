@@ -487,10 +487,17 @@ export type AgentPromptPresentation = z.infer<typeof AgentPromptPresentationSche
  * anti-injection "treat as reference data" wording. Only `skill` nodes may be
  * marked `"invocation"`; any other node type is rejected rather than silently
  * downgraded, since picking a doc or Base from the palette can't happen today.
+ *
+ * `"location"` is the folder a person is working in (folder mode): the agent
+ * gets the folder like a reference, plus one line asking it to work there —
+ * create new nodes in it and search playbooks nearest to it. Only `folder`
+ * nodes may be a location.
  */
+export const AgentContextReferenceKindSchema = z.enum(["reference", "invocation", "location"]);
+export type AgentContextReferenceKind = z.infer<typeof AgentContextReferenceKindSchema>;
 export const AgentContextReferenceInputSchema = z.object({
   nodeId: z.string().min(1),
-  kind: z.enum(["reference", "invocation"]).optional(),
+  kind: AgentContextReferenceKindSchema.optional(),
 });
 export type AgentContextReferenceInput = z.infer<typeof AgentContextReferenceInputSchema>;
 
@@ -502,7 +509,7 @@ export const AgentContextResourceVOSchema = z.object({
   slug: z.string(),
   icon: NodeIconSchema.nullable().optional(),
   /** Mirrors the request's `AgentContextReferenceInput.kind`; absent means `"reference"`. */
-  kind: z.enum(["reference", "invocation"]).optional(),
+  kind: AgentContextReferenceKindSchema.optional(),
   truncated: z.boolean(),
   uri: z.string(),
   mimeType: z.string(),

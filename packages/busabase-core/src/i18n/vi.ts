@@ -1734,6 +1734,7 @@ export const dashboardVi: CoreI18nMessages = {
     whiteboardDocumentUpdate: "Cập nhật bảng trắng",
     workflowDocumentUpdate: "Cập nhật quy trình",
     htmlDocumentUpdate: "Cập nhật HTML",
+    fileVersionUpdate: "Tải lên phiên bản mới",
     skillFileCreate: "Tạo tệp kỹ năng",
     skillFileUpdate: "Cập nhật tệp kỹ năng",
     skillFileDelete: "Xóa tệp kỹ năng",
@@ -2444,6 +2445,9 @@ export const dashboardVi: CoreI18nMessages = {
   },
   operationDiff: {
     name: "Tên",
+    fileName: "Tệp",
+    fileSize: "Kích thước",
+    fileType: "Loại tệp",
     configuration: "Cấu hình",
     position: "Vị trí",
     description: "Mô tả",

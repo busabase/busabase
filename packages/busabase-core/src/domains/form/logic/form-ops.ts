@@ -42,7 +42,12 @@ import {
   hasNodePermission,
 } from "../../../logic/node-acl";
 import { registerNodeRuntime } from "../../../logic/node-runtime";
-import { getNodeShare, isShareLive, setNodeShare } from "../../../logic/node-share";
+import {
+  expireElapsedNodeShares,
+  getNodeShare,
+  isShareLive,
+  setNodeShare,
+} from "../../../logic/node-share";
 import { ensureReady } from "../../../logic/seed";
 import { isEmptyFieldValue, isFileFieldType } from "../../base/field-types";
 import { getBase, listRecordsPage } from "../../base/logic/queries";
@@ -244,6 +249,10 @@ const decodeFormCursor = (cursor: string): { createdAt: Date; id: string } | nul
 
 export const listForms = async (input: ListFormsDTO): Promise<ListFormsVO> => {
   await ensureReady();
+  // Public-share expiry is materialized lazily on anonymous requests. Sweep
+  // before building URLs here as well, so authenticated API callers never
+  // receive an address that has already stopped working.
+  await expireElapsedNodeShares();
   const db = await getDb();
   const spaceId = getContextSpaceId();
   const [targetBase] = await db
@@ -312,6 +321,10 @@ export const getFormByNodeId = async (
   options: { exactNodeId?: boolean } = {},
 ): Promise<(FormVO & { configurationIssues: FormConfigurationIssue[] }) | null> => {
   await ensureReady();
+  // Keep `share.publicUrl` truthful for authenticated reads too. The public
+  // route performs this sweep in its anonymous host context, but API callers
+  // can reach this logic without passing through that host.
+  await expireElapsedNodeShares();
   const db = await getDb();
   const spaceId = getContextSpaceId();
   const visible = buildNodeVisibilityCondition(db);
@@ -501,6 +514,7 @@ export const getFormFieldOptions = async (input: FormOptionsDTO): Promise<FormOp
 
 export const createForm = async (input: CreateFormDTO): Promise<FormVO> => {
   await ensureReady();
+  await expireElapsedNodeShares();
   await assertNodePermission(input.nodeId, "manage");
   const db = await getDb();
   const [targetBase] = await db
@@ -556,6 +570,7 @@ export const createForm = async (input: CreateFormDTO): Promise<FormVO> => {
 /** Owner-managed config edit (bindings/page/share/name) — NOT a ChangeRequest. */
 export const updateForm = async (nodeId: string, input: UpdateFormDTO): Promise<FormVO> => {
   await ensureReady();
+  await expireElapsedNodeShares();
   await assertNodePermission(nodeId, "manage");
   const db = await getDb();
   const [existing] = await db

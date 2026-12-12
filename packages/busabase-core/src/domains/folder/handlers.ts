@@ -11,6 +11,7 @@ import { parseCommitPayload } from "../../logic/commit-payload-schemas";
 import { id } from "../../logic/kernel";
 import { type MaterializeArgs, registerMaterializer } from "../../logic/materialize";
 import { buildNodeVisibilityCondition } from "../../logic/node-acl";
+import { withFileFormats } from "../../logic/node-file-formats";
 import { registerNodeRuntime } from "../../logic/node-runtime";
 import { assertNodeStorageId } from "../../logic/node-storage-key";
 import { ensureReady } from "../../logic/seed";
@@ -141,7 +142,9 @@ const toFolderVO = async (folderNode: NodePO): Promise<FolderVO> => {
   // Hydrate the folder + children together so base children resolve their baseId.
   const nodeMap = await loadNodesByIds([folderNode.id, ...childRows.map((row) => row.id)]);
   const node = nodeMap.get(folderNode.id) ?? toNodeVO(folderNode, null);
-  const children = childRows.map((row) => nodeMap.get(row.id) ?? toNodeVO(row, null));
+  const children = await withFileFormats(
+    childRows.map((row) => nodeMap.get(row.id) ?? toNodeVO(row, null)),
+  );
   return {
     node,
     children,

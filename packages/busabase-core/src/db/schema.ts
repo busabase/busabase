@@ -67,6 +67,11 @@ export const busabaseOperationKindEnum = pgEnum("busabase_operation_kind", [
   "whiteboard_document_update",
   "workflow_document_update",
   "html_document_update",
+  // A File node's new version: the node points at a newly uploaded Asset and
+  // the replaced one stays mounted as a `file:version` usage. Its own kind (not
+  // a `*_file_update`, which is the path-addressed file-tree family the merge
+  // dispatcher routes by regex).
+  "file_version_update",
   "base_add_field",
   "base_delete_field",
   "base_update_field",
@@ -926,6 +931,11 @@ export * from "../domains/assets/schema/storage-cleanup-jobs";
 export * from "../domains/base/schema";
 // Short-lived, revocable capability links shared by Cloud and Desktop.
 export * from "../domains/embed-links/schema";
+// Per-person folder focus ("folder mode") and the space's default folder.
+export {
+  busabaseFolderFocus,
+  busabaseSpaceFolderFocusDefault,
+} from "../domains/folder-focus/schema/folder-focus";
 // Form-as-Node: a node bound to a Base; submissions become record-create CRs.
 export * from "../domains/form/schema";
 // Runtime white-label branding (OSS Settings → Branding, Premium system admin).

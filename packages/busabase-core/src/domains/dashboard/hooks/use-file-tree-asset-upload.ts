@@ -82,7 +82,14 @@ const uploadFileBytes = async ({
     request.send(file);
   });
 
-export function useFileTreeAssetUpload(orpc: BusabaseQueryUtils) {
+/**
+ * `context` names what the upload is for in the Asset library ("file-tree" for
+ * Drive/Skill files, "file-node" for a File node's new version).
+ */
+export function useFileTreeAssetUpload(
+  orpc: BusabaseQueryUtils,
+  { context = "file-tree" }: { context?: string } = {},
+) {
   const limits = useUploadLimits();
   const createUploadUrl = useMutation(orpc.assets.createUploadUrl.mutationOptions());
   const confirmUpload = useMutation(orpc.assets.confirm.mutationOptions());
@@ -107,7 +114,7 @@ export function useFileTreeAssetUpload(orpc: BusabaseQueryUtils) {
         return completeAttachmentUpload(
           {
             contentHash,
-            context: "file-tree",
+            context,
             fileName: file.name,
             mimeType,
             sizeBytes: file.size,
@@ -169,6 +176,7 @@ export function useFileTreeAssetUpload(orpc: BusabaseQueryUtils) {
       abortMultipart,
       completeMultipart,
       confirmUpload,
+      context,
       createMultipart,
       createUploadUrl,
       limits,

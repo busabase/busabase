@@ -15,8 +15,15 @@ import { type ReactNode, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CoreI18nProvider } from "../../../i18n";
 import { AgentIntegrationProvider } from "../../dashboard/agent-integration-context";
+import {
+  type FolderScope,
+  FolderScopeContext,
+} from "../../dashboard/components/folder-mode-router";
+import { AGENT_CHAT_TAB_TYPE } from "../../dashboard/components/side-panel-sources";
 import { SubmitPermissionProvider } from "../../dashboard/components/split-submit-button";
 import type { LoadedNode } from "../../dashboard/node-detail-registry";
+import { getSidePanelTab } from "../../dashboard/side-panel-registry";
+import { useCurrentNodeStore } from "../../dashboard/store/current-node-store";
 import { AgentModelScopeProvider } from "../agent-model-scope-context";
 import { agentModelCatalogScope, useAgentModelListStore } from "../store/agent-model-list-store";
 
@@ -352,6 +359,10 @@ function renderView(options: {
   listSkillNodes?: () => Promise<Array<{ id: string; name: string; description?: string }>>;
   initialSessionId?: string;
   onSessionChange?: (sessionId: string) => void;
+  /** Folder mode: the folder the workbench is narrowed to. */
+  folderScope?: FolderScope | null;
+  /** Render through the side panel's registered agent-chat tab instead. */
+  asSidePanelTab?: boolean;
 }) {
   const close = options.close ?? vi.fn(async () => ({ ok: true }));
   const cancel = options.cancel ?? vi.fn(async () => ({ ok: true }));
@@ -382,39 +393,55 @@ function renderView(options: {
     ) : (
       children
     );
-  const view = () =>
-    withScope(
+  const view = () => {
+    // A fresh stub per render, as before the side-panel option existed.
+    const orpc = stubOrpc(
+      getItems,
+      close,
+      create,
+      prompt,
+      options.listPage,
+      cancel,
+      options.listConnections,
+      options.listSkillNodes,
+    );
+    return withScope(
       <QueryClientProvider client={client}>
         <CoreI18nProvider locale={options.locale}>
           <AgentIntegrationProvider
             agentIntegration={{ edition: "cloud", targetSpaceId: options.targetSpaceId }}
           >
-            {wrap(
-              <AgentDetailView
-                agentSlug={options.agentSlug ?? "test-agent"}
-                compactSessionNavigation={options.compactSessionNavigation}
-                contextNode={options.contextNode}
-                initialSessionId={options.initialSessionId}
-                onBack={() => {}}
-                onSessionChange={options.onSessionChange}
-                orpc={stubOrpc(
-                  getItems,
-                  close,
-                  create,
-                  prompt,
-                  options.listPage,
-                  cancel,
-                  options.listConnections,
-                  options.listSkillNodes,
-                )}
-              />,
-            )}
+            <FolderScopeContext.Provider value={options.folderScope ?? null}>
+              {wrap(
+                options.asSidePanelTab ? (
+                  <SidePanelAgentTab agentSlug={options.agentSlug ?? "test-agent"} orpc={orpc} />
+                ) : (
+                  <AgentDetailView
+                    agentSlug={options.agentSlug ?? "test-agent"}
+                    compactSessionNavigation={options.compactSessionNavigation}
+                    contextNode={options.contextNode}
+                    initialSessionId={options.initialSessionId}
+                    onBack={() => {}}
+                    onSessionChange={options.onSessionChange}
+                    orpc={orpc}
+                  />
+                ),
+              )}
+            </FolderScopeContext.Provider>
           </AgentIntegrationProvider>
         </CoreI18nProvider>
       </QueryClientProvider>,
     );
+  };
   const result = render(view());
   return { client, close, create, prompt, cancel, rerender: () => result.rerender(view()) };
+}
+
+/** The side panel's registered agent-chat tab, as `SidePanel` renders it. */
+function SidePanelAgentTab({ agentSlug, orpc }: { agentSlug: string; orpc: BusabaseQueryUtils }) {
+  const render = getSidePanelTab(AGENT_CHAT_TAB_TYPE);
+  if (!render) throw new Error("agent-chat side panel tab is not registered");
+  return <>{render({ orpc, payload: { agentSlug } })}</>;
 }
 
 /** Radix opens its menu on pointerdown, which jsdom does not synthesize from a click. */
@@ -2168,5 +2195,109 @@ describe("AgentDetailView — supervised acceptance and recovery", () => {
     view.rerender();
     await screen.findByRole("heading", { name: "Couldn't load agent sessions" });
     expect(screen.queryByTestId("conversation")).toBeNull();
+  });
+});
+
+describe("AgentDetailView — folder mode work location", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    agentSession.blocks = [];
+    agentSession.sending = false;
+    useCurrentNodeStore.setState({ node: null, scopeKey: null });
+  });
+  afterEach(() => {
+    cleanup();
+    useCurrentNodeStore.setState({ node: null, scopeKey: null });
+  });
+
+  const folderScope: FolderScope = {
+    id: "nod_sales_kit",
+    slug: "sales-kit",
+    name: "Sales Kit",
+    icon: null,
+    nodeIds: new Set(["nod_price_list"]),
+  };
+  const folderNode: LoadedNode = {
+    id: "nod_sales_kit",
+    type: "folder",
+    name: "Sales Kit",
+    slug: "sales-kit",
+    icon: null,
+  };
+  const doc: LoadedNode = { id: "nod_price_list", type: "doc", name: "Price list", slug: "price" };
+  const folderHint =
+    "Your agent will work in Sales Kit: new pages go here, and it looks for playbooks here first.";
+  // `AgentChatSidePanelTab` reads the main-area node under this scope key.
+  const defaultScopeKey = JSON.stringify(["local", "anonymous"]);
+
+  it("sends the folder as the work location when it is the open page (folder home)", async () => {
+    const { prompt } = renderView({ contextNode: folderNode, folderScope });
+
+    const header = await screen.findByTestId("composer-header");
+    const group = within(header).getByRole("group", { name: folderHint });
+    expect(group.title).toBe(folderHint);
+    expect(header.textContent).toContain("Sales Kit");
+    fireEvent.click(screen.getByRole("button", { name: "Send test prompt" }));
+    await waitFor(() => expect(prompt).toHaveBeenCalledTimes(1));
+    expect(prompt.mock.calls[0]?.[0].contextReferences).toEqual([
+      { nodeId: "nod_sales_kit", kind: "location" },
+    ]);
+  });
+
+  it("lets an open node win over the folder, as a plain reference", async () => {
+    const { prompt } = renderView({ contextNode: doc, folderScope });
+
+    const header = await screen.findByTestId("composer-header");
+    expect(
+      within(header).getByRole("group", {
+        name: "Your message will include this page as a reference.",
+      }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Send test prompt" }));
+    await waitFor(() => expect(prompt).toHaveBeenCalledTimes(1));
+    expect(prompt.mock.calls[0]?.[0].contextReferences).toEqual([{ nodeId: "nod_price_list" }]);
+  });
+
+  it("sends a folder as a plain reference outside folder mode", async () => {
+    const { prompt } = renderView({ contextNode: folderNode });
+
+    await screen.findByTestId("composer-header");
+    fireEvent.click(screen.getByRole("button", { name: "Send test prompt" }));
+    await waitFor(() => expect(prompt).toHaveBeenCalledTimes(1));
+    expect(prompt.mock.calls[0]?.[0].contextReferences).toEqual([{ nodeId: "nod_sales_kit" }]);
+  });
+
+  it("side panel: with nothing open, the chat works in the folder", async () => {
+    const { prompt } = renderView({ asSidePanelTab: true, folderScope });
+
+    const header = await screen.findByTestId("composer-header");
+    expect(within(header).getByRole("group", { name: folderHint })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Send test prompt" }));
+    await waitFor(() => expect(prompt).toHaveBeenCalledTimes(1));
+    expect(prompt.mock.calls[0]?.[0].contextReferences).toEqual([
+      { nodeId: "nod_sales_kit", kind: "location" },
+    ]);
+  });
+
+  it("side panel: the node open in the main area wins over the folder", async () => {
+    useCurrentNodeStore.getState().setNode(doc, defaultScopeKey);
+    const { prompt } = renderView({ asSidePanelTab: true, folderScope });
+
+    const header = await screen.findByTestId("composer-header");
+    expect(header.textContent).toContain("Price list");
+    expect(header.textContent).not.toContain("Sales Kit");
+    fireEvent.click(screen.getByRole("button", { name: "Send test prompt" }));
+    await waitFor(() => expect(prompt).toHaveBeenCalledTimes(1));
+    expect(prompt.mock.calls[0]?.[0].contextReferences).toEqual([{ nodeId: "nod_price_list" }]);
+  });
+
+  it("side panel: outside folder mode with nothing open, no context is sent", async () => {
+    const { prompt } = renderView({ asSidePanelTab: true });
+
+    await screen.findByTestId("agent-detail-view");
+    expect(screen.getByTestId("composer-header").textContent).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: "Send test prompt" }));
+    await waitFor(() => expect(prompt).toHaveBeenCalledTimes(1));
+    expect(prompt.mock.calls[0]?.[0].contextReferences).toBeUndefined();
   });
 });

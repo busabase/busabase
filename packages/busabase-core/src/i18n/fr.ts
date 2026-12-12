@@ -1771,6 +1771,7 @@ export const dashboardFr: CoreI18nMessages = {
     whiteboardDocumentUpdate: "Mettre à jour le tableau blanc",
     workflowDocumentUpdate: "Mettre à jour le workflow",
     htmlDocumentUpdate: "Mettre à jour le HTML",
+    fileVersionUpdate: "Importer une nouvelle version",
     skillFileCreate: "Créer un fichier de compétence",
     skillFileUpdate: "Mettre à jour le fichier de compétence",
     skillFileDelete: "Supprimer le fichier de compétence",
@@ -2497,6 +2498,9 @@ export const dashboardFr: CoreI18nMessages = {
   },
   operationDiff: {
     name: "Nom",
+    fileName: "Fichier",
+    fileSize: "Taille",
+    fileType: "Type de fichier",
     configuration: "Configuration",
     position: "Position",
     description: "Description",

@@ -89,8 +89,8 @@ describe("shouldEscalateDrivePreview", () => {
   });
 
   it("escalates OOXML even though Busabase stores it as a text asset", () => {
-    // `contentKindForMimeType` matches on `mimeType.includes("xml")`, so every
-    // `…openxmlformats-officedocument…` file is stored with contentKind "text".
+    // Uploads before 2026-12-11 stored every `…openxmlformats-officedocument…`
+    // file with contentKind "text" (`contentKindForMimeType` matched any "xml").
     // Routing on that signal kept DOCX local and broke the whole feature; this
     // test pins the decision to the format instead.
     expect(

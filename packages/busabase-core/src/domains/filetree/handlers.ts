@@ -77,7 +77,6 @@ import {
   scanForSecrets,
 } from "../../logic/upload-safety";
 import {
-  contentKindForMimeType,
   createAsset,
   deleteAssetRow,
   replaceAssetUsageRows,
@@ -85,6 +84,7 @@ import {
   resolveAssetFileForMaterialization,
 } from "../assets/handlers";
 import { handleAssetAttachmentRepoint } from "../assets/logic/asset-texts-logic";
+import { contentKindForMimeType } from "../assets/utils/content-kind";
 import {
   assetUsageFileConditions,
   type FilePage,

@@ -1754,6 +1754,7 @@ export const dashboardPt: CoreI18nMessages = {
     whiteboardDocumentUpdate: "Atualizar quadro branco",
     workflowDocumentUpdate: "Atualizar fluxo de trabalho",
     htmlDocumentUpdate: "Atualizar HTML",
+    fileVersionUpdate: "Enviar nova versão",
     skillFileCreate: "Criar arquivo de skill",
     skillFileUpdate: "Atualizar arquivo de skill",
     skillFileDelete: "Excluir arquivo de skill",
@@ -2474,6 +2475,9 @@ export const dashboardPt: CoreI18nMessages = {
   },
   operationDiff: {
     name: "Nome",
+    fileName: "Arquivo",
+    fileSize: "Tamanho",
+    fileType: "Tipo de arquivo",
     configuration: "Configuração",
     position: "Posição",
     description: "Descrição",

@@ -168,7 +168,10 @@ describe prototype measurements as product acceptance.
 
 `agents.sessions.prompt` accepts optional `resourceContext` alongside unchanged user
 `text`, attachments and server-resolved node `contextReferences`. A context-only
-request is valid. Each prompt context contains `id`, `name`, `uri`, `mimeType:
+request is valid. A node reference's `kind` is `reference` (default: reading
+material), `invocation` (a Skill picked from the "/" menu: follow it) or `location`
+(folder mode's folder, sent when no other node is open: the agent is asked to create
+new nodes in it and to search playbooks nearest to it; only `folder` nodes qualify). Each prompt context contains `id`, `name`, `uri`, `mimeType:
 "text/plain"`, complete `text`, and `metadata["busabase.agentPrompt"]`: the versioned
 scenario, descriptive node target, source and ordered prompt segments.
 

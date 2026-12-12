@@ -1,9 +1,11 @@
-import type { OperationVO, RecordVO } from "busabase-contract/types";
+import type { ChangeRequestVO, OperationVO, RecordVO } from "busabase-contract/types";
 import { describe, expect, it } from "vitest";
 import { coreMessagesEn } from "../../../i18n/messages";
 import { LIST_OMITTED_LONG_TEXT_VALUE } from "../utils/list-payload-preview";
 import {
+  getChangeRequestTitle,
   getOperationImpact,
+  getOperationTitle,
   getRecordTitle,
   getRestoredSlugChanges,
   getRestoreToastMessage,
@@ -138,5 +140,37 @@ describe("getRecordTitle with a compact row", () => {
       headCommit: { payload: { title: LIST_OMITTED_LONG_TEXT_VALUE } },
     } as unknown as RecordVO;
     expect(getRecordTitle(record, coreMessagesEn)).toBe(shortIdentifier(record.id));
+  });
+});
+
+describe("a File node's new version", () => {
+  const fileVersion = (payload: Record<string, unknown>) =>
+    ({
+      operation: "file_version_update",
+      nodeId: "nodmxhvaiw6jhhyvd3",
+      headCommitId: "cmtmxhviiowgeo2397",
+      baseFields: null,
+      headCommit: { payload, message: "Upload a new version" },
+    }) as unknown as OperationVO;
+
+  it("is titled by the uploaded file, not by a commit or node id", () => {
+    const operation = fileVersion({ assetId: "ast_r14", fileName: "Partner deck r14.pdf" });
+    expect(getOperationTitle(operation, null, coreMessagesEn)).toBe("Partner deck r14.pdf");
+    expect(
+      getChangeRequestTitle(
+        { operationCount: 1, primaryOperation: operation } as unknown as ChangeRequestVO,
+        coreMessagesEn,
+      ),
+    ).toBe("Upload new version Partner deck r14.pdf");
+    expect(getOperationImpact(operation, coreMessagesEn)).toBe(
+      "Upload new version Partner deck r14.pdf",
+    );
+  });
+
+  it("falls back to the generic label when an old payload has no file name", () => {
+    const operation = fileVersion({ assetId: "ast_r14" });
+    expect(getOperationTitle(operation, null, coreMessagesEn)).toBe(
+      `Upload new version ${shortIdentifier("cmtmxhviiowgeo2397")}`,
+    );
   });
 });

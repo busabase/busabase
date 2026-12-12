@@ -899,6 +899,12 @@ export const busabaseDemoRouter: EnhancedRouter<
     create: os.files.create.handler(() => {
       throw demoUnsupported("Create File");
     }),
+    // The demo dataset has no write history, so no File node has an earlier
+    // version to list.
+    listVersions: os.files.listVersions.handler(({ input }) => ({
+      nodeId: input.nodeId,
+      versions: [],
+    })),
   },
   docs: {
     create: os.docs.create.handler(() => {
@@ -1012,6 +1018,28 @@ export const busabaseDemoRouter: EnhancedRouter<
     update: os.spaceWelcome.update.handler(() => {
       throw demoUnsupported("Choose a welcome page");
     }),
+  },
+  // The stateless demo has no per-person storage: everyone sees the whole
+  // space and nothing remembers a folder.
+  folderFocus: {
+    get: os.folderFocus.get.handler(() => ({
+      focusFolder: null,
+      chosen: false,
+      defaultFolder: null,
+      mine: { pinned: [], active: [], recent: [] },
+    })),
+    set: os.folderFocus.set.handler(() => ({
+      focusFolder: null,
+      chosen: false,
+      defaultFolder: null,
+      mine: { pinned: [], active: [], recent: [] },
+    })),
+    setDefault: os.folderFocus.setDefault.handler(() => {
+      throw demoUnsupported("Choose the folder new members open in");
+    }),
+    // Nothing enters folder mode in the demo; an empty answer keeps a stray
+    // call harmless.
+    subtree: os.folderFocus.subtree.handler(() => ({ nodeIds: [], truncated: false })),
   },
   vault: {
     get: os.vault.get.handler(() => ({

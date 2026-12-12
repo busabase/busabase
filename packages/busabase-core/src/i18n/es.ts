@@ -1761,6 +1761,7 @@ export const dashboardEs: CoreI18nMessages = {
     whiteboardDocumentUpdate: "Actualizar pizarra",
     workflowDocumentUpdate: "Actualizar flujo de trabajo",
     htmlDocumentUpdate: "Actualizar HTML",
+    fileVersionUpdate: "Subir nueva versión",
     skillFileCreate: "Crear archivo de Skill",
     skillFileUpdate: "Actualizar archivo de Skill",
     skillFileDelete: "Eliminar archivo de Skill",
@@ -2484,6 +2485,9 @@ export const dashboardEs: CoreI18nMessages = {
   },
   operationDiff: {
     name: "Nombre",
+    fileName: "Archivo",
+    fileSize: "Tamaño",
+    fileType: "Tipo de archivo",
     configuration: "Configuración",
     position: "Posición",
     description: "Descripción",

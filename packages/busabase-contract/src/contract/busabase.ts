@@ -16,6 +16,7 @@ import { ReadNodeLinesInputSchema } from "../domains/doc/types";
 import { dumpContract } from "../domains/dump/contract";
 import { fileContract } from "../domains/file-node/contract";
 import { fileTreeContract } from "../domains/filetree/contract";
+import { folderFocusContract } from "../domains/folder-focus/contract";
 import { formContract } from "../domains/form/contract";
 import { guidesContract } from "../domains/guides/contract";
 import { installContract } from "../domains/install/contract";
@@ -422,7 +423,7 @@ export const busabaseContractRoutes = {
         tags: ["Nodes", "Change Requests"],
         summary: "Update node content",
         successDescription:
-          'ChangeRequest carrying the proposed content. Merged immediately when the actor holds write access on the node and `autoMerge` was not explicitly `false`; otherwise left `in_review` for a human. Accepts doc, folder, whiteboard, workflow, and html nodes — the types that own exactly one document. A folder write is `{ kind: "folder", body, bodyFormat? }`: Markdown (the default) lands at `busabase/nodes/{id}/folder/readme.md`, `bodyFormat: "html"` at `…/folder/readme.html`, and writing one format removes the other, so a folder keeps one readme (missing readme reads as an empty string; it does not change `description` or children). `nodeId` takes an id or a slug (looked up among nodes of `content.kind`), same as `nodes.get`.',
+          'ChangeRequest carrying the proposed content. Merged immediately when the actor holds write access on the node and `autoMerge` was not explicitly `false`; otherwise left `in_review` for a human. Accepts doc, folder, whiteboard, workflow, html, and file nodes — the types that own exactly one document. A file write is `{ kind: "file", assetId }`: it uploads a NEW VERSION of the same File node (same id, name and links) pointing at an Asset you uploaded first; the replaced file stays listed, downloadable and restorable in `GET /files/{nodeId}/versions` — use this instead of creating a second File node for "v2". A folder write is `{ kind: "folder", body, bodyFormat? }`: Markdown (the default) lands at `busabase/nodes/{id}/folder/readme.md`, `bodyFormat: "html"` at `…/folder/readme.html`, and writing one format removes the other, so a folder keeps one readme (missing readme reads as an empty string; it does not change `description` or children). `nodeId` takes an id or a slug (looked up among nodes of `content.kind`), same as `nodes.get`.',
       })
       .input(updateNodeContentInputSchema)
       .output(changeRequestSchema),
@@ -848,6 +849,7 @@ export const busabaseContractRoutes = {
   assets: assetsContract,
   spaceInstructions: spaceInstructionsContract,
   spaceWelcome: spaceWelcomeContract,
+  folderFocus: folderFocusContract,
   vault: vaultContract,
   agents: agentsContract,
   webhooks: webhookContract,

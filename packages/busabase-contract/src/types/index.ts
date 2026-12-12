@@ -143,6 +143,8 @@ export interface NodeSearchResultVO {
 }
 
 export interface NodeVO {
+  /** A `file` node's current file, resolved by node listings only. Picks its icon. */
+  file?: { fileName: string; mimeType: string };
   id: string;
   parentId: string | null;
   type: NodeType;
@@ -430,7 +432,13 @@ export type {
   AssetVO,
 } from "../domains/assets/types";
 export type { DriveFileVO, DriveReadFileVO, DriveVO } from "../domains/drive/types";
-export type { FileNodeMetadata, FileNodeVO } from "../domains/file-node/types";
+export type {
+  FileNodeMetadata,
+  FileNodeVO,
+  FileVersionAuthorVO,
+  FileVersionListVO,
+  FileVersionVO,
+} from "../domains/file-node/types";
 export type {
   FilePreviewConfigurationStatus,
   FilePreviewConfigVO,

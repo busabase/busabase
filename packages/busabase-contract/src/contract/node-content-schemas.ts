@@ -30,8 +30,18 @@ import {
 // The node types this endpoint accepts — each owns exactly one document.
 // Multi-file types (skill/drive/airapp) and relational types (base/form) are
 // out of scope by design (spec D4). Folder is here for its optional readme
-// body only; children and header `description` stay on the node row.
-export const NODE_CONTENT_TYPES = ["doc", "folder", "whiteboard", "workflow", "html"] as const;
+// body only; children and header `description` stay on the node row. A File
+// node owns exactly one Asset, so "its content" is that Asset: a write points
+// the node at a newly uploaded one (a new version), keeping the old one as a
+// restorable version.
+export const NODE_CONTENT_TYPES = [
+  "doc",
+  "folder",
+  "whiteboard",
+  "workflow",
+  "html",
+  "file",
+] as const;
 export type NodeContentType = (typeof NODE_CONTENT_TYPES)[number];
 
 /**
@@ -66,6 +76,15 @@ const NODE_CONTENT_VARIANTS = {
   whiteboard: z.object({ kind: z.literal("whiteboard"), document: WhiteboardDocumentSchema }),
   workflow: z.object({ kind: z.literal("workflow"), document: WorkflowDocumentSchema }),
   html: z.object({ kind: z.literal("html"), document: HtmlDocumentSchema }),
+  file: z.object({
+    kind: z.literal("file"),
+    assetId: z
+      .string()
+      .min(1)
+      .describe(
+        "The Asset that becomes this File node's current version: upload the new bytes first (`POST /assets/upload-urls`, PUT the bytes, `POST /assets/confirmations`) and pass the returned `assetId`. The node keeps its id, name, links and place in the tree; the replaced file stays in `GET /files/{nodeId}/versions`. To restore an earlier version, pass that version's `assetId`.",
+      ),
+  }),
 } satisfies Record<NodeContentType, unknown>;
 
 // Listed explicitly rather than `Object.values(...)`: `z.discriminatedUnion`
@@ -79,8 +98,12 @@ export const nodeContentInputSchema = z.discriminatedUnion("kind", [
   NODE_CONTENT_VARIANTS.whiteboard,
   NODE_CONTENT_VARIANTS.workflow,
   NODE_CONTENT_VARIANTS.html,
+  NODE_CONTENT_VARIANTS.file,
 ]);
 export type NodeContentInput = z.infer<typeof nodeContentInputSchema>;
+
+/** What `message` becomes when the caller sends none. */
+export const DEFAULT_NODE_CONTENT_MESSAGE = "Update content";
 
 export const updateNodeContentInputSchema = z.object({
   nodeId: z.string(),
@@ -88,7 +111,7 @@ export const updateNodeContentInputSchema = z.object({
   message: z
     .string()
     .optional()
-    .default("Update content")
+    .default(DEFAULT_NODE_CONTENT_MESSAGE)
     .describe(
       'Explanation shown to the human reviewer. Write a conventional-commit style subject — imperative verb + what + why, e.g. "Add rollback steps to the deploy runbook".',
     ),

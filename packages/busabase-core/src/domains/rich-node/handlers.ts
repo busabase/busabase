@@ -2,7 +2,10 @@ import "server-only";
 
 import { ORPCError } from "@orpc/server";
 import type { NodeContentType } from "busabase-contract/contract/node-content-schemas";
-import { updateNodeContentInputSchema } from "busabase-contract/contract/node-content-schemas";
+import {
+  DEFAULT_NODE_CONTENT_MESSAGE,
+  updateNodeContentInputSchema,
+} from "busabase-contract/contract/node-content-schemas";
 import {
   DEFAULT_HTML_DOCUMENT,
   EMPTY_WHITEBOARD_DOCUMENT,
@@ -47,6 +50,7 @@ import {
   toNodeVO,
 } from "../../logic/store";
 import { assertDocBodySize } from "../doc/handlers";
+import { prepareFileVersionContent } from "../file-node/handlers";
 import { syncWorkflowTriggers } from "../workflow/logic/triggers";
 
 /**
@@ -208,6 +212,7 @@ const CONTENT_OPERATION_BY_KIND = {
   whiteboard: "whiteboard_document_update",
   workflow: "workflow_document_update",
   html: "html_document_update",
+  file: "file_version_update",
 } as const satisfies Record<NodeContentType, OperationPO["operation"]>;
 
 /**
@@ -228,7 +233,7 @@ const CONTENT_OPERATION_BY_KIND = {
 const RICH_NODE_DOCUMENT_MAX_BYTES = 1_000_000;
 
 const assertRichNodeDocumentSize = (
-  kind: Exclude<NodeContentType, "doc" | "folder">,
+  kind: Exclude<NodeContentType, "doc" | "folder" | "file">,
   document: unknown,
 ): void => {
   const byteLength = Buffer.byteLength(JSON.stringify(document), "utf8");
@@ -292,6 +297,19 @@ export const updateNodeContent = async (
     // what it was before HTML readmes existed.
     if (parsed.content.kind === "folder" && parsed.content.bodyFormat === "html") {
       fields.bodyFormat = "html";
+    }
+  } else if (parsed.content.kind === "file") {
+    // A new version of a File node: the payload snapshots the new file and the
+    // one it replaces, so the review shows "a.pdf → b.pdf" and the merge knows
+    // which Asset to mount. Validated (readable Asset, not already current)
+    // before any Change Request exists.
+    fields = await prepareFileVersionContent(node, parsed.content.assetId);
+    // The schema's generic default ("Update content") says nothing in a file's
+    // history; name the file instead when the caller wrote no message. Compared
+    // against the default rather than `input.message === undefined`: the
+    // router has already applied the schema default by the time this runs.
+    if (parsed.message === DEFAULT_NODE_CONTENT_MESSAGE) {
+      parsed.message = `Upload new version of ${node.name}: ${String(fields.fileName)}`;
     }
   } else {
     assertRichNodeDocumentSize(parsed.content.kind, parsed.content.document);

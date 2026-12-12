@@ -3,6 +3,7 @@
 import type { ComponentType } from "react";
 import { matchRoute, useLocation, useRouter } from "wouter";
 import type { BusabaseRouteConfig } from "../routes";
+import { BusabaseFolderModeRouter } from "./folder-mode-router";
 
 interface BusabaseRouteRendererProps {
   routes: BusabaseRouteConfig[];
@@ -34,7 +35,18 @@ interface BusabaseRouteRendererProps {
  * systemadmin panel, say — genuinely wants `<Route>` and should keep using a
  * `<Switch>`-based renderer instead of this one.
  */
-export function BusabaseDashboardRouteRenderer({
+export function BusabaseDashboardRouteRenderer(props: BusabaseRouteRendererProps) {
+  // Folder mode (`/f/<slug>/…`) nests a router under that prefix so the table
+  // below matches the ordinary route inside it. A host that already wraps its
+  // whole tree (sidebar included) makes this a pass-through.
+  return (
+    <BusabaseFolderModeRouter>
+      <MatchedDashboardRoute {...props} />
+    </BusabaseFolderModeRouter>
+  );
+}
+
+function MatchedDashboardRoute({
   className = "flex min-h-0 flex-1 flex-col",
   NotFoundComponent,
   routes,

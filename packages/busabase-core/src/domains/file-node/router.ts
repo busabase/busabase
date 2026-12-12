@@ -1,6 +1,6 @@
 import { implement } from "@orpc/server";
 import { busabaseContract } from "busabase-contract/contract/busabase";
-import { createFileNode } from "./handlers";
+import { createFileNode, listFileNodeVersions } from "./handlers";
 
 // File-node domain oRPC handler slice; aggregated into the kernel router.
 //
@@ -13,4 +13,5 @@ const os = implement(busabaseContract);
 
 export const fileRouter = {
   create: os.files.create.handler(async ({ input }) => createFileNode(input)),
+  listVersions: os.files.listVersions.handler(async ({ input }) => listFileNodeVersions(input)),
 };

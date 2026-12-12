@@ -183,6 +183,25 @@ describe("public node sharing", () => {
     expect(isShareLive({ scope: "none", expiresAt: null })).toBe(false);
   });
 
+  it("does not rewrite a live share when no expiry has elapsed", async () => {
+    const future = new Date(Date.now() + 60_000);
+    await runWithBusabaseContext({}, () =>
+      setNodeShare(folderNodeId, {
+        scope: "public",
+        capability: "read",
+        expiresAt: future,
+      }),
+    );
+
+    await runWithAnonymousContext({}, async () => {
+      expect(await expireElapsedNodeShares()).toBe(0);
+      expect(await getNodeShare(folderNodeId)).toMatchObject({
+        scope: "public",
+        expiresAt: future,
+      });
+    });
+  });
+
   it("closes a future-dated share on the first anonymous request after expiry", async () => {
     await runWithBusabaseContext({}, () =>
       setNodeShare(folderNodeId, {

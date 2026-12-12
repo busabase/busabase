@@ -222,6 +222,67 @@ describe("nodes.searchByName", () => {
     expect(underscoreResults.map((result) => result.slug)).toEqual(["underscore-plan"]);
   });
 
+  it("inNodeId keeps only that folder's subtree, however deep (folder mode's quick jump)", async () => {
+    await seedScenario("search-by-name-in-node");
+    const raw: RawClient = createRouterClient(busabaseRouter);
+
+    await raw.nodes.createChangeRequest({
+      autoMerge: true,
+      message: "Two areas, one deep match inside the first",
+      operations: [
+        { kind: "create", ref: "kit", nodeType: "folder", slug: "sales-kit", name: "Sales Kit" },
+        {
+          kind: "create",
+          ref: "product",
+          parentNodeRef: "kit",
+          nodeType: "folder",
+          slug: "moonrouter",
+          name: "MoonRouter",
+        },
+        {
+          kind: "create",
+          ref: "history",
+          parentNodeRef: "product",
+          nodeType: "folder",
+          slug: "moonrouter-history",
+          name: "History",
+        },
+        {
+          kind: "create",
+          parentNodeRef: "history",
+          nodeType: "doc",
+          slug: "price-list-r3",
+          name: "Price list r3",
+        },
+        { kind: "create", ref: "crm", nodeType: "folder", slug: "crm", name: "CRM" },
+        {
+          kind: "create",
+          parentNodeRef: "crm",
+          nodeType: "doc",
+          slug: "price-list-crm-copy",
+          name: "Price list (CRM copy)",
+        },
+      ],
+    });
+    const kit = (await raw.nodes.searchByName({ query: "sales-kit" })).find(
+      (node) => node.slug === "sales-kit",
+    );
+    expect(kit).toBeDefined();
+
+    const everywhere = await raw.nodes.searchByName({ query: "Price list" });
+    expect(everywhere.map((node) => node.slug).sort()).toEqual([
+      "price-list-crm-copy",
+      "price-list-r3",
+    ]);
+
+    const inKit = await raw.nodes.searchByName({ query: "Price list", inNodeId: kit?.id });
+    expect(inKit.map((node) => node.slug)).toEqual(["price-list-r3"]);
+
+    // The folder itself counts as inside its own scope.
+    const self = await raw.nodes.searchByName({ query: "Sales", inNodeId: kit?.id });
+    expect(self.map((node) => node.slug)).toEqual(["sales-kit"]);
+  });
+
   it("hides a private node from a non-granted member, same as nodes.list", async () => {
     await seedScenario("search-by-name-acl-hide");
     const raw: RawClient = createRouterClient(busabaseRouter);
@@ -323,6 +384,25 @@ describe("nodes.searchByName (demo mode)", () => {
           r.slug.toLowerCase().includes(query.toLowerCase()),
       ),
     ).toBe(true);
+  });
+
+  it("inNodeId keeps only that node's subtree in demo mode too", async () => {
+    const tree = await demoClient.nodes.list();
+    const flatten = (nodes: (typeof tree)[number][]): (typeof tree)[number][] =>
+      nodes.flatMap((node) => [node, ...flatten(node.children)]);
+    const folder = tree.find((node) => node.children.length > 0);
+    expect(folder).toBeDefined();
+    const inside = new Set(flatten([folder as (typeof tree)[number]]).map((node) => node.id));
+    const child = (folder as (typeof tree)[number]).children[0] as (typeof tree)[number];
+    const query = child.name.slice(0, 2);
+
+    const scoped = await demoClient.nodes.searchByName({
+      query,
+      limit: 50,
+      inNodeId: (folder as (typeof tree)[number]).id,
+    });
+    expect(scoped.some((node) => node.id === child.id)).toBe(true);
+    expect(scoped.every((node) => inside.has(node.id))).toBe(true);
   });
 
   it("empty query returns no results", async () => {
