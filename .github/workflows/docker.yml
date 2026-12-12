@@ -4,11 +4,28 @@
 #
 # Required secrets: DOCKERHUB_TOKEN (a Docker Hub access token for the `busabase`
 # org with push rights). GHCR uses the built-in GITHUB_TOKEN.
-# Optional, for the deploy dispatch: CR_PAT (a token that may dispatch to the
-# target repository), DEPLOY_REPOSITORY (the `owner/name` to dispatch to) and
-# DEPLOY_EVENT_TYPE (the `repository_dispatch` event type to send). All three
-# are read as secrets; if any is unset the dispatch step no-ops and the build
-# still succeeds, so a fork needs none of them.
+# Optional, for the deploy dispatch: a deployment workflow living in another
+# repository of your own. The dispatch is authenticated by a short-lived GitHub
+# App installation token, never a long-lived PAT: GITHUB_TOKEN is scoped to this
+# repository, so it cannot dispatch to another one, and a PAT would be a
+# human-owned credential with far more access than "dispatch one deploy".
+#
+# Repository configuration for the dispatch:
+#   variable DISPATCH_APP_CLIENT_ID    App's Client ID (not secret)
+#   secret   DISPATCH_APP_PRIVATE_KEY  App's private key (.pem)
+#   secret   DEPLOY_API_ENDPOINT       Full `workflow_dispatch` URL to POST, e.g.
+#            https://api.github.com/repos/<owner>/<repo>/actions/workflows/<workflow>.yml/dispatches
+# The endpoint is the only place the deploy target is named: the owner/repo needed to
+# scope the App token are parsed out of it and masked in the log, never repeated as
+# separate settings.
+# `workflow_dispatch` requires a `ref`, and the deploy must run on the deploy
+# repository's own default branch (that is the branch its job gate checks), so the
+# default branch is looked up over the API rather than configured here.
+# The App needs Repository permissions -> Actions: Read and write (nothing else)
+# and must be installed on the deploy repository only. A secret rather than a
+# variable, so a public repository does not publish which workflow deploys the
+# image. If any is unset the dispatch step no-ops and the build still succeeds,
+# so a fork needs none of them.
 name: Docker
 
 on:
@@ -35,6 +52,12 @@ jobs:
     permissions:
       contents: read
       packages: write
+    env:
+      # Complete dispatch endpoint, supplied as one setting so this workflow names
+      # no target repository or workflow file. Read through env so the step `if:`
+      # conditions below can check whether it is set; the `owner/name` inside it
+      # also scopes the App token below.
+      DEPLOY_API_ENDPOINT: ${{ secrets.DEPLOY_API_ENDPOINT }}
     steps:
       - uses: actions/checkout@v4
 
@@ -127,46 +150,105 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Dispatch internal deploy
+      - name: Check deploy dispatch configuration
+        id: deploy-config
+        shell: bash
         env:
-          DEPLOY_TOKEN: ${{ secrets.CR_PAT }}
-          DEPLOY_REPOSITORY: ${{ secrets.DEPLOY_REPOSITORY }}
-          DEPLOY_EVENT_TYPE: ${{ secrets.DEPLOY_EVENT_TYPE }}
+          CLIENT_ID: ${{ vars.DISPATCH_APP_CLIENT_ID }}
+          PRIVATE_KEY: ${{ secrets.DISPATCH_APP_PRIVATE_KEY }}
         run: |
           set -euo pipefail
-          if [ -z "${DEPLOY_TOKEN:-}" ]; then
-            echo "CR_PAT is not configured; skipping deploy dispatch."
+          if [ -z "${DEPLOY_API_ENDPOINT:-}" ]; then
+            echo "::notice::DEPLOY_API_ENDPOINT is not configured; skipping deploy dispatch."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if [ -z "${DEPLOY_REPOSITORY:-}" ]; then
-            echo "DEPLOY_REPOSITORY is not configured; skipping deploy dispatch."
+          if [ -z "${CLIENT_ID:-}" ] || [ -z "${PRIVATE_KEY:-}" ]; then
+            echo "::notice::DISPATCH_APP_CLIENT_ID / DISPATCH_APP_PRIVATE_KEY are not configured; skipping deploy dispatch."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if [ -z "${DEPLOY_EVENT_TYPE:-}" ]; then
-            echo "DEPLOY_EVENT_TYPE is not configured; skipping deploy dispatch."
-            exit 0
+          # https://<host>[/api/v3]/repos/<owner>/<repo>/actions/workflows/<file>/dispatches
+          if [[ ! "${DEPLOY_API_ENDPOINT}" =~ ^https://[^/]+/([^/]+/)*repos/[^/]+/[^/]+/actions/workflows/[^/]+/dispatches$ ]]; then
+            echo "::error::DEPLOY_API_ENDPOINT must look like https://api.github.com/repos/<owner>/<repo>/actions/workflows/<workflow>.yml/dispatches" >&2
+            exit 1
           fi
+          # Scope the App token from the endpoint's own repository path, so the whole
+          # dispatch target is one setting and owner/name is never repeated. Both parts
+          # are slices of that secret, so treat them as secret: a step output is not
+          # covered by GitHub's log masking, and they are handed on as action inputs.
+          repo_path="${DEPLOY_API_ENDPOINT#*/repos/}"
+          repo_path="${repo_path%%/actions/workflows/*}"
+          owner="${repo_path%%/*}"
+          name="${repo_path##*/}"
+          echo "::add-mask::${owner}"
+          echo "::add-mask::${name}"
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+          echo "owner=${owner}" >> "$GITHUB_OUTPUT"
+          echo "name=${name}" >> "$GITHUB_OUTPUT"
 
-          version="${{ steps.version.outputs.version }}"
+      # A GitHub App installation token instead of a long-lived PAT: scoped to one
+      # repository and one permission (Actions: write, which workflow_dispatch needs),
+      # valid for at most one hour, and revoked by the action when the job finishes.
+      - name: Create deploy dispatch token (GitHub App)
+        id: deploy-token
+        if: steps.deploy-config.outputs.enabled == 'true'
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.DISPATCH_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DISPATCH_APP_PRIVATE_KEY }}
+          owner: ${{ steps.deploy-config.outputs.owner }}
+          repositories: ${{ steps.deploy-config.outputs.name }}
+          permission-actions: write
 
-          echo "Dispatching deploy for busabase @ ${version}"
-          PAYLOAD=$(jq -nc \
-            --arg semver "${version}" \
-            --arg event_type "${DEPLOY_EVENT_TYPE}" \
-            --arg image "ghcr.io/${{ github.repository_owner }}/busabase:${version}" \
-            --arg arch "$(uname -m)" \
-            '{event_type:$event_type,client_payload:{SEMVER_FULL:$semver,edition:"busabase",app:"busabase",containerName:"busabase",image:$image,arch:$arch}}')
+      - name: Dispatch internal deploy
+        if: steps.deploy-config.outputs.enabled == 'true'
+        shell: bash
+        env:
+          DEPLOY_TOKEN: ${{ steps.deploy-token.outputs.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          echo "Dispatching deploy for busabase @ ${VERSION}"
+          # `workflow_dispatch` requires a ref, and the deploy has to run on the
+          # target's own default branch -- the branch its job gate checks -- so ask the
+          # API for it instead of repeating a branch name here.
+          #
           # The image is already published at this point. A rejected dispatch (for
-          # example an expired token) must not turn the whole run red: the Release
-          # workflow only fires after a successful Docker run, so a failure here
-          # used to block the GitHub Release for an otherwise complete publish.
-          # Surface it as a warning instead.
-          if curl --fail -sS -X POST "https://api.github.com/repos/${DEPLOY_REPOSITORY}/dispatches" \
-            -H "Authorization: token ${DEPLOY_TOKEN}" \
-            -H "Accept: application/vnd.github.everest-preview+json" \
-            -H "Content-Type: application/json" \
-            --data "${PAYLOAD}"; then
+          # example a bad endpoint, or the App key not configured yet) must not turn
+          # the whole run red: the Release workflow only fires after a successful
+          # Docker run, so a failure here would block the GitHub Release for an
+          # otherwise complete publish. Surface it as a warning instead -- which is why
+          # the whole attempt, including the default-branch lookup, sits in the `if`.
+          dispatch() {
+            local repo_api default_branch payload
+            repo_api="${DEPLOY_API_ENDPOINT%/actions/workflows/*}"
+            default_branch=$(curl -sS --fail-with-body \
+              -H "Authorization: Bearer ${DEPLOY_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2026-03-10" \
+              "${repo_api}" | jq -r '.default_branch') || return 1
+            case "${default_branch}" in
+              "" | null)
+                echo "::error::Could not read the deploy repository's default branch." >&2
+                return 1
+                ;;
+            esac
+            payload=$(jq -nc \
+              --arg ref "${default_branch}" \
+              --arg semver "${VERSION}" \
+              --arg image "ghcr.io/${{ github.repository_owner }}/busabase:${VERSION}" \
+              --arg arch "$(uname -m)" \
+              '{ref:$ref,inputs:{SEMVER_FULL:$semver,edition:"busabase",app:"busabase",containerName:"busabase",image:$image,arch:$arch}}') || return 1
+            curl --fail-with-body -sS -X POST "${DEPLOY_API_ENDPOINT}" \
+              -H "Authorization: Bearer ${DEPLOY_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2026-03-10" \
+              -H "Content-Type: application/json" \
+              --data "${payload}"
+          }
+          if dispatch; then
             echo "Deploy dispatch sent."
           else
-            echo "::warning title=Deploy dispatch failed::The image was published, but the deploy dispatch was rejected. Check that the CR_PAT secret is valid and can dispatch to DEPLOY_REPOSITORY."
+            echo "::warning title=Deploy dispatch failed::The image was published, but the deploy dispatch was rejected. Check DISPATCH_APP_CLIENT_ID, DISPATCH_APP_PRIVATE_KEY and DEPLOY_API_ENDPOINT."
           fi
