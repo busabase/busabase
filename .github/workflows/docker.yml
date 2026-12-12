@@ -4,11 +4,19 @@
 #
 # Required secrets: DOCKERHUB_TOKEN (a Docker Hub access token for the `busabase`
 # org with push rights). GHCR uses the built-in GITHUB_TOKEN.
-# Optional, for the deploy dispatch: CR_PAT (a token that may dispatch to the
-# target repository), DEPLOY_REPOSITORY (the `owner/name` to dispatch to) and
-# DEPLOY_EVENT_TYPE (the `repository_dispatch` event type to send). All three
-# are read as secrets; if any is unset the dispatch step no-ops and the build
-# still succeeds, so a fork needs none of them.
+# Optional, for the deploy dispatch: a deployment workflow living in another
+# repository of your own. The dispatch is authenticated by a short-lived GitHub
+# App installation token, never a long-lived PAT: GITHUB_TOKEN is scoped to this
+# repository, so it cannot dispatch to another one, and a PAT would be a
+# human-owned credential with far more access than "dispatch one deploy".
+#
+#   variable DISPATCH_APP_CLIENT_ID    App's Client ID (not secret)
+#   secret   DISPATCH_APP_PRIVATE_KEY  App's private key (.pem)
+#   secret   DEPLOY_REPOSITORY         Target `owner/name` of the deploy repo
+#   variable DEPLOY_WORKFLOW           Deploy workflow file name, e.g. deploy.yml
+# The App needs Repository permissions -> Actions: Read and write (nothing else)
+# and must be installed on the deploy repository only. If any is unset the
+# dispatch step no-ops and the build still succeeds, so a fork needs none of them.
 name: Docker
 
 on:
@@ -35,6 +43,10 @@ jobs:
     permissions:
       contents: read
       packages: write
+    env:
+      # `owner/name` of the repository to dispatch the deploy to. Read through
+      # env so the step `if:` conditions below can check whether it is set.
+      DEPLOY_REPOSITORY: ${{ secrets.DEPLOY_REPOSITORY }}
     steps:
       - uses: actions/checkout@v4
 
@@ -127,46 +139,84 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Dispatch internal deploy
+      - name: Check deploy dispatch configuration
+        id: deploy-config
+        shell: bash
         env:
-          DEPLOY_TOKEN: ${{ secrets.CR_PAT }}
-          DEPLOY_REPOSITORY: ${{ secrets.DEPLOY_REPOSITORY }}
-          DEPLOY_EVENT_TYPE: ${{ secrets.DEPLOY_EVENT_TYPE }}
+          CLIENT_ID: ${{ vars.DISPATCH_APP_CLIENT_ID }}
+          PRIVATE_KEY: ${{ secrets.DISPATCH_APP_PRIVATE_KEY }}
+          WORKFLOW: ${{ vars.DEPLOY_WORKFLOW }}
         run: |
           set -euo pipefail
-          if [ -z "${DEPLOY_TOKEN:-}" ]; then
-            echo "CR_PAT is not configured; skipping deploy dispatch."
-            exit 0
-          fi
           if [ -z "${DEPLOY_REPOSITORY:-}" ]; then
-            echo "DEPLOY_REPOSITORY is not configured; skipping deploy dispatch."
+            echo "::notice::DEPLOY_REPOSITORY is not configured; skipping deploy dispatch."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if [ -z "${DEPLOY_EVENT_TYPE:-}" ]; then
-            echo "DEPLOY_EVENT_TYPE is not configured; skipping deploy dispatch."
+          if [ -z "${WORKFLOW:-}" ]; then
+            echo "::notice::DEPLOY_WORKFLOW is not configured; skipping deploy dispatch."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          if [ -z "${CLIENT_ID:-}" ] || [ -z "${PRIVATE_KEY:-}" ]; then
+            echo "::notice::DISPATCH_APP_CLIENT_ID / DISPATCH_APP_PRIVATE_KEY are not configured; skipping deploy dispatch."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "${DEPLOY_REPOSITORY}" != "${DEPLOY_REPOSITORY%%/*}/${DEPLOY_REPOSITORY##*/}" ] \
+            || [ -z "${DEPLOY_REPOSITORY%%/*}" ] || [ -z "${DEPLOY_REPOSITORY##*/}" ]; then
+            echo "::error::DEPLOY_REPOSITORY must be owner/name, got '${DEPLOY_REPOSITORY}'" >&2
+            exit 1
+          fi
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+          echo "owner=${DEPLOY_REPOSITORY%%/*}" >> "$GITHUB_OUTPUT"
+          echo "name=${DEPLOY_REPOSITORY##*/}" >> "$GITHUB_OUTPUT"
+          echo "workflow=${WORKFLOW}" >> "$GITHUB_OUTPUT"
 
-          version="${{ steps.version.outputs.version }}"
+      # A GitHub App installation token instead of a long-lived PAT: scoped to one
+      # repository and one permission (Actions: write, which workflow_dispatch needs),
+      # valid for at most one hour, and revoked by the action when the job finishes.
+      - name: Create deploy dispatch token (GitHub App)
+        id: deploy-token
+        if: steps.deploy-config.outputs.enabled == 'true'
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.DISPATCH_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DISPATCH_APP_PRIVATE_KEY }}
+          owner: ${{ steps.deploy-config.outputs.owner }}
+          repositories: ${{ steps.deploy-config.outputs.name }}
+          permission-actions: write
 
-          echo "Dispatching deploy for busabase @ ${version}"
+      - name: Dispatch internal deploy
+        if: steps.deploy-config.outputs.enabled == 'true'
+        shell: bash
+        env:
+          DEPLOY_TOKEN: ${{ steps.deploy-token.outputs.token }}
+          DEPLOY_WORKFLOW: ${{ steps.deploy-config.outputs.workflow }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          echo "Dispatching deploy for busabase @ ${VERSION}"
           PAYLOAD=$(jq -nc \
-            --arg semver "${version}" \
-            --arg event_type "${DEPLOY_EVENT_TYPE}" \
-            --arg image "ghcr.io/${{ github.repository_owner }}/busabase:${version}" \
+            --arg semver "${VERSION}" \
+            --arg image "ghcr.io/${{ github.repository_owner }}/busabase:${VERSION}" \
             --arg arch "$(uname -m)" \
-            '{event_type:$event_type,client_payload:{SEMVER_FULL:$semver,edition:"busabase",app:"busabase",containerName:"busabase",image:$image,arch:$arch}}')
+            '{inputs:{SEMVER_FULL:$semver,edition:"busabase",app:"busabase",containerName:"busabase",image:$image,arch:$arch}}')
           # The image is already published at this point. A rejected dispatch (for
-          # example an expired token) must not turn the whole run red: the Release
-          # workflow only fires after a successful Docker run, so a failure here
-          # used to block the GitHub Release for an otherwise complete publish.
-          # Surface it as a warning instead.
-          if curl --fail -sS -X POST "https://api.github.com/repos/${DEPLOY_REPOSITORY}/dispatches" \
-            -H "Authorization: token ${DEPLOY_TOKEN}" \
-            -H "Accept: application/vnd.github.everest-preview+json" \
+          # example the App installation or its key is not configured yet) must not
+          # turn the whole run red: the Release workflow only fires after a
+          # successful Docker run, so a failure here would block the GitHub Release
+          # for an otherwise complete publish. Surface it as a warning instead.
+          #
+          # No `ref`: the deploy workflow runs from its own repository's default
+          # branch, which is what the release pipeline expects.
+          if curl --fail-with-body -sS -X POST "https://api.github.com/repos/${DEPLOY_REPOSITORY}/actions/workflows/${DEPLOY_WORKFLOW}/dispatches" \
+            -H "Authorization: Bearer ${DEPLOY_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2026-03-10" \
             -H "Content-Type: application/json" \
             --data "${PAYLOAD}"; then
             echo "Deploy dispatch sent."
           else
-            echo "::warning title=Deploy dispatch failed::The image was published, but the deploy dispatch was rejected. Check that the CR_PAT secret is valid and can dispatch to DEPLOY_REPOSITORY."
+            echo "::warning title=Deploy dispatch failed::The image was published, but the deploy dispatch was rejected. Check the DISPATCH_APP_CLIENT_ID / DISPATCH_APP_PRIVATE_KEY / DEPLOY_REPOSITORY / DEPLOY_WORKFLOW configuration."
           fi
