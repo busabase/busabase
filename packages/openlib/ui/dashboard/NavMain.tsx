@@ -55,7 +55,7 @@ import { useLocation, useSearch } from "wouter";
 import { SidebarTaskList } from "./SidebarTaskList";
 import { mergeSearchIntoHref, SPALink } from "./SPALink";
 import { resolveTreeDrop, type TreeDropRow, type TreeDropTarget } from "./tree-drop";
-import type { NavGroup, NavItem, NavItemAction, NavMainLabels } from "./types";
+import type { NavGroup, NavItem, NavItemAction, NavItemRowAction, NavMainLabels } from "./types";
 
 export type { NavDropPosition } from "./tree-drop";
 
@@ -647,6 +647,37 @@ function NavMainComponent({
         }
       : undefined;
 
+  /**
+   * Row double-click, for a row that opted in (`NavItem.onRowDoubleClick`).
+   * `onMouseDown` with `detail > 1` is the second press of a double-click:
+   * cancelling it is what stops the browser selecting the row's text.
+   */
+  const rowDoubleClickHandlers = (item: NavItem) =>
+    item.onRowDoubleClick
+      ? {
+          onDoubleClick: (event: ReactMouseEvent) => {
+            event.preventDefault();
+            item.onRowDoubleClick?.();
+          },
+          onMouseDown: (event: ReactMouseEvent) => {
+            if (event.detail > 1) event.preventDefault();
+          },
+        }
+      : {};
+
+  const runRowAction = (rowAction: NavItemRowAction) => {
+    if (rowAction.onSelect) {
+      rowAction.onSelect();
+      return;
+    }
+    if (!rowAction.href) return;
+    if (isExternalUrl(rowAction.href)) {
+      window.open(rowAction.href, "_blank", "noopener,noreferrer");
+    } else {
+      setLocation(mergeSearchIntoHref(rowAction.href, currentSearch));
+    }
+  };
+
   const toggleGroupCollapse = (groupKey: string) => {
     setCollapsedGroups((prev) => ({
       ...prev,
@@ -771,6 +802,22 @@ function NavMainComponent({
           <span className="sr-only">{labels?.dragToReorder ?? "Drag to reorder"}</span>
         </button>
       )}
+      {item.rowAction && (
+        <button
+          className={`${NAV_ROW_ACTION_BUTTON} text-sidebar-foreground/70`}
+          data-nav-row-action=""
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (item.rowAction) runRowAction(item.rowAction);
+          }}
+          title={item.rowAction.title}
+          type="button"
+        >
+          <item.rowAction.icon />
+          <span className="sr-only">{item.rowAction.title}</span>
+        </button>
+      )}
       {item.onAddChild && (
         <button
           className={`${NAV_ROW_ACTION_BUTTON} text-sidebar-foreground/70`}
@@ -833,6 +880,7 @@ function NavMainComponent({
   /** How many hover controls a row will render — drives its trailing padding. */
   const countRowActions = (item: NavItem, canDrag: boolean) =>
     (canDrag ? 1 : 0) +
+    (item.rowAction ? 1 : 0) +
     (item.onAddChild ? 1 : 0) +
     (item.onDelete && item.id ? 1 : 0) +
     (item.actions?.length ? 1 : 0);
@@ -942,6 +990,7 @@ function NavMainComponent({
               // "closest" drop target, making it nearly impossible to drop
               // between two rows inside an open folder.
               onContextMenu={rowContextMenuHandler(item, itemKey)}
+              {...rowDoubleClickHandlers(item)}
               className={`group/nav-row relative flex h-8 min-w-0 items-center rounded-md transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground ${
                 isPathActive(item.url) ? "bg-sidebar-accent text-sidebar-accent-foreground" : ""
               } ${dropIndicatorClass(item.id)}`}
@@ -1103,6 +1152,7 @@ function NavMainComponent({
           style={dragProps?.style}
           className={`group/nav-row ${dropIndicatorClass(item.id)}`}
           onContextMenu={rowContextMenuHandler(item, itemKey)}
+          {...rowDoubleClickHandlers(item)}
         >
           {item.onClick ? (
             // Items with onClick trigger a callback instead of navigation
@@ -1182,6 +1232,7 @@ function NavMainComponent({
         style={dragProps?.style}
         className={`group/nav-row relative ${dropIndicatorClass(item.id)}`}
         onContextMenu={rowContextMenuHandler(item, itemKey)}
+        {...rowDoubleClickHandlers(item)}
       >
         <SidebarMenuSubButton
           asChild
@@ -1440,6 +1491,10 @@ export const NavMain = memo(NavMainComponent, (prevProps, nextProps) => {
         prevItem.createdAt !== nextItem.createdAt ||
         prevItem.onAddChild !== nextItem.onAddChild ||
         prevItem.addChildTitle !== nextItem.addChildTitle ||
+        prevItem.rowAction?.title !== nextItem.rowAction?.title ||
+        prevItem.rowAction?.href !== nextItem.rowAction?.href ||
+        prevItem.rowAction?.onSelect !== nextItem.rowAction?.onSelect ||
+        prevItem.onRowDoubleClick !== nextItem.onRowDoubleClick ||
         prevItem.moreActionsTitle !== nextItem.moreActionsTitle ||
         prevItem.hasChildren !== nextItem.hasChildren ||
         prevItem.isLoadingChildren !== nextItem.isLoadingChildren ||
