@@ -326,6 +326,36 @@ describe("busabase-cli commands", () => {
     ]);
   });
 
+  it("renames a node description without requiring a name or slug", async () => {
+    const calls: Array<{ body: unknown; url: string }> = [];
+    global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      calls.push({ body: await requestBody(request), url: request.url });
+      return jsonResponse({ id: "crq_1", status: "merged" });
+    }) as typeof fetch;
+
+    expect(
+      await runCli([
+        "--base-url",
+        "http://localhost:15419",
+        "nodes",
+        "rename",
+        "--node-id",
+        "nod_1",
+        "--description",
+        "Campaign resources",
+      ]),
+    ).toBe(0);
+    expect(calls).toEqual([
+      {
+        url: "http://localhost:15419/api/v1/nodes/change-requests",
+        body: {
+          operations: [{ kind: "rename", nodeId: "nod_1", description: "Campaign resources" }],
+        },
+      },
+    ]);
+  });
+
   it("rejects a rename with nothing to change or an invalid slug before any request", async () => {
     global.fetch = vi.fn() as typeof fetch;
     vi.spyOn(console, "error").mockImplementation(() => {});
