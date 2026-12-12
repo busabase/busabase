@@ -18,6 +18,9 @@
 # The endpoint is the only place the deploy target is named: the owner/repo needed to
 # scope the App token are parsed out of it and masked in the log, never repeated as
 # separate settings.
+# `workflow_dispatch` requires a `ref`, and the deploy must run on the deploy
+# repository's own default branch (that is the branch its job gate checks), so the
+# default branch is looked up over the API rather than configured here.
 # The App needs Repository permissions -> Actions: Read and write (nothing else)
 # and must be installed on the deploy repository only. A secret rather than a
 # variable, so a public repository does not publish which workflow deploys the
@@ -207,25 +210,44 @@ jobs:
         run: |
           set -euo pipefail
           echo "Dispatching deploy for busabase @ ${VERSION}"
-          PAYLOAD=$(jq -nc \
-            --arg semver "${VERSION}" \
-            --arg image "ghcr.io/${{ github.repository_owner }}/busabase:${VERSION}" \
-            --arg arch "$(uname -m)" \
-            '{inputs:{SEMVER_FULL:$semver,edition:"busabase",app:"busabase",containerName:"busabase",image:$image,arch:$arch}}')
-          # No `ref`: the deploy workflow runs from its own repository's default
-          # branch, which is what the release pipeline expects.
+          # `workflow_dispatch` requires a ref, and the deploy has to run on the
+          # target's own default branch -- the branch its job gate checks -- so ask the
+          # API for it instead of repeating a branch name here.
           #
           # The image is already published at this point. A rejected dispatch (for
           # example a bad endpoint, or the App key not configured yet) must not turn
           # the whole run red: the Release workflow only fires after a successful
           # Docker run, so a failure here would block the GitHub Release for an
-          # otherwise complete publish. Surface it as a warning instead.
-          if curl --fail-with-body -sS -X POST "${DEPLOY_API_ENDPOINT}" \
-            -H "Authorization: Bearer ${DEPLOY_TOKEN}" \
-            -H "Accept: application/vnd.github+json" \
-            -H "X-GitHub-Api-Version: 2026-03-10" \
-            -H "Content-Type: application/json" \
-            --data "${PAYLOAD}"; then
+          # otherwise complete publish. Surface it as a warning instead -- which is why
+          # the whole attempt, including the default-branch lookup, sits in the `if`.
+          dispatch() {
+            local repo_api default_branch payload
+            repo_api="${DEPLOY_API_ENDPOINT%/actions/workflows/*}"
+            default_branch=$(curl -sS --fail-with-body \
+              -H "Authorization: Bearer ${DEPLOY_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2026-03-10" \
+              "${repo_api}" | jq -r '.default_branch') || return 1
+            case "${default_branch}" in
+              "" | null)
+                echo "::error::Could not read the deploy repository's default branch." >&2
+                return 1
+                ;;
+            esac
+            payload=$(jq -nc \
+              --arg ref "${default_branch}" \
+              --arg semver "${VERSION}" \
+              --arg image "ghcr.io/${{ github.repository_owner }}/busabase:${VERSION}" \
+              --arg arch "$(uname -m)" \
+              '{ref:$ref,inputs:{SEMVER_FULL:$semver,edition:"busabase",app:"busabase",containerName:"busabase",image:$image,arch:$arch}}') || return 1
+            curl --fail-with-body -sS -X POST "${DEPLOY_API_ENDPOINT}" \
+              -H "Authorization: Bearer ${DEPLOY_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2026-03-10" \
+              -H "Content-Type: application/json" \
+              --data "${payload}"
+          }
+          if dispatch; then
             echo "Deploy dispatch sent."
           else
             echo "::warning title=Deploy dispatch failed::The image was published, but the deploy dispatch was rejected. Check DISPATCH_APP_CLIENT_ID, DISPATCH_APP_PRIVATE_KEY and DEPLOY_API_ENDPOINT."
