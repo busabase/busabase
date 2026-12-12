@@ -24,10 +24,13 @@ const withoutRpcOnlySurfaces = <
   R extends {
     nodes: { purge: unknown };
     workflows: { resume: unknown; resumeElapsed: unknown; cancelQueued: unknown; waiting: unknown };
+    folderFocus: unknown;
   },
 >(
   router: R,
 ) => {
+  // A person's own sidebar view (folder mode) is dashboard-only too.
+  const { folderFocus: _rpcOnlyFolderFocus, ...rest } = router;
   const { purge: _rpcOnlyNodePurge, ...nodes } = router.nodes;
   const {
     resume: _rpcOnlyResume,
@@ -36,7 +39,7 @@ const withoutRpcOnlySurfaces = <
     waiting: _rpcOnlyWaiting,
     ...workflows
   } = router.workflows;
-  return { ...router, nodes, workflows };
+  return { ...rest, nodes, workflows };
 };
 
 // Shared with busabase-cloud on purpose: both servers mount the same contract,
