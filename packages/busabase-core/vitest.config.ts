@@ -66,6 +66,7 @@ export default defineConfig({
       "src/domains/space-welcome/components/**/*.test.tsx",
       "src/demo/**/*.test.ts",
       "src/logic/**/*.test.ts",
+      "src/domains/folder-focus/**/*.test.ts",
     ],
     // DB-heavy oRPC/PGLite integration tests exceed vitest's 5s default on cold
     // CI runners (seed + change-request + merge, storage file-tree walks).

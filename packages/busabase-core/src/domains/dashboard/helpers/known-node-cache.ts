@@ -1,5 +1,5 @@
 import { NODE_TYPES, type NodeType } from "busabase-contract/domains";
-import type { NodeIcon } from "busabase-contract/types";
+import type { NodeIcon, NodeVO } from "busabase-contract/types";
 
 /**
  * Client-side, `localStorage`-persisted cache of every node the dashboard has
@@ -30,6 +30,8 @@ export interface KnownNode {
    * before this field existed is just `undefined`, not a stored lie.
    */
   icon?: NodeIcon | null;
+  /** A File node's current file, when a writer knew it (`NodeVO.file`). */
+  file?: NodeVO["file"];
   /** ISO 8601 timestamp of the last time the user actually navigated to this node. */
   lastVisitedAt?: string;
 }
@@ -179,6 +181,8 @@ const mergeForScope = (scope: string, nodes: KnownNode[]): void => {
       slug: incoming.slug,
       path: incoming.path,
       icon: incoming.icon,
+      // Search hits and detail loads do not resolve the file, so keep the last known one.
+      ...((incoming.file ?? existing?.file) ? { file: incoming.file ?? existing?.file } : {}),
       ...(lastVisitedAt ? { lastVisitedAt } : {}),
     };
     // Delete-then-set moves this key to the END of the Map's iteration

@@ -148,6 +148,7 @@ export const operationLabelKeys: Record<OperationKind, keyof CoreI18nMessages["o
   whiteboard_document_update: "whiteboardDocumentUpdate",
   workflow_document_update: "workflowDocumentUpdate",
   html_document_update: "htmlDocumentUpdate",
+  file_version_update: "fileVersionUpdate",
   record_create: "recordCreate",
   record_delete: "recordDelete",
   record_restore: "recordRestore",
@@ -302,6 +303,12 @@ export const getOperationSubject = (
 
   if (operation.operation.includes("_file_") && operation.filePath) {
     return operation.filePath;
+  }
+
+  // A new version of a File node: the reviewer recognizes the file by the name
+  // of the one being uploaded, not by the commit id the generic fallback prints.
+  if (operation.operation === "file_version_update") {
+    return fieldValueToString(operation.headCommit.payload.fileName);
   }
 
   return "";
@@ -674,6 +681,15 @@ export const getOperationImpact = (operation: OperationVO, messages?: CoreI18nMe
   if (operation.operation === "view_delete") {
     const id = shortIdentifier(operation.targetViewId ?? operation.mergedViewId);
     return messages ? fmt(messages.operation.impactViewDelete, { id }) : `Deletes view ${id}`;
+  }
+  if (operation.operation === "file_version_update") {
+    const fileName = fieldValueToString(operation.headCommit.payload.fileName);
+    if (fileName) {
+      const label = getOperationLabel(operation, messages);
+      return messages
+        ? fmt(messages.operation.impactFile, { file: fileName, operation: label })
+        : `${label} ${fileName}`;
+    }
   }
   if (operation.operation.includes("_file_")) {
     const file = operation.filePath ?? "file";

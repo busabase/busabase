@@ -9,6 +9,7 @@ import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-quer
 import { isEmbeddableNodeType } from "busabase-contract/contract/embed-link-schemas";
 import type { SharedNodeVO } from "busabase-contract/contract/schemas";
 import { hasCapability, publicAccessOf } from "busabase-contract/domains";
+import type { FolderFocusStateVO } from "busabase-contract/domains/folder-focus/types";
 import type { NodeVO } from "busabase-contract/types";
 import {
   SidebarGroup,
@@ -32,6 +33,7 @@ import {
   LayoutGrid,
   Link2,
   Lock,
+  LogIn,
   MapPin,
   Network,
   Pencil,
@@ -43,9 +45,16 @@ import {
   Sparkles,
   Star,
   Trash2,
+  UserPlus,
 } from "lucide-react";
 import type { NavDropPosition, NavItemAction, NavNodeDropParams } from "openlib/ui/dashboard";
-import { DashboardLayout, type NavGroup, type NavItem, NavMain } from "openlib/ui/dashboard";
+import {
+  DashboardLayout,
+  mergeSearchIntoHref,
+  type NavGroup,
+  type NavItem,
+  NavMain,
+} from "openlib/ui/dashboard";
 import type { ComponentProps, ReactNode } from "react";
 import {
   useCallback,
@@ -57,13 +66,16 @@ import {
   useSyncExternalStore,
 } from "react";
 import { toast } from "sonner";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { CoreI18nProvider, useCoreMessages } from "../../../i18n";
+import { fillFolderModeCopy, folderModeMessages } from "../../../i18n/folder-mode";
 import { isCoreLocale } from "../../../i18n/locales";
 import { AirAppEngineAvailabilityProvider } from "../../airapp/components/engine-availability-context";
 import type { AirAppRunnerKind } from "../../airapp/components/runners/types";
 import type { AirAppEnginePlanGate } from "../../airapp/utils/engine-plan-gate";
 import { locatorExampleKind } from "../helpers/agent-locator";
+import { decideFolderFocusPersist } from "../helpers/folder-focus-persist";
+import { claimFolderModeIntro } from "../helpers/folder-mode-intro";
 import {
   createKnownNodeCache,
   type KnownNode,
@@ -72,6 +84,7 @@ import {
 import { buildNavItems, type NavTreeOptions, nodeHref } from "../helpers/nav-tree";
 import { renderNodeLocatorTarget } from "../helpers/node-agent-prompts";
 import { nodeIconGlyph, resolveNodeIcon } from "../helpers/node-icons";
+import { isNotFoundError, retryUnlessNotFound } from "../helpers/query-state";
 import {
   DEFAULT_WORKSPACE_FILTER,
   nodeTypesForWorkspaceFilter,
@@ -83,10 +96,26 @@ import {
 import { copyAgentLocator } from "../hooks/use-copy-locator";
 import type { MoveNodePayload } from "../hooks/use-move-node";
 import { DashboardOrpcProvider } from "../orpc-context";
+import { folderHomePath } from "../utils/folder-mode-route";
 import { parseSidebarNodeRoute } from "../utils/node-route";
 import { getSidebarTopLevelNodes } from "../utils/sidebar-node-tree";
 import type { AgentIntegrationTarget } from "./agent-install-panel";
 import { NodeDeleteDialog } from "./file-tree-browser";
+import {
+  BusabaseFolderModeRouter,
+  FolderScopeContext,
+  folderModeEnterHref,
+  folderModeExitHref,
+  useFolderModeRoute,
+} from "./folder-mode-router";
+import {
+  type FolderMineEntry,
+  FolderModeSidebarHeader,
+  FolderReturnChip,
+  type FolderReturnTarget,
+  readFolderReturnTarget,
+  writeFolderReturnTarget,
+} from "./folder-mode-sidebar";
 import { NodeAgentPromptsDialog } from "./node-agent-prompts-dialog";
 import { NodeMoveDialog } from "./node-move-dialog";
 import { NodeSettingsDialog, type NodeSettingsTab } from "./node-settings-dialog";
@@ -111,6 +140,32 @@ const DISABLED_ANCESTORS_QUERY = {
   queryFn: async () => ({ ancestorIds: [] as string[] }),
   enabled: false,
 };
+
+/** Same always-disabled stand-in, for the focused folder's own ancestry (folder mode). */
+const DISABLED_FOCUS_ANCESTORS_QUERY = {
+  queryKey: ["busabase-dashboard-shell", "focus-ancestors-disabled"],
+  queryFn: async () => ({
+    ancestorIds: [] as string[],
+    ancestors: [] as Array<{ id: string }>,
+  }),
+  enabled: false,
+};
+
+/** Same always-disabled stand-in, for `orpc.folderFocus.get` (no host `orpc`). */
+const DISABLED_FOLDER_FOCUS_QUERY = {
+  queryKey: ["busabase-dashboard-shell", "folder-focus-disabled"],
+  queryFn: async () => null,
+  enabled: false,
+};
+
+const DISABLED_FOLDER_SUBTREE_QUERY = {
+  queryKey: ["busabase-dashboard-shell", "folder-subtree-disabled"],
+  queryFn: async () => null,
+  enabled: false,
+};
+
+/** Where an unqualified workbench URL lands; the only place folder mode is restored. */
+const isLandingPath = (location: string): boolean => location === "/" || location === "/home";
 
 /**
  * Same always-disabled stand-in, for the sidebar's `orpc.nodes.list({ types })`
@@ -468,9 +523,14 @@ export function BusabaseDashboardShell({
   ...props
 }: BusabaseDashboardShellProps) {
   return (
-    <SubmitPermissionProvider permissionLevel={submitPermissionLevel}>
-      <DashboardShellInner {...props} />
-    </SubmitPermissionProvider>
+    // Folder mode (`/f/<slug>/…`) is read here, above the sidebar AND the
+    // content, so both see the same narrowed router. A host that already
+    // wrapped its whole tree turns this into a pass-through.
+    <BusabaseFolderModeRouter>
+      <SubmitPermissionProvider permissionLevel={submitPermissionLevel}>
+        <DashboardShellInner {...props} />
+      </SubmitPermissionProvider>
+    </BusabaseFolderModeRouter>
   );
 }
 
@@ -505,7 +565,21 @@ function DashboardShellInner({
   // (carrying which tab to land on, and whether to focus the name field)
   // replaces all three. Base nodes omit Settings, but offer Rename here as
   // well as the existing entry point in their Design tab.
-  const [location] = useLocation();
+  const [location, navigate] = useLocation();
+  const currentSearch = useSearch();
+  // A folder row's double-click follows the same link as its hover Enter (which
+  // NavMain opens with the current query kept). Read through a ref so the nav
+  // item context does not rebuild on every query-string change.
+  const currentSearchRef = useRef(currentSearch);
+  currentSearchRef.current = currentSearch;
+  const enterFolderByHref = useCallback(
+    (href: string) => navigate(mergeSearchIntoHref(href, currentSearchRef.current)),
+    [navigate],
+  );
+  // Folder mode: which folder the URL narrows the workbench to (null = the
+  // whole space). Everything below that scopes itself reads this one value.
+  const folderRoute = useFolderModeRoute();
+  const focusSlug = folderRoute.folderSlug;
   // Read back from the provider our own wrapper mounts below, so there is
   // exactly one resolved level in play for this subtree — the sidebar rows and
   // the dialogs they open answer from the same context rather than from
@@ -686,6 +760,7 @@ function DashboardShellInner({
   const messages = useCoreMessages(locale);
   // Same fallback `useCoreMessages` applies, for the locator text it pairs with.
   const coreLocale = isCoreLocale(locale) ? locale : "en";
+  const folderCopy = folderModeMessages[coreLocale];
   const nav = messages.nav;
   const navMainLabels = {
     dragToReorder: messages.shell.dragToReorder,
@@ -750,6 +825,14 @@ function DashboardShellInner({
     setWorkspaceFilter(next);
     writeStoredWorkspaceFilter(next);
   }, []);
+  // What the Workspace group actually shows. Folder mode is always the
+  // folder's tree — no type filters, Recent or Shared there, and no dropdown
+  // to pick them — so a stored "Apps" can never turn a folder into a flat list.
+  // The stored choice itself is left alone: back in the whole space, the
+  // person's own filter is still there.
+  const activeWorkspaceFilter: WorkspaceFilterKey = focusSlug
+    ? DEFAULT_WORKSPACE_FILTER
+    : workspaceFilter;
 
   // The known-node cache backing the "Recent" filter. Scoped through the shared
   // `knownNodeCacheScope` formula so this shell and the `BusabaseDashboard` it
@@ -803,6 +886,295 @@ function DashboardShellInner({
     [ancestorsQuery.data],
   );
 
+  // ── Folder mode ─────────────────────────────────────────────────────────
+  // The focused folder as a real node. Top-level folders are already in the
+  // depth-bounded tree; a deeper one (entered from its "•••" menu, or opened
+  // from a shared `/f/…` link) arrives once its ancestors have been expanded
+  // below — the same chain-unrolling the active-row ancestors use.
+  const focusFolderNode = useMemo(() => {
+    if (!focusSlug) return null;
+    for (const node of nodeIndex.values()) {
+      if (node.type === "folder" && node.slug === focusSlug) return node;
+    }
+    return null;
+  }, [focusSlug, nodeIndex]);
+  const focusAncestorsQuery = useQuery(
+    orpc && focusSlug
+      ? {
+          ...orpc.nodes.ancestors.queryOptions({ input: { nodeId: focusSlug, type: "folder" } }),
+          staleTime: Number.POSITIVE_INFINITY,
+          // "No such folder" is an answer; a network blip is not, so retry that.
+          retry: retryUnlessNotFound,
+        }
+      : DISABLED_FOCUS_ANCESTORS_QUERY,
+  );
+  const focusAncestorIds = focusAncestorsQuery.data?.ancestorIds;
+  // `ancestorIds` keeps ancestors this person cannot see (`ancestors` drops
+  // them). The tree never shows anything below such a folder, so the folder
+  // can never be loaded into it — waiting for it would be an endless skeleton.
+  const focusHasHiddenAncestor = useMemo(() => {
+    const data = focusAncestorsQuery.data;
+    if (!data) return false;
+    const visible = new Set(data.ancestors.map((ancestor) => ancestor.id));
+    return data.ancestorIds.some((id) => !visible.has(id));
+  }, [focusAncestorsQuery.data]);
+  // Expand every not-yet-loaded ancestor, then the folder itself, so its rows
+  // (and one level below them) are in the tree the sidebar renders from.
+  useEffect(() => {
+    if (!onExpandNode || !focusSlug) return;
+    const isUnloaded = (node: NodeVO | undefined) =>
+      Boolean(node && (node.hasChildren ?? false) && node.children.length === 0);
+    for (const id of focusAncestorIds ?? []) {
+      if (isUnloaded(nodeIndex.get(id))) onExpandNode(id);
+    }
+    if (focusFolderNode && isUnloaded(focusFolderNode)) onExpandNode(focusFolderNode.id);
+  }, [onExpandNode, focusSlug, focusAncestorIds, nodeIndex, focusFolderNode]);
+  // A folder that is gone, archived, or not visible to this person: say so and
+  // show the whole space rather than an empty, unexplained sidebar.
+  const focusAncestorsLoaded =
+    focusAncestorIds?.every((id) => {
+      const node = nodeIndex.get(id);
+      return node ? !((node.hasChildren ?? false) && node.children.length === 0) : false;
+    }) ?? false;
+  // Only a real "no such folder" ends folder mode; a request that failed for
+  // any other reason (retried above) leaves the person where they are.
+  const focusFolderMissing =
+    Boolean(focusSlug) &&
+    !nodesLoading &&
+    (isNotFoundError(focusAncestorsQuery.error) ||
+      (focusAncestorsQuery.isSuccess && focusAncestorsLoaded && !focusFolderNode));
+  useEffect(() => {
+    if (!focusFolderMissing) return;
+    toast.message(folderCopy.notFound);
+    navigate(folderModeExitHref(folderRoute), { replace: true });
+  }, [focusFolderMissing, folderCopy.notFound, navigate, folderRoute]);
+  // A folder this person can open, under one they cannot: open the same page
+  // in the whole space (the folder page itself at the folder's root) and say why.
+  const focusFolderUnreachable =
+    Boolean(focusSlug) &&
+    !focusFolderNode &&
+    focusAncestorsQuery.isSuccess &&
+    focusHasHiddenAncestor;
+  useEffect(() => {
+    if (!focusFolderUnreachable) return;
+    toast.message(folderCopy.opensAsPage);
+    navigate(
+      folderModeExitHref(folderRoute, `${location}${currentSearch ? `?${currentSearch}` : ""}`),
+      { replace: true },
+    );
+  }, [
+    focusFolderUnreachable,
+    folderCopy.opensAsPage,
+    navigate,
+    folderRoute,
+    location,
+    currentSearch,
+  ]);
+  // The first time this browser lands in a folder, say where they are and how
+  // to get out — once, not on every entry. Waits for the folder itself so the
+  // tip names it rather than its slug, and so a folder that turns out to be
+  // missing or unreachable (both leave folder mode) never spends the tip.
+  const focusFolderLoadedName = focusFolderNode?.name ?? null;
+  useEffect(() => {
+    if (!focusFolderLoadedName || !claimFolderModeIntro()) return;
+    toast.message(fillFolderModeCopy(folderCopy.introToast, { name: focusFolderLoadedName }));
+  }, [focusFolderLoadedName, folderCopy.introToast]);
+  // Every node id under the focused folder that the client has loaded — the
+  // search scope, and half of what Favorites are narrowed to (see below).
+  const focusSubtreeIds = useMemo(() => {
+    if (!focusFolderNode) return null;
+    const ids = new Set<string>();
+    const visit = (list: NodeVO[]) => {
+      for (const node of list) {
+        ids.add(node.id);
+        if (node.children.length > 0) visit(node.children);
+      }
+    };
+    visit(focusFolderNode.children);
+    return ids;
+  }, [focusFolderNode]);
+  // This person's folder choice + "Mine" shortlist, kept on the server so it
+  // follows them across devices (Cloud spaces live on separate subdomains, so
+  // browser storage would not).
+  // Read defensively: a host (or a test) may hand over a partial client from
+  // before folder focus existed — then the feature is simply off.
+  const folderFocusApi = orpc?.folderFocus as BusabaseQueryUtils["folderFocus"] | undefined;
+  const folderFocusQuery = useQuery(
+    folderFocusApi
+      ? { ...folderFocusApi.get.queryOptions({}), staleTime: 30_000, retry: false }
+      : DISABLED_FOLDER_FOCUS_QUERY,
+  );
+  const folderFocusState = folderFocusQuery.data ?? null;
+  // The focused folder's name, for the header, the group's screen-reader
+  // label and the first-entry tip — the server's copy covers a folder the tree
+  // has not loaded yet.
+  const focusFolderName = focusSlug
+    ? (focusFolderNode?.name ?? folderFocusState?.focusFolder?.name ?? focusSlug)
+    : "";
+  // Every node under the focused folder, however deep — what Favorites are
+  // narrowed to while inside it. The tree is loaded lazily, so the client
+  // alone only knows the levels it has expanded: a doc favorited three levels
+  // down would otherwise vanish from the group.
+  const focusSubtreeQuery = useQuery(
+    folderFocusApi && focusFolderNode
+      ? {
+          ...folderFocusApi.subtree.queryOptions({
+            input: { folderNodeId: focusFolderNode.id },
+          }),
+          staleTime: 30_000,
+          retry: retryUnlessNotFound,
+        }
+      : DISABLED_FOLDER_SUBTREE_QUERY,
+  );
+  const serverFocusSubtreeIds = useMemo(
+    () => new Set(focusSubtreeQuery.data?.nodeIds ?? []),
+    [focusSubtreeQuery.data],
+  );
+  // The loaded tree covers what was created or moved here since the server
+  // answered; the server covers the levels the tree has not expanded.
+  const isInFocus = useCallback(
+    (nodeId: string) =>
+      !focusSlug || Boolean(focusSubtreeIds?.has(nodeId)) || serverFocusSubtreeIds.has(nodeId),
+    [focusSlug, focusSubtreeIds, serverFocusSubtreeIds],
+  );
+  const setFolderFocusMutation = useMutation(
+    folderFocusApi
+      ? folderFocusApi.set.mutationOptions()
+      : { mutationFn: async () => Promise.reject(new Error("Folder focus requires orpc")) },
+  );
+  const setDefaultFolderMutation = useMutation(
+    folderFocusApi
+      ? folderFocusApi.setDefault.mutationOptions()
+      : { mutationFn: async () => Promise.reject(new Error("Folder focus requires orpc")) },
+  );
+  // `set` and `setDefault` answer with the whole new state. Writing it into the
+  // cache (rather than invalidating) saves a second round of the server's
+  // heaviest query — the "areas you work in" scan — on every folder entry.
+  const storeFolderFocusState = useCallback(
+    (next: FolderFocusStateVO) => {
+      if (!folderFocusApi) return;
+      queryClient.setQueryData(folderFocusApi.get.queryOptions({}).queryKey, next);
+    },
+    [folderFocusApi, queryClient],
+  );
+  const persistFolderFocus = useCallback(
+    (folderNodeId: string | null) => {
+      if (!folderFocusApi) return;
+      setFolderFocusMutation.mutate({ folderNodeId }, { onSuccess: storeFolderFocusState });
+    },
+    [folderFocusApi, setFolderFocusMutation, storeFolderFocusState],
+  );
+  // Entering a folder (by click, by link, by the selector) records it as this
+  // person's place to come back to — once per folder, and never for the space
+  // default the landing redirect opened or the folder the server already has
+  // (see `decideFolderFocusPersist`).
+  const handledFocusIdRef = useRef<string | null>(null);
+  const landedDefaultFolderIdRef = useRef<string | null>(null);
+  const focusFolderId = focusFolderNode?.id ?? null;
+  const folderFocusUnavailable = !folderFocusApi || folderFocusQuery.isError;
+  const serverFocusFolderId = folderFocusState?.focusFolder?.id ?? null;
+  const serverChosen = folderFocusState?.chosen ?? null;
+  const folderFocusPersistState = useMemo(() => {
+    if (folderFocusUnavailable) return null;
+    if (serverChosen === null) return undefined;
+    return { focusFolderId: serverFocusFolderId, chosen: serverChosen };
+  }, [folderFocusUnavailable, serverFocusFolderId, serverChosen]);
+  useEffect(() => {
+    // Leaving the default folder for another one ends "just following the default".
+    if (focusFolderId && landedDefaultFolderIdRef.current !== focusFolderId) {
+      landedDefaultFolderIdRef.current = null;
+    }
+    const decision = decideFolderFocusPersist({
+      focusFolderId,
+      handledFolderId: handledFocusIdRef.current,
+      state: folderFocusPersistState,
+      landedDefaultFolderId: landedDefaultFolderIdRef.current,
+    });
+    if (decision === "none" || decision === "wait") return;
+    handledFocusIdRef.current = focusFolderId;
+    if (decision === "persist") persistFolderFocus(focusFolderId);
+  }, [focusFolderId, folderFocusPersistState, persistFolderFocus]);
+  const handleExitFolderMode = useCallback(() => {
+    handledFocusIdRef.current = null;
+    landedDefaultFolderIdRef.current = null;
+    writeFolderReturnTarget(cacheSpaceKey, null);
+    persistFolderFocus(null);
+  }, [cacheSpaceKey, persistFolderFocus]);
+
+  // Opening the space at its landing URL brings the person back to the folder
+  // they last worked in (or, if they never chose, the space's default folder
+  // for new members). Decided once per mount: any other URL — a shared link,
+  // a bookmark, a node page — is honoured exactly as written.
+  const initialLocationRef = useRef(location);
+  const landingHandledRef = useRef(false);
+  useEffect(() => {
+    if (landingHandledRef.current) return;
+    if (
+      focusSlug ||
+      !isLandingPath(initialLocationRef.current) ||
+      location !== initialLocationRef.current ||
+      folderFocusQuery.isError ||
+      !folderFocusApi
+    ) {
+      landingHandledRef.current = true;
+      return;
+    }
+    if (!folderFocusState) return;
+    landingHandledRef.current = true;
+    const ownChoice = folderFocusState.focusFolder;
+    const target = ownChoice ?? (folderFocusState.chosen ? null : folderFocusState.defaultFolder);
+    if (!target) return;
+    // Opening the default is not the person's choice: it must not be saved as one.
+    if (!ownChoice) landedDefaultFolderIdRef.current = target.id;
+    navigate(folderModeEnterHref(folderRoute, target.slug), { replace: true });
+  }, [
+    focusSlug,
+    location,
+    folderFocusQuery.isError,
+    folderFocusApi,
+    folderFocusState,
+    navigate,
+    folderRoute,
+  ]);
+
+  // Following a search result, mention or link to a node OUTSIDE the folder
+  // leaves folder mode (ordinary URL, whole-space sidebar) and remembers where
+  // the person came from, so the sidebar can offer the way back.
+  useEffect(() => {
+    if (!focusSlug || !focusFolderNode || !activeNodeRef || !ancestorsQuery.isSuccess) return;
+    if (activeNodeRef.type === "folder" && activeNodeRef.slug === focusSlug) return;
+    if (activeAncestorIds.has(focusFolderNode.id)) return;
+    writeFolderReturnTarget(cacheSpaceKey, { slug: focusSlug, name: focusFolderNode.name });
+    navigate(
+      folderModeExitHref(folderRoute, `${location}${currentSearch ? `?${currentSearch}` : ""}`),
+      { replace: true },
+    );
+  }, [
+    focusSlug,
+    focusFolderNode,
+    activeNodeRef,
+    ancestorsQuery.isSuccess,
+    activeAncestorIds,
+    cacheSpaceKey,
+    navigate,
+    folderRoute,
+    location,
+    currentSearch,
+  ]);
+  const [returnTarget, setReturnTarget] = useState<FolderReturnTarget | null>(null);
+  useEffect(() => {
+    if (focusSlug) {
+      writeFolderReturnTarget(cacheSpaceKey, null);
+      setReturnTarget(null);
+      return;
+    }
+    setReturnTarget(readFolderReturnTarget(cacheSpaceKey));
+  }, [focusSlug, cacheSpaceKey]);
+  const dismissReturnTarget = useCallback(() => {
+    writeFolderReturnTarget(cacheSpaceKey, null);
+    setReturnTarget(null);
+  }, [cacheSpaceKey]);
+
   const favoritesQuery = useQuery(
     orpc ? orpc.nodes.listFavorites.queryOptions({}) : DISABLED_FAVORITES_QUERY,
   );
@@ -851,6 +1223,27 @@ function DashboardShellInner({
     ],
   );
 
+  // Managers choose which folder a member who never picked one lands in. A
+  // view default only — it grants nothing and hides nothing.
+  const defaultFolderId = folderFocusState?.defaultFolder?.id ?? null;
+  const canSetDefaultFolder = Boolean(folderFocusApi) && hasApiKeyLevel(permissionLevel, "manage");
+  const handleToggleDefaultFolder = useCallback(
+    (node: NodeVO) => {
+      const clearing = defaultFolderId === node.id;
+      setDefaultFolderMutation.mutate(
+        { folderNodeId: clearing ? null : node.id },
+        {
+          onSuccess: (next) => {
+            storeFolderFocusState(next);
+            toast.success(clearing ? folderCopy.defaultCleared : folderCopy.defaultSet);
+          },
+          onError: () => toast.error(folderCopy.defaultFailed),
+        },
+      );
+    },
+    [defaultFolderId, setDefaultFolderMutation, storeFolderFocusState, folderCopy],
+  );
+
   // Single source of truth for "top-level after root-unwrap" — the exact
   // NavItem list rendered as the Bases tree's top level today. Hoisted into
   // its own memo (rather than an inline call) so it can be reused as-is by
@@ -881,7 +1274,15 @@ function DashboardShellInner({
         restrictedMarkerLabel: messages.share.restrictedMarker,
         sharedViaAncestorMarkerLabel: messages.share.sharedViaAncestorMarker,
         deleteLabel: messages.nodeDetail.delete,
+        enterFolderLabel: folderCopy.enter,
+        setDefaultFolderLabel: folderCopy.setDefault,
+        clearDefaultFolderLabel: folderCopy.clearDefault,
       },
+      enterFolderHref: (node) => folderModeEnterHref(folderRoute, node.slug),
+      onEnterFolder: enterFolderByHref,
+      defaultFolderContext: canSetDefaultFolder
+        ? { defaultFolderId, onToggle: handleToggleDefaultFolder }
+        : undefined,
       loadingNodeIds,
       // Only offer the sidebar Permissions action when a host wired orpc AND
       // injected a permissions panel (cloud-only) — the dialog can't do
@@ -1012,6 +1413,12 @@ function DashboardShellInner({
       handleToggleFavorite,
       onMoveNode,
       canManageShareSettings,
+      folderCopy,
+      folderRoute,
+      enterFolderByHref,
+      canSetDefaultFolder,
+      defaultFolderId,
+      handleToggleDefaultFolder,
     ],
   );
 
@@ -1019,10 +1426,20 @@ function DashboardShellInner({
   // NavItem list rendered as the Bases tree's top level today. Hoisted into
   // its own memo (rather than an inline call) so it can be reused as-is by
   // the sidebar without recomputing per render.
-  const baseNavItems = useMemo(
-    () => buildKnowledgeBaseItems(nodes, navItemContext),
-    [nodes, navItemContext],
-  );
+  //
+  // In folder mode the tree IS the folder's contents — its children become the
+  // top level, the way a spreadsheet Base lists its tables. A single click on a
+  // folder's name opens its page at every level, in both views; entering a
+  // folder is always deliberate: the row's hover Enter, a double-click,
+  // "•••" → Enter, or the folder selector (see `decorateNavItem`).
+  const baseNavItems = useMemo(() => {
+    if (focusSlug) {
+      return focusFolderNode
+        ? buildNavItems(focusFolderNode.children, navTreeOptions(navItemContext))
+        : [];
+    }
+    return buildKnowledgeBaseItems(nodes, navItemContext);
+  }, [focusSlug, focusFolderNode, nodes, navItemContext]);
 
   // The `nodes.list({ types })` narrowing for the active filter, or null when
   // the filter isn't a server type query at all. Drives both the query below
@@ -1034,8 +1451,8 @@ function DashboardShellInner({
   // closures and all) for every app in the space each time the shell re-renders
   // for an unrelated reason, which is exactly the work the memo exists to skip.
   const workspaceFilterTypes = useMemo(
-    () => nodeTypesForWorkspaceFilter(workspaceFilter),
-    [workspaceFilter],
+    () => nodeTypesForWorkspaceFilter(activeWorkspaceFilter),
+    [activeWorkspaceFilter],
   );
   // Flat, ACL-filtered summaries for the Apps / Skills filters. Deliberately
   // swapped for the always-disabled stand-in outside those two modes — the
@@ -1061,7 +1478,7 @@ function DashboardShellInner({
       a.name.localeCompare(b.name, locale),
     );
     return rows.flatMap((node) =>
-      buildNavItem(node, { ...navItemContext, onCreateChild: () => undefined }).map(toFlatNavItem),
+      buildNavItem(node, { ...navItemContext, onCreateChild: undefined }).map(toFlatNavItem),
     );
   }, [workspaceFilterTypes, typeFilterQuery.data, navItemContext, locale]);
 
@@ -1075,7 +1492,7 @@ function DashboardShellInner({
   // Same always-disabled stand-in discipline as the type filters: looking at
   // the tree must not fetch this list behind it.
   const sharedListQuery = useQuery(
-    orpc && workspaceFilter === "shared" && canUseSharedFilter
+    orpc && activeWorkspaceFilter === "shared" && canUseSharedFilter
       ? orpc.nodes.share.list.queryOptions({ input: {} })
       : DISABLED_SHARED_LIST_QUERY,
   );
@@ -1097,10 +1514,10 @@ function DashboardShellInner({
   // Order is the server's: newest grant first, the order a manager scans.
   const sharedNavItems = useMemo(
     () =>
-      workspaceFilter === "shared"
+      activeWorkspaceFilter === "shared"
         ? buildSharedNavItems(sharedListQuery.data ?? [], messages.share.sharedMarker)
         : [],
-    [workspaceFilter, sharedListQuery.data, messages.share.sharedMarker],
+    [activeWorkspaceFilter, sharedListQuery.data, messages.share.sharedMarker],
   );
 
   // "Recent" rows, newest-first — `snapshot.visited` is ALREADY sorted by
@@ -1108,10 +1525,10 @@ function DashboardShellInner({
   // above, where name order is the only sensible one).
   const recentNavItems = useMemo(
     () =>
-      workspaceFilter === "recent"
+      activeWorkspaceFilter === "recent"
         ? buildRecentNavItems(nodeCacheSnapshot.visited.slice(0, MAX_RECENT_SIDEBAR_ITEMS))
         : [],
-    [workspaceFilter, nodeCacheSnapshot.visited],
+    [activeWorkspaceFilter, nodeCacheSnapshot.visited],
   );
 
   // Favorites nav group: a FLAT list of the actor's favorited nodes (already
@@ -1121,8 +1538,12 @@ function DashboardShellInner({
   // non-expandable row. Only ever rendered non-empty (see `scrollNav` below),
   // mirroring the existing `scrollShortcutItems.length > 0` pattern.
   const favoriteNavItems = useMemo(
-    () => buildFavoriteItems(favoriteNodes, navItemContext),
-    [favoriteNodes, navItemContext],
+    () =>
+      buildFavoriteItems(
+        favoriteNodes.filter((node) => isInFocus(node.id)),
+        navItemContext,
+      ),
+    [favoriteNodes, navItemContext, isInFocus],
   );
 
   // The one transient row for the functional area last visited (see
@@ -1191,6 +1612,10 @@ function DashboardShellInner({
   // the landing page and carries the aggregate "needs your attention" badge;
   // Inbox/Activity/Archive/Assets moved into the Space Selector menu so the
   // resting sidebar stays at two rows plus the node tree.
+  //
+  // In folder mode Home is the folder's own page, Search searches the folder,
+  // and Inbox is pinned beside them UNscoped: a review waiting on you is never
+  // hidden just because it is about something outside the folder.
   const pinnedNav: NavGroup[] = [
     {
       label: "",
@@ -1198,22 +1623,36 @@ function DashboardShellInner({
       // the pinned Search row and the first scroll item equals the 4px gap
       // between menu items — the split must be invisible.
       className: "pb-1",
-      items: [
-        {
-          title: nav.home,
-          url: "/home",
-          icon: House,
-          badge: activeChangeRequestCount || undefined,
-        },
-        { title: nav.search, url: "", icon: Search, onClick: "search" },
-      ],
+      items: focusSlug
+        ? [
+            { title: folderCopy.folderHome, url: folderHomePath(focusSlug), icon: House },
+            { title: nav.search, url: "", icon: Search, onClick: "search" },
+            {
+              title: nav.inbox,
+              url: "/inbox",
+              icon: Inbox,
+              badge: activeChangeRequestCount || undefined,
+            },
+          ]
+        : [
+            {
+              title: nav.home,
+              url: "/home",
+              icon: House,
+              badge: activeChangeRequestCount || undefined,
+            },
+            { title: nav.search, url: "", icon: Search, onClick: "search" },
+          ],
     },
   ];
+  // Inbox is already pinned in folder mode; never show it twice.
+  const visibleContextualNavItem =
+    focusSlug && lastContextualKey === "inbox" ? null : contextualNavItem;
 
   // Scrollable nav (everything below the pinned header): the contextual row (when
   // any) + Favorites (only when non-empty) + Workspace node tree.
   const scrollNavBeforeWorkspace: NavGroup[] = [
-    ...(contextualNavItem
+    ...(visibleContextualNavItem
       ? [
           {
             label: "",
@@ -1221,7 +1660,7 @@ function DashboardShellInner({
             // keeping the default bottom padding (pb-2) so the gap down to the Workspace
             // section header is unchanged.
             className: "pt-0",
-            items: [contextualNavItem],
+            items: [visibleContextualNavItem],
           },
         ]
       : []),
@@ -1275,11 +1714,11 @@ function DashboardShellInner({
   // Which rows the group renders right now. Only `workspace` reads the tree;
   // the other three REPLACE it with a flat list.
   const workspaceGroupItems =
-    workspaceFilter === "workspace"
+    activeWorkspaceFilter === "workspace"
       ? baseNavItems
-      : workspaceFilter === "recent"
+      : activeWorkspaceFilter === "recent"
         ? recentNavItems
-        : workspaceFilter === "shared"
+        : activeWorkspaceFilter === "shared"
           ? sharedNavItems
           : typeFilterNavItems;
   // Show the existing row skeleton rather than an empty group in BOTH loading
@@ -1289,22 +1728,34 @@ function DashboardShellInner({
   // Three cases now, not two: `workspaceFilterTypes === null` used to mean
   // "tree or Recent", and Recent is the only one of those that never loads.
   // "Shared" is a third thing — `null` types, but a real query of its own.
+  //
+  // Folder mode adds one more: the folder (or its contents) still on the way.
+  const focusFolderLoading =
+    Boolean(focusSlug) &&
+    (!focusFolderNode ||
+      Boolean(loadingNodeIds?.has(focusFolderNode.id)) ||
+      ((focusFolderNode.hasChildren ?? false) && focusFolderNode.children.length === 0));
   const showWorkspaceSkeleton = workspaceFilterTypes
     ? typeFilterQuery.isPending && typeFilterQuery.fetchStatus !== "idle"
-    : workspaceFilter === "shared"
+    : activeWorkspaceFilter === "shared"
       ? sharedListQuery.isPending && sharedListQuery.fetchStatus !== "idle"
-      : workspaceFilter === "workspace" && nodesLoading;
+      : activeWorkspaceFilter === "workspace" && (nodesLoading || focusFolderLoading);
   // A filter that genuinely resolved to nothing. Kept distinct from "still
   // loading" above: "Nothing here yet" is an answer, and showing it while the
   // answer is still in flight would be a lie that corrects itself.
   const showWorkspaceEmpty =
-    workspaceFilter !== "workspace" && !showWorkspaceSkeleton && workspaceGroupItems.length === 0;
+    (activeWorkspaceFilter !== "workspace" || Boolean(focusSlug)) &&
+    !showWorkspaceSkeleton &&
+    workspaceGroupItems.length === 0;
   const workspaceNavGroup: NavGroup = {
     // Still the plain string: it remains this group's React key AND the
     // argument `onHeaderActionClick` matches on, so the `+` action keeps
     // working no matter what the dropdown is showing.
     label: workspaceLabel,
-    labelSlot: workspaceFilterMenu,
+    // Folder mode drops the dropdown and the word "Workspace" (the folder's
+    // name is already the sidebar's header); the "+" stays and creates in the
+    // folder. Screen readers still get a name for the group.
+    labelSlot: focusSlug ? <span className="sr-only">{focusFolderName}</span> : workspaceFilterMenu,
     items: workspaceGroupItems,
     headerAction: Plus,
     headerActionTitle: nav.new,
@@ -1320,15 +1771,86 @@ function DashboardShellInner({
     // next to it — silently reparenting or reordering something the user never
     // pointed at. There is no correct answer to "where did you drop it" when
     // the structure isn't on screen, so the gesture is simply not offered.
-    draggable: workspaceFilter === "workspace",
+    draggable: activeWorkspaceFilter === "workspace",
   };
   const scrollNav: NavGroup[] = [...scrollNavBeforeWorkspace, workspaceNavGroup];
 
+  // "New" inside a folder creates in that folder, like any other folder's "+".
+  const createInScope = () =>
+    focusFolderNode
+      ? onCreateClick({ id: focusFolderNode.id, name: focusFolderNode.name })
+      : onCreateClick();
   const handleHeaderActionClick = (groupLabel: string) => {
     if (groupLabel === workspaceLabel) {
-      onCreateClick();
+      createInScope();
     }
   };
+
+  // The selector's "Mine" block, in priority order, each folder once.
+  const folderMineEntries = useMemo(() => {
+    if (!folderFocusState) return [];
+    const seen = new Set<string>();
+    const entries: FolderMineEntry[] = [];
+    const add = (
+      refs: ReadonlyArray<Omit<FolderMineEntry, "reason">>,
+      reason: FolderMineEntry["reason"],
+    ) => {
+      for (const ref of refs) {
+        if (seen.has(ref.id)) continue;
+        seen.add(ref.id);
+        entries.push({ ...ref, reason });
+      }
+    };
+    add(folderFocusState.mine.pinned, "pinned");
+    add(folderFocusState.mine.active, "active");
+    add(folderFocusState.mine.recent, "recent");
+    if (folderFocusState.defaultFolder) add([folderFocusState.defaultFolder], "default");
+    return entries;
+  }, [folderFocusState]);
+  const topLevelFolders = useMemo(
+    () =>
+      getSidebarTopLevelNodes(nodes)
+        .filter((node) => node.type === "folder" && node.slug)
+        .map((node) => ({
+          id: node.id,
+          slug: node.slug,
+          name: node.name,
+          icon: node.icon ?? null,
+        })),
+    [nodes],
+  );
+  const folderModeHeader = focusSlug ? (
+    <FolderModeSidebarHeader
+      activeSpaceId={chrome.activeSpace?.id}
+      allFolders={topLevelFolders}
+      copy={folderCopy}
+      enterHref={(slug) => folderModeEnterHref(folderRoute, slug)}
+      exitHref={folderModeExitHref(folderRoute)}
+      folder={{
+        slug: focusSlug,
+        name: focusFolderName,
+        icon: focusFolderNode?.icon ?? null,
+      }}
+      mine={folderMineEntries}
+      onExit={handleExitFolderMode}
+      onSpaceChange={chrome.onSpaceChange}
+      spaceName={chrome.activeSpace?.name}
+      spaces={chrome.spaces}
+    />
+  ) : undefined;
+  const folderScope = useMemo(
+    () =>
+      focusFolderNode
+        ? {
+            id: focusFolderNode.id,
+            slug: focusFolderNode.slug,
+            name: focusFolderNode.name,
+            icon: focusFolderNode.icon,
+            nodeIds: focusSubtreeIds ?? new Set<string>(),
+          }
+        : null,
+    [focusFolderNode, focusSubtreeIds],
+  );
   const handleNavItemAction = (action: string) => {
     if (action === "search") {
       onSearchClick();
@@ -1351,6 +1873,7 @@ function DashboardShellInner({
       <div data-busabase-dashboard-layout className="h-full min-h-0">
         <DashboardLayout
           {...chrome}
+          sidebarHeader={folderModeHeader ?? chrome.sidebarHeader}
           className="h-full min-h-0"
           defaultOpen
           navMain={pinnedNav}
@@ -1365,6 +1888,14 @@ function DashboardShellInner({
               className="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden group-data-[collapsible=icon]:overflow-hidden"
               data-busabase-sidebar-nav
             >
+              {!focusSlug && returnTarget ? (
+                <FolderReturnChip
+                  copy={folderCopy}
+                  href={folderModeEnterHref(folderRoute, returnTarget.slug)}
+                  name={returnTarget.name}
+                  onDismiss={dismissReturnTarget}
+                />
+              ) : null}
               <NavMain
                 items={showWorkspaceSkeleton ? scrollNavBeforeWorkspace : scrollNav}
                 labels={navMainLabels}
@@ -1389,14 +1920,14 @@ function DashboardShellInner({
                           Otherwise the dropdown would vanish and reappear on
                           every switch into Apps/Skills, which is exactly when
                           someone is most likely to want to switch again. */}
-                      {workspaceFilterMenu}
+                      {focusSlug ? (
+                        <span className="sr-only">{focusFolderName}</span>
+                      ) : (
+                        workspaceFilterMenu
+                      )}
                     </SidebarGroupLabel>
                   </div>
-                  <SidebarGroupAction
-                    className="top-2"
-                    onClick={() => onCreateClick()}
-                    title={nav.new}
-                  >
+                  <SidebarGroupAction className="top-2" onClick={createInScope} title={nav.new}>
                     <Plus className="size-4" />
                     <span className="sr-only">{nav.new}</span>
                   </SidebarGroupAction>
@@ -1423,7 +1954,9 @@ function DashboardShellInner({
                   className="px-4 py-1 text-sidebar-foreground/50 text-xs"
                   data-workspace-filter-empty="true"
                 >
-                  {messages.sidebarFilter.empty}
+                  {activeWorkspaceFilter === "workspace"
+                    ? folderCopy.emptyFolder
+                    : messages.sidebarFilter.empty}
                 </div>
               ) : null}
             </div>
@@ -1435,7 +1968,7 @@ function DashboardShellInner({
           pageClassName="gap-0 p-0"
           sidebarClassName="h-full"
         >
-          {children}
+          <FolderScopeContext.Provider value={folderScope}>{children}</FolderScopeContext.Provider>
         </DashboardLayout>
         {orpc && settingsTarget && (
           <AirAppEngineAvailabilityProvider
@@ -1536,7 +2069,7 @@ function DashboardShellInner({
 // flat listings that are NOT NodeVOs (the "Shared" filter's `SharedNodeVO`)
 // resolve their route through this one function instead of re-spelling the
 // Base special case somewhere it could drift.
-interface NavItemLabels {
+export interface NavItemLabels {
   newLabel: string;
   openLabel: string;
   permissionsLabel: string;
@@ -1555,6 +2088,10 @@ interface NavItemLabels {
   /** Tooltip on the fainter marker for a node public only via a shared ancestor. */
   sharedViaAncestorMarkerLabel: string;
   deleteLabel: string;
+  /** "•••" → narrow the workbench to this folder (folder mode). */
+  enterFolderLabel: string;
+  setDefaultFolderLabel: string;
+  clearDefaultFolderLabel: string;
 }
 
 /**
@@ -1565,6 +2102,15 @@ interface NavItemLabels {
  */
 interface FavoriteActionContext {
   favoriteNodeIds: Set<string>;
+  onToggle: (node: NodeVO) => void;
+}
+
+/**
+ * Wires the manager-only "•••" → "Set as new members' folder" toggle on
+ * folder rows. Omit to leave it off (not a manager, or no `orpc`).
+ */
+interface DefaultFolderActionContext {
+  defaultFolderId: string | null;
   onToggle: (node: NodeVO) => void;
 }
 
@@ -1583,8 +2129,10 @@ interface FavoriteActionContext {
  * a host that never wired `orpc`/`onMoveNode` has no mutation to run, so the
  * action would be dead UI.
  */
-interface NavItemContext {
-  onCreateChild: (node: NodeVO) => void;
+/** Exported for the focused row tests only, like `buildNodeMenuActions`. */
+export interface NavItemContext {
+  /** Create inside a container ("•••" → New). Absent on flat lists (Favorites, filters). */
+  onCreateChild?: (node: NodeVO) => void;
   labels: NavItemLabels;
   loadingNodeIds?: Set<string>;
   onOpenPermissions?: (node: NodeVO) => void;
@@ -1596,6 +2144,11 @@ interface NavItemContext {
   onCopyForAgent?: (node: NodeVO) => void;
   onOpenShare?: (node: NodeVO) => void;
   onOpenDelete?: (node: NodeVO) => void;
+  /** Absolute link that enters folder mode on a folder row (see `folder-mode-router`). */
+  enterFolderHref?: (node: NodeVO) => string | null;
+  /** Follows an `enterFolderHref` link — what a folder row's double-click does. */
+  onEnterFolder?: (href: string) => void;
+  defaultFolderContext?: DefaultFolderActionContext;
   /**
    * May this viewer manage either sharing family (`nodes.share.*` and
    * `embedLinks.*` are both `manage`)? Passed down as a resolved boolean
@@ -1608,6 +2161,10 @@ interface NavItemContext {
 interface NodeMenuActions {
   /** Only containers expose Open inside the context menu. */
   openAction?: NavItemAction | null;
+  /** Folders only: narrow the workbench to this folder. Sits right after Open. */
+  enterAction?: NavItemAction | null;
+  /** Containers only: create inside this one. Sits right after Enter. */
+  createAction?: NavItemAction | null;
   agentPromptsAction?: NavItemAction | null;
   /** "Copy for Agent" — sits with Agent prompts, ahead of it. */
   copyForAgentAction?: NavItemAction | null;
@@ -1626,6 +2183,8 @@ interface NodeMenuActions {
  */
 export function buildNodeMenuActions({
   openAction,
+  enterAction,
+  createAction,
   agentPromptsAction,
   copyForAgentAction,
   managementActions,
@@ -1647,6 +2206,8 @@ export function buildNodeMenuActions({
 
   return [
     ...(openAction ? [openAction] : []),
+    ...(enterAction ? [enterAction] : []),
+    ...(createAction ? [createAction] : []),
     ...agentActions,
     ...visibleManagementActions,
     ...(deleteAction ? [deleteAction] : []),
@@ -1677,8 +2238,29 @@ function decorateNavItem(
     onCopyForAgent,
     onOpenShare,
     onOpenDelete,
+    enterFolderHref,
+    onEnterFolder,
+    defaultFolderContext,
     canManageShareSettings,
   } = ctx;
+  const enterUrl = node.type === "folder" && node.slug ? enterFolderHref?.(node) : null;
+  const enterAction: NavItemAction | null = enterUrl
+    ? { title: labels.enterFolderLabel, url: enterUrl, icon: LogIn }
+    : null;
+  const createAction: NavItemAction | null = onCreateChild
+    ? { title: labels.newLabel, icon: Plus, onSelect: () => onCreateChild(node) }
+    : null;
+  const defaultFolderAction: NavItemAction | null =
+    defaultFolderContext && node.type === "folder"
+      ? {
+          title:
+            defaultFolderContext.defaultFolderId === node.id
+              ? labels.clearDefaultFolderLabel
+              : labels.setDefaultFolderLabel,
+          icon: UserPlus,
+          onSelect: () => defaultFolderContext.onToggle(node),
+        }
+      : null;
   // The "•••" Permissions action, shared by container and leaf rows so every
   // node type surfaced in the sidebar can be managed in place (matches buda's
   // per-agent Permissions menu entry). Only present when the host wired orpc.
@@ -1826,14 +2408,26 @@ function decorateNavItem(
         : {};
   if (shape === "container") {
     const url = href ?? "";
+    // A folder's hover control is Enter, not "+": creating inside it moved to
+    // "•••" → New. A double-click on the row enters too; a single click still
+    // just opens the folder's page.
+    const folderEntry: Partial<NavItem> = enterUrl
+      ? {
+          rowAction: { icon: LogIn, title: labels.enterFolderLabel, href: enterUrl },
+          onRowDoubleClick: onEnterFolder ? () => onEnterFolder(enterUrl) : undefined,
+        }
+      : onCreateChild
+        ? { onAddChild: () => onCreateChild(node), addChildTitle: labels.newLabel }
+        : {};
     return {
       ...sharedMarker,
       // Right-click a row → this same menu, "Copy for Agent" included.
       openActionsOnContextMenu: true,
-      onAddChild: () => onCreateChild(node),
-      addChildTitle: labels.newLabel,
+      ...folderEntry,
       actions: buildNodeMenuActions({
         openAction: url ? { title: labels.openLabel, url, icon: FolderOpen } : null,
+        enterAction,
+        createAction,
         agentPromptsAction,
         copyForAgentAction,
         managementActions: [
@@ -1841,6 +2435,7 @@ function decorateNavItem(
           renameAction,
           permissionsAction,
           favoriteAction,
+          defaultFolderAction,
           moveAction,
           shareAction,
         ],
@@ -1876,8 +2471,11 @@ function navTreeOptions(ctx: NavItemContext): NavTreeOptions {
   };
 }
 
-/** The NavItem(s) for one node and, for a container, its whole subtree. */
-function buildNavItem(node: NodeVO, ctx: NavItemContext): NavItem[] {
+/**
+ * The NavItem(s) for one node and, for a container, its whole subtree.
+ * Exported for the focused row tests; not part of the package's exports map.
+ */
+export function buildNavItem(node: NodeVO, ctx: NavItemContext): NavItem[] {
   return buildNavItems([node], navTreeOptions(ctx));
 }
 
@@ -1922,12 +2520,11 @@ function toFlatNavItem(item: NavItem): NavItem {
  * any container-only fields the underlying node type might otherwise render.
  */
 function buildFavoriteItems(favoriteNodes: NodeVO[], ctx: NavItemContext): NavItem[] {
-  // A Favorites shortcut row never offers "add child here" (it has no
-  // `onAddChild`), so the create callback and its `newLabel` are both stubbed
-  // out rather than threaded through — everything else is the Bases tree's
-  // exact context, which is what keeps the two menus identical.
+  // A Favorites shortcut row never offers "add child here" (no `onAddChild`,
+  // no "•••" → New), so the create callback is left out — everything else is
+  // the Bases tree's exact context, which is what keeps the two menus identical.
   return favoriteNodes.flatMap((node) =>
-    buildNavItem(node, { ...ctx, onCreateChild: () => undefined }).map(toFlatNavItem),
+    buildNavItem(node, { ...ctx, onCreateChild: undefined }).map(toFlatNavItem),
   );
 }
 

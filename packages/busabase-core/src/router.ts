@@ -34,6 +34,7 @@ import { embedLinksRouter } from "./domains/embed-links/router";
 import { isRecordEmbedProcedureAllowed } from "./domains/embed-links/utils/record-scope";
 import { fileRouter } from "./domains/file-node/router";
 import { fileTreeRouter } from "./domains/filetree/router";
+import { folderFocusRouter } from "./domains/folder-focus/router";
 import { formRouter } from "./domains/form/router";
 import { guidesRouter } from "./domains/guides/router";
 import { installRouter } from "./domains/install/router";
@@ -147,6 +148,7 @@ const toSharedNodeVO = (row: OwnLiveShareSummary): SharedNodeVO => ({
   slug: row.slug,
   type: row.type,
   icon: row.icon,
+  file: row.file,
   capability: row.capability,
   hasPassword: row.hasPassword,
   expiresAt: row.expiresAt ? row.expiresAt.toISOString() : null,
@@ -365,6 +367,7 @@ const busabaseRouterImpl: EnhancedRouter<
   guides: guidesRouter,
   spaceInstructions: spaceInstructionsRouter,
   spaceWelcome: spaceWelcomeRouter,
+  folderFocus: folderFocusRouter,
   vault: vaultRouter,
   agents: agentsRouter,
   webhooks: webhookRouter,

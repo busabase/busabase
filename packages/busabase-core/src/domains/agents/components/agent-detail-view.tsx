@@ -53,8 +53,10 @@ import { agentAvailabilityCopy } from "../../../i18n/agent-availability-copy";
 import { agentFidelityLabels } from "../../../i18n/agent-fidelity-copy";
 import { agentPromptContextCopy } from "../../../i18n/agent-prompt-context-copy";
 import { agentSessionReliabilityCopy } from "../../../i18n/agent-session-reliability-copy";
+import { fillFolderModeCopy, folderModeMessages } from "../../../i18n/folder-mode";
 import { presentCoreError } from "../../../i18n/localize-error";
 import { useAgentIntegrationTarget } from "../../dashboard/agent-integration-context";
+import { useFolderScope } from "../../dashboard/components/folder-mode-router";
 import { ConfirmActionDialog } from "../../dashboard/components/primitives";
 import {
   AGENT_CHAT_TAB_TYPE,
@@ -63,6 +65,10 @@ import {
   consumeAgentChatDraft,
 } from "../../dashboard/components/side-panel-sources";
 import { useWorkspacePermissionLevel } from "../../dashboard/components/split-submit-button";
+import {
+  agentContextNodeWithFolderFallback,
+  agentContextReferenceKind,
+} from "../../dashboard/helpers/folder-agent-context";
 import { formatDetailTime, formatFullTime } from "../../dashboard/helpers/format";
 import { knownNodeCacheScope } from "../../dashboard/helpers/known-node-cache";
 import { NodeAvatar } from "../../dashboard/helpers/node-icons";
@@ -866,6 +872,8 @@ function AgentDetailViewContent({
     });
   }, [active?.status, activeSessionId]);
 
+  // Folder mode: the folder the workbench is narrowed to, if any.
+  const folderScope = useFolderScope();
   // Dismissing a reference belongs to this conversation, never another one.
   const [dismissedContexts, setDismissedContexts] = useState<Record<string, string[]>>({});
   const contextSessionKey = activeSessionId ?? "new";
@@ -1027,8 +1035,16 @@ function AgentDetailViewContent({
       // Prompt snapshots are additional context. Preserve the current page
       // unless the user dismissed it, alongside explicit skill invocations.
       // Deduplicate node references within the existing ten-reference limit.
+      // In folder mode, the folder itself goes as the work location (see
+      // `folder-agent-context`); every other page stays a plain reference.
       const references = [
-        ...(activeContextNode ? [{ nodeId: activeContextNode.id }] : []),
+        ...(activeContextNode
+          ? [
+              agentContextReferenceKind(activeContextNode, folderScope) === "location"
+                ? { nodeId: activeContextNode.id, kind: "location" as const }
+                : { nodeId: activeContextNode.id },
+            ]
+          : []),
         ...addedSkills.map((skill) => ({ nodeId: skill.nodeId, kind: "invocation" as const })),
       ];
       const contextReferences = [
@@ -1186,6 +1202,7 @@ function AgentDetailViewContent({
       contextSessionKey,
       continueSession,
       currentUserBlockIds,
+      folderScope,
       locale,
       messages,
       orpc,
@@ -1787,7 +1804,19 @@ function AgentDetailViewContent({
                   activeContextNode || addedSkills.length > 0 ? (
                     <>
                       {activeContextNode ? (
-                        <AgentContextChip node={activeContextNode} onDismiss={dismissContext} />
+                        <AgentContextChip
+                          hint={
+                            agentContextReferenceKind(activeContextNode, folderScope) === "location"
+                              ? fillFolderModeCopy(
+                                  (folderModeMessages[locale] ?? folderModeMessages.en)
+                                    .agentContextHint,
+                                  { name: activeContextNode.name },
+                                )
+                              : undefined
+                          }
+                          node={activeContextNode}
+                          onDismiss={dismissContext}
+                        />
                       ) : null}
                       {addedSkills.map((skill) => (
                         <WorkspaceSkillChip
@@ -1989,14 +2018,24 @@ function AgentDetailViewContent({
  * appending a line to what someone wrote) is the kind of helpfulness people
  * discover only by reading their own message back in a transcript.
  */
-function AgentContextChip({ node, onDismiss }: { node: LoadedNode; onDismiss: () => void }) {
+function AgentContextChip({
+  node,
+  hint,
+  onDismiss,
+}: {
+  node: LoadedNode;
+  /** Replaces the generic hint — folder mode says the agent will work here. */
+  hint?: string;
+  onDismiss: () => void;
+}) {
   const messages = useCoreI18n();
+  const label = hint ?? messages.agents.contextChipHint;
   return (
     <div
-      aria-label={messages.agents.contextChipHint}
+      aria-label={label}
       className="inline-flex min-w-0 max-w-full items-center text-xs"
       role="group"
-      title={messages.agents.contextChipHint}
+      title={label}
     >
       <AcpContextChip
         onRemove={onDismiss}
@@ -2057,8 +2096,14 @@ function AgentChatSidePanelTab({ orpc, payload }: SidePanelTabProps) {
   const { agentSlug, sessionId, draft } = payload as AgentChatTabPayload;
   const scope = useAgentModelScope();
   const contextScope = JSON.stringify([scope.workspaceKey, scope.actorId]);
-  const contextNode = useCurrentNodeStore((state) =>
+  const currentNode = useCurrentNodeStore((state) =>
     state.scopeKey === contextScope ? state.node : null,
+  );
+  // Folder mode: with nothing open in the main area, the folder is the context.
+  const folderScope = useFolderScope();
+  const contextNode = useMemo(
+    () => agentContextNodeWithFolderFallback(currentNode, folderScope),
+    [currentNode, folderScope],
   );
   const onDraftApplied = useCallback(
     (id: string) => consumeAgentChatDraft(agentSlug, id),

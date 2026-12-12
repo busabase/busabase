@@ -1735,6 +1735,7 @@ export const dashboardJa: CoreI18nMessages = {
     whiteboardDocumentUpdate: "ホワイトボードを更新",
     workflowDocumentUpdate: "ワークフローを更新",
     htmlDocumentUpdate: "HTML を更新",
+    fileVersionUpdate: "新しいバージョンをアップロード",
     skillFileCreate: "スキルファイルを作成",
     skillFileUpdate: "スキルファイルを更新",
     skillFileDelete: "スキルファイルを削除",
@@ -2442,6 +2443,9 @@ export const dashboardJa: CoreI18nMessages = {
   },
   operationDiff: {
     name: "名前",
+    fileName: "ファイル",
+    fileSize: "サイズ",
+    fileType: "ファイル形式",
     configuration: "設定",
     position: "位置",
     description: "説明",

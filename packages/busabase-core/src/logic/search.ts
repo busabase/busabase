@@ -52,6 +52,7 @@ import {
   matchAssetTextAssetIdsInOrderPage,
   textWithoutSlotAssetIds,
 } from "../domains/assets/logic/asset-text-search-logic";
+import { isCurrentAssetUsage } from "../domains/assets/logic/asset-usage-slots";
 import { getPrimaryField } from "../domains/base/utils/primary-field";
 import { OPEN_CHANGE_REQUEST_STATUSES } from "./change-request-status";
 import { hydrateChangeRequest, hydrateRecord } from "./cr-lifecycle";
@@ -545,6 +546,9 @@ const assetUsageScope = (db: DbInstance, spaceId: string, narrow: SearchNarrowin
     // created by whoever attached it, which is a different question.
     createdByCondition(busabaseAssets.createdBy, narrow),
     narrow.subtreeIds ? inArray(busabaseAssetUsages.nodeId, narrow.subtreeIds) : undefined,
+    // A File node's replaced versions stay mounted (for access and purge), but
+    // a search hit is "where this file is now" — never once per old version.
+    isCurrentAssetUsage(),
   );
 
 /** The usage column and direction `queryAssetUsageRows` orders by; relevance means newest first. */

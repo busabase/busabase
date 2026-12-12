@@ -6,8 +6,14 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { LOCAL_SPACE_ID, runWithAnonymousContext, runWithBusabaseContext } from "../src/context";
 import { getDb } from "../src/db";
+import { busabaseNodeShares } from "../src/db/schema";
 import { DEMO_BASES, DEMO_FOLDERS } from "../src/demo/dataset";
-import { createForm, getFormByNodeId, updateForm } from "../src/domains/form/logic/form-ops";
+import {
+  createForm,
+  getFormByNodeId,
+  listForms,
+  updateForm,
+} from "../src/domains/form/logic/form-ops";
 import { busabaseForms } from "../src/domains/form/schema";
 import { getPublicScopeOf } from "../src/logic/node-acl";
 import { getNodeShare } from "../src/logic/node-share";
@@ -59,6 +65,7 @@ describe("Form public link + share.publicUrl", () => {
       "pl-name-only",
       "pl-node-origin",
       "pl-created-public",
+      "pl-expired-read",
     ];
     await client.nodes.createChangeRequest({
       autoMerge: true,
@@ -169,6 +176,26 @@ describe("Form public link + share.publicUrl", () => {
       () => updateForm(nodeId, { share: { isPublic: true, anonymousSubmit: true } }),
     );
     expect(updated.share.publicUrl).toBe(urlFor("pl-node-origin"));
+  });
+
+  it("does not return an expired public URL to authenticated reads", async () => {
+    const nodeId = await makeForm("pl-expired-read");
+    await withOrigin(() =>
+      updateForm(nodeId, { share: { isPublic: true, anonymousSubmit: true } }),
+    );
+    const db = await getDb();
+    await db
+      .update(busabaseNodeShares)
+      .set({ expiresAt: new Date(Date.now() - 1_000) })
+      .where(eq(busabaseNodeShares.nodeId, nodeId));
+
+    const listed = await withOrigin(() => listForms({ targetBaseId: blogBaseId }));
+    const listedForm = listed.forms.find((form) => form.nodeId === nodeId);
+    const read = await withOrigin(() => getFormByNodeId(nodeId));
+
+    expect(listedForm?.share.publicUrl).toBeUndefined();
+    expect(read?.share.publicUrl).toBeUndefined();
+    expect(await getNodeShare(nodeId)).toMatchObject({ scope: "none" });
   });
 
   it("publishes the link when a form is created public", async () => {

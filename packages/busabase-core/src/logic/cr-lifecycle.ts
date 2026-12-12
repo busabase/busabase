@@ -1,5 +1,6 @@
 import "server-only";
 
+import { isDeepStrictEqual } from "node:util";
 import { ORPCError } from "@orpc/server";
 import {
   inboxSnapshotInputSchema,
@@ -124,6 +125,7 @@ import {
   LIST_OMITTED_LONG_TEXT_VALUE,
 } from "../domains/dashboard/utils/list-payload-preview";
 import { mergeDocUpdate } from "../domains/doc/handlers";
+import { mergeFileVersionUpdate } from "../domains/file-node/handlers";
 import { mergeFileTreeFile, mergeFileTreeMetadata } from "../domains/filetree/handlers";
 import { mergeFolderUpdate } from "../domains/folder/handlers";
 import { mergeRichNodeDocumentUpdate } from "../domains/rich-node/handlers";
@@ -1395,6 +1397,14 @@ export const hydrateChangeRequests = async (
           }
         : null;
     }
+    if (item.operation === "file_version_update") {
+      // The file being replaced, snapshotted into the payload when the version
+      // was proposed — so the review reads "a.pdf (2 MB) → b.pdf (3 MB)".
+      const previous = commitsById.get(item.headCommitId)?.payload.previous;
+      return previous && typeof previous === "object"
+        ? (previous as Record<string, unknown>)
+        : null;
+    }
     return null;
   };
 
@@ -2471,6 +2481,56 @@ export const reviseOperation = async (
     throw new Error(
       `Operation is not revisable after changeRequest status: ${changeRequest.status}`,
     );
+  }
+  // A file version's payload names the Asset to mount and snapshots the file it
+  // replaces. Both were checked against the AUTHOR's access when the version was
+  // proposed; a revise would swap them under somebody else's identity, past
+  // that check, and the merge mounts whatever Asset the payload names. There is
+  // nothing else in it worth revising, so only the message may change — a
+  // different file is its own new version.
+  if (operation.operation === "file_version_update") {
+    const [head] = await db
+      .select({ payload: busabaseCommits.payload })
+      .from(busabaseCommits)
+      .where(eq(busabaseCommits.id, operation.headCommitId))
+      .limit(1);
+    if (!head || !isDeepStrictEqual(head.payload, parsed.fields)) {
+      throw new ORPCError("BAD_REQUEST", {
+        message:
+          "A file version's file cannot be changed in review. Upload the other file as its own new version instead.",
+      });
+    }
+  }
+  // A proposed File node mounts the Asset its `metadata.assetId` names, and that
+  // Asset was checked against the AUTHOR's read access when it was proposed
+  // (`files.create`, `createNodeChangeRequest`). A reviser is someone else, so
+  // swapping the Asset — or turning another node type into a File — would mount
+  // a file past that check, and the merge mounts whatever the payload names.
+  // Name, slug and description stay revisable; a different file is its own
+  // proposal.
+  if (operation.operation === "node_create") {
+    const [head] = await db
+      .select({ payload: busabaseCommits.payload })
+      .from(busabaseCommits)
+      .where(eq(busabaseCommits.id, operation.headCommitId))
+      .limit(1);
+    const before = (head?.payload ?? {}) as { nodeType?: unknown; metadata?: unknown };
+    const after = parsed.fields as { nodeType?: unknown; metadata?: unknown };
+    if (before.nodeType === "file" || after.nodeType === "file") {
+      const assetIdOf = (metadata: unknown) =>
+        metadata && typeof metadata === "object"
+          ? (metadata as Record<string, unknown>).assetId
+          : undefined;
+      if (
+        before.nodeType !== after.nodeType ||
+        assetIdOf(before.metadata) !== assetIdOf(after.metadata)
+      ) {
+        throw new ORPCError("BAD_REQUEST", {
+          message:
+            "A proposed file's file cannot be changed in review. Close this change request and propose the other file instead.",
+        });
+      }
+    }
   }
   // List responses (the agent queue, the inbox) stand a marker in for values
   // over 4 KB. An agent that edits the preview and sends it back would replace
@@ -4266,6 +4326,12 @@ const _mergeChangeRequest = async (
           // merge handler.
           await mergeRichNodeDocumentUpdate(ctx, item, node, headCommit);
           await refreshNodeContentSearch(ctx.db, node);
+        } else if (item.operation === "file_version_update") {
+          // A File node's new version (or a restore): repoint the node at the
+          // new Asset and keep the replaced one mounted as a version. File
+          // nodes have no stored content to reindex — their search text is
+          // read through the current asset usage, which this swap updates.
+          await mergeFileVersionUpdate(ctx, item, node, headCommit);
         } else if (item.operation === "doc_update") {
           await mergeDocUpdate(ctx, item, node, headCommit);
           await refreshNodeContentSearch(ctx.db, node);

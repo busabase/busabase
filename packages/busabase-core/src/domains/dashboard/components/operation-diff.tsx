@@ -28,7 +28,7 @@ import { fieldVisibilityMessages } from "../../../i18n/field-visibility";
 import { gridGroupSummaryMessages, summaryMenuLabel } from "../../../i18n/grid-group-summary";
 import { gridRowHeightMessages } from "../../../i18n/grid-row-height";
 import { getFieldName } from "../helpers/field";
-import { fieldValueToString } from "../helpers/format";
+import { fieldValueToString, formatAttachmentSize } from "../helpers/format";
 import {
   extractOperationFieldChanges,
   type FieldChangeStatus,
@@ -61,6 +61,11 @@ export const getOperationFieldLabel = (
   slug: string,
   messages?: CoreI18nMessages,
 ) => {
+  if (operation.operation === "file_version_update") {
+    if (slug === "fileName") return messages?.operationDiff.fileName ?? "File";
+    if (slug === "size") return messages?.operationDiff.fileSize ?? "Size";
+    if (slug === "mimeType") return messages?.operationDiff.fileType ?? "File type";
+  }
   if (isViewOperation(operation)) {
     if (slug === "name") return messages?.operationDiff.name ?? "Name";
     if (slug === "config") return messages?.operationDiff.configuration ?? "Configuration";
@@ -79,7 +84,11 @@ export const getOperationFieldChanges = (
   const display = (slug: string, value: unknown) =>
     isViewOperation(operation) && slug === "position" && typeof value === "number"
       ? value + 1
-      : value;
+      : operation.operation === "file_version_update" &&
+          slug === "size" &&
+          typeof value === "number"
+        ? formatAttachmentSize(value)
+        : value;
   return extractOperationFieldChanges(operation).map(
     (change): OperationFieldChange => ({
       ...change,

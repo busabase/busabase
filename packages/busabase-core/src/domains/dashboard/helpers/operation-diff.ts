@@ -174,6 +174,14 @@ const isInternalFieldOrigin = (operation: Pick<OperationVO, "operation">, slug: 
 const isInternalViewConfigMetadata = (operation: Pick<OperationVO, "operation">, slug: string) =>
   operation.operation === "view_update" && (slug === "configPatch" || slug === "configBase");
 
+/**
+ * A file version's review shows the file it changes to — name, size, type. The
+ * Asset id and the replaced file's snapshot (which is the "before" side, via
+ * `baseFields`) are bookkeeping, not values a reviewer reads.
+ */
+const isInternalFileVersionMetadata = (operation: Pick<OperationVO, "operation">, slug: string) =>
+  operation.operation === "file_version_update" && (slug === "assetId" || slug === "previous");
+
 export interface OperationFieldValueChange {
   slug: string;
   beforeValue: unknown;
@@ -199,7 +207,8 @@ export const extractOperationFieldChanges = (
         value !== undefined &&
         !isInternalFormulaMetadata(operation, slug) &&
         !isInternalFieldOrigin(operation, slug) &&
-        !isInternalViewConfigMetadata(operation, slug),
+        !isInternalViewConfigMetadata(operation, slug) &&
+        !isInternalFileVersionMetadata(operation, slug),
     )
     .map(([slug, afterValue]): OperationFieldValueChange => {
       const hasBefore = before != null && slug in before && before[slug] !== undefined;

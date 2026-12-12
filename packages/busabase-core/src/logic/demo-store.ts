@@ -262,6 +262,7 @@ export const demoNodeAncestorIds = async (
 export const demoSearchNodesByName = (input: {
   query: string;
   limit?: number;
+  inNodeId?: string;
 }): NodeSearchResultVO[] => {
   const query = input.query.trim().toLowerCase();
   if (!query) return [];
@@ -272,6 +273,10 @@ export const demoSearchNodesByName = (input: {
   return flatten(dataset().nodes)
     .filter(
       (node) => node.name.toLowerCase().includes(query) || node.slug.toLowerCase().includes(query),
+    )
+    .filter(
+      (node) =>
+        !input.inNodeId || node.id === input.inNodeId || demoIsDescendant(node.id, input.inNodeId),
     )
     .sort((a, b) => {
       const aExact = a.slug.toLowerCase() === query ? 0 : 1;

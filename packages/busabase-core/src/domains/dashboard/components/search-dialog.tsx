@@ -31,6 +31,7 @@ import {
 } from "react";
 import { useLocation, useSearch } from "wouter";
 import { fmt, useCoreI18n, useCoreLocale } from "../../../i18n";
+import { fillFolderModeCopy, folderModeMessages } from "../../../i18n/folder-mode";
 import { presentCoreError } from "../../../i18n/localize-error";
 import {
   fuzzyMatchKnownNodes,
@@ -60,6 +61,7 @@ import {
 } from "../helpers/search-sections";
 import { matchSearchSpaces } from "../helpers/search-spaces";
 import { useIsAnonymousVisitor } from "../visitor-context";
+import type { FolderScope } from "./folder-mode-router";
 import { EmptyState } from "./primitives";
 import { type SearchSpace, useSearchSpacesSlot } from "./search-spaces-slot";
 
@@ -177,8 +179,14 @@ export function SearchDialog({
   onClose,
   open,
   onSelect,
+  scope = null,
 }: {
   focusReady?: boolean;
+  /**
+   * Folder mode: search this folder by default. The person can lift it for one
+   * opening ("Search the whole space"); every new opening starts scoped again.
+   */
+  scope?: FolderScope | null;
   nodeCache: KnownNodeCache;
   orpc: BusabaseQueryUtils;
   onClose: () => void;
@@ -194,6 +202,13 @@ export function SearchDialog({
 }) {
   const messages = useCoreI18n();
   const locale = useCoreLocale();
+  const folderCopy = folderModeMessages[locale];
+  const [scopeLifted, setScopeLifted] = useState(false);
+  useEffect(() => {
+    if (open) setScopeLifted(false);
+  }, [open]);
+  const activeScope = scope && !scopeLifted ? scope : null;
+  const activeScopeId = activeScope?.id;
   // Anonymous (public-link) visitors get a narrower tab set — see
   // `searchTabsFor`. Read from context, which defaults to "member", so every
   // host that never opts in is unaffected.
@@ -355,6 +370,7 @@ export function SearchDialog({
           surface: "quick",
           offset: 0,
           sources: [source],
+          ...(activeScopeId ? { inNodeId: activeScopeId } : {}),
         },
       }),
       retry: false as const,
@@ -368,12 +384,16 @@ export function SearchDialog({
       nodes: options("nodes"),
       names: options("names"),
     };
-  }, [orpc, debouncedQuery]);
+  }, [orpc, debouncedQuery, activeScopeId]);
   const normalizedDebouncedQuery = normalizeSearchText(debouncedQuery);
   const isDebouncedQueryCurrent = !isComposing && normalizedDebouncedQuery === normalizedQuery;
   const canSearch = open && isDebouncedQueryCurrent && debouncedQuery.length > 0;
   const nodeNameSearchOptions = orpc.nodes.searchByName.queryOptions({
-    input: { query: debouncedQuery, limit: NODE_NAME_SEARCH_LIMIT },
+    input: {
+      query: debouncedQuery,
+      limit: NODE_NAME_SEARCH_LIMIT,
+      ...(activeScopeId ? { inNodeId: activeScopeId } : {}),
+    },
   });
   const searchQueryKeysHash = hashKey([
     ...Object.values(searchOptions).map((options) => options.queryKey),
@@ -505,16 +525,20 @@ export function SearchDialog({
   // `lastVisitedAt`, NOT by "came from the cache" — the cache also holds the
   // sidebar tree and every node a past search returned, so a cache-based split
   // would file nodes the user has never opened under "Recently visited".
-  const { ordered: recentMatches, visitedCount: recentVisitedCount } = useMemo(
-    () =>
-      partitionByVisited(
-        mergeRecentMatches(
-          recentLocalMatches,
-          recentNetworkResults.map(nodeSearchResultToKnownNode),
-        ),
+  // In a folder-scoped search the server already scoped its name matches to the
+  // folder's subtree; a locally cached match is kept only when the sidebar
+  // knows it sits inside the folder.
+  const { ordered: recentMatches, visitedCount: recentVisitedCount } = useMemo(() => {
+    const serverIds = new Set(recentNetworkResults.map((result) => result.id));
+    return partitionByVisited(
+      mergeRecentMatches(
+        recentLocalMatches,
+        recentNetworkResults.map(nodeSearchResultToKnownNode),
+      ).filter(
+        (node) => !activeScope || serverIds.has(node.id) || activeScope.nodeIds.has(node.id),
       ),
-    [recentLocalMatches, recentNetworkResults],
-  );
+    );
+  }, [recentLocalMatches, recentNetworkResults, activeScope]);
   // Only ever surfaces as a full-pane spinner when there is nothing to show yet
   // (see `showLoadingIndicator`) — with local hits on screen the server results
   // simply appear underneath when they land, no flicker.
@@ -557,8 +581,10 @@ export function SearchDialog({
   const nodeSearchByNameData = nodeSearchByNameQuery.isFetching
     ? undefined
     : nodeSearchByNameQuery.data;
+  // A folder-scoped answer says nothing about nodes outside the folder, so it
+  // must not prune them.
   useEffect(() => {
-    if (!isDebouncedQueryCurrent || !nodeSearchByNameData) return;
+    if (!isDebouncedQueryCurrent || !nodeSearchByNameData || activeScopeId) return;
     const stale = staleKnownNodeIds(
       nodeCache.list(),
       nodeSearchByNameData,
@@ -566,7 +592,7 @@ export function SearchDialog({
       NODE_NAME_SEARCH_LIMIT,
     );
     if (stale.length > 0) nodeCache.forget(stale);
-  }, [debouncedQuery, isDebouncedQueryCurrent, nodeCache, nodeSearchByNameData]);
+  }, [activeScopeId, debouncedQuery, isDebouncedQueryCurrent, nodeCache, nodeSearchByNameData]);
   useEffect(() => {
     if (open || pendingCacheMerge.current.size === 0) return;
     nodeCache.merge([...pendingCacheMerge.current.values()]);
@@ -655,12 +681,16 @@ export function SearchDialog({
     queryKey: ["busabase-core", "search-spaces", spacesSlot?.activeSpaceId, debouncedQuery],
     queryFn: () => (searchHostSpaces ? searchHostSpaces(debouncedQuery) : []),
     enabled: Boolean(
-      searchHostSpaces && !onSelect && sections.includes("spaces") && normalizedDebouncedQuery,
+      searchHostSpaces &&
+        !onSelect &&
+        !activeScope &&
+        sections.includes("spaces") &&
+        normalizedDebouncedQuery,
     ),
     staleTime: 30_000,
   });
   const spaceRows = useMemo((): DisplayResult[] => {
-    if (!spacesSlot || onSelect) return [];
+    if (!spacesSlot || onSelect || activeScope) return [];
     // Instant matches from what the host holds first, then its server's answer.
     const candidates = new Map(spacesSlot.spaces.map((space) => [space.id, space]));
     for (const space of hostSpaceSearch.data ?? []) {
@@ -680,7 +710,7 @@ export function SearchDialog({
       icon: <SpaceGlyph space={space} />,
       activate: () => spacesSlot.onSwitch(space.id),
     }));
-  }, [spacesSlot, onSelect, normalizedQuery, messages, hostSpaceSearch.data]);
+  }, [spacesSlot, onSelect, activeScope, normalizedQuery, messages, hostSpaceSearch.data]);
 
   const populatedSections = useMemo(() => {
     const built: { key: SearchSectionKey; rows: DisplayResult[] }[] = [];
@@ -1086,6 +1116,28 @@ export function SearchDialog({
           {statusMessage}
         </div>
 
+        {scope ? (
+          <div
+            className="flex shrink-0 items-center gap-2 border-b px-4 py-2 text-muted-foreground text-xs"
+            data-search-folder-scope={activeScope ? "folder" : "space"}
+          >
+            <span className="min-w-0 flex-1 truncate">
+              {activeScope
+                ? fillFolderModeCopy(folderCopy.searchingIn, { name: scope.name })
+                : folderCopy.searchWholeSpace}
+            </span>
+            <button
+              className="shrink-0 rounded px-1.5 py-0.5 font-medium text-foreground hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+              onClick={() => setScopeLifted((lifted) => !lifted)}
+              type="button"
+            >
+              {activeScope
+                ? folderCopy.searchWholeSpace
+                : fillFolderModeCopy(folderCopy.searchingIn, { name: scope.name })}
+            </button>
+          </div>
+        ) : null}
+
         {query.trim() ? (
           <button
             className="flex h-11 w-full shrink-0 items-center gap-3 border-b bg-muted/30 px-4 text-left font-medium text-sm text-foreground transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
@@ -1101,7 +1153,11 @@ export function SearchDialog({
               setLocation(
                 addDemoParam(
                   mergeSearchIntoHref(
-                    searchPageHref({ ...EMPTY_SEARCH_PAGE_STATE, query }),
+                    searchPageHref({
+                      ...EMPTY_SEARCH_PAGE_STATE,
+                      query,
+                      inNodeId: activeScopeId ?? "",
+                    }),
                     currentSearch,
                   ),
                 ),

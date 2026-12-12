@@ -1652,6 +1652,7 @@ export const dashboardZhCN: CoreI18nMessages = {
     whiteboardDocumentUpdate: "更新白板",
     workflowDocumentUpdate: "更新工作流",
     htmlDocumentUpdate: "更新 HTML",
+    fileVersionUpdate: "上传新版本",
     skillFileCreate: "创建技能文件",
     skillFileUpdate: "更新技能文件",
     skillFileDelete: "删除技能文件",
@@ -2330,6 +2331,9 @@ export const dashboardZhCN: CoreI18nMessages = {
   },
   operationDiff: {
     name: "名称",
+    fileName: "文件",
+    fileSize: "大小",
+    fileType: "文件类型",
     configuration: "配置",
     position: "位置",
     description: "描述",

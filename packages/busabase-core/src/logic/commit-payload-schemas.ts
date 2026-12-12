@@ -291,6 +291,26 @@ export const COMMIT_PAYLOAD_SCHEMAS = {
   workflow_document_update: richNodeDocumentPayload,
   html_document_update: richNodeDocumentPayload,
 
+  // ── File node versions ────────────────────────────────────────────────────
+  // The Asset the node points at after the merge, plus a display snapshot of
+  // it and of the file it replaced (taken when the version was proposed), so
+  // review and history can name both files without resolving Assets.
+  file_version_update: z.looseObject({
+    assetId: z.string(),
+    fileName: z.string().optional(),
+    mimeType: z.string().optional(),
+    size: z.number().optional(),
+    previous: z
+      .looseObject({
+        assetId: z.string(),
+        fileName: z.string().optional(),
+        mimeType: z.string().optional(),
+        size: z.number().optional(),
+      })
+      .nullable()
+      .optional(),
+  }),
+
   // ── Base schema operations ────────────────────────────────────────────────
   // `mergeBaseAddField` requires name + slug, so they are required here.
   base_add_field: z.looseObject({

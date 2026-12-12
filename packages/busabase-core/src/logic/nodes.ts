@@ -36,6 +36,7 @@ import {
   nodeListColumns,
 } from "../db/schema";
 import { removeSitesOfPurgedNodes } from "../domains/airapp/logic/site-lifecycle";
+import { assertAssetPermission } from "../domains/assets/logic/asset-permissions";
 import { releasePurgedNodeAssets } from "../domains/assets/logic/purge-assets-logic";
 import { notifySpaceStorageChanged } from "../domains/assets/logic/space-storage-changes";
 import { processStorageCleanupJobs } from "../domains/assets/logic/storage-cleanup-logic";
@@ -49,6 +50,7 @@ import {
   buildNodeVisibilityCondition,
   hasNodePermission,
 } from "./node-acl";
+import { withFileFormats } from "./node-file-formats";
 import { resolveVisibleNodeOfTypes } from "./node-resolve";
 import { listOwnLiveShareNodeIds } from "./node-share";
 import { assertNodeSlugAvailable, nodeSlugConflict } from "./node-slug";
@@ -285,11 +287,13 @@ const listNodesBounded = async (
     listOwnLiveShareNodeIds(),
   ]);
 
-  return buildNodeTree(allRows, baseRows, {
-    rootParentId: parentId,
-    forceHasChildrenIds: hasChildrenIds,
-    sharedNodeIds,
-  });
+  return withFileFormats(
+    buildNodeTree(allRows, baseRows, {
+      rootParentId: parentId,
+      forceHasChildrenIds: hasChildrenIds,
+      sharedNodeIds,
+    }),
+  );
 };
 
 export const listNodes = async (input?: ListNodesInput): Promise<NodeVO[]> => {
@@ -326,7 +330,7 @@ export const listNodes = async (input?: ListNodesInput): Promise<NodeVO[]> => {
       // without a per-node `nodes.share.get`.
       listOwnLiveShareNodeIds(),
     ]);
-    return buildNodeTree(nodeRows, baseRows, { sharedNodeIds });
+    return withFileFormats(buildNodeTree(nodeRows, baseRows, { sharedNodeIds }));
   }
 
   const parentId = input.parentId ? (await resolveListParentNode(input.parentId)).id : null;
@@ -489,7 +493,9 @@ export const listNodeSummaries = async (
   // `listArchivedNodes` returns. This projection makes no claim about the
   // subtree; a caller that needs one uses the tree mode (`parentId`/`depth`) or
   // opens the node with `nodes.get` (a folder's detail carries its children).
-  return rows.map((row) => toNodeVO(row, baseIdByNodeId.get(row.id) ?? null, [], false));
+  return withFileFormats(
+    rows.map((row) => toNodeVO(row, baseIdByNodeId.get(row.id) ?? null, [], false)),
+  );
 };
 
 /**
@@ -579,6 +585,9 @@ export const searchNodesByName = async (
   // literal substring lookup, so user input must not broaden the result set.
   const escapedQuery = query.replace(/[\\%_]/g, "\\$&");
   const pattern = `%${escapedQuery}%`;
+  // Folder mode's quick jump: the sidebar only knows the folder levels it has
+  // expanded, so the subtree has to be resolved here, not filtered client-side.
+  const subtreeIds = parsed.inNodeId ? await collectSubtreeIds(db, parsed.inNodeId) : null;
 
   const rows = await db
     .select(nodeListColumns)
@@ -589,6 +598,7 @@ export const searchNodesByName = async (
         isNull(busabaseNodes.archivedAt),
         buildNodeVisibilityCondition(db),
         or(ilike(busabaseNodes.name, pattern), ilike(busabaseNodes.slug, pattern)),
+        subtreeIds ? inArray(busabaseNodes.id, subtreeIds) : undefined,
       ),
     )
     .orderBy(desc(sql`lower(${busabaseNodes.slug}) = lower(${query})`), asc(busabaseNodes.name))
@@ -779,6 +789,21 @@ export const createNodeChangeRequest = async (
       operation.metadata,
       `new ${operation.nodeType} node "${operation.slug}"`,
     );
+    // A File node mounts the Asset its `metadata.assetId` names, and mounting
+    // is what grants read access to it. `files.create` checks the caller can
+    // read that Asset before proposing; this generic path has to as well, or
+    // anyone with write on a folder could mount (and so read) an Asset that
+    // only lives inside a node hidden from them. The merge cannot re-check:
+    // it runs as whoever merges, not as the author.
+    if (operation.nodeType === "file") {
+      const assetId = operation.metadata.assetId;
+      if (typeof assetId !== "string" || !assetId) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: `new file node "${operation.slug}" needs metadata.assetId — the uploaded Asset it shows.`,
+        });
+      }
+      await assertAssetPermission(assetId, "read");
+    }
   }
   const submittedBy = resolveActorId(parsed.submittedBy);
 
@@ -1473,7 +1498,9 @@ export const listFavoriteNodes = async (actorId: string): Promise<NodeVO[]> => {
   // the very same sidebar row builder, so a favorited node must be able to
   // carry the shared marker too.
   const sharedNodeIds = await listOwnLiveShareNodeIds();
-  return favoriteNodes.map((node) =>
-    toNodeVO(node, baseIdByNodeId.get(node.id) ?? null, [], false, sharedNodeIds.has(node.id)),
+  return withFileFormats(
+    favoriteNodes.map((node) =>
+      toNodeVO(node, baseIdByNodeId.get(node.id) ?? null, [], false, sharedNodeIds.has(node.id)),
+    ),
   );
 };

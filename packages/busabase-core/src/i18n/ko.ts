@@ -1721,6 +1721,7 @@ export const dashboardKo: CoreI18nMessages = {
     whiteboardDocumentUpdate: "화이트보드 수정",
     workflowDocumentUpdate: "워크플로 수정",
     htmlDocumentUpdate: "HTML 수정",
+    fileVersionUpdate: "새 버전 업로드",
     skillFileCreate: "스킬 파일 생성",
     skillFileUpdate: "스킬 파일 수정",
     skillFileDelete: "스킬 파일 삭제",
@@ -2423,6 +2424,9 @@ export const dashboardKo: CoreI18nMessages = {
   },
   operationDiff: {
     name: "이름",
+    fileName: "파일",
+    fileSize: "크기",
+    fileType: "파일 형식",
     configuration: "설정",
     position: "위치",
     description: "설명",

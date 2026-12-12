@@ -7,6 +7,7 @@ import {
   ancestorFoldersFromTree,
   getNodeDetailBreadcrumbItems,
   narrowCollapsedBreadcrumbIndexes,
+  scopeBreadcrumbToFolder,
   withAncestorFolders,
 } from "./breadcrumbs";
 
@@ -212,5 +213,52 @@ describe("ancestor folder breadcrumbs", () => {
     expect(narrowCollapsedBreadcrumbIndexes(4)).toEqual([]);
     expect(narrowCollapsedBreadcrumbIndexes(5)).toEqual([1, 2]);
     expect(narrowCollapsedBreadcrumbIndexes(6)).toEqual([1, 2, 3]);
+  });
+});
+
+describe("scopeBreadcrumbToFolder", () => {
+  const sales = { slug: "sales-kit", name: "Sales Kit" };
+  const deepDoc = [
+    { href: "/home", label: "Workspace" },
+    { href: "/folder/company", label: "Company" },
+    { href: "/folder/sales-kit", label: "Sales Kit" },
+    { href: "/folder/decks", label: "Decks" },
+    { isNode: true, label: "Pitch" },
+  ];
+
+  it("starts the trail at the focused folder, dropping Workspace and the folders above", () => {
+    expect(scopeBreadcrumbToFolder(deepDoc, sales, { isHome: false })).toEqual([
+      { href: "/home", label: "Sales Kit" },
+      { href: "/folder/decks", label: "Decks" },
+      { isNode: true, label: "Pitch" },
+    ]);
+  });
+
+  it("renames the Workspace crumb when the trail has not loaded the folder yet", () => {
+    expect(
+      scopeBreadcrumbToFolder(
+        [
+          { href: "/home", label: "Workspace" },
+          { isNode: true, label: "Pitch" },
+        ],
+        sales,
+        { isHome: false },
+      ),
+    ).toEqual([
+      { href: "/home", label: "Sales Kit" },
+      { isNode: true, label: "Pitch" },
+    ]);
+  });
+
+  it("shows only the folder name on the folder's home", () => {
+    expect(scopeBreadcrumbToFolder([{ label: "Home" }], sales, { isHome: true })).toEqual([
+      { label: "Sales Kit" },
+    ]);
+  });
+
+  it("leaves the whole-space trail and Workspace-less trails alone", () => {
+    expect(scopeBreadcrumbToFolder(deepDoc, null, { isHome: false })).toEqual(deepDoc);
+    const inbox = [{ label: "Inbox" }];
+    expect(scopeBreadcrumbToFolder(inbox, sales, { isHome: false })).toEqual(inbox);
   });
 });

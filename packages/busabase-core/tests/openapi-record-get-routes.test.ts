@@ -260,6 +260,10 @@ describe("Busabase OpenAPI record get route", () => {
     // node and workspace write access; neither transports resolved values.
     expect(spec.paths?.["/api/v1/airapps/{nodeId}/site/environment"]?.get).toBeDefined();
     expect(spec.paths?.["/api/v1/airapps/{nodeId}/site/environment"]?.put).toBeDefined();
-    expect(operationCount).toBe(153);
+    // +1 -> 154: `GET /files/{nodeId}/versions` lists a File node's versions.
+    // Writing one adds no operation: a new version (or making an old one
+    // current) is `PUT /nodes/{nodeId}/content` with `{ kind: "file" }`.
+    expect(spec.paths?.["/api/v1/files/{nodeId}/versions"]?.get).toBeDefined();
+    expect(operationCount).toBe(154);
   });
 });

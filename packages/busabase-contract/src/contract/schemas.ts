@@ -23,7 +23,16 @@ import { PlaybookAttributionVOSchema } from "./playbook-schemas";
 /** @see nodeSettingsSchema — declared here so `NodeOutput` can reference it. */
 export type NodeSettings = { airappEngine?: "browser" | "local" | "remote" | "site" | null };
 
+/** The name and MIME type of a File node's current file — what picks its icon. */
+export const nodeFileFormatSchema = z.object({
+  fileName: z.string(),
+  mimeType: z.string(),
+});
+export type NodeFileFormat = z.infer<typeof nodeFileFormatSchema>;
+
 export interface NodeOutput {
+  /** Set on `file` nodes by node listings only; absent means "not resolved". */
+  file?: NodeFileFormat;
   id: string;
   parentId: string | null;
   type: NodeType;
@@ -132,6 +141,7 @@ const nodeSchema: z.ZodType<NodeOutput> = z.lazy(() =>
     hasChildren: z.boolean().optional(),
     shared: z.boolean().optional(),
     sharedViaAncestor: z.boolean().optional(),
+    file: nodeFileFormatSchema.optional(),
   }),
 );
 
@@ -224,6 +234,7 @@ const sharedNodeSchema = z.object({
   slug: z.string(),
   type: z.enum(NODE_TYPES),
   icon: NodeIconSchema.nullable().default(null),
+  file: nodeFileFormatSchema.optional(),
   capability: z.enum(["read", "submit"]),
   // Derived from `passwordHash != null` — the hash itself is never serialized.
   hasPassword: z.boolean(),
@@ -422,6 +433,11 @@ const searchNodesByNameInputSchema = z.object({
     .optional()
     .default(20)
     .describe("Results to return. Capped at 50 here, unlike most listings' 100."),
+  inNodeId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("Node id. Keep only that node and its descendants (a folder-scoped quick jump)."),
 });
 
 const nodeSearchResultSchema = z.object({

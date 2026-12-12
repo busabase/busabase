@@ -1,7 +1,7 @@
 import { oc } from "@orpc/contract";
 import { z } from "zod";
 import { pendingChangeRequestSchema } from "../../contract/schemas";
-import { FileNodeVOSchema } from "./types";
+import { FileNodeVOSchema, FileVersionListVOSchema } from "./types";
 
 export const createFileNodeInputSchema = z.object({
   parentNodeId: z
@@ -35,6 +35,10 @@ export const createFileNodeInputSchema = z.object({
 // List File nodes with `GET /nodes?types=file` (lightweight summaries — the old
 // list resolved a full AssetVO per row) and read one with `GET /nodes/{nodeId}`,
 // which returns the same `FileNodeVOSchema` payload under `type: "file"`.
+export const listFileVersionsInputSchema = z.object({
+  nodeId: z.string().min(1).describe("File node id or slug."),
+});
+
 /** A merged-in-the-same-call create returns this (see `materializedBaseSchema`). */
 export const materializedFileNodeSchema = FileNodeVOSchema.extend({
   materialized: z.literal(true),
@@ -52,4 +56,15 @@ export const fileContract = {
     })
     .input(createFileNodeInputSchema)
     .output(z.union([materializedFileNodeSchema, pendingChangeRequestSchema])),
+  listVersions: oc
+    .route({
+      method: "GET",
+      path: "/files/{nodeId}/versions",
+      tags: ["Files"],
+      summary: "List a File node's versions",
+      successDescription:
+        'Every file this File node has pointed at, newest first, each with its file name, size, download `url`, who made it current, when, and with which message; `current` marks the one shown now. A new version is uploaded with `PUT /nodes/{nodeId}/content` and `{ kind: "file", assetId }`; restoring an earlier version is the same call with that version\'s `assetId` (the restore becomes the newest version). Requires read access on the node.',
+    })
+    .input(listFileVersionsInputSchema)
+    .output(FileVersionListVOSchema),
 };

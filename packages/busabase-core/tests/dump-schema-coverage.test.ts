@@ -15,6 +15,10 @@ const intentionalExclusions = {
   busabase_router_oauth_states: "One-time OAuth credentials",
   busabase_router_pending_enrollments: "Pending credential enrollment",
   busabase_app_branding: "Instance-wide white-label settings, not space data",
+  busabase_folder_focus:
+    "Per-person sidebar view preference (last folder, recent folders); rebuilt as people navigate",
+  busabase_space_folder_focus_default:
+    "Sidebar view default for new members; grants and hides nothing, re-chosen in one click",
 };
 
 it("classifies every persistent kernel table as backed up or explicitly excluded", () => {

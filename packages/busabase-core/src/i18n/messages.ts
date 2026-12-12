@@ -1826,6 +1826,7 @@ export const coreMessagesEn = {
     whiteboardDocumentUpdate: "Update whiteboard",
     workflowDocumentUpdate: "Update workflow",
     htmlDocumentUpdate: "Update HTML",
+    fileVersionUpdate: "Upload new version",
     skillFileCreate: "Create skill file",
     skillFileUpdate: "Update skill file",
     skillFileDelete: "Delete skill file",
@@ -2578,6 +2579,9 @@ export const coreMessagesEn = {
   },
   operationDiff: {
     name: "Name",
+    fileName: "File",
+    fileSize: "Size",
+    fileType: "File type",
     configuration: "Configuration",
     position: "Position",
     description: "Description",

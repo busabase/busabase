@@ -164,6 +164,7 @@ export const PROCEDURE_PERMISSION_POLICY: Record<string, ProcedurePermissionPoli
   // `folders.get` / `fileTrees.get`. Still a plain node-scoped read: the
   // per-node ACL inside busabase-core decides which nodes resolve at all.
   "nodes.get": node("read"),
+  "files.listVersions": node("read"),
   // Read, same as `nodes.get`: these are the node's own prompts, split into a
   // separate call for size, not for secrecy — anyone who can read the node can
   // read them.
@@ -174,6 +175,11 @@ export const PROCEDURE_PERMISSION_POLICY: Record<string, ProcedurePermissionPoli
   // its per-node ACL); choosing it is workspace configuration, like instructions.
   "spaceWelcome.get": workspace("read"),
   "spaceWelcome.update": workspace("manage"),
+  // A personal view preference, like a subscription: any reader may keep one.
+  "folderFocus.get": workspace("read"),
+  "folderFocus.set": workspace("read"),
+  "folderFocus.setDefault": workspace("manage"),
+  "folderFocus.subtree": workspace("read"),
   // Playbook discovery. Plain node reads: search returns only skills and
   // prompts on nodes the caller can already read (ACL applied in the SQL, same
   // as `nodes.searchByName`), and get returns a prompt `nodes.getAgentPrompts`

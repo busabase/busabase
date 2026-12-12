@@ -47,6 +47,7 @@ import {
 import { materializedDocSchema } from "../domains/doc/contract";
 import { ExportAssetAttachmentVOSchema, ExportSnapshotEventVOSchema } from "../domains/dump/types";
 import { materializedFileNodeSchema } from "../domains/file-node/contract";
+import { FileVersionAuthorVOSchema } from "../domains/file-node/types";
 import {
   createFileTreeInputSchema,
   filePreviewSchema,
@@ -487,6 +488,7 @@ export const busabaseOpenApiCommonSchemas = {
     schema: variantOf(nodeContentInputSchema, "kind", "workflow"),
   },
   HtmlNodeContent: { strategy: "input", schema: variantOf(nodeContentInputSchema, "kind", "html") },
+  FileNodeContent: { strategy: "input", schema: variantOf(nodeContentInputSchema, "kind", "file") },
   FileTreeFile: { strategy: "output", schema: fileTreeFileSchema },
   // `fileTrees.create` — one entry of `files`: an uploaded Asset, or text.
   AssetFileInput: {
@@ -649,6 +651,9 @@ export const busabaseOpenApiCommonSchemas = {
     schema: variantOf(memberOf(changeRequestMergeBatchResultSchema, "results"), "ok", false),
   },
   UserRef: { strategy: "output", schema: userRefSchema },
+  // Who made a File node version current. Narrower than `UserRef` (no email or
+  // role): a version list is readable by anyone who can open the file.
+  FileVersionAuthor: { strategy: "output", schema: FileVersionAuthorVOSchema },
   AuthSpace: { strategy: "output", schema: memberOf(authInfoSchema, "space") },
   // Any other localized text (`{ "en": "…", "zh-CN": "…" }`): prompt labels and
   // bodies, template and package display names.

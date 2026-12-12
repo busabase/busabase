@@ -90,6 +90,7 @@ import { AgentIntegrationProvider } from "./agent-integration-context";
 import { NodeActivityView, RecordActivityView } from "./components/activity";
 import { EmbedLinksAuditView } from "./components/embed-links-audit-view";
 import { FileUploadTaskProvider } from "./components/file-upload-tasks";
+import { useFolderScope } from "./components/folder-mode-router";
 import { BaseGraphView } from "./components/graph-view";
 import { HomeView } from "./components/home";
 import { ActivityView, InboxView } from "./components/inbox";
@@ -116,12 +117,14 @@ import { type AgentEntryContextState, nextAgentEntryContext } from "./helpers/ag
 import {
   ancestorFoldersFromTree,
   getNodeDetailBreadcrumbItems,
+  scopeBreadcrumbToFolder,
   withAncestorFolders,
 } from "./helpers/breadcrumbs";
 import { shouldQueryGlobalChangeRequests } from "./helpers/change-request-data-source";
 import { createChangeRequestQueryKeys } from "./helpers/change-request-query-keys";
 import { resolveDashboardDocumentTitle } from "./helpers/document-title";
 import { getLinkedRecordIds } from "./helpers/field";
+import { agentContextNodeWithFolderFallback } from "./helpers/folder-agent-context";
 import { homePendingListInput } from "./helpers/home";
 import {
   getLocationPath,
@@ -222,6 +225,7 @@ const flattenNodesForCache = (nodes: NodeVO[]): KnownNode[] =>
       slug: node.slug,
       path: nodeRoutePath(node.type, node.slug),
       icon: node.icon,
+      file: node.file,
     },
     ...flattenNodesForCache(node.children),
   ]);
@@ -237,12 +241,21 @@ function SidebarAwareSearchDialog({
   ...props
 }: Omit<ComponentProps<typeof SearchDialog>, "focusReady">) {
   const { isMobile, openMobile, setOpenMobile } = useSidebar();
+  // Folder mode: search the folder by default (see the shell's folder scope).
+  const folderScope = useFolderScope();
 
   useEffect(() => {
     if (open && isMobile && openMobile) setOpenMobile(false);
   }, [open, isMobile, openMobile, setOpenMobile]);
 
-  return <SearchDialog {...props} focusReady={!openMobile} open={open} />;
+  return (
+    <SearchDialog
+      {...props}
+      focusReady={!openMobile}
+      open={open}
+      scope={props.scope ?? folderScope}
+    />
+  );
 }
 
 interface BusabaseDashboardProps {
@@ -528,6 +541,17 @@ function BusabaseDashboardContent({
     node: LoadedNode | null;
   } | null>(null);
   const agentContextScope = JSON.stringify([cacheSpaceKey, currentUserId ?? "anonymous"]);
+  // Folder mode: an agent opened with no node behind it works in the folder,
+  // and the topbar trail starts at the folder.
+  const folderScope = useFolderScope();
+  const agentPageContextNode = useMemo(
+    () =>
+      agentContextNodeWithFolderFallback(
+        agentOriginNode?.scopeKey === agentContextScope ? agentOriginNode.node : null,
+        folderScope,
+      ),
+    [agentContextScope, folderScope, agentOriginNode],
+  );
   const [loadedDetailNode, setLoadedDetailNode] = useState<{
     node: LoadedNode;
     scopeKey: string;
@@ -1518,7 +1542,7 @@ function BusabaseDashboardContent({
   // record was opened from. A slug that is no longer an active view falls
   // back to the bare Base, which opens on its leftmost view.
   const carriedViewSlug = baseViewsSettled ? resolveCarriedViewSlug(search, baseViews) : null;
-  const breadcrumbItems = useMemo<BusabaseBreadcrumbItem[]>(() => {
+  const unscopedBreadcrumbItems = useMemo<BusabaseBreadcrumbItem[]>(() => {
     const withFolders = (items: BusabaseBreadcrumbItem[]): BusabaseBreadcrumbItem[] =>
       withAncestorFolders(items, breadcrumbAncestors);
 
@@ -1749,6 +1773,17 @@ function BusabaseDashboardContent({
     nodeRouteState,
     routeNodeRef,
   ]);
+  const breadcrumbItems = useMemo(
+    () =>
+      scopeBreadcrumbToFolder(unscopedBreadcrumbItems, folderScope, {
+        // In folder mode the folder's own page IS its home.
+        isHome:
+          locationPath === "/" ||
+          locationPath === "/home" ||
+          (routeNodeRef?.type === "folder" && routeNodeRef.slug === folderScope?.slug),
+      }),
+    [folderScope, locationPath, routeNodeRef, unscopedBreadcrumbItems],
+  );
 
   const refresh = useCallback(
     async (historyRecordIds?: readonly string[]) => {
@@ -3374,9 +3409,7 @@ function BusabaseDashboardContent({
         <AgentDetailView
           orpc={orpc}
           agentSlug={decodeAgentRouteSlug(agentDetailParams?.agentSlug ?? "")}
-          contextNode={
-            agentOriginNode?.scopeKey === agentContextScope ? agentOriginNode.node : null
-          }
+          contextNode={agentPageContextNode}
           onBack={() => setLocation("/agents")}
           // Moving the conversation to the panel means leaving this page — the
           // point is to have it beside something else — so this navigates away
@@ -3683,8 +3716,7 @@ function BusabaseDashboardContent({
     activeBase,
     activeRecord,
     agentDetailParams,
-    agentContextScope,
-    agentOriginNode,
+    agentPageContextNode,
     approveChangeRequest,
     closeChangeRequest,
     auditEvents,
@@ -3870,7 +3902,7 @@ function BusabaseDashboardContent({
           // trail takes its place, so record titles and view names still come
           // from the same per-route logic the member topbar uses.
           <BusabaseTopbar
-            items={[...chromelessBreadcrumbTrail, ...breadcrumbItems.slice(1)]}
+            items={[...chromelessBreadcrumbTrail, ...unscopedBreadcrumbItems.slice(1)]}
             showNodeInfo={false}
           />
         ) : null}

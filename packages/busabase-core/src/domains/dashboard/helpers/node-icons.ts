@@ -1,5 +1,5 @@
 import { getNodeType } from "busabase-contract/domains";
-import { type NodeIcon, resolveNodeIconSource } from "busabase-contract/types";
+import { type NodeIcon, type NodeVO, resolveNodeIconSource } from "busabase-contract/types";
 import {
   AppWindow,
   CodeXml,
@@ -16,6 +16,7 @@ import {
   Workflow,
 } from "lucide-react";
 import { createElement, forwardRef, useId } from "react";
+import { AttachmentFileIcon } from "../components/attachment-file-icon";
 
 /**
  * Maps a node-type definition's platform-neutral `icon` id (declared in each
@@ -46,20 +47,25 @@ export const nodeIconForType = (type: string): LucideIcon => nodeIconForId(getNo
 export type ResolvedNodeIcon =
   | { kind: "emoji"; value: string }
   | { kind: "image"; url: string; shape: "app" | "square" }
+  | { kind: "file"; fileName: string; mimeType: string }
   | { kind: "type"; Icon: LucideIcon };
 
 /**
  * Resolves a node's DISPLAY icon: its own custom `icon` (emoji or
  * cropped/uploaded image) when set, otherwise its node-type default
  * (`nodeIconForType`) — same fallback every host already renders for a node
- * with no custom icon, so this is purely additive.
+ * with no custom icon, so this is purely additive. A File node whose current
+ * file is known gets that format's artwork instead of the generic type icon.
  */
 export const resolveNodeIcon = (node: {
   type: string;
   icon?: NodeIcon | null;
+  file?: NodeVO["file"];
 }): ResolvedNodeIcon => {
   const source = resolveNodeIconSource(node);
-  return source.kind === "type" ? { kind: "type", Icon: nodeIconForType(node.type) } : source;
+  if (source.kind !== "type") return source;
+  if (node.type === "file" && node.file) return { kind: "file", ...node.file };
+  return { kind: "type", Icon: nodeIconForType(node.type) };
 };
 
 /**
@@ -82,7 +88,9 @@ export const resolveNodeIcon = (node: {
  * caller wraps it in whatever fixed-size box its own layout needs (see
  * `SearchResultRow`'s `size-7` slot for one example).
  */
-export const NodeAvatar = (props: { node: { type: string; icon?: NodeIcon | null } }) => {
+export const NodeAvatar = (props: {
+  node: { type: string; icon?: NodeIcon | null; file?: NodeVO["file"] };
+}) => {
   const resolved = resolveNodeIcon(props.node);
   if (resolved.kind === "emoji") {
     return createElement("span", { className: "text-[15px] leading-none" }, resolved.value);
@@ -93,6 +101,9 @@ export const NodeAvatar = (props: { node: { type: string; icon?: NodeIcon | null
       className: "size-full object-cover",
       src: resolved.url,
     });
+  }
+  if (resolved.kind === "file") {
+    return createElement(AttachmentFileIcon, { ...resolved, size: 16 });
   }
   return createElement(resolved.Icon, { className: "size-4" });
 };
@@ -114,6 +125,20 @@ export const NodeAvatar = (props: { node: { type: string; icon?: NodeIcon | null
  */
 export const nodeIconGlyph = (resolved: ResolvedNodeIcon): LucideIcon => {
   if (resolved.kind === "type") return resolved.Icon;
+  if (resolved.kind === "file") {
+    const { fileName, mimeType } = resolved;
+    const FileGlyph = forwardRef<SVGSVGElement, LucideProps>(({ className, size = 24 }, ref) =>
+      createElement(AttachmentFileIcon, {
+        className,
+        fileName,
+        mimeType,
+        ref,
+        size: Number(size),
+      }),
+    );
+    FileGlyph.displayName = "NodeFileIconGlyph";
+    return FileGlyph;
+  }
   if (resolved.kind === "emoji") {
     const { value } = resolved;
     const EmojiGlyph = forwardRef<SVGSVGElement, LucideProps>(({ className, size = 24 }, ref) =>
