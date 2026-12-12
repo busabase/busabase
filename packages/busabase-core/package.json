@@ -1,7 +1,7 @@
 {
   "name": "busabase-core",
   "description": "Shared Busabase open-core protocol, local store, API helpers, and dashboard components.",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -36,6 +36,10 @@
     "./logic/node-acl": {
       "types": "./src/logic/node-acl.ts",
       "default": "./src/logic/node-acl.ts"
+    },
+    "./logic/provenance-channel": {
+      "types": "./src/logic/provenance-channel.ts",
+      "default": "./src/logic/provenance-channel.ts"
     },
     "./logic/node-subscriptions": {
       "types": "./src/logic/node-subscriptions.ts",
@@ -464,6 +468,14 @@
     "./dashboard/route-renderer": {
       "types": "./src/domains/dashboard/components/dashboard-route-renderer.tsx",
       "default": "./src/domains/dashboard/components/dashboard-route-renderer.tsx"
+    },
+    "./dashboard/folder-mode-router": {
+      "types": "./src/domains/dashboard/components/folder-mode-router.tsx",
+      "default": "./src/domains/dashboard/components/folder-mode-router.tsx"
+    },
+    "./dashboard/folder-mode-route": {
+      "types": "./src/domains/dashboard/utils/folder-mode-route.ts",
+      "default": "./src/domains/dashboard/utils/folder-mode-route.ts"
     },
     "./dashboard/use-move-node": {
       "types": "./src/domains/dashboard/hooks/use-move-node.ts",
