@@ -15,6 +15,9 @@
 #   secret   DISPATCH_APP_PRIVATE_KEY  App's private key (.pem)
 #   secret   DEPLOY_API_ENDPOINT       Full `workflow_dispatch` URL to POST, e.g.
 #            https://api.github.com/repos/<owner>/<repo>/actions/workflows/<workflow>.yml/dispatches
+# The endpoint is the only place the deploy target is named: the owner/repo needed to
+# scope the App token are parsed out of it and masked in the log, never repeated as
+# separate settings.
 # The App needs Repository permissions -> Actions: Read and write (nothing else)
 # and must be installed on the deploy repository only. A secret rather than a
 # variable, so a public repository does not publish which workflow deploys the
@@ -168,12 +171,18 @@ jobs:
             exit 1
           fi
           # Scope the App token from the endpoint's own repository path, so the whole
-          # dispatch target is one setting and owner/name is never repeated.
+          # dispatch target is one setting and owner/name is never repeated. Both parts
+          # are slices of that secret, so treat them as secret: a step output is not
+          # covered by GitHub's log masking, and they are handed on as action inputs.
           repo_path="${DEPLOY_API_ENDPOINT#*/repos/}"
           repo_path="${repo_path%%/actions/workflows/*}"
+          owner="${repo_path%%/*}"
+          name="${repo_path##*/}"
+          echo "::add-mask::${owner}"
+          echo "::add-mask::${name}"
           echo "enabled=true" >> "$GITHUB_OUTPUT"
-          echo "owner=${repo_path%%/*}" >> "$GITHUB_OUTPUT"
-          echo "name=${repo_path##*/}" >> "$GITHUB_OUTPUT"
+          echo "owner=${owner}" >> "$GITHUB_OUTPUT"
+          echo "name=${name}" >> "$GITHUB_OUTPUT"
 
       # A GitHub App installation token instead of a long-lived PAT: scoped to one
       # repository and one permission (Actions: write, which workflow_dispatch needs),
