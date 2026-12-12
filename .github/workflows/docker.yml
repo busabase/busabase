@@ -10,13 +10,16 @@
 # repository, so it cannot dispatch to another one, and a PAT would be a
 # human-owned credential with far more access than "dispatch one deploy".
 #
+# Repository configuration for the dispatch:
 #   variable DISPATCH_APP_CLIENT_ID    App's Client ID (not secret)
 #   secret   DISPATCH_APP_PRIVATE_KEY  App's private key (.pem)
-#   secret   DEPLOY_REPOSITORY         Target `owner/name` of the deploy repo
-#   variable DEPLOY_WORKFLOW           Deploy workflow file name, e.g. deploy.yml
+#   secret   DEPLOY_API_ENDPOINT       Full `workflow_dispatch` URL to POST, e.g.
+#            https://api.github.com/repos/<owner>/<repo>/actions/workflows/<workflow>.yml/dispatches
 # The App needs Repository permissions -> Actions: Read and write (nothing else)
-# and must be installed on the deploy repository only. If any is unset the
-# dispatch step no-ops and the build still succeeds, so a fork needs none of them.
+# and must be installed on the deploy repository only. A secret rather than a
+# variable, so a public repository does not publish which workflow deploys the
+# image. If any is unset the dispatch step no-ops and the build still succeeds,
+# so a fork needs none of them.
 name: Docker
 
 on:
@@ -44,9 +47,11 @@ jobs:
       contents: read
       packages: write
     env:
-      # `owner/name` of the repository to dispatch the deploy to. Read through
-      # env so the step `if:` conditions below can check whether it is set.
-      DEPLOY_REPOSITORY: ${{ secrets.DEPLOY_REPOSITORY }}
+      # Complete dispatch endpoint, supplied as one setting so this workflow names
+      # no target repository or workflow file. Read through env so the step `if:`
+      # conditions below can check whether it is set; the `owner/name` inside it
+      # also scopes the App token below.
+      DEPLOY_API_ENDPOINT: ${{ secrets.DEPLOY_API_ENDPOINT }}
     steps:
       - uses: actions/checkout@v4
 
@@ -145,16 +150,10 @@ jobs:
         env:
           CLIENT_ID: ${{ vars.DISPATCH_APP_CLIENT_ID }}
           PRIVATE_KEY: ${{ secrets.DISPATCH_APP_PRIVATE_KEY }}
-          WORKFLOW: ${{ vars.DEPLOY_WORKFLOW }}
         run: |
           set -euo pipefail
-          if [ -z "${DEPLOY_REPOSITORY:-}" ]; then
-            echo "::notice::DEPLOY_REPOSITORY is not configured; skipping deploy dispatch."
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [ -z "${WORKFLOW:-}" ]; then
-            echo "::notice::DEPLOY_WORKFLOW is not configured; skipping deploy dispatch."
+          if [ -z "${DEPLOY_API_ENDPOINT:-}" ]; then
+            echo "::notice::DEPLOY_API_ENDPOINT is not configured; skipping deploy dispatch."
             echo "enabled=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -163,15 +162,18 @@ jobs:
             echo "enabled=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if [ "${DEPLOY_REPOSITORY}" != "${DEPLOY_REPOSITORY%%/*}/${DEPLOY_REPOSITORY##*/}" ] \
-            || [ -z "${DEPLOY_REPOSITORY%%/*}" ] || [ -z "${DEPLOY_REPOSITORY##*/}" ]; then
-            echo "::error::DEPLOY_REPOSITORY must be owner/name, got '${DEPLOY_REPOSITORY}'" >&2
+          # https://<host>[/api/v3]/repos/<owner>/<repo>/actions/workflows/<file>/dispatches
+          if [[ ! "${DEPLOY_API_ENDPOINT}" =~ ^https://[^/]+/([^/]+/)*repos/[^/]+/[^/]+/actions/workflows/[^/]+/dispatches$ ]]; then
+            echo "::error::DEPLOY_API_ENDPOINT must look like https://api.github.com/repos/<owner>/<repo>/actions/workflows/<workflow>.yml/dispatches" >&2
             exit 1
           fi
+          # Scope the App token from the endpoint's own repository path, so the whole
+          # dispatch target is one setting and owner/name is never repeated.
+          repo_path="${DEPLOY_API_ENDPOINT#*/repos/}"
+          repo_path="${repo_path%%/actions/workflows/*}"
           echo "enabled=true" >> "$GITHUB_OUTPUT"
-          echo "owner=${DEPLOY_REPOSITORY%%/*}" >> "$GITHUB_OUTPUT"
-          echo "name=${DEPLOY_REPOSITORY##*/}" >> "$GITHUB_OUTPUT"
-          echo "workflow=${WORKFLOW}" >> "$GITHUB_OUTPUT"
+          echo "owner=${repo_path%%/*}" >> "$GITHUB_OUTPUT"
+          echo "name=${repo_path##*/}" >> "$GITHUB_OUTPUT"
 
       # A GitHub App installation token instead of a long-lived PAT: scoped to one
       # repository and one permission (Actions: write, which workflow_dispatch needs),
@@ -192,7 +194,6 @@ jobs:
         shell: bash
         env:
           DEPLOY_TOKEN: ${{ steps.deploy-token.outputs.token }}
-          DEPLOY_WORKFLOW: ${{ steps.deploy-config.outputs.workflow }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
@@ -202,15 +203,15 @@ jobs:
             --arg image "ghcr.io/${{ github.repository_owner }}/busabase:${VERSION}" \
             --arg arch "$(uname -m)" \
             '{inputs:{SEMVER_FULL:$semver,edition:"busabase",app:"busabase",containerName:"busabase",image:$image,arch:$arch}}')
-          # The image is already published at this point. A rejected dispatch (for
-          # example the App installation or its key is not configured yet) must not
-          # turn the whole run red: the Release workflow only fires after a
-          # successful Docker run, so a failure here would block the GitHub Release
-          # for an otherwise complete publish. Surface it as a warning instead.
-          #
           # No `ref`: the deploy workflow runs from its own repository's default
           # branch, which is what the release pipeline expects.
-          if curl --fail-with-body -sS -X POST "https://api.github.com/repos/${DEPLOY_REPOSITORY}/actions/workflows/${DEPLOY_WORKFLOW}/dispatches" \
+          #
+          # The image is already published at this point. A rejected dispatch (for
+          # example a bad endpoint, or the App key not configured yet) must not turn
+          # the whole run red: the Release workflow only fires after a successful
+          # Docker run, so a failure here would block the GitHub Release for an
+          # otherwise complete publish. Surface it as a warning instead.
+          if curl --fail-with-body -sS -X POST "${DEPLOY_API_ENDPOINT}" \
             -H "Authorization: Bearer ${DEPLOY_TOKEN}" \
             -H "Accept: application/vnd.github+json" \
             -H "X-GitHub-Api-Version: 2026-03-10" \
@@ -218,5 +219,5 @@ jobs:
             --data "${PAYLOAD}"; then
             echo "Deploy dispatch sent."
           else
-            echo "::warning title=Deploy dispatch failed::The image was published, but the deploy dispatch was rejected. Check the DISPATCH_APP_CLIENT_ID / DISPATCH_APP_PRIVATE_KEY / DEPLOY_REPOSITORY / DEPLOY_WORKFLOW configuration."
+            echo "::warning title=Deploy dispatch failed::The image was published, but the deploy dispatch was rejected. Check DISPATCH_APP_CLIENT_ID, DISPATCH_APP_PRIVATE_KEY and DEPLOY_API_ENDPOINT."
           fi
