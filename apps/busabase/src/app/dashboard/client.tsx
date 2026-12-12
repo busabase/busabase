@@ -7,6 +7,7 @@ import type { AirAppRunnerKind } from "busabase-contract/domains/airapp/contract
 import { BusabaseDashboard, resolveWorkbenchLinkUnderBase } from "busabase-core/dashboard";
 import { CreateNodeModal } from "busabase-core/dashboard/create-node-modal";
 import { EmptyAgentGuide } from "busabase-core/dashboard/empty-agent-guide";
+import { keepFolderMode, withoutFolderMode } from "busabase-core/dashboard/folder-mode-route";
 import { InstallFromGithubModal } from "busabase-core/dashboard/install-from-github-modal";
 import { BusabaseDashboardRouteRenderer } from "busabase-core/dashboard/route-renderer";
 import { getBusabaseDashboardRoutes as getDashboardRoutes } from "busabase-core/dashboard/routes";
@@ -59,6 +60,13 @@ const resolveWorkbenchLink = (url: URL) =>
  * single space — so there is no space id to pin the copied setup prompt to.
  * Mirrors the `BusabaseAgentSkillButton` props in the sidebar footer.
  */
+/** The current workbench path relative to the dashboard base (e.g. `/f/sales/doc/x`). */
+const currentDashboardPath = (): string => {
+  const base = getDashboardBasePath();
+  const { pathname } = window.location;
+  return pathname.startsWith(base) ? pathname.slice(base.length) || "/" : "/";
+};
+
 const AGENT_INTEGRATION = {
   edition: "desktop",
   defaultOrigin: "http://localhost:15419",
@@ -79,7 +87,7 @@ const DASHBOARD_SKELETON_ACTIVITY_ROWS = [
 ] as const;
 
 const isInboxLocation = (location: string): boolean =>
-  /^\/inbox(?:\/|$)/.test(location.split("?")[0] ?? "");
+  /^\/inbox(?:\/|$)/.test(withoutFolderMode(location.split("?")[0] ?? ""));
 
 function DashboardRouteObserver({
   onInboxRouteChange,
@@ -487,7 +495,11 @@ function DashboardClientContent({
             navigate(
               addDemoParam(
                 buildDashboardUrl(
-                  mode === "merged" ? (nodePath ?? "/") : `/inbox/${changeRequestId}`,
+                  // Inside a folder (`/f/<slug>/…`), open the new node there too.
+                  keepFolderMode(
+                    currentDashboardPath(),
+                    mode === "merged" ? (nodePath ?? "/") : `/inbox/${changeRequestId}`,
+                  ),
                 ),
               ),
             );
@@ -507,7 +519,11 @@ function DashboardClientContent({
           onInstalled={() => {
             void queryClient.invalidateQueries();
           }}
-          onReviewChangeRequests={() => navigate(addDemoParam(buildDashboardUrl("/inbox")))}
+          onReviewChangeRequests={() =>
+            navigate(
+              addDemoParam(buildDashboardUrl(keepFolderMode(currentDashboardPath(), "/inbox"))),
+            )
+          }
         />
       </CoreI18nProvider>
     </SPAWrapper>

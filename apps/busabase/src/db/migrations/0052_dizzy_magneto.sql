@@ -1,0 +1,1 @@
+ALTER TYPE "public"."busabase_operation_kind" ADD VALUE 'file_version_update' BEFORE 'base_add_field';
