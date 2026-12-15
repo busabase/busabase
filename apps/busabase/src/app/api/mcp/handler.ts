@@ -21,6 +21,7 @@ import {
   BUSABASE_MCP_APPS_TOPIC,
   BUSABASE_MCP_PRIORITY_TOOL_NAMES,
   BUSABASE_MCP_SKILL_URI,
+  BUSABASE_SELF_HOSTED_GUIDE_TOPICS,
   BUSABASE_SELF_HOSTED_MCP_INSTRUCTIONS,
   buildBusabaseMcpAirAppSkill,
   buildBusabaseMcpSkill,
@@ -99,7 +100,7 @@ const openApiMcpHandler = createOpenApiMcpHandler({
     // HERE, which is the whole point of a template. It must be published
     // wherever the instructions advertise it, or an agent is told to call a
     // topic the tool refuses.
-    busabaseMcpGuideTool(["workspace", "airapp", BUSABASE_MCP_APPS_TOPIC], {
+    busabaseMcpGuideTool([...BUSABASE_SELF_HOSTED_GUIDE_TOPICS, BUSABASE_MCP_APPS_TOPIC], {
       spaceTargeting: false,
     }),
     ...busabaseLocalMcpTaskTools(),
