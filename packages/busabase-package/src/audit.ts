@@ -25,6 +25,7 @@
 
 import {
   PACKAGE_SKILL_ENTRY,
+  PACKAGE_SKILL_README,
   PACKAGE_SKILL_SIDECAR_DIRS,
   TEMPLATE_VIDEO_LIMIT,
   type TemplateVideo,
@@ -311,6 +312,13 @@ export const auditPackage = (
     warn(
       "template/no-skill-node",
       `This package carries no ${PACKAGE_SKILL_ENTRY}, so nothing installs a manual beside its resources. An agent working in the installed folder has nothing to read, and the person who installed it has nothing to point one at.`,
+    );
+  }
+
+  if (tree.rootSkill && !tree.rootSkill.files.some((file) => file.path === PACKAGE_SKILL_README)) {
+    warn(
+      "template/skill-without-readme",
+      `The root skill ships no ${PACKAGE_SKILL_README}, so its Skill node opens on agent prompts instead of a page that tells a person what this app does. Add one beside ${PACKAGE_SKILL_ENTRY} — see \`busabase-cli guide skill-readme\`.`,
     );
   }
 

@@ -10,6 +10,7 @@ import { AvatarLogo } from "./avatar-logo";
 import {
   type CropPoint,
   clampCropPoint,
+  cropOutputSize,
   INITIAL_ZOOM,
   MAX_ZOOM,
   MIN_ZOOM,
@@ -217,8 +218,7 @@ export function AvatarUpload({
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Failed to get canvas context");
 
-    const cropWidth = Math.max(1, Math.round(croppedAreaPixels.width));
-    const cropHeight = Math.max(1, Math.round(croppedAreaPixels.height));
+    const { width: cropWidth, height: cropHeight } = cropOutputSize(croppedAreaPixels);
     canvas.width = cropWidth;
     canvas.height = cropHeight;
 

@@ -357,6 +357,8 @@ export const applyInstall = async (
     phase = "Pass 4/5 (sample records)";
     // `(base slug, package record key)` → newly minted canonical record id.
     const recordIdsByKey = new Map<string, string>();
+    // Rows pass 4 had to leave out (see createRecords); pass 5 has nothing to link on them.
+    const skippedRecords = new Set<string>();
     if (recordCreateLayers.length > 0) {
       progress("Pass 4/5: creating records…");
       const basesBySlug = new Map(bases.map((base) => [base.node.slug, base]));
@@ -381,6 +383,7 @@ export const applyInstall = async (
             options,
             state,
             recordIdsByKey,
+            skippedRecords,
             app,
           );
         }
@@ -399,7 +402,7 @@ export const applyInstall = async (
       for (const base of bases) {
         const fields = relationFields.get(base.node.slug);
         if (!fields) continue;
-        await linkRelations(client, base, fields, recordIdsByKey, options, state);
+        await linkRelations(client, base, fields, recordIdsByKey, skippedRecords, options, state);
       }
     }
 
@@ -1281,6 +1284,20 @@ const toCreatableFields = (
   return result;
 };
 
+/** True when a required relation on this row names a target row that has no record id yet. */
+const hasUnresolvedRequiredRelation = (
+  node: PackageBaseNode,
+  record: PackageRecordLine,
+  recordIdsByKey: ReadonlyMap<string, string>,
+): boolean =>
+  node.base.fields.some((field) => {
+    if (field.type !== "relation" || !field.required) return false;
+    const targetBaseSlug = field.options.targetBaseSlug;
+    return toRecordKeyArray(record.fields[field.slug]).some(
+      (key) => !targetBaseSlug || !recordIdsByKey.has(recordIdentity(targetBaseSlug, key)),
+    );
+  });
+
 /** A membership digest keeps a byte-split batch distinct from its old 200-row receipt. */
 const sizedBatchIdempotencyKey = (packageName: string, keys: readonly string[]): string =>
   `pkg:${packageName}:bytes-v1:${createHash("sha256").update(JSON.stringify(keys)).digest("hex")}`;
@@ -1345,6 +1362,7 @@ const createRecords = async (
   options: ApplyOptions,
   state: ApplyResult,
   recordIdsByKey: Map<string, string>,
+  skippedRecords: Set<string>,
   app: AppContext | undefined,
 ): Promise<void> => {
   // For a TEMPLATE, sample rows are decided by `--no-sample-records` alone, in
@@ -1363,7 +1381,28 @@ const createRecords = async (
   // A plain (non-template) package has no sample-record concept, so its content
   // follows `autoMerge` like everything else.
   const mergeRecords = app ? app.mergeSampleRecords : options.autoMerge;
-  const records = [...recordsToCreate].sort((a, b) => a.key.localeCompare(b.key, "en"));
+  // A row whose REQUIRED relation points at a row that was only proposed cannot
+  // be proposed itself: the link needs the target's record id, which exists only
+  // once that proposal is merged, and the Base rejects the row without it. That
+  // is every Contact, Deal and Activity of a CRM installed with
+  // `--no-sample-records` — and it used to abort the whole install at pass 4 and
+  // roll it back. Those rows are left out instead, and the install says so. A
+  // plain package never gets here: its plan refuses review-first when records
+  // carry relation values (`requiresAutoMerge`).
+  const unproposable = mergeRecords
+    ? []
+    : recordsToCreate.filter((record) =>
+        hasUnresolvedRequiredRelation(base.node, record, recordIdsByKey),
+      );
+  for (const record of unproposable) skippedRecords.add(recordIdentity(base.node.slug, record.key));
+  if (unproposable.length > 0) {
+    state.warnings.push(
+      `${unproposable.length} sample record(s) in base "${base.node.slug}" were not proposed: they link a required relation to sample records that are only proposed, not merged, so they have no id to link to yet.`,
+    );
+  }
+  const records = [...recordsToCreate]
+    .filter((record) => !unproposable.includes(record))
+    .sort((a, b) => a.key.localeCompare(b.key, "en"));
   for (let offset = 0; offset < records.length; offset += RECORD_BATCH_SIZE) {
     const original = records.slice(offset, offset + RECORD_BATCH_SIZE);
     const entries = original.map((record) => ({
@@ -1439,10 +1478,13 @@ const linkRelations = async (
   base: BaseContext,
   relationFields: readonly PackageBaseField[],
   recordIdsByKey: Map<string, string>,
+  skippedRecords: ReadonlySet<string>,
   options: ApplyOptions,
   state: ApplyResult,
 ): Promise<void> => {
   for (const record of base.node.records) {
+    // Already reported once per Base by pass 4; per-link warnings would only repeat it.
+    if (skippedRecords.has(recordIdentity(base.node.slug, record.key))) continue;
     const relationValues: Record<string, unknown> = {};
     // Only an OPTIONAL relation needs this pass. A required one was written with
     // its canonical ids in pass 4 (it had to be — the Base rejects the create

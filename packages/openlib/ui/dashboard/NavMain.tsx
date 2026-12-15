@@ -208,6 +208,23 @@ const NAV_ROW_ACTIONS_OPEN_CLASS = "has-[[data-state=open]]:opacity-100";
  * really 68px of controls, which is why long names ("Personal Knowledge")
  * truncated on a 255px sidebar while ~28px of the row sat empty.
  */
+/**
+ * Longest pause between two presses that still counts as a double-click on a
+ * row. The browser's own `dblclick` follows the OS setting (often 500ms or
+ * more), which also catches two unrelated clicks on the same row.
+ */
+const ROW_DOUBLE_CLICK_MAX_MS = 250;
+
+/**
+ * True when a press landed on the row's name or icon. The expand arrow and the
+ * hover buttons are excluded, and so is anything rendered in a portal (the "•••"
+ * menu), whose events still bubble to the row through React.
+ */
+const isRowNamePress = (event: ReactMouseEvent) =>
+  event.target instanceof Element &&
+  event.currentTarget.contains(event.target) &&
+  !event.target.closest("button");
+
 const NAV_ROW_TRAILING_PADDING = ["pr-2", "pr-7", "pr-12", "pr-[4.5rem]", "pr-24"] as const;
 
 const navRowTrailingPadding = (actionCount: number) =>
@@ -647,8 +664,14 @@ function NavMainComponent({
         }
       : undefined;
 
+  // Time of the last press on a row's name, and how long before it the previous
+  // one was. Refs: a press must not re-render the sidebar.
+  const lastNamePressAtRef = useRef<number | null>(null);
+  const namePressGapRef = useRef(Number.POSITIVE_INFINITY);
+
   /**
-   * Row double-click, for a row that opted in (`NavItem.onRowDoubleClick`).
+   * Row double-click, for a row that opted in (`NavItem.onRowDoubleClick`):
+   * two quick presses on the row's name (see `ROW_DOUBLE_CLICK_MAX_MS`).
    * `onMouseDown` with `detail > 1` is the second press of a double-click:
    * cancelling it is what stops the browser selecting the row's text.
    */
@@ -656,11 +679,20 @@ function NavMainComponent({
     item.onRowDoubleClick
       ? {
           onDoubleClick: (event: ReactMouseEvent) => {
+            if (!isRowNamePress(event)) return;
+            if (namePressGapRef.current > ROW_DOUBLE_CLICK_MAX_MS) return;
             event.preventDefault();
             item.onRowDoubleClick?.();
           },
           onMouseDown: (event: ReactMouseEvent) => {
             if (event.detail > 1) event.preventDefault();
+            const pressedAt = isRowNamePress(event) ? event.timeStamp : null;
+            const previous = lastNamePressAtRef.current;
+            namePressGapRef.current =
+              pressedAt === null || previous === null
+                ? Number.POSITIVE_INFINITY
+                : pressedAt - previous;
+            lastNamePressAtRef.current = pressedAt;
           },
         }
       : {};

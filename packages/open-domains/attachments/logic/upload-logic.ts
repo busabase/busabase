@@ -13,6 +13,11 @@ import { ORPCError } from "@orpc/server";
 import { and, desc, eq } from "drizzle-orm";
 import { generateNanoID } from "openlib/nanoid";
 import { extractFileExtension, type MultipartPart, storage } from "openlib/storage";
+import {
+  isGenericMimeType,
+  mimeTypeFromFileName,
+  resolveUploadMimeType,
+} from "openlib/storage/mime-type";
 import type { attachments } from "../schema/attachments";
 import {
   ATTACHMENT_MAX_FILE_SIZE,
@@ -160,6 +165,46 @@ function isOwnAttachmentKey(storageKey: string, userId: string): boolean {
   );
 }
 
+interface StoredAttachment {
+  id: string;
+  storageKey: string;
+  fileName: string;
+  mimeType: string;
+}
+
+/**
+ * A deduplicated upload reuses the stored row, and the stored row's type is
+ * what every file sharing those bytes previews and downloads with. When that
+ * type is generic (`application/octet-stream`, from a client that did not know
+ * better) and this upload knows more, record the better type: same bytes, so
+ * the same type is right for every file that shares them. A specific stored
+ * type is never overwritten — two clients disagreeing about a known type is not
+ * evidence either one is wrong.
+ *
+ * The stored file name's extension wins over the new declaration when it is
+ * known, so a re-upload cannot relabel someone else's `report.pdf` as
+ * `text/html`; the new upload's own type is used only when the stored name
+ * carries no known extension.
+ */
+async function upgradeGenericStoredMimeType(
+  db: any,
+  attachmentsTable: typeof attachments,
+  existing: StoredAttachment,
+  input: { fileName: string; mimeType: string },
+): Promise<void> {
+  if (!isGenericMimeType(existing.mimeType)) return;
+  const better =
+    mimeTypeFromFileName(existing.fileName) ??
+    resolveUploadMimeType(input.fileName, input.mimeType);
+  if (isGenericMimeType(better)) return;
+  await db
+    .update(attachmentsTable)
+    .set({ mimeType: better })
+    .where(
+      and(eq(attachmentsTable.id, existing.id), eq(attachmentsTable.mimeType, existing.mimeType)),
+    );
+}
+
 /**
  * Find an existing attachment with the same content fingerprint within the same
  * scope (prefer the space; fall back to the owner for space-less uploads). This
@@ -171,12 +216,17 @@ async function findByContentHash(
   contentHash: string,
   userId: string,
   spaceId?: string,
-): Promise<{ id: string; storageKey: string } | null> {
+): Promise<StoredAttachment | null> {
   const scope = spaceId
     ? eq(attachmentsTable.spaceId, spaceId)
     : eq(attachmentsTable.userId, userId);
   const rows = await db
-    .select({ id: attachmentsTable.id, storageKey: attachmentsTable.storageKey })
+    .select({
+      id: attachmentsTable.id,
+      storageKey: attachmentsTable.storageKey,
+      fileName: attachmentsTable.fileName,
+      mimeType: attachmentsTable.mimeType,
+    })
     .from(attachmentsTable)
     .where(and(eq(attachmentsTable.contentHash, contentHash), scope))
     .orderBy(desc(attachmentsTable.createdAt))
@@ -332,6 +382,7 @@ async function prepareUpload(
       input.spaceId,
     );
     if (existing) {
+      await upgradeGenericStoredMimeType(db, attachmentsTable, existing, input);
       return {
         duplicate: true,
         result: {
@@ -717,6 +768,7 @@ async function persistConfirmedUpload(
       input.spaceId,
     );
     if (existing) {
+      await upgradeGenericStoredMimeType(db, attachmentsTable, existing, input);
       return {
         success: true,
         attachmentId: existing.id,
@@ -750,7 +802,9 @@ async function persistConfirmedUpload(
     .values({
       storageKey: input.storageKey,
       fileName: input.fileName,
-      mimeType: input.mimeType,
+      // A generic declaration (old CLIs sent octet-stream for every Office
+      // file) is replaced by the extension's type; a specific one is kept.
+      mimeType: resolveUploadMimeType(input.fileName, input.mimeType),
       sizeBytes: input.sizeBytes,
       contentHash: input.contentHash || null,
       context: input.context || "general",

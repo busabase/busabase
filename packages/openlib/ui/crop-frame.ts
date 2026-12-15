@@ -122,3 +122,24 @@ export const placeCropOnImage = (
     destination: { x: x1 - crop.x, y: y1 - crop.y, width: x2 - x1, height: y2 - y1 },
   };
 };
+
+/**
+ * Longest side of a cropped avatar or logo, in pixels. Avatars render at 128px at most, so
+ * 512 still covers a 4x display. Without a cap the crop kept the photo's own resolution: a
+ * phone picture became an ~800 KB avatar that every page showing it downloaded in full.
+ */
+export const MAX_CROP_OUTPUT_SIDE = 512;
+
+/** Output canvas size for a crop: the crop's own size, scaled down to fit `maxSide`. */
+export const cropOutputSize = (
+  crop: CropSize,
+  maxSide: number = MAX_CROP_OUTPUT_SIDE,
+): CropSize => {
+  const width = Math.max(1, Math.round(crop.width));
+  const height = Math.max(1, Math.round(crop.height));
+  const scale = Math.min(1, maxSide / Math.max(width, height));
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+  };
+};

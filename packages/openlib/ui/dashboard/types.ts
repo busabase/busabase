@@ -85,8 +85,9 @@ export interface NavItem {
    */
   rowAction?: NavItemRowAction;
   /**
-   * Optional double-click handler for the whole row. A double-click on the row
-   * no longer selects its text. A single click keeps its usual behavior (the
+   * Optional handler for a quick double-click on the row's name or icon (not the
+   * expand arrow or hover buttons). A double-click on the row no longer selects
+   * its text. A single click keeps its usual behavior (the
    * row link navigates, the chevron toggles), so a double-click still runs
    * that first click before this. Omit it and nothing about the row changes.
    */
