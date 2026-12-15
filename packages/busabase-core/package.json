@@ -1,7 +1,7 @@
 {
   "name": "busabase-core",
   "description": "Shared Busabase open-core protocol, local store, API helpers, and dashboard components.",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -720,6 +720,7 @@
     "bench:node-grep": "NODE_OPTIONS=--conditions=react-server tsx scripts/bench-node-grep.ts",
     "bench:sidebar": "NODE_OPTIONS='--conditions=react-server --max-old-space-size=4096' tsx scripts/bench-sidebar.ts",
     "backfill:node-content-search": "NODE_OPTIONS=--conditions=react-server tsx scripts/backfill-node-content-search.ts",
-    "backfill:asset-text-search": "NODE_OPTIONS=--conditions=react-server tsx scripts/backfill-asset-text-search.ts"
+    "backfill:asset-text-search": "NODE_OPTIONS=--conditions=react-server tsx scripts/backfill-asset-text-search.ts",
+    "repair:asset-file-types": "NODE_OPTIONS=--conditions=react-server tsx scripts/repair-asset-file-types.ts"
   }
 }
