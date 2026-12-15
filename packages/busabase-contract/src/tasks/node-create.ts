@@ -500,6 +500,9 @@ export const nodeCreateTask: TaskDefinition<NodeCreateInput> = {
       kind: "json",
       description:
         'Seed files for a Skill/Drive/AirApp: [{"path":"SKILL.md","content":"..."}]. Layered over the default scaffold unless mergeMode is "replace" — a path you supply REPLACES the scaffold\'s file at that path. ' +
+        // SKILL.md is the agent's manual; a root README is the page a person reads, and the
+        // Skill detail view opens on it. This is where a skill gets its files, so say it here.
+        "For --type skill, also add a root README.html: the page people see first (the skill's Overview tab). Read `busabase-cli guide skill-readme` (MCP: busabase_guide, topic skill-readme) for what goes on it and a template. " +
         // Every AirApp run is `npm install` + `npm run dev` (both engines), so a package.json
         // that overwrites the scaffold's without a `dev` script turns a working default into an
         // app that dies on `Missing script: "dev"` before rendering anything. An agent writing

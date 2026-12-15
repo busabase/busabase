@@ -75,14 +75,18 @@ describe("NodeDetailVO", () => {
     }
   });
 
-  it("gives the not-yet-typed node types the plain node row", () => {
-    for (const type of ["base", "form"] as const) {
-      expect(Object.keys(NODE_DETAIL_VARIANTS[type].shape).sort()).toEqual([
-        "attribution",
-        "node",
-        "type",
-      ]);
-    }
+  it("gives base the plain node row and form its viewer permission level", () => {
+    expect(Object.keys(NODE_DETAIL_VARIANTS.base.shape).sort()).toEqual([
+      "attribution",
+      "node",
+      "type",
+    ]);
+    expect(Object.keys(NODE_DETAIL_VARIANTS.form.shape).sort()).toEqual([
+      "attribution",
+      "node",
+      "type",
+      "viewerPermissionLevel",
+    ]);
   });
 
   it("gives whiteboard/workflow/html their storage-backed document", () => {

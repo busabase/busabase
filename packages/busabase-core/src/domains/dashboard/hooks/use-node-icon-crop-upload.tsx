@@ -20,6 +20,7 @@ import { Button } from "kui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "kui/dialog";
 import { Slider } from "kui/slider";
 import { ImageUp, ZoomIn, ZoomOut } from "lucide-react";
+import { cropOutputSize } from "openlib/ui/crop-frame";
 import { useCallback, useRef, useState } from "react";
 import Cropper, { type Area } from "react-easy-crop";
 import { toast } from "sonner";
@@ -165,8 +166,10 @@ export function useNodeIconCropUpload({ orpc, nodeId, onUpload }: UseNodeIconCro
     const canvas = document.createElement("canvas");
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Failed to get canvas context");
-    canvas.width = croppedAreaPixels.width;
-    canvas.height = croppedAreaPixels.height;
+    // Icons render small; keep the photo's resolution out of every page that shows one.
+    const output = cropOutputSize(croppedAreaPixels);
+    canvas.width = output.width;
+    canvas.height = output.height;
     ctx.drawImage(
       image,
       croppedAreaPixels.x,
@@ -175,8 +178,8 @@ export function useNodeIconCropUpload({ orpc, nodeId, onUpload }: UseNodeIconCro
       croppedAreaPixels.height,
       0,
       0,
-      croppedAreaPixels.width,
-      croppedAreaPixels.height,
+      output.width,
+      output.height,
     );
     return new Promise((resolve, reject) => {
       canvas.toBlob(

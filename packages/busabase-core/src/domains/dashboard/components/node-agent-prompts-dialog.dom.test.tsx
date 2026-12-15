@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CoreI18nProvider } from "../../../i18n";
@@ -19,53 +19,57 @@ describe("NodeAgentPromptsDialog stable workspace identity", () => {
   const canonicalId = "org_stable_workspace";
   const types = ["airapp", "base", "folder", "doc", "filetree", "skill", "form"];
 
-  it.each(types)("uses the host space id for %s prompts after an address rename", (nodeType) => {
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const view = (targetSpaceId: string, spaceId?: string) => (
-      <CoreI18nProvider locale="zh-CN">
-        <QueryClientProvider client={client}>
-          <AgentIntegrationProvider agentIntegration={{ edition: "cloud", targetSpaceId }}>
-            <NodeAgentPromptsDialog
-              nodeId="nod_ops"
-              nodeName="Ops Overview"
-              nodeType={nodeType}
-              onOpenChange={() => {}}
-              open
-              orpc={null}
-              spaceId={spaceId}
-            />
-          </AgentIntegrationProvider>
-        </QueryClientProvider>
-      </CoreI18nProvider>
-    );
-    window.history.replaceState({}, "", "/dashboard/old-custom-slug/airapp/ops");
-    const { rerender } = render(view(canonicalId));
-    const prompt = () => screen.getByRole("dialog").textContent ?? "";
-    expect(prompt()).toContain(`spaceId: ${canonicalId}`);
-    expect(prompt()).not.toContain("spaceId: old-custom-slug");
+  it.each(types)(
+    "uses the host space id for %s prompts after an address rename",
+    async (nodeType) => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const view = (targetSpaceId: string, spaceId?: string) => (
+        <CoreI18nProvider locale="zh-CN">
+          <QueryClientProvider client={client}>
+            <AgentIntegrationProvider agentIntegration={{ edition: "cloud", targetSpaceId }}>
+              <NodeAgentPromptsDialog
+                nodeId="nod_ops"
+                nodeName="Ops Overview"
+                nodeType={nodeType}
+                onOpenChange={() => {}}
+                open
+                orpc={null}
+                spaceId={spaceId}
+              />
+            </AgentIntegrationProvider>
+          </QueryClientProvider>
+        </CoreI18nProvider>
+      );
+      window.history.replaceState({}, "", "/dashboard/old-custom-slug/airapp/ops");
+      const { rerender } = render(view(canonicalId));
+      const prompt = () => screen.getByRole("dialog").textContent ?? "";
+      // The prompt catalogue is lazy-loaded; wait for the prompts to render.
+      await waitFor(() => expect(prompt()).toContain(`spaceId: ${canonicalId}`));
+      expect(prompt()).not.toContain("spaceId: old-custom-slug");
 
-    // Renaming changes the URL, never the database identity.
-    window.history.replaceState({}, "", "/dashboard/new-custom-slug/airapp/ops");
-    rerender(view(canonicalId));
-    expect(prompt()).toContain(`spaceId: ${canonicalId}`);
-    expect(prompt()).not.toContain("spaceId: new-custom-slug");
+      // Renaming changes the URL, never the database identity.
+      window.history.replaceState({}, "", "/dashboard/new-custom-slug/airapp/ops");
+      rerender(view(canonicalId));
+      expect(prompt()).toContain(`spaceId: ${canonicalId}`);
+      expect(prompt()).not.toContain("spaceId: new-custom-slug");
 
-    // Subdomain workbenches have no workspace token in the pathname at all.
-    window.history.replaceState({}, "", "/dashboard/airapp/ops");
-    rerender(view(canonicalId));
-    expect(prompt()).toContain(`spaceId: ${canonicalId}`);
-    expect(prompt()).not.toContain("spaceId: airapp");
+      // Subdomain workbenches have no workspace token in the pathname at all.
+      window.history.replaceState({}, "", "/dashboard/airapp/ops");
+      rerender(view(canonicalId));
+      expect(prompt()).toContain(`spaceId: ${canonicalId}`);
+      expect(prompt()).not.toContain("spaceId: airapp");
 
-    // Switching spaces while the dialog is mounted must replace the target.
-    rerender(view("org_second_workspace"));
-    expect(prompt()).toContain("spaceId: org_second_workspace");
-    expect(prompt()).not.toContain(`spaceId: ${canonicalId}`);
+      // Switching spaces while the dialog is mounted must replace the target.
+      rerender(view("org_second_workspace"));
+      expect(prompt()).toContain("spaceId: org_second_workspace");
+      expect(prompt()).not.toContain(`spaceId: ${canonicalId}`);
 
-    rerender(view(canonicalId, "org_explicit_workspace"));
-    expect(prompt()).toContain("spaceId: org_explicit_workspace");
-  });
+      rerender(view(canonicalId, "org_explicit_workspace"));
+      expect(prompt()).toContain("spaceId: org_explicit_workspace");
+    },
+  );
 
-  it("uses the explicit shell target without a provider and omits unknown local targets", () => {
+  it("uses the explicit shell target without a provider and omits unknown local targets", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const view = (targetSpaceId?: string) => (
       <CoreI18nProvider locale="en">
@@ -84,7 +88,9 @@ describe("NodeAgentPromptsDialog stable workspace identity", () => {
     );
     window.history.replaceState({}, "", "/dashboard/renamed-slug/airapp/ops");
     const { rerender } = render(view(canonicalId));
-    expect(screen.getByRole("dialog").textContent).toContain(`spaceId: ${canonicalId}`);
+    await waitFor(() =>
+      expect(screen.getByRole("dialog").textContent).toContain(`spaceId: ${canonicalId}`),
+    );
     rerender(view());
     expect(screen.getByRole("dialog").textContent).not.toContain("spaceId:");
   });

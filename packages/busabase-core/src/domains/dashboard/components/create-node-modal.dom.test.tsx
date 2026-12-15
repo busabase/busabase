@@ -22,7 +22,7 @@ afterEach(() => {
 });
 
 describe("CreateNodeModal stable workspace identity", () => {
-  it("targets the canonical workspace from context on a customized address", () => {
+  it("targets the canonical workspace from context on a customized address", async () => {
     window.history.replaceState({}, "", "/dashboard/my-custom-slug/home");
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -43,8 +43,13 @@ describe("CreateNodeModal stable workspace identity", () => {
       </CoreI18nProvider>,
     );
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Let an Agent create it" }));
+    // The prompt catalogue is lazy-loaded; wait for the prompts to render.
+    await waitFor(() =>
+      expect(screen.getByRole("tabpanel").textContent ?? "").toContain(
+        "spaceId: org_stable_workspace",
+      ),
+    );
     const prompt = screen.getByRole("tabpanel").textContent ?? "";
-    expect(prompt).toContain("spaceId: org_stable_workspace");
     expect(prompt).not.toContain("spaceId: my-custom-slug");
   });
 });

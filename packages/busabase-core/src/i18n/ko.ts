@@ -1,5 +1,9 @@
+import { localeCopyKo } from "./locale-copy/ko";
+import { registerLocaleCopy } from "./locale-copy/registry";
 import type { CoreI18nMessages } from "./messages";
-import { siteEnvironmentMessages } from "./site-environment";
+
+// Fills in the ko side of every record declared with `localizedCopy` (see ./locale-copy/registry.ts).
+registerLocaleCopy("ko", localeCopyKo);
 
 export const dashboardKo: CoreI18nMessages = {
   lookup: lookupKo,
@@ -400,6 +404,7 @@ export const dashboardKo: CoreI18nMessages = {
     folderReadme: "설명",
     folderReadmeShowMore: "더 보기",
     folderReadmeShowLess: "접기",
+    skillOverview: "소개",
     item: "항목",
     items: "항목",
   },
@@ -796,7 +801,7 @@ export const dashboardKo: CoreI18nMessages = {
       openLink: "미리보기 열기",
     },
     site: {
-      environment: siteEnvironmentMessages.ko,
+      environment: localeCopyKo["site-environment:siteEnvironmentMessages"],
       publishUpdate: "업데이트 게시",
       logs: {
         contentHiddenTitle: "로그 내용이 숨겨졌습니다",
@@ -1279,6 +1284,8 @@ export const dashboardKo: CoreI18nMessages = {
     submitted: "제출되었습니다",
     pendingReview: "제출 내용이 리뷰를 위해 전송되었습니다.",
     submissionMerged: "제출 내용이 추가되었습니다.",
+    anonymousSubmitNotAllowed:
+      "이 양식은 보기 전용입니다. 방문자는 응답을 제출할 수 없습니다. 양식 관리자에게 제출을 허용해 달라고 요청하세요.",
     submitFailed: "제출하지 못했습니다",
     notConfigured: "폼이 아직 설정되지 않았습니다",
     notConfiguredBody: "이 폼 노드에는 아직 베이스에 연결된 필드가 없습니다.",

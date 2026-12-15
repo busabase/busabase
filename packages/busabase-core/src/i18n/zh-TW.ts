@@ -1,5 +1,9 @@
+import { registerLocaleCopy } from "./locale-copy/registry";
+import { localeCopyZhTW } from "./locale-copy/zh-TW";
 import type { CoreI18nMessages } from "./messages";
-import { siteEnvironmentMessages } from "./site-environment";
+
+// Fills in the zh-TW side of every record declared with `localizedCopy` (see ./locale-copy/registry.ts).
+registerLocaleCopy("zh-TW", localeCopyZhTW);
 
 // Traditional Chinese (Taiwan) translations for the shared dashboard catalog.
 // Every key is written out explicitly; the terminology matches the Busabase Cloud
@@ -392,6 +396,7 @@ export const dashboardZhTW: CoreI18nMessages = {
     folderReadme: "說明",
     folderReadmeShowMore: "查看更多",
     folderReadmeShowLess: "收起",
+    skillOverview: "介紹",
     item: "個專案",
     items: "個專案",
   },
@@ -770,7 +775,7 @@ export const dashboardZhTW: CoreI18nMessages = {
       openLink: "開啟預覽",
     },
     site: {
-      environment: siteEnvironmentMessages["zh-TW"],
+      environment: localeCopyZhTW["site-environment:siteEnvironmentMessages"],
       publishUpdate: "發布更新",
       logs: {
         contentHiddenTitle: "日誌內容已隱藏",
@@ -1221,6 +1226,7 @@ export const dashboardZhTW: CoreI18nMessages = {
     submitted: "已提交",
     pendingReview: "你的提交已進入審核。",
     submissionMerged: "感謝填寫，你的資訊已儲存。",
+    anonymousSubmitNotAllowed: "此表單目前僅開放檢視，訪客無法提交。請聯絡表單管理員開啟提交權限。",
     submitFailed: "提交失敗",
     notConfigured: "表單尚未設定",
     notConfiguredBody: "這個表單節點還沒有綁定任何資料表欄位。",

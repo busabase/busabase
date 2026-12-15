@@ -87,7 +87,8 @@ describe("folder detail — readme above the children", () => {
 
     const readme = await screen.findByTestId("folder-readme");
     expect(readme.textContent).toContain("说明");
-    expect(screen.getByRole("heading", { name: "产品资料怎么用" })).toBeTruthy();
+    // The Markdown renderer is lazy-loaded; the heading appears once it has.
+    expect(await screen.findByRole("heading", { name: "产品资料怎么用" })).toBeTruthy();
     expect(screen.getByRole("img", { name: "流程图" }).getAttribute("src")).toBe(
       "/api/assets/ast_flow/raw",
     );
@@ -108,7 +109,7 @@ describe("folder detail — readme above the children", () => {
     });
 
     await screen.findByTestId("folder-readme");
-    expect(screen.getByRole("img", { name: "流程图" }).getAttribute("src")).toBe(
+    expect((await screen.findByRole("img", { name: "流程图" })).getAttribute("src")).toBe(
       "/embed/emb_x/assets/ast_flow/raw?token=t",
     );
     expect(screen.getByText("入职第一天")).toBeTruthy();

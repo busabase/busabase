@@ -1,5 +1,9 @@
+import { registerLocaleCopy } from "./locale-copy/registry";
+import { localeCopyVi } from "./locale-copy/vi";
 import type { CoreI18nMessages } from "./messages";
-import { siteEnvironmentMessages } from "./site-environment";
+
+// Fills in the vi side of every record declared with `localizedCopy` (see ./locale-copy/registry.ts).
+registerLocaleCopy("vi", localeCopyVi);
 
 export const dashboardVi: CoreI18nMessages = {
   lookup: lookupVi,
@@ -401,6 +405,7 @@ export const dashboardVi: CoreI18nMessages = {
     folderReadme: "Giới thiệu",
     folderReadmeShowMore: "Xem thêm",
     folderReadmeShowLess: "Thu gọn",
+    skillOverview: "Tổng quan",
     item: "mục",
     items: "mục",
   },
@@ -807,7 +812,7 @@ export const dashboardVi: CoreI18nMessages = {
       openLink: "Mở bản xem trước",
     },
     site: {
-      environment: siteEnvironmentMessages.vi,
+      environment: localeCopyVi["site-environment:siteEnvironmentMessages"],
       publishUpdate: "Xuất bản bản cập nhật",
       logs: {
         contentHiddenTitle: "Đã ẩn nội dung nhật ký",
@@ -1287,6 +1292,8 @@ export const dashboardVi: CoreI18nMessages = {
     submitted: "Đã gửi",
     pendingReview: "Bài gửi của bạn đã được gửi để xem xét.",
     submissionMerged: "Bài gửi của bạn đã được thêm.",
+    anonymousSubmitNotAllowed:
+      "Biểu mẫu này chỉ cho phép xem. Khách truy cập không thể gửi câu trả lời. Hãy yêu cầu quản trị viên biểu mẫu bật quyền gửi.",
     submitFailed: "Gửi thất bại",
     notConfigured: "Biểu mẫu chưa được thiết lập",
     notConfiguredBody: "Nút biểu mẫu này chưa có trường nào liên kết với cơ sở dữ liệu.",

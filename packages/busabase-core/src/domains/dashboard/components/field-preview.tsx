@@ -5,7 +5,7 @@ import { ExternalLink, List, Maximize2, PlaySquare } from "lucide-react";
 import { SPALink as Link } from "openlib/ui/dashboard";
 import { markdownPreviewSource } from "openlib/utils/markdown-preview";
 import { type ComponentProps, type ReactNode, useState } from "react";
-import { Streamdown, type Components as StreamdownComponents } from "streamdown";
+import type { Components as StreamdownComponents } from "streamdown";
 import { useSearch } from "wouter";
 import { fmt, useCoreI18n, useCoreLocale, useIString } from "../../../i18n";
 import { useResolvedAssetBody } from "../../assets/hooks/asset-content-url-context";
@@ -42,6 +42,7 @@ import { AttachmentValuePreview } from "./attachment-value-preview";
 import { DateFieldValue } from "./date-field";
 import { FormulaValue } from "./formula-value";
 import { GridCellCollection, GridCellText } from "./grid-cell-presentation";
+import { LazyStreamdown } from "./lazy-streamdown";
 import { DialogContent } from "./localized-dialog-content";
 import { MemberChips } from "./member-field";
 import { CheckboxBadge } from "./primitives";
@@ -278,7 +279,9 @@ export function MarkdownFieldPreview({
       className={className}
       preview={
         <div className="min-w-0 break-words text-sm leading-7 [word-break:break-word] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
-          <Streamdown components={mdComponents}>{markdownPreviewSource(previewValue)}</Streamdown>
+          <LazyStreamdown components={mdComponents}>
+            {markdownPreviewSource(previewValue)}
+          </LazyStreamdown>
         </div>
       }
       source={value}

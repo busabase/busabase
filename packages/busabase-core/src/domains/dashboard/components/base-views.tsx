@@ -11,11 +11,12 @@ import type {
   ViewVO,
 } from "busabase-contract/types";
 import { Dialog, DialogDescription, DialogHeader, DialogTitle } from "kui/dialog";
+import { Skeleton } from "kui/skeleton";
 import { Pencil, PencilRuler, Plus, RotateCcw, Star, Table2, Trash2 } from "lucide-react";
 import { type iString, iStringIsEmpty, iStringParse, iStringTrim } from "openlib/i18n/i-string";
 import { SPALink as Link } from "openlib/ui/dashboard";
 import { SegmentedControl, SegmentedControlItem } from "openlib/ui/segmented-control";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSearch } from "wouter";
 import { fmt, useCoreI18n, useCoreLocale, useIString } from "../../../i18n";
 import { localizeCoreErrorMessage, presentCoreError } from "../../../i18n/localize-error";
@@ -72,7 +73,6 @@ import { DateFieldOptionsEditor } from "./date-field";
 import { FieldContextLink } from "./field-context-link";
 import { type ConversionPreview, FieldConversionPreview } from "./field-conversion-preview";
 import { FieldHelpSettings, type FieldHelpValue, hasFieldHelp } from "./field-help";
-import { FormulaFieldEditor } from "./formula-field-editor";
 import { IStringNameInput } from "./i-string-input";
 import { DialogContent } from "./localized-dialog-content";
 import { type LookupConfigDraft, LookupFieldConfig } from "./lookup-field-config";
@@ -91,6 +91,13 @@ import {
   SubmitPermissionProvider,
   useWorkspacePermissionLevel,
 } from "./split-submit-button";
+
+// The formula editor is CodeMirror (~100 KB gzipped). It opens only when someone edits a formula
+// field, so it is not worth putting in the chunk every workspace page downloads.
+const FormulaFieldEditor = lazy(async () => ({
+  default: (await import("./formula-field-editor")).FormulaFieldEditor,
+}));
+const formulaEditorFallback = <Skeleton className="h-32 w-full" />;
 
 const isChoiceField = (field: BaseFieldVO) =>
   field.type === "select" || field.type === "multiselect";
@@ -1481,20 +1488,22 @@ export function BaseSetupView({
                           {messages.formula.restored}
                         </p>
                       ) : null}
-                      <FormulaFieldEditor
-                        fields={base.fields}
-                        slug={editingField.slug}
-                        value={editingFormulaOptions}
-                        onChange={setEditingFormulaOptions}
-                        onValidityChange={setIsEditingFormulaValid}
-                        records={formulaSamplesQuery.data?.records ?? []}
-                        isLoading={formulaSamplesQuery.isFetching}
-                        loadError={
-                          formulaSamplesQuery.error ? messages.formula.previewUnavailable : null
-                        }
-                        onRetry={() => void formulaSamplesQuery.refetch()}
-                        disabled={isFieldRenameSaving}
-                      />
+                      <Suspense fallback={formulaEditorFallback}>
+                        <FormulaFieldEditor
+                          fields={base.fields}
+                          slug={editingField.slug}
+                          value={editingFormulaOptions}
+                          onChange={setEditingFormulaOptions}
+                          onValidityChange={setIsEditingFormulaValid}
+                          records={formulaSamplesQuery.data?.records ?? []}
+                          isLoading={formulaSamplesQuery.isFetching}
+                          loadError={
+                            formulaSamplesQuery.error ? messages.formula.previewUnavailable : null
+                          }
+                          onRetry={() => void formulaSamplesQuery.refetch()}
+                          disabled={isFieldRenameSaving}
+                        />
+                      </Suspense>
                     </>
                   ) : null}
                   {onConvertFieldType && editingField ? (
@@ -2025,20 +2034,22 @@ export function BaseSetupView({
                           {messages.formula.restored}
                         </p>
                       ) : null}
-                      <FormulaFieldEditor
-                        fields={base.fields}
-                        slug={fieldSlug}
-                        value={formulaOptions}
-                        onChange={setFormulaOptions}
-                        onValidityChange={setIsFormulaValid}
-                        records={formulaSamplesQuery.data?.records ?? []}
-                        isLoading={formulaSamplesQuery.isFetching}
-                        loadError={
-                          formulaSamplesQuery.error ? messages.formula.previewUnavailable : null
-                        }
-                        onRetry={() => void formulaSamplesQuery.refetch()}
-                        disabled={isSaving}
-                      />
+                      <Suspense fallback={formulaEditorFallback}>
+                        <FormulaFieldEditor
+                          fields={base.fields}
+                          slug={fieldSlug}
+                          value={formulaOptions}
+                          onChange={setFormulaOptions}
+                          onValidityChange={setIsFormulaValid}
+                          records={formulaSamplesQuery.data?.records ?? []}
+                          isLoading={formulaSamplesQuery.isFetching}
+                          loadError={
+                            formulaSamplesQuery.error ? messages.formula.previewUnavailable : null
+                          }
+                          onRetry={() => void formulaSamplesQuery.refetch()}
+                          disabled={isSaving}
+                        />
+                      </Suspense>
                     </>
                   ) : null}
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-border/50 border-t pt-4">

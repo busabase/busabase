@@ -41,7 +41,9 @@ import { type iString, iStringParse } from "openlib/i18n/i-string";
 import { useAddDemoParam } from "openlib/ui/dashboard";
 import {
   type ComponentProps,
+  lazy,
   type ReactNode,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -55,7 +57,6 @@ import { fieldVisibilityMessages } from "../../i18n/field-visibility";
 import { presentCoreError } from "../../i18n/localize-error";
 import { recordFindErrorMessage } from "../../i18n/record-find";
 import { AgentModelScopeProvider } from "../agents/agent-model-scope-context";
-import { AgentDetailView } from "../agents/components/agent-detail-view";
 import { AgentsAddView } from "../agents/components/agents-add-view";
 import { AgentsListView } from "../agents/components/agents-list-view";
 import { AirAppKeepAliveHost } from "../airapp/components/AirAppKeepAliveHost";
@@ -82,6 +83,7 @@ import {
 } from "./helpers/change-request";
 import { invalidateRecordHistory } from "./helpers/record-history-query";
 // Side-effect import: registers the skill/doc/folder node-detail renderers.
+import "./components/agent-chat-side-panel";
 import "./components/node-detail-views";
 // Side-effect import: registers Whiteboard, Workflow, and HTML renderers.
 import "../rich-node/components/register";
@@ -91,7 +93,6 @@ import { NodeActivityView, RecordActivityView } from "./components/activity";
 import { EmbedLinksAuditView } from "./components/embed-links-audit-view";
 import { FileUploadTaskProvider } from "./components/file-upload-tasks";
 import { useFolderScope } from "./components/folder-mode-router";
-import { BaseGraphView } from "./components/graph-view";
 import { HomeView } from "./components/home";
 import { ActivityView, InboxView } from "./components/inbox";
 import { NodeRouteStateView } from "./components/node-route-state";
@@ -194,6 +195,19 @@ import { useCurrentNodeStore } from "./store/current-node-store";
 import type { WorkbenchLinkResolver } from "./utils/workbench-link";
 import { type DashboardVisitorKind, DashboardVisitorProvider } from "./visitor-context";
 import { WorkbenchLinkProvider } from "./workbench-link-context";
+
+// The agent page renders chat messages through kui's ai-elements, which bring Streamdown and
+// KaTeX (~150 KB gzipped). Most workspace visits never open an agent, so it loads on first use.
+const AgentDetailView = lazy(async () => ({
+  default: (await import("../agents/components/agent-detail-view")).AgentDetailView,
+}));
+
+// Loaded on demand: the graph view is the only user of elkjs (1.4 MB minified),
+// and a static import put it in the bundle every workbench page downloads, table
+// views included. Only the `/graph` route renders it.
+const BaseGraphView = lazy(() =>
+  import("./components/graph-view").then((module) => ({ default: module.BaseGraphView })),
+);
 
 export type { AirAppEnginePlanGate } from "../airapp/utils/engine-plan-gate";
 export { BusabaseTopbar, TopbarNodeActionsSlot } from "./components/topbar";
@@ -3406,21 +3420,27 @@ function BusabaseDashboardContent({
 
     if (isAgentDetailRoute) {
       return (
-        <AgentDetailView
-          orpc={orpc}
-          agentSlug={decodeAgentRouteSlug(agentDetailParams?.agentSlug ?? "")}
-          contextNode={agentPageContextNode}
-          onBack={() => setLocation("/agents")}
-          // Moving the conversation to the panel means leaving this page — the
-          // point is to have it beside something else — so this navigates away
-          // rather than leaving the same chat mounted twice on screen.
-          onOpenInSidePanel={(sessionId, agentName) => {
-            openAgentChatTab(decodeAgentRouteSlug(agentDetailParams?.agentSlug ?? ""), agentName, {
-              sessionId,
-            });
-            setLocation("/home");
-          }}
-        />
+        <Suspense fallback={<NodeDetailSkeleton variant="doc" />}>
+          <AgentDetailView
+            orpc={orpc}
+            agentSlug={decodeAgentRouteSlug(agentDetailParams?.agentSlug ?? "")}
+            contextNode={agentPageContextNode}
+            onBack={() => setLocation("/agents")}
+            // Moving the conversation to the panel means leaving this page — the
+            // point is to have it beside something else — so this navigates away
+            // rather than leaving the same chat mounted twice on screen.
+            onOpenInSidePanel={(sessionId, agentName) => {
+              openAgentChatTab(
+                decodeAgentRouteSlug(agentDetailParams?.agentSlug ?? ""),
+                agentName,
+                {
+                  sessionId,
+                },
+              );
+              setLocation("/home");
+            }}
+          />
+        </Suspense>
       );
     }
 
@@ -3502,7 +3522,11 @@ function BusabaseDashboardContent({
       if (!isAnon && baseCatalogQuery.isPending) {
         return <NodeDetailSkeleton variant="folder" />;
       }
-      return <BaseGraphView bases={baseCatalog} nodes={nodeTree} />;
+      return (
+        <Suspense fallback={<NodeDetailSkeleton variant="folder" />}>
+          <BaseGraphView bases={baseCatalog} nodes={nodeTree} />
+        </Suspense>
+      );
     }
 
     if (isBaseSetupRoute) {

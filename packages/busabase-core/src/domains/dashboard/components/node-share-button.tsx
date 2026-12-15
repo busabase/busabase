@@ -1,7 +1,10 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { hasApiKeyLevel } from "busabase-contract/access-control/api-key-level";
+import {
+  type ApiKeyPermissionLevel,
+  hasApiKeyLevel,
+} from "busabase-contract/access-control/api-key-level";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import { publicAccessOf } from "busabase-contract/domains";
 import { Badge } from "kui/badge";
@@ -50,6 +53,7 @@ export function NodeShareDialog({
   spaceId,
   nodeType,
   nodeSlug,
+  viewerPermissionLevel,
   open,
   onOpenChange,
 }: {
@@ -59,6 +63,7 @@ export function NodeShareDialog({
   spaceId?: string;
   nodeType: string;
   nodeSlug: string;
+  viewerPermissionLevel?: ApiKeyPermissionLevel;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -76,7 +81,8 @@ export function NodeShareDialog({
   // manage, so the dialog disappears when the viewer cannot manage sharing or
   // when both node-capability gates say no.
   const isAnonymous = useIsAnonymousVisitor();
-  const permissionLevel = useWorkspacePermissionLevel();
+  const workspacePermissionLevel = useWorkspacePermissionLevel();
+  const permissionLevel = viewerPermissionLevel ?? workspacePermissionLevel;
   const canManageShareSettings = !isAnonymous && hasApiKeyLevel(permissionLevel, "manage");
   const canShareToWeb = canManageShareSettings && publicAccessOf(nodeType) !== "no";
   const embedTarget = useMemo(

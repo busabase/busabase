@@ -223,6 +223,21 @@ describe("using the node, not only maintaining it", () => {
   it("still offers improving a Skill, for the person who authored it", () => {
     expect(scenarioKeys("skill")).toContain("skill-improve");
   });
+
+  it("offers to make a Skill's overview page, pointing the agent at the skill-readme guide", () => {
+    for (const locale of ["en", "zh-CN"] as const) {
+      const prompt = buildNodeAgentPrompts(
+        { nodeId: "nod_x", nodeName: "X", nodeType: "skill", spaceId: "local" },
+        locale,
+        coreMessagesEn,
+      ).scenarios.find((entry) => entry.key === "skill-overview-page");
+      expect(prompt?.intent).toBe("change");
+      expect(prompt?.body).toContain("README.html");
+      expect(prompt?.body).toContain("skill-readme");
+      expect(prompt?.body).toContain("busabase_guide");
+      expect(prompt?.body).toContain("busabase-cli guide skill-readme");
+    }
+  });
 });
 
 const DOC_CONTEXT: NodePromptContext = {

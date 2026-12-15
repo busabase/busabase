@@ -250,6 +250,8 @@ vi.mock("./model-selector-row", () => ({
 }));
 
 const { AgentDetailView } = await import("./agent-detail-view");
+// Registers the side-panel tab the workbench renders (loads the view on first use).
+await import("../../dashboard/components/agent-chat-side-panel");
 
 const SESSION: AgentSessionVO = {
   id: "sess-1",

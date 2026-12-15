@@ -789,5 +789,51 @@ describe("Form-as-Node — submission + access gates", () => {
       () => getFormByNodeId(formNodeId),
     );
     expect(hidden).toBeNull();
+    await client.nodes.updateVisibility({ nodeId: target.nodeId, visibility: null });
+  });
+
+  it("reports viewerPermissionLevel on form node detail for a member granted node manage access", async () => {
+    const memberId = "usr_form_manager_member";
+    const withoutGrant = await runWithBusabaseContext(
+      {
+        spaceId: LOCAL_SPACE_ID,
+        actorId: memberId,
+        isSpaceManager: false,
+        permissionLevel: "write",
+      },
+      () => client.nodes.get({ nodeId: publicFormNodeId, type: "form" }),
+    );
+    expect(withoutGrant.type).toBe("form");
+    if (withoutGrant.type === "form") {
+      expect(withoutGrant.viewerPermissionLevel).toBe("write");
+    }
+
+    await client.nodes.principals.add({
+      nodeId: publicFormNodeId,
+      principalType: "user",
+      principalId: memberId,
+      role: "manage",
+    });
+    try {
+      const withGrant = await runWithBusabaseContext(
+        {
+          spaceId: LOCAL_SPACE_ID,
+          actorId: memberId,
+          isSpaceManager: false,
+          permissionLevel: "write",
+        },
+        () => client.nodes.get({ nodeId: publicFormNodeId, type: "form" }),
+      );
+      expect(withGrant.type).toBe("form");
+      if (withGrant.type === "form") {
+        expect(withGrant.viewerPermissionLevel).toBe("manage");
+      }
+    } finally {
+      await client.nodes.principals.remove({
+        nodeId: publicFormNodeId,
+        principalType: "user",
+        principalId: memberId,
+      });
+    }
   });
 });

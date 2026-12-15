@@ -86,24 +86,82 @@ const STORAGE_KEY = "busabase.dashboard.sidebarWorkspaceFilter.v1";
 export const DEFAULT_WORKSPACE_FILTER: WorkspaceFilterKey = "workspace";
 
 /**
- * Read the stored filter, degrading to the tree on anything unexpected: SSR (no
- * `window`), private browsing / disabled storage (throws on access), or a value
- * written by an older or corrupted build. Never throws — the sidebar rendering
- * at all matters more than restoring a filter.
+ * The filter choices in effect: one for the whole space, and one for the folder
+ * it was last made in (its slug as `scope`). The same menu serves both — inside
+ * a folder every option lists only that folder's contents — so a choice
+ * belongs to the place it was picked: entering (or switching) a folder starts
+ * on its tree, and leaving it finds the whole space exactly as it was left,
+ * whatever was picked inside.
  */
-export const readStoredWorkspaceFilter = (): WorkspaceFilterKey => {
+export interface WorkspaceFilterChoice {
+  space: WorkspaceFilterKey;
+  folder: { scope: string; filter: WorkspaceFilterKey } | null;
+}
+
+export const DEFAULT_WORKSPACE_FILTER_CHOICE: WorkspaceFilterChoice = {
+  space: DEFAULT_WORKSPACE_FILTER,
+  folder: null,
+};
+
+/** What the group shows in `scope` (`null` = the whole space). */
+export const workspaceFilterForScope = (
+  choice: WorkspaceFilterChoice,
+  scope: string | null,
+): WorkspaceFilterKey => {
+  if (scope === null) return choice.space;
+  return choice.folder?.scope === scope ? choice.folder.filter : DEFAULT_WORKSPACE_FILTER;
+};
+
+/** `choice` with `filter` picked in `scope`; the other scope's choice is kept. */
+export const withWorkspaceFilter = (
+  choice: WorkspaceFilterChoice,
+  scope: string | null,
+  filter: WorkspaceFilterKey,
+): WorkspaceFilterChoice =>
+  scope === null ? { ...choice, space: filter } : { ...choice, folder: { scope, filter } };
+
+const parseStoredChoice = (stored: string | null): WorkspaceFilterChoice => {
+  // The original format: a bare key, the whole space's choice.
+  if (isWorkspaceFilterKey(stored)) return { space: stored, folder: null };
+  if (!stored) return DEFAULT_WORKSPACE_FILTER_CHOICE;
   try {
-    const stored = window.sessionStorage.getItem(STORAGE_KEY);
-    return isWorkspaceFilterKey(stored) ? stored : DEFAULT_WORKSPACE_FILTER;
+    const value: unknown = JSON.parse(stored);
+    if (typeof value !== "object" || value === null) return DEFAULT_WORKSPACE_FILTER_CHOICE;
+    const { space, folder } = value as Record<string, unknown>;
+    const parsedSpace = isWorkspaceFilterKey(space) ? space : DEFAULT_WORKSPACE_FILTER;
+    if (typeof folder !== "object" || folder === null) return { space: parsedSpace, folder: null };
+    const { scope, filter } = folder as Record<string, unknown>;
+    return {
+      space: parsedSpace,
+      folder: typeof scope === "string" && isWorkspaceFilterKey(filter) ? { scope, filter } : null,
+    };
   } catch {
-    return DEFAULT_WORKSPACE_FILTER;
+    return DEFAULT_WORKSPACE_FILTER_CHOICE;
+  }
+};
+
+/**
+ * Read the stored choice, degrading to the whole-space tree on anything
+ * unexpected: SSR (no `window`), private browsing / disabled storage (throws on
+ * access), or a value written by an older or corrupted build. Never throws —
+ * the sidebar rendering at all matters more than restoring a filter.
+ */
+export const readStoredWorkspaceFilter = (): WorkspaceFilterChoice => {
+  try {
+    return parseStoredChoice(window.sessionStorage.getItem(STORAGE_KEY));
+  } catch {
+    return DEFAULT_WORKSPACE_FILTER_CHOICE;
   }
 };
 
 /** Best-effort persist. A failure here costs the stickiness, nothing else. */
-export const writeStoredWorkspaceFilter = (key: WorkspaceFilterKey): void => {
+export const writeStoredWorkspaceFilter = (choice: WorkspaceFilterChoice): void => {
   try {
-    window.sessionStorage.setItem(STORAGE_KEY, key);
+    window.sessionStorage.setItem(
+      STORAGE_KEY,
+      // With no folder choice, the original bare-key format.
+      choice.folder === null ? choice.space : JSON.stringify(choice),
+    );
   } catch {
     // Storage unavailable — the component's own state still carries the choice
     // for this render; only surviving a reload is lost.

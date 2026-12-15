@@ -20,10 +20,12 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ApiKeyPermissionLevel } from "busabase-contract/access-control/api-key-level";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import { listNodeTypes, publicAccessOf } from "busabase-contract/domains";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NodeShareDialog } from "./node-share-button";
+import { SubmitPermissionProvider } from "./split-submit-button";
 
 vi.mock("qrcode", () => ({
   default: { toDataURL: vi.fn(async () => "data:image/png;base64,dGVzdA==") },
@@ -97,21 +99,31 @@ const fakeOrpc = (): BusabaseQueryUtils => {
   return node([]) as BusabaseQueryUtils;
 };
 
-const renderDialog = (nodeType: string, nodeSlug = "thing") =>
+const renderDialog = (
+  nodeType: string,
+  nodeSlug = "thing",
+  options?: {
+    workspaceLevel?: ApiKeyPermissionLevel;
+    viewerPermissionLevel?: ApiKeyPermissionLevel;
+  },
+) =>
   render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}
     >
-      <NodeShareDialog
-        nodeId="nod_1"
-        nodeName="Thing"
-        nodeSlug={nodeSlug}
-        nodeType={nodeType}
-        onOpenChange={() => {}}
-        open
-        orpc={fakeOrpc()}
-        spaceId="org_1"
-      />
+      <SubmitPermissionProvider permissionLevel={options?.workspaceLevel ?? "manage"}>
+        <NodeShareDialog
+          nodeId="nod_1"
+          nodeName="Thing"
+          nodeSlug={nodeSlug}
+          nodeType={nodeType}
+          onOpenChange={() => {}}
+          open
+          orpc={fakeOrpc()}
+          spaceId="org_1"
+          viewerPermissionLevel={options?.viewerPermissionLevel}
+        />
+      </SubmitPermissionProvider>
     </QueryClientProvider>,
   );
 
@@ -443,5 +455,44 @@ describe("NodeShareDialog: link password", () => {
     );
     await waitFor(() => expect(passwordSwitch().getAttribute("data-state")).toBe("unchecked"));
     expect(screen.queryByTestId("node-share-password-value")).toBeNull();
+  });
+});
+describe("NodeShareDialog: node-level viewerPermissionLevel", () => {
+  const renderWithLevels = (
+    workspaceLevel: ApiKeyPermissionLevel,
+    viewerPermissionLevel?: ApiKeyPermissionLevel,
+  ) =>
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}
+      >
+        <SubmitPermissionProvider permissionLevel={workspaceLevel}>
+          <NodeShareDialog
+            nodeId="nod_1"
+            nodeName="Form Thing"
+            nodeSlug="form-thing"
+            nodeType="form"
+            onOpenChange={() => {}}
+            open
+            orpc={fakeOrpc()}
+            spaceId="org_1"
+            viewerPermissionLevel={viewerPermissionLevel}
+          />
+        </SubmitPermissionProvider>
+      </QueryClientProvider>,
+    );
+
+  it("opens for a workspace write member when viewerPermissionLevel is manage", async () => {
+    renderWithLevels("write", "manage");
+
+    await waitFor(() => expect(screen.getByTestId("node-share-dialog")).toBeTruthy());
+    await waitFor(() => expect(shareToWebSwitch()).not.toBeNull());
+  });
+
+  it("fails closed when workspace is write and viewerPermissionLevel is also write", () => {
+    renderWithLevels("write", "write");
+
+    expect(screen.queryByTestId("node-share-dialog")).toBeNull();
+    expect(shareToWebSwitch()).toBeNull();
   });
 });

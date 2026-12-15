@@ -23,6 +23,15 @@ const MIME_BY_EXTENSION: Record<string, string> = {
 
 export const fileTreeFileName = (path: string): string => path.split("/").at(-1) ?? path;
 
+/**
+ * The download name for a zip of drive files. Keeps letters and digits in any script, so a
+ * folder named 报告 downloads as 报告.zip rather than collapsing to "-.zip".
+ */
+export const fileTreeZipFileName = (archiveName: string): string => {
+  const safe = archiveName.replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^-+|-+$/g, "");
+  return `${safe || "drive-files"}.zip`;
+};
+
 export const fileTreeParentPath = (path: string): string => path.split("/").slice(0, -1).join("/");
 
 export const normalizeFileTreeFolder = (value: string): string =>

@@ -1,5 +1,9 @@
+import { localeCopyDe } from "./locale-copy/de";
+import { registerLocaleCopy } from "./locale-copy/registry";
 import type { CoreI18nMessages } from "./messages";
-import { siteEnvironmentMessages } from "./site-environment";
+
+// Fills in the de side of every record declared with `localizedCopy` (see ./locale-copy/registry.ts).
+registerLocaleCopy("de", localeCopyDe);
 
 export const dashboardDe: CoreI18nMessages = {
   lookup: lookupDe,
@@ -415,6 +419,7 @@ export const dashboardDe: CoreI18nMessages = {
     folderReadme: "Readme",
     folderReadmeShowMore: "Mehr anzeigen",
     folderReadmeShowLess: "Weniger anzeigen",
+    skillOverview: "Übersicht",
     item: "Element",
     items: "Elemente",
   },
@@ -831,7 +836,7 @@ export const dashboardDe: CoreI18nMessages = {
       openLink: "Vorschau öffnen",
     },
     site: {
-      environment: siteEnvironmentMessages.de,
+      environment: localeCopyDe["site-environment:siteEnvironmentMessages"],
       publishUpdate: "Update veröffentlichen",
       logs: {
         contentHiddenTitle: "Loginhalte ausgeblendet",
@@ -1331,6 +1336,8 @@ export const dashboardDe: CoreI18nMessages = {
     submitted: "Gesendet",
     pendingReview: "Ihre Einsendung wurde zur Review gesendet.",
     submissionMerged: "Ihre Einsendung wurde hinzugefügt.",
+    anonymousSubmitNotAllowed:
+      "Dieses Formular ist schreibgeschützt. Besucher können keine Antworten senden. Bitte den Formularadministrator, Einsendungen zu aktivieren.",
     submitFailed: "Einsenden fehlgeschlagen",
     notConfigured: "Formular noch nicht eingerichtet",
     notConfiguredBody: "An diesen Formularknoten sind noch keine Felder einer Base zugeordnet.",

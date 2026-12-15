@@ -89,8 +89,9 @@ function renderSetup(
   };
 }
 
-function setExpression(expression: string) {
-  const host = screen.getByTestId("formula-expression").closest(".cm-editor");
+// The editor is lazy-loaded (CodeMirror stays out of the workspace chunk), so wait for it.
+async function setExpression(expression: string) {
+  const host = (await screen.findByTestId("formula-expression")).closest(".cm-editor");
   const editor = host ? EditorView.findFromDOM(host as HTMLElement) : null;
   if (!editor) throw new Error("Formula editor missing");
   act(() =>
@@ -98,12 +99,12 @@ function setExpression(expression: string) {
   );
 }
 
-function openNewFormula() {
+async function openNewFormula() {
   fireEvent.click(screen.getByRole("button", { name: /Add Field/i }));
   const modal = screen.getByRole("dialog");
   fireEvent.change(within(modal).getByLabelText("Name"), { target: { value: "Amount" } });
   fireEvent.change(within(modal).getByRole("combobox"), { target: { value: "formula" } });
-  setExpression("{price} * 3");
+  await setExpression("{price} * 3");
   return modal;
 }
 
@@ -116,15 +117,15 @@ afterEach(() => {
 describe("formula field settings recovery and permissions", () => {
   it("retains the originating view when a field is submitted for review", async () => {
     const result = renderSetup("changeRequest", undefined, undefined, "viw_curated");
-    openNewFormula();
+    await openNewFormula();
     fireEvent.click(screen.getByRole("button", { name: "Add Field Request" }));
     await waitFor(() => expect(result.onCreateField).toHaveBeenCalledOnce());
     expect(result.onCreateField.mock.calls[0]?.[1]).toMatchObject({ originViewId: "viw_curated" });
   });
 
-  it("requires confirmation to discard changes and keeps the draft when discard is refused", () => {
+  it("requires confirmation to discard changes and keeps the draft when discard is refused", async () => {
     renderSetup();
-    openNewFormula();
+    await openNewFormula();
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(confirm).toHaveBeenCalledWith("Discard unsaved formula changes?");
@@ -142,13 +143,13 @@ describe("formula field settings recovery and permissions", () => {
       .mockRejectedValueOnce(new Error("Permission denied"))
       .mockResolvedValue(undefined);
     renderSetup("manage", save);
-    openNewFormula();
+    await openNewFormula();
     expect(
       within(screen.getByRole("dialog")).queryByRole("checkbox", { name: "Required" }),
     ).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Add Field Now" }));
     await waitFor(() => expect(screen.getByText("Permission denied")).toBeTruthy());
-    expect(screen.getByTestId("formula-expression").textContent).toBe("{price} * 3");
+    expect((await screen.findByTestId("formula-expression")).textContent).toBe("{price} * 3");
     expect(readFormulaFieldDraft(draftKey)?.formula.expression).toBe("{price} * 3");
     fireEvent.click(screen.getByRole("button", { name: "Add Field Now" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -163,20 +164,20 @@ describe("formula field settings recovery and permissions", () => {
     expect(readFormulaFieldDraft(draftKey)).toBeNull();
   });
 
-  it("removes write actions when the viewer becomes read-only without losing their expression", () => {
+  it("removes write actions when the viewer becomes read-only without losing their expression", async () => {
     const result = renderSetup();
-    openNewFormula();
+    await openNewFormula();
     expect(screen.getByRole("button", { name: "Add Field Now" })).toBeTruthy();
     result.setPermission("read");
     expect(screen.queryByRole("button", { name: "Add Field Now" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Add Field Request" })).toBeNull();
-    expect(screen.getByTestId("formula-expression").textContent).toBe("{price} * 3");
+    expect((await screen.findByTestId("formula-expression")).textContent).toBe("{price} * 3");
     expect(result.onCreateField).not.toHaveBeenCalled();
   });
 
   it("a proposer submits the configured formula for review without an immediate-merge option", async () => {
     const result = renderSetup("changeRequest");
-    openNewFormula();
+    await openNewFormula();
     expect(screen.queryByRole("button", { name: "Add Field Now" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Add Field Request" }));
     await waitFor(() => expect(result.onCreateField).toHaveBeenCalledOnce());
@@ -191,14 +192,14 @@ describe("formula field settings recovery and permissions", () => {
   it("warns about downstream changes and aborts safely when confirmation is declined", async () => {
     const result = renderSetup();
     fireEvent.click(screen.getByRole("button", { name: "Rename subtotal" }));
-    setExpression("{price} * 4");
+    await setExpression("{price} * 4");
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     fireEvent.click(screen.getByRole("button", { name: "Save now" }));
     expect(confirm).toHaveBeenCalledWith(
       "Updating this formula will also recalculate: total. Continue?",
     );
     expect(result.onUpdateField).not.toHaveBeenCalled();
-    expect(screen.getByTestId("formula-expression").textContent).toBe("{price} * 4");
+    expect((await screen.findByTestId("formula-expression")).textContent).toBe("{price} * 4");
     confirm.mockReturnValue(true);
     fireEvent.click(screen.getByRole("button", { name: "Save now" }));
     await waitFor(() => expect(result.onUpdateField).toHaveBeenCalledOnce());
@@ -217,7 +218,7 @@ describe("formula field settings recovery and permissions", () => {
     fireEvent.change(within(screen.getByRole("dialog")).getByLabelText("Name"), {
       target: { value: "Line subtotal" },
     });
-    setExpression("{price} * 4");
+    await setExpression("{price} * 4");
     vi.spyOn(window, "confirm").mockReturnValue(true);
     fireEvent.click(screen.getByRole("button", { name: "Save now" }));
     await waitFor(() => expect(result.onUpdateField).toHaveBeenCalledOnce());
@@ -229,9 +230,9 @@ describe("formula field settings recovery and permissions", () => {
     );
   });
 
-  it("restores a new-field draft after remount with its name, slug and display format", () => {
+  it("restores a new-field draft after remount with its name, slug and display format", async () => {
     const result = renderSetup();
-    openNewFormula();
+    await openNewFormula();
     fireEvent.change(screen.getByTestId("formula-format"), { target: { value: "currency" } });
     fireEvent.change(screen.getByTestId("formula-currency"), { target: { value: "CNY" } });
     result.unmount();
@@ -239,7 +240,7 @@ describe("formula field settings recovery and permissions", () => {
     const modal = screen.getByRole("dialog");
     expect(within(modal).getByLabelText("Name").getAttribute("value")).toBe("Amount");
     expect(within(modal).getByLabelText("Slug").getAttribute("value")).toBe("amount");
-    expect(screen.getByTestId("formula-expression").textContent).toBe("{price} * 3");
+    expect((await screen.findByTestId("formula-expression")).textContent).toBe("{price} * 3");
     expect((screen.getByTestId("formula-format") as HTMLSelectElement).value).toBe("currency");
     expect((screen.getByTestId("formula-currency") as HTMLSelectElement).value).toBe("CNY");
     expect(screen.getByText("Unsaved formula draft restored.")).toBeTruthy();
@@ -254,9 +255,11 @@ describe("formula field settings recovery and permissions", () => {
         }),
     );
     renderSetup("manage", save);
-    openNewFormula();
+    await openNewFormula();
     fireEvent.click(screen.getByRole("button", { name: "Add Field Now" }));
-    expect(screen.getByTestId("formula-expression").getAttribute("contenteditable")).toBe("false");
+    expect((await screen.findByTestId("formula-expression")).getAttribute("contenteditable")).toBe(
+      "false",
+    );
     expect((screen.getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled).toBe(
       true,
     );
@@ -311,7 +314,7 @@ describe("field conversion with a new display name", () => {
       const update = vi.fn().mockResolvedValue(undefined);
       renderSetup("manage", undefined, update, undefined, undefined, editingBase);
       fireEvent.click(screen.getByRole("button", { name: "Rename subtotal" }));
-      setExpression("{price} * 4");
+      await setExpression("{price} * 4");
       vi.spyOn(window, "confirm").mockReturnValue(true);
       fireEvent.click(screen.getByRole("button", { name: "Save now" }));
       await waitFor(() =>

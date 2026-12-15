@@ -26,10 +26,10 @@ import {
 import { TemplateGrid } from "../../templates/components/template-grid";
 import { useAgentIntegrationTarget } from "../agent-integration-context";
 import { nodeRoutePath } from "../helpers/known-node-cache";
-import { buildCreateNodePrompts } from "../helpers/node-agent-prompts";
 import { nodeIconForId } from "../helpers/node-icons";
 import { useAttachmentUpload } from "../hooks/use-attachment-upload";
 import { createLocator } from "../hooks/use-copy-locator";
+import { useNodeAgentPromptsModule } from "../hooks/use-node-agent-prompts-module";
 import { toSlugInput } from "../utils/slug-input";
 import type { AgentIntegrationTarget } from "./agent-install-panel";
 import { AgentPromptsView } from "./agent-prompts-view";
@@ -225,6 +225,7 @@ export function CreateNodeModal({
   // because they do not yet know what to create, and filtering would hide the
   // cross-type scenarios ("build me a folder structure") that are the reason to
   // ask an agent at all.
+  const promptsModule = useNodeAgentPromptsModule(open);
   const createPrompts = useMemo(() => {
     const context = {
       parentNodeId: parent?.id,
@@ -234,10 +235,12 @@ export function CreateNodeModal({
     };
     // The locator here is "create under this folder" — same card, same copy.
     return {
-      ...buildCreateNodePrompts(context, locale),
+      ...(promptsModule
+        ? promptsModule.buildCreateNodePrompts(context, locale)
+        : { scenarios: [], capabilities: [] }),
       locator: createLocator(context, locale),
     };
-  }, [parent?.id, parent?.name, resolvedSpaceId, spaceName, locale]);
+  }, [promptsModule, parent?.id, parent?.name, resolvedSpaceId, spaceName, locale]);
   /**
    * Browsing and installing stay where they already work: the Template Center
    * route owns the detail view, the screenshots, and the install dialog. This
@@ -658,6 +661,7 @@ export function CreateNodeModal({
                 agentIntegration={agentIntegration}
                 askAgent={orpc ? { orpc, sessionScopeId: askAgentScopeId } : null}
                 capabilities={createPrompts.capabilities}
+                loading={promptsModule === null}
                 locator={createPrompts.locator}
                 onHandedOff={() => onOpenChange(false)}
                 recents={{ kind: "create" }}

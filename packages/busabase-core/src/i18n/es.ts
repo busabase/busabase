@@ -1,5 +1,9 @@
+import { localeCopyEs } from "./locale-copy/es";
+import { registerLocaleCopy } from "./locale-copy/registry";
 import type { CoreI18nMessages } from "./messages";
-import { siteEnvironmentMessages } from "./site-environment";
+
+// Fills in the es side of every record declared with `localizedCopy` (see ./locale-copy/registry.ts).
+registerLocaleCopy("es", localeCopyEs);
 
 export const dashboardEs: CoreI18nMessages = {
   lookup: lookupEs,
@@ -409,6 +413,7 @@ export const dashboardEs: CoreI18nMessages = {
     folderReadme: "Léeme",
     folderReadmeShowMore: "Ver más",
     folderReadmeShowLess: "Ver menos",
+    skillOverview: "Descripción general",
     item: "elemento",
     items: "elementos",
   },
@@ -820,7 +825,7 @@ export const dashboardEs: CoreI18nMessages = {
       openLink: "Abrir vista previa",
     },
     site: {
-      environment: siteEnvironmentMessages.es,
+      environment: localeCopyEs["site-environment:siteEnvironmentMessages"],
       publishUpdate: "Publicar actualización",
       logs: {
         contentHiddenTitle: "Contenido de los registros oculto",
@@ -1310,6 +1315,8 @@ export const dashboardEs: CoreI18nMessages = {
     submitted: "Enviado",
     pendingReview: "Tu envío se ha mandado a revisión.",
     submissionMerged: "Tu envío se ha añadido.",
+    anonymousSubmitNotAllowed:
+      "Este formulario es de solo lectura. Los visitantes no pueden enviar respuestas. Pide al administrador que habilite los envíos.",
     submitFailed: "Error al enviar",
     notConfigured: "El formulario aún no está configurado",
     notConfiguredBody: "Este nodo de formulario aún no tiene campos vinculados a una Base.",

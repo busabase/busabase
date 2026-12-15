@@ -23,9 +23,9 @@ const selfHosted = <T>(fn: () => Promise<T>) => runWithBusabaseContext({}, fn);
 const cloud = <T>(fn: () => Promise<T>) => runWithBusabaseContext({ spaceId: "org_1" }, fn);
 
 describe("guides — self-hosted", () => {
-  it("serves the two references and withholds the space-shaped walkthroughs", async () => {
+  it("serves the references and withholds the space-shaped walkthroughs", async () => {
     const catalog = await selfHosted(() => client.list());
-    expect(catalog.map((entry) => entry.topic)).toEqual(["workspace", "airapp"]);
+    expect(catalog.map((entry) => entry.topic)).toEqual(["workspace", "airapp", "skill-readme"]);
   });
 
   it("does not teach targetSpaceId, which this deployment rejects", async () => {
@@ -40,13 +40,13 @@ describe("guides — self-hosted", () => {
 
   it("refuses a Cloud-only topic and names the ones it does serve", async () => {
     await expect(selfHosted(() => client.read({ topic: "setup" }))).rejects.toThrow(
-      /Unknown guide topic "setup"\. Available: workspace, airapp\./,
+      /Unknown guide topic "setup"\. Available: workspace, airapp, skill-readme\./,
     );
   });
 
   it("points at the other topics so one call is enough to keep going", async () => {
     const guide = await selfHosted(() => client.read({ topic: "airapp" }));
-    expect(guide.otherTopics).toEqual(["workspace"]);
+    expect(guide.otherTopics).toEqual(["workspace", "skill-readme"]);
     expect(guide.kind).toBe("reference");
   });
 });
@@ -59,6 +59,7 @@ describe("guides — Cloud", () => {
       "airapp",
       "setup",
       "create-app",
+      "skill-readme",
     ]);
     expect(catalog.find((entry) => entry.topic === "setup")?.kind).toBe("walkthrough");
   });
@@ -66,6 +67,22 @@ describe("guides — Cloud", () => {
   it("keeps the space-targeting section the self-hosted build strips", async () => {
     const guide = await cloud(() => client.read({ topic: "workspace" }));
     expect(guide.content).toContain("targetSpaceId");
+  });
+});
+
+describe("guides — skill-readme", () => {
+  it("is served on both deployments with a complete, self-contained template", async () => {
+    for (const run of [selfHosted, cloud]) {
+      const guide = await run(() => client.read({ topic: "skill-readme" }));
+      expect(guide.kind).toBe("reference");
+      expect(guide.content).toContain("README.html");
+      expect(guide.content).toMatch(/swimlane/i);
+      const html = guide.content.slice(guide.content.indexOf("```html"));
+      expect(html).toContain("<!doctype html>");
+      expect(html).toContain("</html>");
+      // The page must render offline and inside the sandbox: nothing fetched.
+      expect(html).not.toMatch(/<script[^>]*\bsrc=|<link[^>]*stylesheet|@import/i);
+    }
   });
 });
 

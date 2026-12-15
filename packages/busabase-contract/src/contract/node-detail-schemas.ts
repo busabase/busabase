@@ -42,9 +42,11 @@ const attributionFields = {
     .optional(),
 };
 
+const viewerPermissionLevelSchema = z.enum(["read", "changeRequest", "write", "manage"]).optional();
+
 /**
  * The fallback shape for a registered node type that has no richer typed detail
- * of its own yet (`base`, `form`). Returning the plain node row is strictly
+ * of its own yet (`base`). Returning the plain node row is strictly
  * additive — neither had a typed get before — and keeps the union exhaustive
  * so the server can never be asked for a type it cannot answer.
  */
@@ -104,10 +106,12 @@ export const NODE_DETAIL_VARIANTS = {
   drive: fileTreeNodeSchema.extend({ ...attributionFields, type: z.literal("drive") }),
   airapp: fileTreeNodeSchema.extend({ ...attributionFields, type: z.literal("airapp") }),
   base: genericNodeDetailSchema("base"),
-  form: genericNodeDetailSchema("form"),
+  form: genericNodeDetailSchema("form").extend({
+    viewerPermissionLevel: viewerPermissionLevelSchema,
+  }),
   whiteboard: richNodeDetailSchema("whiteboard", WhiteboardDocumentSchema),
   workflow: richNodeDetailSchema("workflow", WorkflowDocumentSchema).extend({
-    viewerPermissionLevel: z.enum(["read", "changeRequest", "write", "manage"]).optional(),
+    viewerPermissionLevel: viewerPermissionLevelSchema,
   }),
   html: richNodeDetailSchema("html", HtmlDocumentSchema),
 } satisfies Record<NodeType, unknown>;

@@ -45,14 +45,12 @@ describe("node runtime registry", () => {
     for (const type of ["doc", "file", "skill", "drive", "airapp", "folder"] as const) {
       expect(getNodeRuntime(type)?.hydrateDetail, `${type} must hydrate`).toBeTypeOf("function");
     }
-    for (const type of ["whiteboard", "workflow", "html"] as const) {
+    for (const type of ["whiteboard", "workflow", "html", "form"] as const) {
       expect(getNodeRuntime(type)?.hydrateDetail, `${type} must hydrate`).toBeTypeOf("function");
     }
-    // …and the two whose detail genuinely IS the node row opt in explicitly.
-    for (const type of ["base", "form"] as const) {
-      expect(getNodeRuntime(type)?.genericDetail, `${type} opts into generic`).toBe(true);
-      expect(getNodeRuntime(type)?.hydrateDetail).toBeUndefined();
-    }
+    // …and `base`, whose detail genuinely IS the node row, opts in explicitly.
+    expect(getNodeRuntime("base")?.genericDetail, "base opts into generic").toBe(true);
+    expect(getNodeRuntime("base")?.hydrateDetail).toBeUndefined();
   });
 
   it("fails closed for a type nobody registered", () => {

@@ -24,6 +24,9 @@ const NODE_PERMISSION_MESSAGE_MAP = {
 
 const NODE_PERMISSION_PATTERN = /^Requires (read|changeRequest|write|manage) access on this node$/;
 
+const ANONYMOUS_FORM_SUBMIT_PERMISSION_PATTERN =
+  /^Not available to anonymous visitors: (?:[\w-]+\.)*forms\.submit$/;
+
 const FORM_ALREADY_EXISTS_MESSAGE =
   "A form already exists for this node. Use the update form endpoint instead.";
 // Thrown (CONFLICT) by `nodeSlugConflict` in logic/node-slug.ts.
@@ -50,6 +53,9 @@ export function localizeCoreErrorMessage(messages: CoreI18nMessages, message: st
   }
   if (message === FORM_SIGN_IN_REQUIRED_MESSAGE) {
     return messages.form.signInRequired;
+  }
+  if (ANONYMOUS_FORM_SUBMIT_PERMISSION_PATTERN.test(message)) {
+    return messages.form.anonymousSubmitNotAllowed;
   }
   if (message === FORM_ALREADY_EXISTS_MESSAGE) {
     return messages.form.alreadyExists;

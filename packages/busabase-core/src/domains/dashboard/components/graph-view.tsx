@@ -21,7 +21,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import type { BaseVO } from "busabase-contract/domains/base/types";
 import type { NodeVO } from "busabase-contract/types";
-import ELK, { type ElkNode } from "elkjs/lib/elk.bundled.js";
+import type { ElkNode } from "elkjs/lib/elk.bundled.js";
 import { Folder, Network } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useLocation, useSearch } from "wouter";
@@ -40,7 +40,19 @@ const MAX_W = 320;
 const EDGE_ONE_WAY = "#94a3b8";
 const EDGE_BIDIRECTIONAL = "#6366f1";
 
-const elk = new ELK();
+// ELK is ~1.4 MB of JavaScript (about 400 KB gzipped) and only this view uses it. A static
+// import put it in the chunk every workspace page loads, so a first visit on a slow mainland
+// link downloaded it before the user had opened anything. Loaded on first layout instead.
+type ElkInstance = InstanceType<typeof import("elkjs/lib/elk.bundled.js").default>;
+let elkPromise: Promise<ElkInstance> | null = null;
+const loadElk = (): Promise<ElkInstance> => {
+  elkPromise ??= import("elkjs/lib/elk.bundled.js").then(({ default: ELK }) => new ELK());
+  // A failed download must not stick: the next layout tries again.
+  elkPromise.catch(() => {
+    elkPromise = null;
+  });
+  return elkPromise;
+};
 
 // A single layered pass with orthogonal routing: ELK places every card and
 // routes each edge AROUND the cards, so lines never overlap a node.
@@ -336,8 +348,8 @@ function GraphInner({ bases, nodes: nodeTree }: BaseGraphViewProps) {
       edges: edgeMeta.map((e) => ({ id: e.id, sources: [e.source], targets: [e.target] })),
     };
 
-    elk
-      .layout(elkGraph)
+    loadElk()
+      .then((elk) => elk.layout(elkGraph))
       .then((laidOut) => {
         if (cancelled) return;
 

@@ -1,5 +1,7 @@
 import { ORPCError } from "@orpc/client";
 import { describe, expect, it } from "vitest";
+// Registers every locale's split-out copy before the records are read.
+import "../../../i18n/catalog";
 import { siteEnvironmentMessages } from "../../../i18n/site-environment";
 import {
   AirAppSiteAccessError,

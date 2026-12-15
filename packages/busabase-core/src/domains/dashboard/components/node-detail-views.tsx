@@ -5,14 +5,16 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { BlobReader, BlobWriter, ZipWriter } from "@zip.js/zip.js";
-import { hasApiKeyLevel } from "busabase-contract/access-control/api-key-level";
+import type { ZipWriter } from "@zip.js/zip.js";
+import {
+  type ApiKeyPermissionLevel,
+  hasApiKeyLevel,
+} from "busabase-contract/access-control/api-key-level";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import type {
   FilePreviewVO,
   FileTreeFileVO,
   FileTreeFolderEntryVO,
-  FormVO,
   NodeVO,
 } from "busabase-contract/types";
 import { CodeBlock } from "kui/ai-elements/code-block";
@@ -23,6 +25,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "kui/to
 import { cn } from "kui/utils";
 import {
   AppWindow,
+  BookOpen,
   Download,
   ExternalLink,
   File,
@@ -69,6 +72,7 @@ import {
   isBrowserNativeNewTabPreviewMimeType,
   isBuiltinDrivePreviewSufficient,
 } from "../../filetree/utils/preview-capability";
+import { type FileTreeReadme, findRootReadme } from "../../filetree/utils/readme-path";
 import { FormDetailView } from "../../form/components/form-detail-view";
 import {
   buildFileTreeFolderRenamePlan,
@@ -83,6 +87,7 @@ import {
   buildPreviewFileEmbedUrl,
   fileTreeFileName,
   fileTreeParentPath,
+  fileTreeZipFileName,
   inferFileTreeMimeType,
   resolveFileTreePreviewKind,
 } from "../helpers/file-tree-files";
@@ -136,7 +141,7 @@ import {
 } from "./file-tree-file-actions";
 import { useOptionalFileUploadTasks } from "./file-upload-tasks";
 import { FileVersionsButton } from "./file-versions-dialog";
-import { FolderReadme } from "./folder-readme";
+import { FolderReadme, ReadmePage } from "./folder-readme";
 import { NodeActionsMenu } from "./node-actions-menu";
 import { NodeAgentPromptsButton } from "./node-agent-prompts-button";
 import { NodePinButton, nodeSidePanelTabId } from "./node-pin-button";
@@ -213,6 +218,13 @@ interface FileTreeDetailViewProps {
    * are the implementation. A Drive is storage; its files ARE the point.
    */
   agentPromptsTab?: ReactNode;
+  /**
+   * Show the node's root `README.html` / `README.md` as an "Overview" tab, first
+   * and opened by default. A Skill's `SKILL.md` is written for agents; the
+   * README is the page a person reads. No README, no tab — the view is exactly
+   * what it was without this prop.
+   */
+  readmeTab?: boolean;
   labels: {
     notFoundTitle: string;
     notFoundBody: string;
@@ -228,6 +240,7 @@ export function FileTreeDetailView({
   onNodeLoaded,
   hideActions = false,
   agentPromptsTab,
+  readmeTab = false,
   labels,
 }: FileTreeDetailViewProps) {
   const messages = useCoreI18n();
@@ -240,6 +253,7 @@ export function FileTreeDetailView({
     [rawSetLocation, currentSearch],
   );
   const [openPath, setOpenPath] = useState<string | null>(null);
+  const [selectedTab, setSelectedTab] = useState<FileTreeTab | null>(null);
   const [expandedPaths, setExpandedPaths] = useState<Set<string>>(new Set());
   const [fileTreeScroller, setFileTreeScroller] = useState<HTMLDivElement | null>(null);
   const [isEditing, setIsEditing] = useState(false);
@@ -1031,6 +1045,9 @@ export function FileTreeDetailView({
     let zipWriter: ZipWriter<Blob> | null = null;
     let writerClosed = false;
     try {
+      // zip.js (~70 KB gzipped) is only needed when someone downloads files as a zip, so it
+      // loads here instead of with every workspace page.
+      const { BlobReader, BlobWriter, ZipWriter } = await import("@zip.js/zip.js");
       zipWriter = new ZipWriter(new BlobWriter("application/zip"));
       for (const path of paths) {
         const current = await readFileForAction(path);
@@ -1047,7 +1064,7 @@ export function FileTreeDetailView({
       const url = URL.createObjectURL(archive);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = `${archiveName.replace(/[^a-z0-9._-]+/gi, "-") || "drive-files"}.zip`;
+      anchor.download = fileTreeZipFileName(archiveName);
       document.body.append(anchor);
       anchor.click();
       anchor.remove();
@@ -1290,40 +1307,27 @@ export function FileTreeDetailView({
       ? messages.nodeDetail.filePreviewReasons[resolvedRemotePreview.reason]
       : null;
 
-  // One wrapper for both shapes: `Tabs` when a prompts tab was supplied, a
-  // plain div otherwise — so a Drive renders the identical markup it always did.
-  const Frame = agentPromptsTab ? FileTreeTabsFrame : FileTreePlainFrame;
+  // The README is read from the files in hand. A Skill's tree is inline (a
+  // Drive past 1,000 files is the only paged case), so the root is all there.
+  const readme = readmeTab ? findRootReadme(files.map((file) => file.path)) : null;
+  const tabs: FileTreeTab[] = [
+    ...(readme ? (["overview"] as const) : []),
+    ...(agentPromptsTab ? (["prompts"] as const) : []),
+  ];
+  const hasTabs = tabs.length > 0;
+  // Controlled so the open tab survives the README appearing or disappearing
+  // under it (an agent writing one while someone is looking): an orphaned
+  // choice falls back to the first tab instead of rendering nothing.
+  const activeTab: FileTreeTab =
+    selectedTab && (selectedTab === "files" || tabs.includes(selectedTab))
+      ? selectedTab
+      : (tabs[0] ?? "files");
 
-  return (
-    <Frame>
-      {agentPromptsTab ? (
-        <header className="flex min-h-10 shrink-0 items-center border-border/60 border-b px-3 md:px-4">
-          <TabsList className="h-8 shrink-0 gap-1 bg-transparent p-0">
-            <TabsTrigger className={FILE_TREE_TAB_TRIGGER_CLASS} value="prompts">
-              <Sparkles className="size-3.5" />
-              {messages.agentPrompts.title}
-            </TabsTrigger>
-            <TabsTrigger className={FILE_TREE_TAB_TRIGGER_CLASS} value="files">
-              <Files className="size-3.5" />
-              {messages.nodeDetail.files}
-            </TabsTrigger>
-          </TabsList>
-        </header>
-      ) : null}
-
-      {agentPromptsTab ? (
-        <TabsContent
-          className="mt-0 flex min-h-0 flex-1 flex-col overflow-auto px-4 pb-4"
-          value="prompts"
-        >
-          {agentPromptsTab}
-        </TabsContent>
-      ) : null}
-
-      <FileTreeBrowserPane
-        compactTree={nodeType === "drive" && parsedTextOpen}
-        hasTabs={agentPromptsTab !== undefined}
-      >
+  // One wrapper for both shapes: `Tabs` when there is a tab besides the files,
+  // a plain div otherwise — so a Drive renders the identical markup it always did.
+  const browserPane = (inTabs: boolean) => (
+    <>
+      <FileTreeBrowserPane compactTree={nodeType === "drive" && parsedTextOpen} hasTabs={inTabs}>
         <aside className="min-h-[220px] border-border/60 border-b bg-muted/20 lg:min-h-0 lg:border-r lg:border-b-0">
           <div className="flex h-full min-h-0 flex-col">
             <div className="flex min-h-11 items-center justify-between gap-3 border-border/50 border-b px-4">
@@ -1825,7 +1829,51 @@ export function FileTreeDetailView({
         onSubmit={renameFolder}
         open={folderRenameTarget !== null}
       />
-    </Frame>
+    </>
+  );
+
+  return hasTabs ? (
+    <FileTreeTabsFrame onValueChange={setSelectedTab} value={activeTab}>
+      <header className="flex min-h-10 shrink-0 items-center border-border/60 border-b px-3 md:px-4">
+        <TabsList className="h-8 shrink-0 gap-1 bg-transparent p-0">
+          {readme ? (
+            <TabsTrigger className={FILE_TREE_TAB_TRIGGER_CLASS} value="overview">
+              <BookOpen className="size-3.5" />
+              {messages.nodeDetail.skillOverview}
+            </TabsTrigger>
+          ) : null}
+          {agentPromptsTab ? (
+            <TabsTrigger className={FILE_TREE_TAB_TRIGGER_CLASS} value="prompts">
+              <Sparkles className="size-3.5" />
+              {messages.agentPrompts.title}
+            </TabsTrigger>
+          ) : null}
+          <TabsTrigger className={FILE_TREE_TAB_TRIGGER_CLASS} value="files">
+            <Files className="size-3.5" />
+            {messages.nodeDetail.files}
+          </TabsTrigger>
+        </TabsList>
+      </header>
+
+      {readme ? (
+        <TabsContent className="mt-0 flex min-h-0 flex-1 flex-col overflow-auto" value="overview">
+          <FileTreeReadmeTab node={fileTree.node} nodeType={nodeType} orpc={orpc} readme={readme} />
+        </TabsContent>
+      ) : null}
+
+      {agentPromptsTab ? (
+        <TabsContent
+          className="mt-0 flex min-h-0 flex-1 flex-col overflow-auto px-4 pb-4"
+          value="prompts"
+        >
+          {agentPromptsTab}
+        </TabsContent>
+      ) : null}
+
+      {browserPane(true)}
+    </FileTreeTabsFrame>
+  ) : (
+    <FileTreePlainFrame>{browserPane(false)}</FileTreePlainFrame>
   );
 }
 
@@ -1843,11 +1891,68 @@ const FileTreePlainFrame = ({ children }: { children: ReactNode }) => (
  *
  * `Tabs` wraps the header so its trigger list and content share one state owner.
  */
-const FileTreeTabsFrame = ({ children }: { children: ReactNode }) => (
-  <Tabs className="flex h-full min-h-0 w-full flex-col gap-0 bg-background" defaultValue="prompts">
+type FileTreeTab = "overview" | "prompts" | "files";
+
+const isFileTreeTab = (value: string): value is FileTreeTab =>
+  value === "overview" || value === "prompts" || value === "files";
+
+const FileTreeTabsFrame = ({
+  children,
+  onValueChange,
+  value,
+}: {
+  children: ReactNode;
+  onValueChange: (value: FileTreeTab) => void;
+  value: FileTreeTab;
+}) => (
+  <Tabs
+    className="flex h-full min-h-0 w-full flex-col gap-0 bg-background"
+    onValueChange={(next) => {
+      if (isFileTreeTab(next)) onValueChange(next);
+    }}
+    value={value}
+  >
     {children}
   </Tabs>
 );
+
+/**
+ * The README a person reads, given the whole tab. Read through the same
+ * `readFile` route the Files tab uses, so it is exactly the stored file —
+ * edit `README.html` in Files and this tab shows the edit.
+ */
+function FileTreeReadmeTab({
+  node,
+  nodeType,
+  orpc,
+  readme,
+}: {
+  node: NodeVO;
+  nodeType: "skill" | "drive";
+  orpc: BusabaseQueryUtils;
+  readme: FileTreeReadme;
+}) {
+  const messages = useCoreI18n();
+  const readmeQuery = useQuery(
+    orpc.fileTrees.readFile.queryOptions({
+      input: { nodeId: node.id, filePath: readme.path, type: nodeType },
+    }),
+  );
+  if (readmeQuery.isLoading) return <FileContentSkeleton />;
+  if (!readmeQuery.data) {
+    return (
+      <EmptyState
+        title={messages.nodeDetail.skillOverview}
+        body={readmeQuery.error?.message ?? messages.common.loading}
+      />
+    );
+  }
+  return (
+    <div className="flex min-h-0 flex-1 flex-col" data-testid="skill-readme">
+      <ReadmePage body={readmeQuery.data.content} format={readme.format} node={node} />
+    </div>
+  );
+}
 
 /**
  * The file browser itself. Inside tabs it is the "files" tab's content;
@@ -1911,6 +2016,7 @@ export function SkillDetailView({
 
   return (
     <FileTreeDetailView
+      readmeTab
       agentPromptsTab={
         isAnonymous ? undefined : loadedNode ? (
           <SkillAgentPromptsTab node={loadedNode} orpc={orpc} />
@@ -2675,58 +2781,29 @@ const findNodeBySlug = (nodes: NodeVO[], type: string, slug: string): NodeVO | n
 };
 
 function FormShareButton({
-  form,
   node,
   orpc,
+  viewerPermissionLevel,
 }: {
-  form: FormVO;
   node: NodeVO;
   orpc: BusabaseQueryUtils;
+  viewerPermissionLevel?: ApiKeyPermissionLevel;
 }) {
   const messages = useCoreI18n();
-  const locale = useCoreLocale();
-  const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
-  const nodeShareQuery = useQuery(
-    orpc.nodes.share.get.queryOptions({ input: { nodeId: node.id } }),
-  );
-  const updateForm = useMutation(orpc.forms.update.mutationOptions());
-  const setNodeShare = useMutation(orpc.nodes.share.set.mutationOptions());
-  const busy = updateForm.isPending || setNodeShare.isPending;
+  const isAnonymous = useIsAnonymousVisitor();
+  const workspacePermissionLevel = useWorkspacePermissionLevel();
+  const permissionLevel = viewerPermissionLevel ?? workspacePermissionLevel;
+  const canManage = !isAnonymous && hasApiKeyLevel(permissionLevel, "manage");
 
-  const openShare = async () => {
-    try {
-      const creatingPublicForm = !form.share.isPublic;
-      if (creatingPublicForm) {
-        await updateForm.mutateAsync({
-          nodeId: node.id,
-          share: { ...form.share, isPublic: true, anonymousSubmit: true },
-        });
-      }
-      if (creatingPublicForm || nodeShareQuery.data?.scope !== "public") {
-        await setNodeShare.mutateAsync({ nodeId: node.id, scope: "public", capability: "submit" });
-      }
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: orpc.forms.getByNode.queryOptions({ input: { nodeId: node.slug } }).queryKey,
-        }),
-        queryClient.invalidateQueries({
-          queryKey: orpc.nodes.share.get.queryOptions({ input: { nodeId: node.id } }).queryKey,
-        }),
-      ]);
-      setOpen(true);
-    } catch (error) {
-      toast.error(presentCoreError(messages, locale, error, messages.share.failed));
-    }
-  };
+  if (!canManage) return null;
 
   return (
     <>
       <Button
         aria-label={messages.share.title}
         className="h-8 gap-1.5"
-        disabled={busy}
-        onClick={openShare}
+        onClick={() => setOpen(true)}
         size="sm"
         variant="outline"
       >
@@ -2738,6 +2815,7 @@ function FormShareButton({
         nodeName={node.name}
         nodeSlug={node.slug}
         nodeType="form"
+        viewerPermissionLevel={viewerPermissionLevel}
         onOpenChange={setOpen}
         open={open}
         orpc={orpc}
@@ -2757,6 +2835,7 @@ function FormNodeDetailView({ nodes = [], onNodeLoaded, orpc, slug }: NodeDetail
   });
   const nodeDetail = asNodeDetail(nodeQuery.isError ? undefined : nodeQuery.data, "form");
   const node = nodeDetail?.node ?? (slug ? findNodeBySlug(nodes, "form", slug) : null);
+  const viewerPermissionLevel = nodeDetail?.viewerPermissionLevel;
   const formQuery = useQuery({
     ...orpc.forms.getByNode.queryOptions({ input: { nodeId: slug ?? "" } }),
     enabled: Boolean(slug),
@@ -2786,12 +2865,15 @@ function FormNodeDetailView({ nodes = [], onNodeLoaded, orpc, slug }: NodeDetail
           label={messages.airapp.enterFullscreen}
         />
         <NodeAgentPromptsButton orpc={orpc} nodeId={node.id} nodeName={node.name} nodeType="form" />
-        {form ? <FormShareButton form={form} node={node} orpc={orpc} /> : null}
+        {form ? (
+          <FormShareButton node={node} orpc={orpc} viewerPermissionLevel={viewerPermissionLevel} />
+        ) : null}
         <NodeActionsMenu
           nodeId={node.id}
           nodeName={node.name}
           nodeSlug={node.slug}
           nodeType="form"
+          viewerPermissionLevel={viewerPermissionLevel}
           orpc={orpc}
         />
       </>
@@ -2813,7 +2895,14 @@ function FormNodeDetailView({ nodes = [], onNodeLoaded, orpc, slug }: NodeDetail
       : null,
   );
 
-  return <FormDetailView fullscreenState={fullscreenState} orpc={orpc} slug={slug} />;
+  return (
+    <FormDetailView
+      fullscreenState={fullscreenState}
+      orpc={orpc}
+      slug={slug}
+      viewerPermissionLevel={viewerPermissionLevel}
+    />
+  );
 }
 
 registerNodeDetail("form", FormNodeDetailView);
