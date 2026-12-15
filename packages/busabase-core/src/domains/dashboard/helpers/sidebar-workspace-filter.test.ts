@@ -4,8 +4,13 @@ import {
   nodeTypesForWorkspaceFilter,
   readStoredWorkspaceFilter,
   WORKSPACE_FILTERS,
+  type WorkspaceFilterKey,
+  withWorkspaceFilter,
+  workspaceFilterForScope,
   writeStoredWorkspaceFilter,
 } from "./sidebar-workspace-filter";
+
+const wholeSpace = (space: WorkspaceFilterKey) => ({ space, folder: null });
 
 /**
  * The tests run under vitest's `node` environment, so there is no `window` at
@@ -77,23 +82,41 @@ describe("sidebar workspace filter persistence", () => {
   it("defaults to the workspace tree when nothing has been stored", () => {
     stubSessionStorage(inMemorySessionStorage());
 
-    expect(readStoredWorkspaceFilter()).toBe("workspace");
+    expect(readStoredWorkspaceFilter()).toEqual(wholeSpace("workspace"));
   });
 
   it("round-trips a written filter", () => {
     stubSessionStorage(inMemorySessionStorage());
 
-    writeStoredWorkspaceFilter("skill");
+    writeStoredWorkspaceFilter(wholeSpace("skill"));
 
-    expect(readStoredWorkspaceFilter()).toBe("skill");
+    expect(readStoredWorkspaceFilter()).toEqual(wholeSpace("skill"));
   });
 
   it("round-trips the shared filter too", () => {
     stubSessionStorage(inMemorySessionStorage());
 
-    writeStoredWorkspaceFilter("shared");
+    writeStoredWorkspaceFilter(wholeSpace("shared"));
 
-    expect(readStoredWorkspaceFilter()).toBe("shared");
+    expect(readStoredWorkspaceFilter()).toEqual(wholeSpace("shared"));
+  });
+
+  it("keeps the original bare-key format for whole-space choices", () => {
+    const storage = inMemorySessionStorage();
+    stubSessionStorage(storage);
+
+    writeStoredWorkspaceFilter(wholeSpace("recent"));
+
+    expect(storage.getItem?.("busabase.dashboard.sidebarWorkspaceFilter.v1")).toBe("recent");
+  });
+
+  it("round-trips a folder's choice beside the whole space's", () => {
+    stubSessionStorage(inMemorySessionStorage());
+    const choice = { space: "airapp", folder: { scope: "sales-kit", filter: "recent" } } as const;
+
+    writeStoredWorkspaceFilter(choice);
+
+    expect(readStoredWorkspaceFilter()).toEqual(choice);
   });
 
   // A value left by an older build (or hand-edited) must not select a mode the
@@ -104,7 +127,17 @@ describe("sidebar workspace filter persistence", () => {
       setItem: () => undefined,
     });
 
-    expect(readStoredWorkspaceFilter()).toBe("workspace");
+    expect(readStoredWorkspaceFilter()).toEqual(wholeSpace("workspace"));
+  });
+
+  it("falls back to the workspace tree for stored JSON with an unknown filter", () => {
+    stubSessionStorage({
+      getItem: () =>
+        JSON.stringify({ space: "favourites-v0", folder: { scope: "sales-kit", filter: "v0" } }),
+      setItem: () => undefined,
+    });
+
+    expect(readStoredWorkspaceFilter()).toEqual(wholeSpace("workspace"));
   });
 
   it("degrades to the workspace tree when storage throws instead of propagating", () => {
@@ -117,14 +150,52 @@ describe("sidebar workspace filter persistence", () => {
       },
     });
 
-    expect(readStoredWorkspaceFilter()).toBe("workspace");
-    expect(() => writeStoredWorkspaceFilter("airapp")).not.toThrow();
+    expect(readStoredWorkspaceFilter()).toEqual(wholeSpace("workspace"));
+    expect(() => writeStoredWorkspaceFilter(wholeSpace("airapp"))).not.toThrow();
   });
 
   // SSR: the module is imported by a component that server-renders, where
   // `window` does not exist at all.
   it("degrades to the workspace tree when there is no window at all", () => {
-    expect(readStoredWorkspaceFilter()).toBe("workspace");
-    expect(() => writeStoredWorkspaceFilter("recent")).not.toThrow();
+    expect(readStoredWorkspaceFilter()).toEqual(wholeSpace("workspace"));
+    expect(() => writeStoredWorkspaceFilter(wholeSpace("recent"))).not.toThrow();
+  });
+});
+
+describe("workspaceFilterForScope", () => {
+  it("applies a folder's choice only in that folder", () => {
+    const choice = {
+      space: "workspace",
+      folder: { scope: "sales-kit", filter: "airapp" },
+    } as const;
+
+    expect(workspaceFilterForScope(choice, "sales-kit")).toBe("airapp");
+    // Entering another folder starts on its tree.
+    expect(workspaceFilterForScope(choice, "crm")).toBe("workspace");
+    // Leaving folder mode does not carry a folder's list into the whole space.
+    expect(workspaceFilterForScope(choice, null)).toBe("workspace");
+  });
+
+  it("starts every folder on its tree, whatever the whole space shows", () => {
+    expect(workspaceFilterForScope(wholeSpace("recent"), null)).toBe("recent");
+    expect(workspaceFilterForScope(wholeSpace("recent"), "sales-kit")).toBe("workspace");
+  });
+});
+
+describe("withWorkspaceFilter", () => {
+  it("finds the whole space as it was left after picking inside a folder", () => {
+    let choice = withWorkspaceFilter(wholeSpace("workspace"), null, "skill");
+    choice = withWorkspaceFilter(choice, "sales-kit", "recent");
+
+    expect(workspaceFilterForScope(choice, "sales-kit")).toBe("recent");
+    expect(workspaceFilterForScope(choice, null)).toBe("skill");
+  });
+
+  it("keeps the folder's choice when the whole space's changes", () => {
+    let choice = withWorkspaceFilter(wholeSpace("workspace"), "sales-kit", "airapp");
+    choice = withWorkspaceFilter(choice, null, "recent");
+
+    expect(workspaceFilterForScope(choice, "sales-kit")).toBe("airapp");
+    expect(workspaceFilterForScope(choice, null)).toBe("recent");
   });
 });

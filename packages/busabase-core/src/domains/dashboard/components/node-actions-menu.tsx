@@ -59,7 +59,10 @@
 // original ask for this button.
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { hasApiKeyLevel } from "busabase-contract/access-control/api-key-level";
+import {
+  type ApiKeyPermissionLevel,
+  hasApiKeyLevel,
+} from "busabase-contract/access-control/api-key-level";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import { publicAccessOf } from "busabase-contract/domains";
 import { Button } from "kui/button";
@@ -102,6 +105,7 @@ export function NodeActionsMenu({
   nodeName,
   nodeSlug,
   nodeType,
+  viewerPermissionLevel,
   onRenamed,
   childCount,
   onDeleted,
@@ -120,6 +124,8 @@ export function NodeActionsMenu({
    *  caller of this component is a non-Base detail view, so this only ever
    *  matters if a future host reuses it for a Base header too. */
   nodeType: string;
+  /** Effective permission level for the current node when resolved by the detail query. */
+  viewerPermissionLevel?: ApiKeyPermissionLevel;
   /** Fired after a successful immediate rename (not on a submitted-for-review
    *  request) — lets the detail page refresh its own locally-held name/slug. */
   onRenamed?: (name: string) => void;
@@ -168,7 +174,8 @@ export function NodeActionsMenu({
   // visitor never sees the trigger at all, same self-gate every individual
   // action button in this domain uses.
   const isAnon = useIsAnonymousVisitor();
-  const permissionLevel = useWorkspacePermissionLevel();
+  const workspacePermissionLevel = useWorkspacePermissionLevel();
+  const permissionLevel = viewerPermissionLevel ?? workspacePermissionLevel;
   const canManageShareSettings = !isAnon && hasApiKeyLevel(permissionLevel, "manage");
   // Whether the Share dialog's embed half would have anything to offer. This
   // toolbar renders INSIDE `BusabaseDashboard`'s `SubmitPermissionProvider`,
@@ -354,6 +361,7 @@ export function NodeActionsMenu({
           nodeName={nodeName}
           nodeSlug={nodeSlug}
           nodeType={nodeType}
+          viewerPermissionLevel={viewerPermissionLevel}
           onOpenChange={setShareOpen}
           open={shareOpen}
           orpc={orpc}

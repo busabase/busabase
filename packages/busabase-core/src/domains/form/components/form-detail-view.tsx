@@ -2,7 +2,10 @@
 
 import { ORPCError } from "@orpc/client";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { hasApiKeyLevel } from "busabase-contract/access-control/api-key-level";
+import {
+  type ApiKeyPermissionLevel,
+  hasApiKeyLevel,
+} from "busabase-contract/access-control/api-key-level";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import type { AssetAttachmentRef } from "busabase-contract/types";
 import { Button } from "kui/button";
@@ -105,6 +108,7 @@ interface FormDetailViewProps {
   orpc: BusabaseQueryUtils;
   previewOnly?: boolean;
   slug: string | null;
+  viewerPermissionLevel?: ApiKeyPermissionLevel;
 }
 
 /** Form detail editor, or a preview-only instance when hosted in the Side Panel. */
@@ -113,6 +117,7 @@ export function FormDetailView({
   orpc,
   previewOnly = false,
   slug,
+  viewerPermissionLevel,
 }: FormDetailViewProps) {
   const messages = useCoreI18n();
   const locale = useCoreLocale();
@@ -193,13 +198,20 @@ export function FormDetailView({
         submitted: submit.isSuccess,
       }),
   );
-  const permissionLevel = useWorkspacePermissionLevel();
-  const canSetUp = !isAnonymous && hasApiKeyLevel(permissionLevel, "manage");
+  const workspacePermissionLevel = useWorkspacePermissionLevel();
   const nodeQuery = useQuery({
     ...orpc.nodes.get.queryOptions({ input: { nodeId: slug ?? "", type: "form" } }),
-    enabled: Boolean(slug) && canSetUp && !formQuery.isPending && !form,
+    enabled: Boolean(slug) && !isAnonymous && !formQuery.isPending && !form,
     retry: false,
   });
+  const resolvedNodePermissionLevel =
+    viewerPermissionLevel ??
+    (nodeQuery.data && "viewerPermissionLevel" in nodeQuery.data
+      ? nodeQuery.data.viewerPermissionLevel
+      : undefined);
+  const canSetUp =
+    !isAnonymous &&
+    hasApiKeyLevel(resolvedNodePermissionLevel ?? workspacePermissionLevel, "manage");
   const setUpNode = nodeQuery.data && "node" in nodeQuery.data ? nodeQuery.data.node : null;
   const setUpNodeName = setUpNode?.name ?? slug ?? "";
   const setUpNodeDescription = setUpNode?.description ?? "";

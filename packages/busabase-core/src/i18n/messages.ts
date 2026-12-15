@@ -415,6 +415,7 @@ export const coreMessagesEn = {
     folderReadme: "Readme",
     folderReadmeShowMore: "Show more",
     folderReadmeShowLess: "Show less",
+    skillOverview: "Overview",
     item: "item",
     items: "items",
   },
@@ -1355,6 +1356,8 @@ export const coreMessagesEn = {
     submitted: "Submitted",
     pendingReview: "Your submission was sent for review.",
     submissionMerged: "Thank you. Your response has been saved.",
+    anonymousSubmitNotAllowed:
+      "This form is view-only. Visitors cannot submit responses. Ask the form owner to enable submissions.",
     submitFailed: "Submission failed",
     notConfigured: "Form not set up yet",
     notConfiguredBody: "This form node has no fields bound to a Base yet.",

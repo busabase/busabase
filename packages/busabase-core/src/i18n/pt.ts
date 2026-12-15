@@ -1,5 +1,9 @@
+import { localeCopyPt } from "./locale-copy/pt";
+import { registerLocaleCopy } from "./locale-copy/registry";
 import type { CoreI18nMessages } from "./messages";
-import { siteEnvironmentMessages } from "./site-environment";
+
+// Fills in the pt side of every record declared with `localizedCopy` (see ./locale-copy/registry.ts).
+registerLocaleCopy("pt", localeCopyPt);
 
 export const dashboardPt: CoreI18nMessages = {
   lookup: lookupPt,
@@ -408,6 +412,7 @@ export const dashboardPt: CoreI18nMessages = {
     folderReadme: "Leia-me",
     folderReadmeShowMore: "Ver mais",
     folderReadmeShowLess: "Ver menos",
+    skillOverview: "Visão geral",
     item: "item",
     items: "itens",
   },
@@ -820,7 +825,7 @@ export const dashboardPt: CoreI18nMessages = {
       openLink: "Abrir prévia",
     },
     site: {
-      environment: siteEnvironmentMessages.pt,
+      environment: localeCopyPt["site-environment:siteEnvironmentMessages"],
       publishUpdate: "Publicar atualização",
       logs: {
         contentHiddenTitle: "Conteúdo dos registos oculto",
@@ -1307,6 +1312,8 @@ export const dashboardPt: CoreI18nMessages = {
     submitted: "Enviado",
     pendingReview: "Seu envio foi encaminhado para revisão.",
     submissionMerged: "Seu envio foi adicionado.",
+    anonymousSubmitNotAllowed:
+      "Este formulário é somente para leitura. Visitantes não podem enviar respostas. Peça ao administrador do formulário para habilitar os envios.",
     submitFailed: "Falha no envio",
     notConfigured: "Formulário ainda não configurado",
     notConfiguredBody: "Este nó de formulário ainda não tem campos vinculados a uma Base.",

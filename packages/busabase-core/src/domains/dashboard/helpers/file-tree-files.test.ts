@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildFileTreeRenameOperations,
   fileTreeUploadPath,
+  fileTreeZipFileName,
   formatFileTreeBytes,
   inferFileTreeMimeType,
   normalizeFileTreeFolder,
@@ -82,5 +83,12 @@ describe("file tree file helpers", () => {
         },
       ],
     });
+  });
+
+  it("keeps non-Latin folder names in the zip download name", () => {
+    expect(fileTreeZipFileName("报告")).toBe("报告.zip");
+    expect(fileTreeZipFileName("資料網盤-files")).toBe("資料網盤-files.zip");
+    expect(fileTreeZipFileName("Q3 report: final")).toBe("Q3-report-final.zip");
+    expect(fileTreeZipFileName("///")).toBe("drive-files.zip");
   });
 });

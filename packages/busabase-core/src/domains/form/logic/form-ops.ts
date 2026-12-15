@@ -38,6 +38,7 @@ import { type MaterializeArgs, registerMaterializer } from "../../../logic/mater
 import {
   assertNodePermission,
   buildNodeVisibilityCondition,
+  getEffectiveNodeLevel,
   getPublicScopeOf,
   hasNodePermission,
 } from "../../../logic/node-acl";
@@ -49,6 +50,7 @@ import {
   setNodeShare,
 } from "../../../logic/node-share";
 import { ensureReady } from "../../../logic/seed";
+import { loadNodesByIds, toNodeVO } from "../../../logic/store";
 import { isEmptyFieldValue, isFileFieldType } from "../../base/field-types";
 import { getBase, listRecordsPage } from "../../base/logic/queries";
 import {
@@ -949,7 +951,16 @@ export const materializeFormNode = async (
 
 registerMaterializer("form", materializeFormNode);
 
-// A Form's typed detail is just the node row — its bindings/page/share live on
-// `busabase_forms` and are read through the Form endpoints. Explicit opt-in, not
-// a silent fallback; see `NodeRuntime.genericDetail`.
-registerNodeRuntime("form", { genericDetail: true });
+const getFormNodeDetail = async (node: typeof busabaseNodes.$inferSelect) => {
+  const [nodeMap, viewerPermissionLevel] = await Promise.all([
+    loadNodesByIds([node.id]),
+    getEffectiveNodeLevel(node.id),
+  ]);
+  return {
+    type: "form" as const,
+    node: nodeMap.get(node.id) ?? toNodeVO(node, null),
+    viewerPermissionLevel: viewerPermissionLevel ?? "read",
+  };
+};
+
+registerNodeRuntime("form", { hydrateDetail: getFormNodeDetail });

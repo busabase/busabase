@@ -188,7 +188,7 @@ describe("shared generated form inputs", () => {
     expect(screen.getByText("Choose your team.")).not.toBeNull();
   });
 
-  it("offers Markdown preview and preserves the draft across preview/edit switches", () => {
+  it("offers Markdown preview and preserves the draft across preview/edit switches", async () => {
     render(
       <GeneratedFormField
         binding={binding}
@@ -200,7 +200,8 @@ describe("shared generated form inputs", () => {
     );
     const preview = screen.getByRole("button", { name: "Preview" });
     fireEvent.click(preview);
-    expect(screen.getByText("Important", { selector: "strong" })).not.toBeNull();
+    // The Markdown renderer is lazy-loaded; wait for the rendered emphasis.
+    expect(await screen.findByText("Important", { selector: "strong" })).not.toBeNull();
     fireEvent.click(preview);
     expect((screen.getByRole("textbox", { name: "Notes" }) as HTMLTextAreaElement).value).toBe(
       "**Important**",

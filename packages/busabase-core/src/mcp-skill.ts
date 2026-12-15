@@ -38,6 +38,10 @@ import type { DiscoveredOpenApiTool, McpCustomTool } from "openlib/mcp";
 import { z } from "zod";
 import { BUSABASE_ONBOARDING_INTRO, renderOnboardingNextSteps } from "./onboarding-copy";
 import { PLAYBOOK_RULE_SECTION_TITLE, renderPlaybookRuleMarkdown } from "./playbook-rule";
+import { buildSkillReadmeGuide, SKILL_README_GUIDE_TOPIC } from "./skill-readme-guide";
+
+export { buildSkillReadmeGuide, SKILL_README_GUIDE_TOPIC };
+
 import {
   URL_LOCATOR_RULE_MARKDOWN,
   URL_LOCATOR_SECTION_TITLE,
@@ -139,11 +143,25 @@ const GUIDE_TOPIC_BLURBS: Record<string, string> = {
   setup: "build a brand-new workspace",
   "create-app": "build an AirApp",
   apps: "the manuals for apps installed in THIS workspace",
+  [SKILL_README_GUIDE_TOPIC]: "write a Skill's README.html, the overview page people read",
 };
 
 /** The `apps` topic lists them; `skill:<slug>` reads one in full. */
 export const BUSABASE_MCP_APPS_TOPIC = "apps";
 export const BUSABASE_MCP_SKILL_TOPIC_PREFIX = "skill:";
+
+/**
+ * The fixed guides a self-hosted server publishes: the references, not Cloud's two
+ * walkthroughs (they are written around choosing a space). One list, because the
+ * MCP instructions, the MCP guide tool and \`GET /guides\` each named these topics
+ * separately, and an instruction advertising a topic the tool does not serve has
+ * already happened twice.
+ */
+export const BUSABASE_SELF_HOSTED_GUIDE_TOPICS: readonly string[] = [
+  "workspace",
+  "airapp",
+  SKILL_README_GUIDE_TOPIC,
+];
 
 /**
  * Why this is a topic on an existing tool rather than a paragraph in the
@@ -205,7 +223,14 @@ How, over MCP: \`nodes_get\` with \`nodeId\` set to the slug and \`type\` to the
  */
 export const buildBusabaseMcpInstructions = ({
   spaceTargeting = true,
-  guideTopics = ["workspace", "airapp", "setup", "create-app", BUSABASE_MCP_APPS_TOPIC],
+  guideTopics = [
+    "workspace",
+    "airapp",
+    "setup",
+    "create-app",
+    SKILL_README_GUIDE_TOPIC,
+    BUSABASE_MCP_APPS_TOPIC,
+  ],
 }: BusabaseMcpDocOptions = {}): string => `Busabase is the open-source database and workspace for AI agents — the user and their agents share the same structured data, docs, skills, and apps. You write into it through change requests, so every write leaves a reviewable before/after. Whether a given write merges immediately or waits for a human is decided server-side by your key's permission level; you do not decide it and do not need to reason about it.
 
 ${
@@ -300,7 +325,7 @@ export const BUSABASE_MCP_INSTRUCTIONS = buildBusabaseMcpInstructions();
  */
 export const BUSABASE_SELF_HOSTED_MCP_INSTRUCTIONS = buildBusabaseMcpInstructions({
   spaceTargeting: false,
-  guideTopics: ["workspace", "airapp", BUSABASE_MCP_APPS_TOPIC],
+  guideTopics: [...BUSABASE_SELF_HOSTED_GUIDE_TOPICS, BUSABASE_MCP_APPS_TOPIC],
 });
 
 /**
@@ -365,6 +390,7 @@ ${buildUrlLocatorSection(spaceTargeting, true)}
 | Update many existing records as ONE atomic review | \`record_bulk_update_change_request\` (each \`fields\` is a partial patch; omitted keys stay, \`null\` clears) |
 | Change an existing record | \`record_change_request\` (\`operation\`: update / delete / restore — delete ARCHIVES, it is reversible) |
 | Propose ONE node of any type | \`node_create\` (carries the type's own payload: \`fields\` for a Base, \`body\` for a Doc, \`files\` for a Skill) |
+| Give a Skill its overview page (\`README.html\`, what people see first) | \`${BUSABASE_MCP_GUIDE_TOOL_NAME}\` topic \`${SKILL_README_GUIDE_TOPIC}\`, then include the file in \`node_create\`'s \`files\` or \`node_files_change_request\` |
 | Propose a whole subtree in one review | \`nodes_create_change_request\` (ordered \`operations\`, see below) |
 | Archive a node (reversible) | \`node_archive\` — the only removal open to agents; permanently deleting from Trash is UI-only |
 | See what was archived (Trash) | \`list_archived\` (\`scope\`: nodes / bases / fields / views / records) |
@@ -1038,6 +1064,13 @@ export const buildGuides = ({
       "Guided AirApp creation, from the idea through one reviewable change request. Needs no terminal.",
     build: buildBusabaseMcpCreateAppPrompt,
   },
+  [SKILL_README_GUIDE_TOPIC]: {
+    title: "A Skill's README.html — the page people read",
+    kind: "reference",
+    summary:
+      "Read before creating a Skill or changing what one does. How to write its README.html, the Overview page a person sees first: the sections, which diagram (flowchart, swimlane, state, timeline) fits which skill, the sandbox's limits, and a complete template.",
+    build: buildSkillReadmeGuide,
+  },
 });
 
 export const BUSABASE_MCP_GUIDES: Record<string, GuideDefinition> = buildGuides();
@@ -1246,6 +1279,10 @@ const readAppSkill = async (
     // Text only. A skill may carry a screenshot; inlining base64 into a guide
     // response would flood the agent's context with bytes it cannot read.
     if (!/\.(md|markdown|txt|ya?ml|json)$/i.test(file.path)) continue;
+    // A root README is the page PEOPLE read (the Skill's Overview tab). The
+    // agent's manual is SKILL.md and its references; feeding it the overview too
+    // only spends its context on a summary of what it is about to read in full.
+    if (/^readme\.(md|markdown)$/i.test(file.path)) continue;
     const read = await client.fileTrees.readFile({
       nodeId: node.id,
       filePath: file.path,

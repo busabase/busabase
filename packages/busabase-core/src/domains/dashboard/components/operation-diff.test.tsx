@@ -1,5 +1,7 @@
 import type { ChangeRequestVO, OperationVO } from "busabase-contract/types";
 import { describe, expect, it } from "vitest";
+// Registers every locale's split-out copy, so the zh-CN records below hold Chinese.
+import "../../../i18n/catalog";
 import { gridGroupSummaryMessages } from "../../../i18n/grid-group-summary";
 import { gridRowHeightMessages } from "../../../i18n/grid-row-height";
 import { coreMessagesEn } from "../../../i18n/messages";

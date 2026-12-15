@@ -2,7 +2,7 @@ import { implement, ORPCError } from "@orpc/server";
 import { busabaseContract } from "busabase-contract/contract/busabase";
 import type { GuideTopicVO, GuideVO } from "busabase-contract/domains/guides/types";
 import { getContextSpaceId, LOCAL_SPACE_ID } from "../../context";
-import { buildGuides } from "../../mcp-skill";
+import { BUSABASE_SELF_HOSTED_GUIDE_TOPICS, buildGuides } from "../../mcp-skill";
 
 const os = implement(busabaseContract);
 
@@ -31,7 +31,7 @@ const os = implement(busabaseContract);
 const catalog = () => {
   const selfHosted = getContextSpaceId() === LOCAL_SPACE_ID;
   const guides = buildGuides({ spaceTargeting: !selfHosted });
-  const topics = selfHosted ? ["workspace", "airapp"] : Object.keys(guides);
+  const topics = selfHosted ? [...BUSABASE_SELF_HOSTED_GUIDE_TOPICS] : Object.keys(guides);
   return { guides, topics };
 };
 

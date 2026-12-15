@@ -49,6 +49,17 @@ export const PACKAGE_SKILL_ENTRY = "SKILL.md";
 export const PACKAGE_SKILL_SIDECAR_DIRS: readonly string[] = ["references", "agents", "scripts"];
 
 /**
+ * The root skill's overview page, carried into the Skill node beside `SKILL.md`.
+ *
+ * A Skill node opens on a root `README.html` as its Overview tab: the page a
+ * person reads, where `SKILL.md` is what the agent follows. Only the HTML file
+ * travels. A template's `README.md` is its repository page (install commands,
+ * contributor notes) and stays on the publisher's side; lifting it would show
+ * an installer instructions for installing the thing they just installed.
+ */
+export const PACKAGE_SKILL_README = "README.html";
+
+/**
  * Per-AirApp ignore file (gitignore syntax), read at
  * `content/<airapp>/.busabaseignore`.
  *

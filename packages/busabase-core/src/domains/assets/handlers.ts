@@ -298,6 +298,53 @@ export const ensureAsset = async (
   return assetId;
 };
 
+/**
+ * The type and content kind for an Asset over `attachmentId`, decided from the
+ * type the registry actually stored — not from this request's declaration. The two
+ * differ when a client declared only `application/octet-stream` (the registry
+ * stores the extension's type instead) and when an upload deduplicated onto
+ * bytes already stored with a known type; either way the stored type is the
+ * one the file previews and downloads with, so it decides text vs binary too.
+ */
+const storedAttachmentType = async (
+  attachmentId: string,
+  declaredMimeType: string,
+): Promise<{ mimeType: string; contentKind: AssetContentKind }> => {
+  const [stored] = await db
+    .select({ mimeType: attachments.mimeType })
+    .from(attachments)
+    .where(eq(attachments.id, attachmentId))
+    .limit(1);
+  const mimeType = stored?.mimeType ?? declaredMimeType;
+  return { mimeType, contentKind: contentKindForMimeType(mimeType) };
+};
+
+/**
+ * A new Asset over uploaded bytes: text-kind files are greppable immediately —
+ * the text row points at this asset's own bytes, no writer/scan needed. Runs
+ * for fresh uploads and for uploads that deduplicated onto stored bytes alike.
+ * Isolated: a text-registration hiccup (e.g. the text table briefly
+ * unavailable) must never fail an otherwise-successful upload.
+ */
+const createUploadedAsset = async (
+  attachmentId: string,
+  fileName: string,
+  contentKind: AssetContentKind,
+  metadata: Record<string, unknown> = {},
+): Promise<string> => {
+  const assetId = await createAsset(attachmentId, fileName, { contentKind, metadata });
+  try {
+    await autoRegisterAssetText(assetId, undefined, {
+      knownContentKind: contentKind,
+      knownMissing: true,
+      warmSearchIndex: true,
+    });
+  } catch (error) {
+    console.warn(`[assets] autoRegisterAssetText failed for asset ${assetId} (non-fatal):`, error);
+  }
+  return assetId;
+};
+
 export const requestAssetUploadUrl = async (input: RequestUploadUrlDTO) => {
   try {
     const result = await requestUploadUrl(
@@ -310,9 +357,8 @@ export const requestAssetUploadUrl = async (input: RequestUploadUrlDTO) => {
       // A legacy registry row may still point at bytes truncated by the old
       // upload relay. Reuse only bytes that actually match this upload.
       await assertLocalStoredUploadIntegrity({ ...input, storageKey: result.storageKey });
-      const assetId = await createAsset(result.attachmentId, input.fileName, {
-        contentKind: contentKindForMimeType(input.mimeType),
-      });
+      const { contentKind } = await storedAttachmentType(result.attachmentId, input.mimeType);
+      const assetId = await createUploadedAsset(result.attachmentId, input.fileName, contentKind);
       return { ...result, assetId };
     }
     return result;
@@ -350,9 +396,8 @@ export const createAssetMultipartUpload = async (input: CreateMultipartUploadDTO
       // A legacy registry row may still point at bytes truncated by the old
       // upload relay. Reuse only bytes that actually match this upload.
       await assertLocalStoredUploadIntegrity({ ...input, storageKey: result.storageKey });
-      const assetId = await createAsset(result.attachmentId, input.fileName, {
-        contentKind: contentKindForMimeType(input.mimeType),
-      });
+      const { contentKind } = await storedAttachmentType(result.attachmentId, input.mimeType);
+      const assetId = await createUploadedAsset(result.attachmentId, input.fileName, contentKind);
       return { ...result, assetId };
     }
     return result;
@@ -405,29 +450,15 @@ const registerConfirmedAsset = async (
 ) => {
   // Surface every uploaded file as a logical Asset. Attachment rows/objects may
   // dedupe by content hash, but Asset identity is not deduped.
-  const contentKind = contentKindForMimeType(input.mimeType);
-  const assetId = await createAsset(result.attachmentId, input.fileName, {
+  const { mimeType, contentKind } = await storedAttachmentType(result.attachmentId, input.mimeType);
+  const assetId = await createUploadedAsset(
+    result.attachmentId,
+    input.fileName,
     contentKind,
-    metadata:
-      input.metadata && typeof input.metadata === "object" && !Array.isArray(input.metadata)
-        ? (input.metadata as Record<string, unknown>)
-        : {},
-  });
-  // Drive Grep Retrieval: text-kind uploads are greppable immediately — the
-  // row points at this asset's own bytes, no writer/scan needed. `contentKind`
-  // and `knownMissing: true` (assetId was JUST minted above) are already
-  // known here, so binary uploads pay zero extra queries for this. Isolated
-  // in its own try/catch — a text-registration hiccup (e.g. the text table
-  // briefly unavailable) must never fail an otherwise-successful upload.
-  try {
-    await autoRegisterAssetText(assetId, undefined, {
-      knownContentKind: contentKind,
-      knownMissing: true,
-      warmSearchIndex: true,
-    });
-  } catch (error) {
-    console.warn(`[assets] autoRegisterAssetText failed for asset ${assetId} (non-fatal):`, error);
-  }
+    input.metadata && typeof input.metadata === "object" && !Array.isArray(input.metadata)
+      ? (input.metadata as Record<string, unknown>)
+      : {},
+  );
   // Drive Grep Retrieval's missing link: a binary (non-text) upload starts
   // `textStatus: "missing"` and nothing else ever automatically supplies the
   // extracted text — fire `asset.uploaded` so a space admin can configure a
@@ -452,7 +483,7 @@ const registerConfirmedAsset = async (
       payload: {
         assetId,
         fileName: input.fileName,
-        mimeType: input.mimeType,
+        mimeType,
         textStatus: "missing",
       },
     }).catch((error) => {

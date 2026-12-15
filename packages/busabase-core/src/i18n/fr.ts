@@ -1,5 +1,9 @@
+import { localeCopyFr } from "./locale-copy/fr";
+import { registerLocaleCopy } from "./locale-copy/registry";
 import type { CoreI18nMessages } from "./messages";
-import { siteEnvironmentMessages } from "./site-environment";
+
+// Fills in the fr side of every record declared with `localizedCopy` (see ./locale-copy/registry.ts).
+registerLocaleCopy("fr", localeCopyFr);
 
 export const dashboardFr: CoreI18nMessages = {
   lookup: lookupFr,
@@ -410,6 +414,7 @@ export const dashboardFr: CoreI18nMessages = {
     folderReadme: "À lire",
     folderReadmeShowMore: "Voir plus",
     folderReadmeShowLess: "Voir moins",
+    skillOverview: "Présentation",
     item: "élément",
     items: "éléments",
   },
@@ -825,7 +830,7 @@ export const dashboardFr: CoreI18nMessages = {
       openLink: "Ouvrir l’aperçu",
     },
     site: {
-      environment: siteEnvironmentMessages.fr,
+      environment: localeCopyFr["site-environment:siteEnvironmentMessages"],
       publishUpdate: "Publier la mise à jour",
       logs: {
         contentHiddenTitle: "Contenu des journaux masqué",
@@ -1318,6 +1323,8 @@ export const dashboardFr: CoreI18nMessages = {
     submitted: "Envoyé",
     pendingReview: "Votre envoi a été transmis pour révision.",
     submissionMerged: "Votre envoi a été ajouté.",
+    anonymousSubmitNotAllowed:
+      "Ce formulaire est en lecture seule. Les visiteurs ne peuvent pas envoyer de réponses. Demandez à l’administrateur du formulaire d’activer les envois.",
     submitFailed: "Échec de l'envoi",
     notConfigured: "Formulaire pas encore configuré",
     notConfiguredBody: "Ce nœud de formulaire n'a encore aucun champ lié à une Base.",

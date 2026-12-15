@@ -29,6 +29,7 @@ import { id } from "../../../logic/kernel";
 import { ensureReady } from "../../../logic/seed";
 import { busabaseAssetTextSearch } from "../schema/asset-text-search";
 import { type AssetTextPO, type AssetTextStatus, busabaseAssetTexts } from "../schema/asset-texts";
+import { isZipContainerMimeType } from "../utils/content-kind";
 import { assertAssetPermission } from "./asset-permissions";
 import { assertReadableAssetTextKey } from "./asset-text-key";
 import {
@@ -233,12 +234,19 @@ export const autoRegisterAssetText = async (
       spaceId: busabaseAssets.spaceId,
       storageKey: attachments.storageKey,
       contentHash: attachments.contentHash,
+      mimeType: attachments.mimeType,
     })
     .from(busabaseAssets)
     .innerJoin(attachments, eq(busabaseAssets.attachmentId, attachments.id))
     .where(eq(busabaseAssets.id, assetId))
     .limit(1);
   if (!assetRow) return;
+  // An Office file stored as text before #9236 still says `contentKind:
+  // "text"` until the repair runs (`repairAssetFileTypes`). Its bytes are a zip
+  // archive, so they must never become its "extracted text" — not here, and not
+  // through the grep engine's self-heal, which calls this for every text-kind
+  // asset without a row.
+  if (isZipContainerMimeType(assetRow.mimeType)) return;
 
   await db
     .insert(busabaseAssetTexts)

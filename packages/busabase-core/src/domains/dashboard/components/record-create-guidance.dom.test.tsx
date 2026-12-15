@@ -98,7 +98,8 @@ describe("new-record practice guidance", () => {
       expect(screen.getByText(help)).toBeTruthy();
       fireEvent.change(screen.getByRole("textbox"), { target: { value: "My unfinished draft" } });
       fireEvent.click(screen.getByRole("button", { name: button }));
-      fireEvent.click(screen.getByRole("button", { name: new RegExp(scenario) }));
+      // The prompt catalogue is lazy-loaded; wait for the scenario to appear.
+      fireEvent.click(await screen.findByRole("button", { name: new RegExp(scenario) }));
       fireEvent.click(screen.getByTestId("agent-prompts-copy-button"));
 
       await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));

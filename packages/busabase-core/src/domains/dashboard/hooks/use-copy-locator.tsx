@@ -28,11 +28,8 @@ import {
 } from "../helpers/agent-locator";
 import { copyAgentPromptSnapshot } from "../helpers/agent-prompt-clipboard";
 import { isApplePlatform, locatorShortcutLabel } from "../helpers/locator-shortcut";
-import {
-  type NodePromptScope,
-  renderCreateTargetLine,
-  renderNodeLocatorTarget,
-} from "../helpers/node-agent-prompts";
+import type { NodePromptScope } from "../helpers/node-agent-prompts";
+import { renderCreateTargetLine, renderNodeLocatorTarget } from "../helpers/node-prompt-target";
 
 /** What a "copy locator" entry point needs to know about where it points. */
 export interface AgentLocator {

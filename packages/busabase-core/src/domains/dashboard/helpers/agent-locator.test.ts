@@ -12,9 +12,8 @@ import {
   buildCreateNodePrompts,
   buildNodeAgentPrompts,
   type NodePromptContext,
-  renderCreateTargetLine,
-  renderNodeLocatorTarget,
 } from "./node-agent-prompts";
+import { renderCreateTargetLine, renderNodeLocatorTarget } from "./node-prompt-target";
 
 const SETUP_URL =
   "https://busabase.example/SETUP_SKILL.md?edition=cloud&editionConfirmed=1&space=spc_acme";

@@ -109,6 +109,7 @@ export function NodeAgentPromptsDialog({
     saveCustomPrompts,
     loading: promptsLoading,
   } = useNodeAgentPrompts({
+    active: open,
     enabled: open && (scope === undefined || scope.kind === "node"),
     nodeId,
     nodeName,

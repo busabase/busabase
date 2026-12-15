@@ -17,12 +17,8 @@ import type { CustomAgentPrompts } from "busabase-contract/contract/node-agent-p
 import { useCallback, useMemo } from "react";
 import { useCoreI18n, useCoreLocale } from "../../../i18n";
 import { useAgentIntegrationTarget } from "../agent-integration-context";
-import {
-  buildNodeAgentPrompts,
-  type NodePrompt,
-  type NodePromptContext,
-  type NodePromptScope,
-} from "../helpers/node-agent-prompts";
+import type { NodePrompt, NodePromptContext, NodePromptScope } from "../helpers/node-agent-prompts";
+import { useNodeAgentPromptsModule } from "./use-node-agent-prompts-module";
 
 export interface NodeAgentPrompts {
   scenarios: NodePrompt[];
@@ -31,7 +27,10 @@ export interface NodeAgentPrompts {
   canSaveCustomPrompts: boolean;
   saving: boolean;
   saveCustomPrompts: (prompts: CustomAgentPrompts) => Promise<void>;
-  /** True only while a FIRST read of the custom prompts is in flight. */
+  /**
+   * True while the FIRST read of the custom prompts is in flight, or while the prompt
+   * catalogue itself is still downloading.
+   */
   loading: boolean;
 }
 
@@ -48,6 +47,7 @@ export const useNodeAgentPrompts = ({
   scope,
   orpc,
   enabled = true,
+  active = true,
 }: {
   nodeId: string;
   nodeName: string;
@@ -67,6 +67,11 @@ export const useNodeAgentPrompts = ({
    * scenario tier only, see `buildNodeAgentPrompts`).
    */
   enabled?: boolean;
+  /**
+   * `false` while nothing shows the prompts (a closed dialog), so the catalogue is not
+   * downloaded for a page that never opens it. Defaults to `true`.
+   */
+  active?: boolean;
 }): NodeAgentPrompts => {
   const messages = useCoreI18n();
   const locale = useCoreLocale();
@@ -100,7 +105,10 @@ export const useNodeAgentPrompts = ({
   // A disabled query stays `pending` forever, so the spinner has to be gated on
   // there being a fetch at all — otherwise a caller that deliberately never
   // fetches would show a spinner that never resolves.
-  const loading = promptsOptions !== undefined && enabled && promptsQuery.isPending;
+  const promptsModule = useNodeAgentPromptsModule(active);
+  const loading =
+    (promptsOptions !== undefined && enabled && promptsQuery.isPending) ||
+    (active && promptsModule === null);
 
   const context: NodePromptContext = useMemo(
     () => ({
@@ -116,8 +124,11 @@ export const useNodeAgentPrompts = ({
   );
 
   const { scenarios, capabilities } = useMemo(
-    () => buildNodeAgentPrompts(context, locale, messages),
-    [context, locale, messages],
+    () =>
+      promptsModule
+        ? promptsModule.buildNodeAgentPrompts(context, locale, messages)
+        : { scenarios: [], capabilities: [] },
+    [promptsModule, context, locale, messages],
   );
 
   const customPrompts = promptsQuery.data?.agentPrompts ?? [];

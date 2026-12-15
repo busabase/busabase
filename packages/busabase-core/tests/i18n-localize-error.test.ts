@@ -36,6 +36,19 @@ describe("localizeCoreErrorMessage", () => {
     );
   });
 
+  it("localizes anonymous read-only form submission errors", () => {
+    const message = "Not available to anonymous visitors: core.forms.submit";
+
+    for (const messages of Object.values(coreMessagesByLocale)) {
+      expect(localizeCoreErrorMessage(messages, message)).toBe(
+        messages.form.anonymousSubmitNotAllowed,
+      );
+    }
+    expect(localizeCoreErrorMessage(dashboardZhCN, message)).toBe(
+      "此表单当前仅开放查看，访客无法提交。请联系表单管理员开启提交权限。",
+    );
+  });
+
   it("leaves unknown errors unchanged", () => {
     expect(localizeCoreErrorMessage(dashboardZhCN, "Something else broke")).toBe(
       "Something else broke",

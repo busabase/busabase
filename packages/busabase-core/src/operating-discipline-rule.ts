@@ -10,7 +10,12 @@
  * Surfaces, as with `playbook-rule.ts`: the hand-written `.agents/skills/busabase/SKILL.md` (which
  * adds one CLI-only habit after the block, since file text can only be handed back through the
  * CLI/HTTP) and `scripts/busabase-skills-plugin/SKILL.md.tmpl` (the MCP-first skill each public
- * agent plugin bundles). Both carry {@link OPERATING_DISCIPLINE_RULE_MARKDOWN} verbatim;
+ * agent plugin bundles).
+ *
+ * The block ends on the file-version habit on purpose: HOW to upload a new version differs by
+ * transport (`files upload-version` on the CLI; upload-url → PUT → confirm → `nodes_update_content`
+ * over MCP), so each surface continues that last bullet with its own steps, right under the rule
+ * they serve. The rule itself names no command. Both carry {@link OPERATING_DISCIPLINE_RULE_MARKDOWN} verbatim;
  * `tests/operating-discipline-rule-parity.test.ts` enforces it, so editing the rule here and
  * nowhere else is a test failure rather than a silent drift between the skill and the plugins.
  */
@@ -35,6 +40,10 @@ export const OPERATING_DISCIPLINE_RULE_MARKDOWN = `${OPERATING_DISCIPLINE_RULE_H
   existing match on stable identifiers (email, phone, name + company). Update the match instead
   of minting a duplicate; when two candidates both look real, show the pair and ask. Fill what
   the source supports and leave unknown fields empty rather than plausible.
+- **Many outputs from one task go in one place.** When a run produces dozens of similar items (a
+  note per account, creator or source), write them as rows in one Base — or into one folder made
+  for that run — not as dozens of nodes beside everyone's work: every node is a line in every
+  member's sidebar.
 - **Bulk work covers the whole set.** Page through every target record — don't sample — and write
   in small batches. Each batch's write response is the check: read it item by item, and don't
   re-fetch what it already confirmed.
@@ -43,4 +52,9 @@ export const OPERATING_DISCIPLINE_RULE_MARKDOWN = `${OPERATING_DISCIPLINE_RULE_H
   first (duplicates, empty required fields, stale statuses) with counts from real queries, and
   fix only the classes the user approves.
 - **Report partial as partial.** Name the space, Base and records you touched (as links where you
-  can), what changed, and what you deliberately left undone.`;
+  can), what changed, and what you deliberately left undone.
+- **A new version of a file is the same node.** When a file already in the workspace gets a
+  revision (r2, v3, a corrected PDF), upload it as a new version of that File node: links and
+  agents keep pointing at one node, and the old file stays in its version history to download or
+  make current again. Never publish the revision as a second File node, or keep old revisions as
+  sibling files or in a "history" folder.`;

@@ -1,5 +1,9 @@
+import { registerLocaleCopy } from "./locale-copy/registry";
+import { localeCopyZhCN } from "./locale-copy/zh-CN";
 import type { CoreI18nMessages } from "./messages";
-import { siteEnvironmentMessages } from "./site-environment";
+
+// Fills in the zh-CN side of every record declared with `localizedCopy` (see ./locale-copy/registry.ts).
+registerLocaleCopy("zh-CN", localeCopyZhCN);
 
 // Simplified Chinese translations for the shared dashboard catalog. Must mirror
 // the shape of `coreMessagesEn`; the `CoreI18nMessages` type enforces it.
@@ -391,6 +395,7 @@ export const dashboardZhCN: CoreI18nMessages = {
     folderReadme: "说明",
     folderReadmeShowMore: "查看更多",
     folderReadmeShowLess: "收起",
+    skillOverview: "介绍",
     item: "个项目",
     items: "个项目",
   },
@@ -770,7 +775,7 @@ export const dashboardZhCN: CoreI18nMessages = {
       openLink: "打开预览",
     },
     site: {
-      environment: siteEnvironmentMessages["zh-CN"],
+      environment: localeCopyZhCN["site-environment:siteEnvironmentMessages"],
       publishUpdate: "发布更新",
       logs: {
         contentHiddenTitle: "日志内容已隐藏",
@@ -1219,6 +1224,7 @@ export const dashboardZhCN: CoreI18nMessages = {
     submitted: "已提交",
     pendingReview: "你的提交已进入审核。",
     submissionMerged: "感谢填写，你的信息已保存。",
+    anonymousSubmitNotAllowed: "此表单当前仅开放查看，访客无法提交。请联系表单管理员开启提交权限。",
     submitFailed: "提交失败",
     notConfigured: "表单尚未配置",
     notConfiguredBody: "这个表单节点还没有绑定任何 Base 字段。",

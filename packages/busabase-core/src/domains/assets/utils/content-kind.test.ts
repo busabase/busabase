@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contentKindForMimeType } from "./content-kind";
+import { contentKindForMimeType, isZipContainerMimeType } from "./content-kind";
 
 describe("contentKindForMimeType", () => {
   it.each([
@@ -32,4 +32,24 @@ describe("contentKindForMimeType", () => {
   ])("treats %s as text", (mimeType) => {
     expect(contentKindForMimeType(mimeType)).toBe("text");
   });
+});
+
+describe("isZipContainerMimeType", () => {
+  it.each([
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document; charset=binary",
+    "application/vnd.oasis.opendocument.spreadsheet",
+    "application/vnd.ms-excel.sheet.macroEnabled.12",
+    "application/zip",
+    "application/epub+zip",
+  ])("%s is a zip container", (mimeType) => {
+    expect(isZipContainerMimeType(mimeType)).toBe(true);
+  });
+
+  it.each(["application/vnd.ms-excel", "application/pdf", "text/csv", "application/xml", ""])(
+    "%s is not",
+    (mimeType) => {
+      expect(isZipContainerMimeType(mimeType)).toBe(false);
+    },
+  );
 });

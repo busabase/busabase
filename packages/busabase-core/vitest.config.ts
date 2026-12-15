@@ -30,6 +30,7 @@ export default defineConfig({
     // run — it looks green because it never executed. Add the directory when you add the test.
     include: [
       "tests/**/*.test.ts",
+      "src/i18n/locale-copy/**/*.test.ts",
       "src/domains/agents/*.test.ts",
       "src/domains/agents/components/**/*.test.tsx",
       "src/domains/agents/hooks/**/*.test.tsx",

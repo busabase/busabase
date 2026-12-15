@@ -2,11 +2,11 @@ import type { FolderBodyFormat } from "busabase-contract/domains/folder/types";
 import type { NodeVO } from "busabase-contract/types";
 import { markdownPreviewSource } from "openlib/utils/markdown-preview";
 import { useLayoutEffect, useRef, useState } from "react";
-import { Streamdown } from "streamdown";
 import { useCoreI18n } from "../../../i18n";
 import { useResolvedAssetBody } from "../../assets/hooks/asset-content-url-context";
 import { HtmlPreviewSurface } from "../../rich-node/components/html-detail-view";
 import { mdComponents } from "./field-preview";
+import { LazyStreamdown } from "./lazy-streamdown";
 import { usePreviewFullscreen } from "./preview-fullscreen";
 
 // The collapsed height is `max-h-72` (18rem), the same point a long Markdown
@@ -44,6 +44,46 @@ export function FolderReadme({ body: storedBody, bodyFormat, node }: Props) {
         <MarkdownReadme body={body} />
       )}
     </section>
+  );
+}
+
+/**
+ * A readme given a whole tab rather than a slot above a list — a Skill's
+ * `README.html` / `README.md`. Same two renderers as a folder readme, so an
+ * HTML readme looks identical in both places; here the HTML frame fills the
+ * tab and Markdown reads at full length instead of folding.
+ */
+export function ReadmePage({
+  body: storedBody,
+  format,
+  node,
+}: {
+  body: string;
+  format: FolderBodyFormat;
+  /** The node the readme belongs to — names the HTML frame for assistive tech. */
+  node: NodeVO;
+}) {
+  const body = useResolvedAssetBody(storedBody);
+  const fullscreenState = usePreviewFullscreen();
+  if (format === "html") {
+    return (
+      <div className="h-full min-h-[28rem] overflow-hidden" data-readme-format="html">
+        <HtmlPreviewSurface fullscreenState={fullscreenState} node={node} source={body} />
+      </div>
+    );
+  }
+  return (
+    <div className="mx-auto w-full max-w-3xl px-6 py-6" data-readme-format="markdown">
+      <ReadmeMarkdown body={body} />
+    </div>
+  );
+}
+
+function ReadmeMarkdown({ body }: { body: string }) {
+  return (
+    <div className="min-w-0 break-words text-sm leading-7 [word-break:break-word] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+      <LazyStreamdown components={mdComponents}>{markdownPreviewSource(body)}</LazyStreamdown>
+    </div>
   );
 }
 
@@ -94,11 +134,8 @@ function MarkdownReadme({ body }: { body: string }) {
         }
         data-collapsed={collapsed ? "true" : "false"}
       >
-        <div
-          className="min-w-0 break-words text-sm leading-7 [word-break:break-word] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
-          ref={contentRef}
-        >
-          <Streamdown components={mdComponents}>{markdownPreviewSource(body)}</Streamdown>
+        <div ref={contentRef}>
+          <ReadmeMarkdown body={body} />
         </div>
       </div>
       {overflows ? (

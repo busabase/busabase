@@ -25,3 +25,25 @@ export const contentKindForMimeType = (mimeType: string): "text" | "binary" => {
     ? "text"
     : "binary";
 };
+
+/**
+ * Office and OpenDocument files (and plain zip archives) are zip containers:
+ * their bytes start with `PK\x03\x04` and are never readable text. Before
+ * #9236 the `xml` match above stored DOCX/XLSX/PPTX as text, so their zip
+ * bytes were registered as "extracted text", searched and shown to agents.
+ * Anything carrying one of these types must never get, or keep, its own bytes
+ * as its text.
+ */
+export const isZipContainerMimeType = (mimeType: string): boolean => {
+  const base = mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
+  return (
+    base.startsWith("application/vnd.openxmlformats-officedocument.") ||
+    base.startsWith("application/vnd.oasis.opendocument.") ||
+    base.startsWith("application/vnd.ms-excel.") ||
+    base.startsWith("application/vnd.ms-powerpoint.") ||
+    base.startsWith("application/vnd.ms-word.") ||
+    base === "application/zip" ||
+    base === "application/x-zip-compressed" ||
+    base === "application/epub+zip"
+  );
+};

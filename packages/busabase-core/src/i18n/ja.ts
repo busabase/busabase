@@ -1,5 +1,9 @@
+import { localeCopyJa } from "./locale-copy/ja";
+import { registerLocaleCopy } from "./locale-copy/registry";
 import type { CoreI18nMessages } from "./messages";
-import { siteEnvironmentMessages } from "./site-environment";
+
+// Fills in the ja side of every record declared with `localizedCopy` (see ./locale-copy/registry.ts).
+registerLocaleCopy("ja", localeCopyJa);
 
 export const dashboardJa: CoreI18nMessages = {
   lookup: lookupJa,
@@ -404,6 +408,7 @@ export const dashboardJa: CoreI18nMessages = {
     folderReadme: "説明",
     folderReadmeShowMore: "もっと見る",
     folderReadmeShowLess: "閉じる",
+    skillOverview: "概要",
     item: "件のアイテム",
     items: "件のアイテム",
   },
@@ -808,7 +813,7 @@ export const dashboardJa: CoreI18nMessages = {
       openLink: "プレビューを開く",
     },
     site: {
-      environment: siteEnvironmentMessages.ja,
+      environment: localeCopyJa["site-environment:siteEnvironmentMessages"],
       publishUpdate: "更新を公開",
       logs: {
         contentHiddenTitle: "ログ内容を非表示にしています",
@@ -1292,6 +1297,8 @@ export const dashboardJa: CoreI18nMessages = {
     submitted: "送信しました",
     pendingReview: "送信内容はレビューに送られました。",
     submissionMerged: "送信内容が登録されました。",
+    anonymousSubmitNotAllowed:
+      "このフォームは閲覧専用です。訪問者は回答を送信できません。フォーム管理者に送信を有効にしてもらってください。",
     submitFailed: "送信に失敗しました",
     notConfigured: "フォームは未設定です",
     notConfiguredBody: "このフォームノードには、Base にひも付いたフィールドがまだありません。",

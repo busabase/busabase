@@ -33,6 +33,7 @@ import { iStringParse } from "openlib/i18n/i-string";
 import type { CoreLocale } from "../../../i18n";
 import type { CoreI18nMessages } from "../../../i18n/messages";
 import { operationLabelKeys } from "./change-request";
+import { CREATE_TARGET_LINE, scopeLine, TARGET_LINE } from "./node-prompt-target";
 import { fillPromptSlots, hasPromptSlots } from "./prompt-slots";
 
 export type PromptTier = "scenario" | "capability";
@@ -127,247 +128,6 @@ export interface NodePrompt {
 }
 
 // ── Shared framing ────────────────────────────────────────────────────────────
-
-/** Per-locale sentence naming the target node, plus the space when we know it. */
-const TARGET_LINE: Record<CoreLocale, (c: NodePromptContext, typeLabel: string) => string> = {
-  en: (c, typeLabel) =>
-    `Target: the Busabase ${typeLabel} "${c.nodeName}" (nodeId: ${c.nodeId})` +
-    (c.spaceId ? `, in space "${c.spaceName ?? c.spaceId}" (spaceId: ${c.spaceId})` : "") +
-    ".",
-  "zh-CN": (c, typeLabel) =>
-    `目标：Busabase 的 ${typeLabel}「${c.nodeName}」（nodeId: ${c.nodeId}）` +
-    (c.spaceId ? `，位于空间「${c.spaceName ?? c.spaceId}」（spaceId: ${c.spaceId}）` : "") +
-    "。",
-  "zh-TW": (c, typeLabel) =>
-    `目標：Busabase 的 ${typeLabel}「${c.nodeName}」（nodeId: ${c.nodeId}）` +
-    (c.spaceId ? `，位於空間「${c.spaceName ?? c.spaceId}」（spaceId: ${c.spaceId}）` : "") +
-    "。",
-  ja: (c, typeLabel) =>
-    `対象：Busabase の ${typeLabel}「${c.nodeName}」（nodeId: ${c.nodeId}）` +
-    (c.spaceId ? `、スペース「${c.spaceName ?? c.spaceId}」（spaceId: ${c.spaceId}）内` : "") +
-    "。",
-  ko: (c, typeLabel) =>
-    `대상: Busabase ${typeLabel} "${c.nodeName}" (nodeId: ${c.nodeId})` +
-    (c.spaceId ? `, 스페이스 "${c.spaceName ?? c.spaceId}" (spaceId: ${c.spaceId}) 소속` : "") +
-    ".",
-  es: (c, typeLabel) =>
-    `Destino: ${typeLabel} de Busabase «${c.nodeName}» (nodeId: ${c.nodeId})` +
-    (c.spaceId ? `, en el espacio «${c.spaceName ?? c.spaceId}» (spaceId: ${c.spaceId})` : "") +
-    ".",
-  pt: (c, typeLabel) =>
-    `Alvo: ${typeLabel} do Busabase “${c.nodeName}” (nodeId: ${c.nodeId})` +
-    (c.spaceId ? `, no espaço “${c.spaceName ?? c.spaceId}” (spaceId: ${c.spaceId})` : "") +
-    ".",
-  vi: (c, typeLabel) =>
-    `Đối tượng: ${typeLabel} “${c.nodeName}” của Busabase (nodeId: ${c.nodeId})` +
-    (c.spaceId ? `, trong không gian “${c.spaceName ?? c.spaceId}” (spaceId: ${c.spaceId})` : "") +
-    ".",
-  fr: (c, typeLabel) =>
-    `Cible : ${typeLabel} Busabase « ${c.nodeName} » (nodeId: ${c.nodeId})` +
-    (c.spaceId ? `, dans l'espace « ${c.spaceName ?? c.spaceId} » (spaceId: ${c.spaceId})` : "") +
-    ".",
-  de: (c, typeLabel) =>
-    `Ziel: ${typeLabel} „${c.nodeName}“ in Busabase (nodeId: ${c.nodeId})` +
-    (c.spaceId ? `, im Space „${c.spaceName ?? c.spaceId}“ (spaceId: ${c.spaceId})` : "") +
-    ".",
-};
-
-type ScopeOf<K extends NodePromptScope["kind"]> = Extract<NodePromptScope, { kind: K }>;
-
-/**
- * Appended to the target line when the prompt is about one column, one record or
- * one cell rather than the whole node. Kept as a separate sentence (instead of
- * folded into `TARGET_LINE`) so both halves stay readable and the node-level
- * wording is byte-identical to what it has always been.
- *
- * Every one of these is phrased as a FENCE ("leave every other … alone"), not
- * just a pointer. Naming the target tells the agent where to start; the fence is
- * what stops a "clean up this value" from turning into a sweep of the column.
- */
-
-/** One builder per narrowing scope. `node` adds nothing, so it has no entry. */
-interface ScopeLineBuilders {
-  field: (scope: ScopeOf<"field">) => string;
-  record: (scope: ScopeOf<"record">) => string;
-  cell: (scope: ScopeOf<"cell">) => string;
-}
-
-const SCOPE_LINES: Record<CoreLocale, ScopeLineBuilders> = {
-  en: {
-    field: (s) =>
-      ` Work on ONE field only: "${s.fieldName}" (fieldSlug: ${s.fieldSlug}${
-        s.fieldType ? `, type: ${s.fieldType}` : ""
-      }). Leave every other field alone.`,
-    record: (s) =>
-      ` Work on ONE record only: ${s.recordTitle ? `"${s.recordTitle}" ` : ""}(recordId: ${
-        s.recordId
-      }). Leave every other record alone.`,
-    cell: (s) =>
-      ` Work on ONE value only: the "${s.fieldName}" field (fieldSlug: ${s.fieldSlug}${
-        s.fieldType ? `, type: ${s.fieldType}` : ""
-      }) of the record ${s.recordTitle ? `"${s.recordTitle}" ` : ""}(recordId: ${
-        s.recordId
-      }). Do not touch any other field of this record, and do not touch this field on any other record.`,
-  },
-  "zh-CN": {
-    field: (s) =>
-      ` 只处理其中一个字段：「${s.fieldName}」（fieldSlug: ${s.fieldSlug}${
-        s.fieldType ? `，类型：${s.fieldType}` : ""
-      }），其他字段一律不要动。`,
-    record: (s) =>
-      ` 只处理其中一条记录：${s.recordTitle ? `「${s.recordTitle}」` : ""}（recordId: ${
-        s.recordId
-      }），其他记录一律不要动。`,
-    cell: (s) =>
-      ` 只处理其中一个值：记录 ${s.recordTitle ? `「${s.recordTitle}」` : ""}（recordId: ${
-        s.recordId
-      }）的「${s.fieldName}」字段（fieldSlug: ${s.fieldSlug}${
-        s.fieldType ? `，类型：${s.fieldType}` : ""
-      }）。这条记录的其他字段不要动，其他记录的这个字段也不要动。`,
-  },
-  "zh-TW": {
-    field: (s) =>
-      ` 只處理其中一個欄位：「${s.fieldName}」（fieldSlug: ${s.fieldSlug}${
-        s.fieldType ? `，型別：${s.fieldType}` : ""
-      }），其他欄位一律不要動。`,
-    record: (s) =>
-      ` 只處理其中一筆記錄：${s.recordTitle ? `「${s.recordTitle}」` : ""}（recordId: ${
-        s.recordId
-      }），其他記錄一律不要動。`,
-    cell: (s) =>
-      ` 只處理其中一個值：記錄 ${s.recordTitle ? `「${s.recordTitle}」` : ""}（recordId: ${
-        s.recordId
-      }）的「${s.fieldName}」欄位（fieldSlug: ${s.fieldSlug}${
-        s.fieldType ? `，型別：${s.fieldType}` : ""
-      }）。這筆記錄的其他欄位不要動，其他記錄的這個欄位也不要動。`,
-  },
-  ja: {
-    field: (s) =>
-      ` 対象はフィールド 1 つだけです：「${s.fieldName}」（fieldSlug: ${s.fieldSlug}${
-        s.fieldType ? `、型：${s.fieldType}` : ""
-      }）。他のフィールドには触れないでください。`,
-    record: (s) =>
-      ` 対象はレコード 1 件だけです：${s.recordTitle ? `「${s.recordTitle}」` : ""}（recordId: ${
-        s.recordId
-      }）。他のレコードには触れないでください。`,
-    cell: (s) =>
-      ` 対象は値 1 つだけです：レコード ${s.recordTitle ? `「${s.recordTitle}」` : ""}（recordId: ${
-        s.recordId
-      }）の「${s.fieldName}」フィールド（fieldSlug: ${s.fieldSlug}${
-        s.fieldType ? `、型：${s.fieldType}` : ""
-      }）。このレコードの他のフィールドにも、他のレコードのこのフィールドにも触れないでください。`,
-  },
-  ko: {
-    field: (s) =>
-      ` 필드 하나만 다뤄 주세요: "${s.fieldName}" (fieldSlug: ${s.fieldSlug}${
-        s.fieldType ? `, 유형: ${s.fieldType}` : ""
-      }). 다른 필드는 건드리지 마세요.`,
-    record: (s) =>
-      ` 레코드 하나만 다뤄 주세요: ${s.recordTitle ? `"${s.recordTitle}" ` : ""}(recordId: ${
-        s.recordId
-      }). 다른 레코드는 건드리지 마세요.`,
-    cell: (s) =>
-      ` 값 하나만 다뤄 주세요: 레코드 ${s.recordTitle ? `"${s.recordTitle}" ` : ""}(recordId: ${
-        s.recordId
-      })의 "${s.fieldName}" 필드 (fieldSlug: ${s.fieldSlug}${
-        s.fieldType ? `, 유형: ${s.fieldType}` : ""
-      }). 이 레코드의 다른 필드도, 다른 레코드의 이 필드도 건드리지 마세요.`,
-  },
-  es: {
-    field: (s) =>
-      ` Trabaja con UN solo campo: «${s.fieldName}» (fieldSlug: ${s.fieldSlug}${
-        s.fieldType ? `, tipo: ${s.fieldType}` : ""
-      }). No toques ningún otro campo.`,
-    record: (s) =>
-      ` Trabaja con UN solo registro: ${s.recordTitle ? `«${s.recordTitle}» ` : ""}(recordId: ${
-        s.recordId
-      }). No toques ningún otro registro.`,
-    cell: (s) =>
-      ` Trabaja con UN solo valor: el campo «${s.fieldName}» (fieldSlug: ${s.fieldSlug}${
-        s.fieldType ? `, tipo: ${s.fieldType}` : ""
-      }) del registro ${s.recordTitle ? `«${s.recordTitle}» ` : ""}(recordId: ${
-        s.recordId
-      }). No toques ningún otro campo de este registro ni este campo en ningún otro registro.`,
-  },
-  pt: {
-    field: (s) =>
-      ` Trabalhe em UM único campo: “${s.fieldName}” (fieldSlug: ${s.fieldSlug}${
-        s.fieldType ? `, tipo: ${s.fieldType}` : ""
-      }). Não mexa em nenhum outro campo.`,
-    record: (s) =>
-      ` Trabalhe em UM único registro: ${s.recordTitle ? `“${s.recordTitle}” ` : ""}(recordId: ${
-        s.recordId
-      }). Não mexa em nenhum outro registro.`,
-    cell: (s) =>
-      ` Trabalhe em UM único valor: o campo “${s.fieldName}” (fieldSlug: ${s.fieldSlug}${
-        s.fieldType ? `, tipo: ${s.fieldType}` : ""
-      }) do registro ${s.recordTitle ? `“${s.recordTitle}” ` : ""}(recordId: ${
-        s.recordId
-      }). Não mexa em nenhum outro campo deste registro nem neste campo em nenhum outro registro.`,
-  },
-  vi: {
-    field: (s) =>
-      ` Chỉ làm việc với MỘT trường: “${s.fieldName}” (fieldSlug: ${s.fieldSlug}${
-        s.fieldType ? `, kiểu: ${s.fieldType}` : ""
-      }). Đừng động vào bất kỳ trường nào khác.`,
-    record: (s) =>
-      ` Chỉ làm việc với MỘT bản ghi: ${s.recordTitle ? `“${s.recordTitle}” ` : ""}(recordId: ${
-        s.recordId
-      }). Đừng động vào bất kỳ bản ghi nào khác.`,
-    cell: (s) =>
-      ` Chỉ làm việc với MỘT giá trị: trường “${s.fieldName}” (fieldSlug: ${s.fieldSlug}${
-        s.fieldType ? `, kiểu: ${s.fieldType}` : ""
-      }) của bản ghi ${s.recordTitle ? `“${s.recordTitle}” ` : ""}(recordId: ${
-        s.recordId
-      }). Đừng động vào trường khác của bản ghi này, và cũng đừng động vào trường này ở bất kỳ bản ghi nào khác.`,
-  },
-  fr: {
-    field: (s) =>
-      ` Travaillez sur UN seul champ : « ${s.fieldName} » (fieldSlug: ${s.fieldSlug}${
-        s.fieldType ? `, type : ${s.fieldType}` : ""
-      }). Ne touchez à aucun autre champ.`,
-    record: (s) =>
-      ` Travaillez sur UN seul enregistrement : ${s.recordTitle ? `« ${s.recordTitle} » ` : ""}(recordId: ${
-        s.recordId
-      }). Ne touchez à aucun autre enregistrement.`,
-    cell: (s) =>
-      ` Travaillez sur UNE seule valeur : le champ « ${s.fieldName} » (fieldSlug: ${s.fieldSlug}${
-        s.fieldType ? `, type : ${s.fieldType}` : ""
-      }) de l'enregistrement ${s.recordTitle ? `« ${s.recordTitle} » ` : ""}(recordId: ${
-        s.recordId
-      }). Ne touchez à aucun autre champ de cet enregistrement, ni à ce champ dans un autre enregistrement.`,
-  },
-  de: {
-    field: (s) =>
-      ` Arbeiten Sie nur an EINEM Feld: „${s.fieldName}“ (fieldSlug: ${s.fieldSlug}${
-        s.fieldType ? `, Typ: ${s.fieldType}` : ""
-      }). Lassen Sie alle anderen Felder unangetastet.`,
-    record: (s) =>
-      ` Arbeiten Sie nur an EINEM Datensatz: ${s.recordTitle ? `„${s.recordTitle}“ ` : ""}(recordId: ${
-        s.recordId
-      }). Lassen Sie alle anderen Datensätze unangetastet.`,
-    cell: (s) =>
-      ` Arbeiten Sie nur an EINEM Wert: dem Feld „${s.fieldName}“ (fieldSlug: ${s.fieldSlug}${
-        s.fieldType ? `, Typ: ${s.fieldType}` : ""
-      }) des Datensatzes ${s.recordTitle ? `„${s.recordTitle}“ ` : ""}(recordId: ${
-        s.recordId
-      }). Fassen Sie kein anderes Feld dieses Datensatzes an und dieses Feld in keinem anderen Datensatz.`,
-  },
-};
-
-const scopeLine = (locale: CoreLocale, scope: NodePromptScope): string => {
-  const builders = SCOPE_LINES[locale];
-  switch (scope.kind) {
-    case "field":
-      return builders.field(scope);
-    case "record":
-      return builders.record(scope);
-    case "cell":
-      return builders.cell(scope);
-    default:
-      return "";
-  }
-};
 
 /**
  * Mutating prompts tell the agent not to pick a merge policy at all.
@@ -1392,6 +1152,58 @@ const SKILL_SCENARIOS: PromptDef[] = [
         `${t}\n\nLisez les fichiers de cette compétence et dites-moi où les instructions sont ambiguës, manquantes ou risquent d'être mal comprises par un agent. Proposez des modifications concrètes avant de changer quoi que ce soit.`,
       de: (t) =>
         `${t}\n\nLesen Sie die Dateien dieses Skills und sagen Sie mir, wo die Anweisungen mehrdeutig sind, fehlen oder von einem Agent leicht falsch verstanden werden könnten. Schlagen Sie konkrete Änderungen vor, bevor Sie etwas ändern.`,
+    },
+  },
+  {
+    // People opening a Skill see its README.html first (the Overview tab); a skill
+    // without one opens on this prompt list. This is the one-click way to give an
+    // existing skill that page, or to bring a stale one back in line with SKILL.md.
+    key: "skill-overview-page",
+    label: {
+      en: "Make its overview page",
+      "zh-CN": "生成介绍页",
+      "zh-TW": "產生介紹頁",
+      ja: "紹介ページを作る",
+      ko: "소개 페이지 만들기",
+      es: "Crear su página de presentación",
+      pt: "Criar a página de apresentação",
+      vi: "Tạo trang giới thiệu",
+      fr: "Créer sa page de présentation",
+      de: "Übersichtsseite erstellen",
+    },
+    outcome: {
+      en: "A visual README.html that shows people what it does, with a flowchart and who does what.",
+      "zh-CN": "一页可视化的 README.html，用流程图和泳道图讲清它做什么、谁做哪一步。",
+      "zh-TW": "一頁視覺化的 README.html，用流程圖和泳道圖講清它做什麼、誰做哪一步。",
+      ja: "フローチャートと役割分担図で、何をするかを人に伝える README.html。",
+      ko: "순서도와 역할 분담도로 무엇을 하는지 보여 주는 README.html.",
+      es: "Un README.html visual que muestra qué hace, con un diagrama de flujo y quién hace qué.",
+      pt: "Um README.html visual que mostra o que faz, com fluxograma e quem faz o quê.",
+      vi: "Một README.html trực quan cho thấy nó làm gì, kèm lưu đồ và ai làm bước nào.",
+      fr: "Un README.html visuel qui montre ce qu'elle fait, avec un logigramme et qui fait quoi.",
+      de: "Eine visuelle README.html mit Ablaufdiagramm und Zuständigkeiten, was der Skill tut.",
+    },
+    body: {
+      en: (t) =>
+        `${t}\n\nGive this skill its overview page: the \`README.html\` at the skill's root that people see first. First read the Busabase guide \`skill-readme\` (\`busabase_guide\` over MCP, or \`busabase-cli guide skill-readme\`) and follow it. Then read this skill's \`SKILL.md\` and references, pick the diagrams that fit how it works, and write the page in the language this skill is written in. If a \`README.html\` already exists, bring it in line with \`SKILL.md\` rather than starting over. Do not change \`SKILL.md\`. When it is saved, read it back and give me the skill's link.`,
+      "zh-CN": (t) =>
+        `${t}\n\n请给这个 skill 做一页介绍页：skill 根目录下的 \`README.html\`，也就是大家打开它时第一眼看到的页面。先读 Busabase 的 \`skill-readme\` 指南（MCP 用 \`busabase_guide\`，或运行 \`busabase-cli guide skill-readme\`）并照它做。然后读这个 skill 的 \`SKILL.md\` 和参考文件，挑适合它工作方式的图，用这个 skill 本身的语言来写。如果已经有 \`README.html\`，就按 \`SKILL.md\` 把它改准，不要推倒重来。不要改 \`SKILL.md\`。保存后读回确认，再把这个 skill 的链接给我。`,
+      "zh-TW": (t) =>
+        `${t}\n\n請給這個 skill 做一頁介紹頁：skill 根目錄下的 \`README.html\`，也就是大家打開它時第一眼看到的頁面。先讀 Busabase 的 \`skill-readme\` 指南（MCP 用 \`busabase_guide\`，或執行 \`busabase-cli guide skill-readme\`）並照它做。然後讀這個 skill 的 \`SKILL.md\` 和參考檔案，挑適合它工作方式的圖，用這個 skill 本身的語言來寫。如果已經有 \`README.html\`，就按 \`SKILL.md\` 把它改準，不要推倒重來。不要改 \`SKILL.md\`。儲存後讀回確認，再把這個 skill 的連結給我。`,
+      ja: (t) =>
+        `${t}\n\nこの skill に紹介ページを作ってください。skill のルートにある \`README.html\` で、人が最初に目にするページです。まず Busabase のガイド \`skill-readme\`（MCP では \`busabase_guide\`、または \`busabase-cli guide skill-readme\`）を読み、それに従ってください。次にこの skill の \`SKILL.md\` と参照ファイルを読み、動き方に合う図を選び、この skill と同じ言語で書いてください。\`README.html\` がすでにあれば、作り直さずに \`SKILL.md\` に合わせて直してください。\`SKILL.md\` は変更しないでください。保存したら読み返して確認し、skill のリンクを教えてください。`,
+      ko: (t) =>
+        `${t}\n\n이 스킬에 소개 페이지를 만들어 주세요. 스킬 루트의 \`README.html\`로, 사람들이 처음 보게 되는 페이지입니다. 먼저 Busabase 가이드 \`skill-readme\`(MCP에서는 \`busabase_guide\`, 또는 \`busabase-cli guide skill-readme\`)를 읽고 그대로 따라 주세요. 그다음 이 스킬의 \`SKILL.md\`와 참고 파일을 읽고, 작동 방식에 맞는 도식을 골라, 이 스킬과 같은 언어로 작성해 주세요. \`README.html\`이 이미 있으면 새로 만들지 말고 \`SKILL.md\`에 맞게 고쳐 주세요. \`SKILL.md\`는 바꾸지 마세요. 저장한 뒤 다시 읽어 확인하고 스킬 링크를 알려 주세요.`,
+      es: (t) =>
+        `${t}\n\nCrea la página de presentación de esta skill: el \`README.html\` en la raíz de la skill, lo primero que ve la gente. Primero lee la guía de Busabase \`skill-readme\` (\`busabase_guide\` por MCP, o \`busabase-cli guide skill-readme\`) y síguela. Después lee el \`SKILL.md\` de esta skill y sus referencias, elige los diagramas que encajan con cómo funciona y escribe la página en el idioma de la skill. Si ya existe un \`README.html\`, ajústalo a \`SKILL.md\` en lugar de empezar de cero. No cambies \`SKILL.md\`. Cuando esté guardado, vuelve a leerlo y dame el enlace de la skill.`,
+      pt: (t) =>
+        `${t}\n\nCrie a página de apresentação desta skill: o \`README.html\` na raiz da skill, a primeira coisa que as pessoas veem. Primeiro leia o guia do Busabase \`skill-readme\` (\`busabase_guide\` via MCP, ou \`busabase-cli guide skill-readme\`) e siga-o. Depois leia o \`SKILL.md\` desta skill e as referências, escolha os diagramas que combinam com o jeito como ela funciona e escreva a página no idioma da skill. Se já existir um \`README.html\`, ajuste-o ao \`SKILL.md\` em vez de começar do zero. Não altere o \`SKILL.md\`. Quando salvar, leia de volta e me passe o link da skill.`,
+      vi: (t) =>
+        `${t}\n\nHãy tạo trang giới thiệu cho kỹ năng này: tệp \`README.html\` ở thư mục gốc của kỹ năng, trang mọi người thấy đầu tiên. Trước hết hãy đọc hướng dẫn Busabase \`skill-readme\` (\`busabase_guide\` qua MCP, hoặc \`busabase-cli guide skill-readme\`) và làm theo. Sau đó đọc \`SKILL.md\` và các tệp tham chiếu của kỹ năng, chọn sơ đồ hợp với cách nó hoạt động và viết trang bằng ngôn ngữ của kỹ năng. Nếu đã có \`README.html\`, hãy chỉnh cho khớp với \`SKILL.md\` thay vì làm lại từ đầu. Không sửa \`SKILL.md\`. Khi đã lưu, hãy đọc lại để kiểm tra và gửi tôi liên kết của kỹ năng.`,
+      fr: (t) =>
+        `${t}\n\nCréez la page de présentation de cette compétence : le \`README.html\` à la racine de la compétence, la première chose que les gens voient. Lisez d'abord le guide Busabase \`skill-readme\` (\`busabase_guide\` via MCP, ou \`busabase-cli guide skill-readme\`) et suivez-le. Lisez ensuite le \`SKILL.md\` de la compétence et ses références, choisissez les schémas qui correspondent à son fonctionnement et rédigez la page dans la langue de la compétence. Si un \`README.html\` existe déjà, alignez-le sur \`SKILL.md\` au lieu de repartir de zéro. Ne modifiez pas \`SKILL.md\`. Une fois enregistré, relisez-le et donnez-moi le lien de la compétence.`,
+      de: (t) =>
+        `${t}\n\nErstellen Sie die Übersichtsseite dieses Skills: die \`README.html\` im Stammverzeichnis des Skills, das Erste, was Menschen sehen. Lesen Sie zuerst den Busabase-Leitfaden \`skill-readme\` (\`busabase_guide\` über MCP, oder \`busabase-cli guide skill-readme\`) und folgen Sie ihm. Lesen Sie dann die \`SKILL.md\` des Skills und seine Referenzen, wählen Sie die Diagramme, die zu seiner Arbeitsweise passen, und schreiben Sie die Seite in der Sprache des Skills. Gibt es schon eine \`README.html\`, bringen Sie sie mit der \`SKILL.md\` in Einklang, statt neu anzufangen. Ändern Sie die \`SKILL.md\` nicht. Lesen Sie die Datei nach dem Speichern zurück und geben Sie mir den Link zum Skill.`,
     },
   },
 ];
@@ -2445,29 +2257,6 @@ const buildCuratedPrompt = (
   };
 };
 
-/**
- * The "where to work" sentence for one node, narrowed to a field, record or
- * cell when `context.scope` says so — the same target line every prompt for
- * that scope opens with. The locator prompt (`agent-locator.ts`) is this line
- * plus the connection check.
- */
-export const renderNodeLocatorTarget = (context: NodePromptContext, locale: CoreLocale): string =>
-  renderNodeTargetLine(context, locale) + scopeLine(locale, context.scope ?? { kind: "node" });
-
-/**
- * Just the "which node am I talking about" sentence, without a prompt around it.
- *
- * Exported for the side panel's context chip: when someone types their own
- * message to an agent with a node open, the chip sends this same line. Sharing
- * it with the prompts (rather than writing a second, similar sentence in the
- * agents domain) is what keeps an agent from having to recognise two different
- * phrasings of the same fact.
- */
-export const renderNodeTargetLine = (context: NodePromptContext, locale: CoreLocale): string => {
-  const definition = getNodeType(context.nodeType);
-  return TARGET_LINE[locale](context, definition?.label ?? context.nodeType);
-};
-
 export function buildNodeAgentPrompts(
   context: NodePromptContext,
   locale: CoreLocale,
@@ -2617,101 +2406,6 @@ export interface CreateNodePromptContext {
   parentNodeId?: string;
   parentName?: string;
 }
-
-const CREATE_TARGET_LINE: Record<CoreLocale, (c: CreateNodePromptContext) => string> = {
-  en: (c) => {
-    const where = c.parentNodeId
-      ? `inside the folder "${c.parentName ?? c.parentNodeId}" (nodeId: ${c.parentNodeId})`
-      : "at the root";
-    const space = c.spaceId
-      ? ` of the space "${c.spaceName ?? c.spaceId}" (spaceId: ${c.spaceId})`
-      : "";
-    return `Target: create something new in Busabase, ${where}${space}.`;
-  },
-  "zh-CN": (c) => {
-    const where = c.parentNodeId
-      ? `文件夹「${c.parentName ?? c.parentNodeId}」（nodeId: ${c.parentNodeId}）里`
-      : "根目录下";
-    const space = c.spaceId ? `空间「${c.spaceName ?? c.spaceId}」（spaceId: ${c.spaceId}）的` : "";
-    return `目标：在 Busabase ${space}${where}新建内容。`;
-  },
-  "zh-TW": (c) => {
-    const where = c.parentNodeId
-      ? `資料夾「${c.parentName ?? c.parentNodeId}」（nodeId: ${c.parentNodeId}）裡`
-      : "根目錄下";
-    const space = c.spaceId ? `空間「${c.spaceName ?? c.spaceId}」（spaceId: ${c.spaceId}）的` : "";
-    return `目標：在 Busabase ${space}${where}新建內容。`;
-  },
-  ja: (c) => {
-    const where = c.parentNodeId
-      ? `フォルダ「${c.parentName ?? c.parentNodeId}」（nodeId: ${c.parentNodeId}）の中`
-      : "ルート直下";
-    const space = c.spaceId
-      ? `スペース「${c.spaceName ?? c.spaceId}」（spaceId: ${c.spaceId}）の`
-      : "";
-    return `対象：Busabase の${space}${where}に新しく作成します。`;
-  },
-  ko: (c) => {
-    const where = c.parentNodeId
-      ? `폴더 "${c.parentName ?? c.parentNodeId}" (nodeId: ${c.parentNodeId}) 안`
-      : "루트";
-    const space = c.spaceId
-      ? `스페이스 "${c.spaceName ?? c.spaceId}" (spaceId: ${c.spaceId})의 `
-      : "";
-    return `대상: Busabase ${space}${where}에 새로 만듭니다.`;
-  },
-  es: (c) => {
-    const where = c.parentNodeId
-      ? `dentro de la carpeta «${c.parentName ?? c.parentNodeId}» (nodeId: ${c.parentNodeId})`
-      : "en la raíz";
-    const space = c.spaceId
-      ? ` del espacio «${c.spaceName ?? c.spaceId}» (spaceId: ${c.spaceId})`
-      : "";
-    return `Destino: crear algo nuevo en Busabase, ${where}${space}.`;
-  },
-  pt: (c) => {
-    const where = c.parentNodeId
-      ? `dentro da pasta “${c.parentName ?? c.parentNodeId}” (nodeId: ${c.parentNodeId})`
-      : "na raiz";
-    const space = c.spaceId
-      ? ` do espaço “${c.spaceName ?? c.spaceId}” (spaceId: ${c.spaceId})`
-      : "";
-    return `Alvo: criar algo novo no Busabase, ${where}${space}.`;
-  },
-  vi: (c) => {
-    const where = c.parentNodeId
-      ? `bên trong thư mục “${c.parentName ?? c.parentNodeId}” (nodeId: ${c.parentNodeId})`
-      : "ở thư mục gốc";
-    const space = c.spaceId
-      ? ` của không gian “${c.spaceName ?? c.spaceId}” (spaceId: ${c.spaceId})`
-      : "";
-    return `Đối tượng: tạo một mục mới trong Busabase, ${where}${space}.`;
-  },
-  fr: (c) => {
-    const where = c.parentNodeId
-      ? `dans le dossier « ${c.parentName ?? c.parentNodeId} » (nodeId: ${c.parentNodeId})`
-      : "à la racine";
-    const space = c.spaceId
-      ? ` de l'espace « ${c.spaceName ?? c.spaceId} » (spaceId: ${c.spaceId})`
-      : "";
-    return `Cible : créer un nouvel élément dans Busabase, ${where}${space}.`;
-  },
-  de: (c) => {
-    const where = c.parentNodeId
-      ? `im Ordner „${c.parentName ?? c.parentNodeId}“ (nodeId: ${c.parentNodeId})`
-      : "im Stammverzeichnis";
-    const space = c.spaceId
-      ? ` des Space „${c.spaceName ?? c.spaceId}“ (spaceId: ${c.spaceId})`
-      : "";
-    return `Ziel: etwas Neues in Busabase erstellen, ${where}${space}.`;
-  },
-};
-
-/** The "create under folder X" target line — the create flow's locator. */
-export const renderCreateTargetLine = (
-  context: CreateNodePromptContext,
-  locale: CoreLocale,
-): string => CREATE_TARGET_LINE[locale](context);
 
 const CREATE_GROUP_LABEL: Record<CoreLocale, string> = {
   en: "Create",

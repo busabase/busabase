@@ -59,7 +59,6 @@ import { useAgentIntegrationTarget } from "../../dashboard/agent-integration-con
 import { useFolderScope } from "../../dashboard/components/folder-mode-router";
 import { ConfirmActionDialog } from "../../dashboard/components/primitives";
 import {
-  AGENT_CHAT_TAB_TYPE,
   type AgentChatTabPayload,
   agentChatTabId,
   consumeAgentChatDraft,
@@ -73,7 +72,7 @@ import { formatDetailTime, formatFullTime } from "../../dashboard/helpers/format
 import { knownNodeCacheScope } from "../../dashboard/helpers/known-node-cache";
 import { NodeAvatar } from "../../dashboard/helpers/node-icons";
 import type { LoadedNode } from "../../dashboard/node-detail-registry";
-import { registerSidePanelTab, type SidePanelTabProps } from "../../dashboard/side-panel-registry";
+import type { SidePanelTabProps } from "../../dashboard/side-panel-registry";
 import { useCurrentNodeStore } from "../../dashboard/store/current-node-store";
 import { useSidePanelStore } from "../../dashboard/store/side-panel-store";
 import { useAgentModelScope } from "../agent-model-scope-context";
@@ -2092,7 +2091,7 @@ function WorkspaceSkillChip({
  * the session rail, from one component. "Back" closes the tab rather than
  * navigating — inside a panel, backing out of an agent is dismissing it.
  */
-function AgentChatSidePanelTab({ orpc, payload }: SidePanelTabProps) {
+export function AgentChatSidePanelTab({ orpc, payload }: SidePanelTabProps) {
   const { agentSlug, sessionId, draft } = payload as AgentChatTabPayload;
   const scope = useAgentModelScope();
   const contextScope = JSON.stringify([scope.workspaceKey, scope.actorId]);
@@ -2136,4 +2135,3 @@ function AgentChatSidePanelTab({ orpc, payload }: SidePanelTabProps) {
     />
   );
 }
-registerSidePanelTab(AGENT_CHAT_TAB_TYPE, AgentChatSidePanelTab);

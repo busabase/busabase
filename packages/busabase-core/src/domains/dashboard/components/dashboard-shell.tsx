@@ -82,15 +82,19 @@ import {
   knownNodeCacheScope,
 } from "../helpers/known-node-cache";
 import { buildNavItems, type NavTreeOptions, nodeHref } from "../helpers/nav-tree";
-import { renderNodeLocatorTarget } from "../helpers/node-agent-prompts";
 import { nodeIconGlyph, resolveNodeIcon } from "../helpers/node-icons";
+import { renderNodeLocatorTarget } from "../helpers/node-prompt-target";
 import { isNotFoundError, retryUnlessNotFound } from "../helpers/query-state";
 import {
   DEFAULT_WORKSPACE_FILTER,
+  DEFAULT_WORKSPACE_FILTER_CHOICE,
   nodeTypesForWorkspaceFilter,
   readStoredWorkspaceFilter,
   WORKSPACE_FILTERS,
+  type WorkspaceFilterChoice,
   type WorkspaceFilterKey,
+  withWorkspaceFilter,
+  workspaceFilterForScope,
   writeStoredWorkspaceFilter,
 } from "../helpers/sidebar-workspace-filter";
 import { copyAgentLocator } from "../hooks/use-copy-locator";
@@ -806,7 +810,14 @@ function DashboardShellInner({
   // a storage read during init would produce HTML the server never emitted.
   // Restored in the mount effect below instead — the exact same shape as
   // `lastContextualKey` above, for the exact same reason.
-  const [workspaceFilter, setWorkspaceFilter] = useState<WorkspaceFilterKey>("workspace");
+  //
+  // One menu, one choice, for the whole space and for a folder alike: folder
+  // mode is only a narrower SCOPE for the same filters (see `isInScope`). The
+  // choice remembers the scope it was made in, so entering a folder starts on
+  // its tree and leaving finds the whole space as it was left.
+  const [workspaceFilterChoice, setWorkspaceFilterChoice] = useState<WorkspaceFilterChoice>(
+    DEFAULT_WORKSPACE_FILTER_CHOICE,
+  );
   // Set once the server has actually refused `nodes.share.list` for this
   // viewer. See `DISABLED_SHARED_LIST_QUERY` / `isPermissionDeniedError`: on a
   // host that has not yet stated a permission level above this shell, a real
@@ -819,20 +830,24 @@ function DashboardShellInner({
   // only offers what this person can actually do.
   const canUseSharedFilter = canManageShares && !sharedFilterDenied;
   useEffect(() => {
-    setWorkspaceFilter(readStoredWorkspaceFilter());
+    setWorkspaceFilterChoice(readStoredWorkspaceFilter());
   }, []);
-  const handleWorkspaceFilterChange = useCallback((next: WorkspaceFilterKey) => {
-    setWorkspaceFilter(next);
-    writeStoredWorkspaceFilter(next);
-  }, []);
-  // What the Workspace group actually shows. Folder mode is always the
-  // folder's tree — no type filters, Recent or Shared there, and no dropdown
-  // to pick them — so a stored "Apps" can never turn a folder into a flat list.
-  // The stored choice itself is left alone: back in the whole space, the
-  // person's own filter is still there.
-  const activeWorkspaceFilter: WorkspaceFilterKey = focusSlug
-    ? DEFAULT_WORKSPACE_FILTER
-    : workspaceFilter;
+  const workspaceFilterScope = focusSlug ?? null;
+  const handleWorkspaceFilterChange = useCallback(
+    (next: WorkspaceFilterKey) => {
+      setWorkspaceFilterChoice((current) => {
+        const choice = withWorkspaceFilter(current, workspaceFilterScope, next);
+        writeStoredWorkspaceFilter(choice);
+        return choice;
+      });
+    },
+    [workspaceFilterScope],
+  );
+  // What the Workspace group actually shows in the current scope.
+  const activeWorkspaceFilter = workspaceFilterForScope(
+    workspaceFilterChoice,
+    workspaceFilterScope,
+  );
 
   // The known-node cache backing the "Recent" filter. Scoped through the shared
   // `knownNodeCacheScope` formula so this shell and the `BusabaseDashboard` it
@@ -1026,16 +1041,19 @@ function DashboardShellInner({
         }
       : DISABLED_FOLDER_SUBTREE_QUERY,
   );
-  const serverFocusSubtreeIds = useMemo(
-    () => new Set(focusSubtreeQuery.data?.nodeIds ?? []),
-    [focusSubtreeQuery.data],
-  );
+  // Every node in the current scope, however deep — null in the whole space.
   // The loaded tree covers what was created or moved here since the server
-  // answered; the server covers the levels the tree has not expanded.
-  const isInFocus = useCallback(
-    (nodeId: string) =>
-      !focusSlug || Boolean(focusSubtreeIds?.has(nodeId)) || serverFocusSubtreeIds.has(nodeId),
-    [focusSlug, focusSubtreeIds, serverFocusSubtreeIds],
+  // answered; the server covers the levels the tree has not expanded. ONE set
+  // behind every scoped list (Favorites, Recent, Shared) and the search dialog.
+  const scopeNodeIds = useMemo(() => {
+    if (!focusSubtreeIds) return null;
+    const ids = new Set(focusSubtreeIds);
+    for (const id of focusSubtreeQuery.data?.nodeIds ?? []) ids.add(id);
+    return ids;
+  }, [focusSubtreeIds, focusSubtreeQuery.data]);
+  const isInScope = useCallback(
+    (nodeId: string) => !focusSlug || Boolean(scopeNodeIds?.has(nodeId)),
+    [focusSlug, scopeNodeIds],
   );
   const setFolderFocusMutation = useMutation(
     folderFocusApi
@@ -1427,19 +1445,20 @@ function DashboardShellInner({
   // its own memo (rather than an inline call) so it can be reused as-is by
   // the sidebar without recomputing per render.
   //
-  // In folder mode the tree IS the folder's contents — its children become the
-  // top level, the way a spreadsheet Base lists its tables. A single click on a
-  // folder's name opens its page at every level, in both views; entering a
-  // folder is always deliberate: the row's hover Enter, a double-click,
-  // "•••" → Enter, or the folder selector (see `decorateNavItem`).
-  const baseNavItems = useMemo(() => {
-    if (focusSlug) {
-      return focusFolderNode
-        ? buildNavItems(focusFolderNode.children, navTreeOptions(navItemContext))
-        : [];
-    }
-    return buildKnowledgeBaseItems(nodes, navItemContext);
-  }, [focusSlug, focusFolderNode, nodes, navItemContext]);
+  // The scope's top level: the space's, with the system root unwrapped (ACL-
+  // promoted nodes beside it kept), or — in folder mode — the folder's
+  // children, the way a spreadsheet Base lists its tables. One builder for
+  // both. A single click on a folder's name opens its page at every level, in
+  // both views; entering a folder is always deliberate: the row's hover Enter,
+  // a double-click, "•••" → Enter, or the folder selector (see `decorateNavItem`).
+  const scopeTopLevelNodes = useMemo(
+    () => (focusSlug ? (focusFolderNode?.children ?? []) : getSidebarTopLevelNodes(nodes)),
+    [focusSlug, focusFolderNode, nodes],
+  );
+  const baseNavItems = useMemo(
+    () => buildNavItems(scopeTopLevelNodes, navTreeOptions(navItemContext)),
+    [scopeTopLevelNodes, navItemContext],
+  );
 
   // The `nodes.list({ types })` narrowing for the active filter, or null when
   // the filter isn't a server type query at all. Drives both the query below
@@ -1457,9 +1476,19 @@ function DashboardShellInner({
   // Flat, ACL-filtered summaries for the Apps / Skills filters. Deliberately
   // swapped for the always-disabled stand-in outside those two modes — the
   // sidebar must not fetch the Apps list while someone is looking at the tree.
+  //
+  // Inside a folder the same query narrows to the folder's whole subtree
+  // (`parentId`, every level — not just what the tree has loaded), and waits
+  // until the folder has resolved to an id.
+  const scopeFolderId = focusFolderNode?.id ?? null;
+  const scopeResolved = !focusSlug || scopeFolderId !== null;
   const typeFilterQuery = useQuery(
-    orpc && workspaceFilterTypes
-      ? orpc.nodes.list.queryOptions({ input: { types: workspaceFilterTypes } })
+    orpc && workspaceFilterTypes && scopeResolved
+      ? orpc.nodes.list.queryOptions({
+          input: scopeFolderId
+            ? { types: workspaceFilterTypes, parentId: scopeFolderId }
+            : { types: workspaceFilterTypes },
+        })
       : DISABLED_NODE_TYPE_LIST_QUERY,
   );
 
@@ -1515,20 +1544,29 @@ function DashboardShellInner({
   const sharedNavItems = useMemo(
     () =>
       activeWorkspaceFilter === "shared"
-        ? buildSharedNavItems(sharedListQuery.data ?? [], messages.share.sharedMarker)
+        ? buildSharedNavItems(
+            (sharedListQuery.data ?? []).filter((node) => isInScope(node.nodeId)),
+            messages.share.sharedMarker,
+          )
         : [],
-    [activeWorkspaceFilter, sharedListQuery.data, messages.share.sharedMarker],
+    [activeWorkspaceFilter, sharedListQuery.data, messages.share.sharedMarker, isInScope],
   );
 
   // "Recent" rows, newest-first — `snapshot.visited` is ALREADY sorted by
   // `lastVisitedAt` DESC, so this must not re-sort it (unlike the type filters
-  // above, where name order is the only sensible one).
+  // above, where name order is the only sensible one). Scoped BEFORE the cap,
+  // so a folder shows its own latest visits, not the in-folder remainder of
+  // the whole space's.
   const recentNavItems = useMemo(
     () =>
       activeWorkspaceFilter === "recent"
-        ? buildRecentNavItems(nodeCacheSnapshot.visited.slice(0, MAX_RECENT_SIDEBAR_ITEMS))
+        ? buildRecentNavItems(
+            nodeCacheSnapshot.visited
+              .filter((node) => isInScope(node.id))
+              .slice(0, MAX_RECENT_SIDEBAR_ITEMS),
+          )
         : [],
-    [activeWorkspaceFilter, nodeCacheSnapshot.visited],
+    [activeWorkspaceFilter, nodeCacheSnapshot.visited, isInScope],
   );
 
   // Favorites nav group: a FLAT list of the actor's favorited nodes (already
@@ -1540,10 +1578,10 @@ function DashboardShellInner({
   const favoriteNavItems = useMemo(
     () =>
       buildFavoriteItems(
-        favoriteNodes.filter((node) => isInFocus(node.id)),
+        favoriteNodes.filter((node) => isInScope(node.id)),
         navItemContext,
       ),
-    [favoriteNodes, navItemContext, isInFocus],
+    [favoriteNodes, navItemContext, isInScope],
   );
 
   // The one transient row for the functional area last visited (see
@@ -1681,14 +1719,15 @@ function DashboardShellInner({
     () => ({
       trigger: messages.sidebarFilter.trigger,
       options: {
-        workspace: messages.sidebarFilter.workspace,
+        // The same option in both scopes — the tree — named for where it is.
+        workspace: focusSlug ? folderCopy.thisFolder : messages.sidebarFilter.workspace,
         recent: messages.sidebarFilter.recent,
         shared: messages.sidebarFilter.shared,
         airapp: messages.sidebarFilter.airapp,
         skill: messages.sidebarFilter.skill,
       },
     }),
-    [messages.sidebarFilter],
+    [messages.sidebarFilter, focusSlug, folderCopy.thisFolder],
   );
   const availableFilters = useMemo(
     () =>
@@ -1698,17 +1737,16 @@ function DashboardShellInner({
   // A stored (or just-denied) "shared" must not strand someone on a section
   // with no rows and no entry in the menu to get back out of.
   useEffect(() => {
-    if (workspaceFilter === "shared" && !canUseSharedFilter) {
-      setWorkspaceFilter(DEFAULT_WORKSPACE_FILTER);
-      writeStoredWorkspaceFilter(DEFAULT_WORKSPACE_FILTER);
+    if (activeWorkspaceFilter === "shared" && !canUseSharedFilter) {
+      handleWorkspaceFilterChange(DEFAULT_WORKSPACE_FILTER);
     }
-  }, [workspaceFilter, canUseSharedFilter]);
+  }, [activeWorkspaceFilter, canUseSharedFilter, handleWorkspaceFilterChange]);
   const workspaceFilterMenu = (
     <SidebarWorkspaceFilterMenu
       filters={availableFilters}
       labels={filterLabels}
       onChange={handleWorkspaceFilterChange}
-      value={workspaceFilter}
+      value={activeWorkspaceFilter}
     />
   );
   // Which rows the group renders right now. Only `workspace` reads the tree;
@@ -1729,17 +1767,23 @@ function DashboardShellInner({
   // "tree or Recent", and Recent is the only one of those that never loads.
   // "Shared" is a third thing — `null` types, but a real query of its own.
   //
-  // Folder mode adds one more: the folder (or its contents) still on the way.
+  // Inside a folder, each also waits on its scope: the tree on the folder's
+  // contents, the type query on the folder's id, and Recent / Shared on the
+  // membership set they are filtered by (see `scopeNodeIds`).
   const focusFolderLoading =
     Boolean(focusSlug) &&
     (!focusFolderNode ||
       Boolean(loadingNodeIds?.has(focusFolderNode.id)) ||
       ((focusFolderNode.hasChildren ?? false) && focusFolderNode.children.length === 0));
+  const scopeMembersLoading =
+    !scopeResolved || (focusSubtreeQuery.isPending && focusSubtreeQuery.fetchStatus !== "idle");
   const showWorkspaceSkeleton = workspaceFilterTypes
-    ? typeFilterQuery.isPending && typeFilterQuery.fetchStatus !== "idle"
+    ? !scopeResolved || (typeFilterQuery.isPending && typeFilterQuery.fetchStatus !== "idle")
     : activeWorkspaceFilter === "shared"
-      ? sharedListQuery.isPending && sharedListQuery.fetchStatus !== "idle"
-      : activeWorkspaceFilter === "workspace" && (nodesLoading || focusFolderLoading);
+      ? scopeMembersLoading || (sharedListQuery.isPending && sharedListQuery.fetchStatus !== "idle")
+      : activeWorkspaceFilter === "recent"
+        ? scopeMembersLoading
+        : nodesLoading || focusFolderLoading;
   // A filter that genuinely resolved to nothing. Kept distinct from "still
   // loading" above: "Nothing here yet" is an answer, and showing it while the
   // answer is still in flight would be a lie that corrects itself.
@@ -1747,15 +1791,22 @@ function DashboardShellInner({
     (activeWorkspaceFilter !== "workspace" || Boolean(focusSlug)) &&
     !showWorkspaceSkeleton &&
     workspaceGroupItems.length === 0;
+  // Inside a folder the empty line names it, per filter.
+  const folderEmptyCopy: Record<WorkspaceFilterKey, string> = {
+    workspace: folderCopy.emptyFolder,
+    recent: folderCopy.emptyRecent,
+    shared: folderCopy.emptyShared,
+    airapp: folderCopy.emptyApps,
+    skill: folderCopy.emptySkills,
+  };
   const workspaceNavGroup: NavGroup = {
     // Still the plain string: it remains this group's React key AND the
     // argument `onHeaderActionClick` matches on, so the `+` action keeps
     // working no matter what the dropdown is showing.
     label: workspaceLabel,
-    // Folder mode drops the dropdown and the word "Workspace" (the folder's
-    // name is already the sidebar's header); the "+" stays and creates in the
-    // folder. Screen readers still get a name for the group.
-    labelSlot: focusSlug ? <span className="sr-only">{focusFolderName}</span> : workspaceFilterMenu,
+    // The same dropdown in both scopes; inside a folder its options list only
+    // that folder's contents, and the "+" creates there (`createInScope`).
+    labelSlot: workspaceFilterMenu,
     items: workspaceGroupItems,
     headerAction: Plus,
     headerActionTitle: nav.new,
@@ -1846,10 +1897,10 @@ function DashboardShellInner({
             slug: focusFolderNode.slug,
             name: focusFolderNode.name,
             icon: focusFolderNode.icon,
-            nodeIds: focusSubtreeIds ?? new Set<string>(),
+            nodeIds: scopeNodeIds ?? new Set<string>(),
           }
         : null,
-    [focusFolderNode, focusSubtreeIds],
+    [focusFolderNode, scopeNodeIds],
   );
   const handleNavItemAction = (action: string) => {
     if (action === "search") {
@@ -1920,11 +1971,7 @@ function DashboardShellInner({
                           Otherwise the dropdown would vanish and reappear on
                           every switch into Apps/Skills, which is exactly when
                           someone is most likely to want to switch again. */}
-                      {focusSlug ? (
-                        <span className="sr-only">{focusFolderName}</span>
-                      ) : (
-                        workspaceFilterMenu
-                      )}
+                      {workspaceFilterMenu}
                     </SidebarGroupLabel>
                   </div>
                   <SidebarGroupAction className="top-2" onClick={createInScope} title={nav.new}>
@@ -1954,8 +2001,10 @@ function DashboardShellInner({
                   className="px-4 py-1 text-sidebar-foreground/50 text-xs"
                   data-workspace-filter-empty="true"
                 >
-                  {activeWorkspaceFilter === "workspace"
-                    ? folderCopy.emptyFolder
+                  {focusSlug
+                    ? fillFolderModeCopy(folderEmptyCopy[activeWorkspaceFilter], {
+                        name: focusFolderName,
+                      })
                     : messages.sidebarFilter.empty}
                 </div>
               ) : null}
@@ -2116,7 +2165,7 @@ interface DefaultFolderActionContext {
 
 /**
  * Everything the recursive nav build needs, in one object. Passed unchanged
- * from `buildKnowledgeBaseItems`/`buildFavoriteItems` down through
+ * from the Bases tree / `buildFavoriteItems` down through
  * `buildNavItems` → `decorateNavItem` at every depth, so adding an action
  * means touching `decorateNavItem` alone. The previous shape —
  * nine optional positional parameters re-listed at each forwarding site — made
@@ -2479,16 +2528,6 @@ export function buildNavItem(node: NodeVO, ctx: NavItemContext): NavItem[] {
   return buildNavItems([node], navTreeOptions(ctx));
 }
 
-/**
- * Build the Bases nav from the node tree, preserving structure. Container types
- * become collapsible parents (detail-bearing descendants nested underneath, at
- * any depth); other detail types are clickable rows. The system workspace root
- * is unwrapped without dropping ACL-promoted nodes that may sit beside it.
- */
-function buildKnowledgeBaseItems(nodes: NodeVO[], ctx: NavItemContext): NavItem[] {
-  return buildNavItems(getSidebarTopLevelNodes(nodes), navTreeOptions(ctx));
-}
-
 // A node's own NavItem stripped of every container-only field
 // (`items`/`hasChildren`/`isLoadingChildren`/`onAddChild`/`addChildTitle`) —
 // every node type the sidebar renders has its own detail-page url (see
@@ -2512,7 +2551,7 @@ function toFlatNavItem(item: NavItem): NavItem {
 /**
  * Build the Favorites nav group from a FLAT list of already-resolved
  * `NodeVO`s (`nodes.listFavorites`'s result) — NOT a tree to walk, unlike
- * `buildKnowledgeBaseItems` above. Reuses `buildNavItem` (same
+ * the Bases tree (`baseNavItems`). Reuses `buildNavItem` (same
  * title/icon/actions treatment every Bases-tree row gets, including the
  * Favorites toggle itself so "Remove from Favorites" is available right from
  * this group too) against each node with no `onCreateChild` affordance (a
