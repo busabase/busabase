@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   clampCropPoint,
   cropDragLimit,
+  cropOutputSize,
   MAX_WHEEL_ZOOM_STEP,
   MIN_ZOOM,
   nextZoomFromWheel,
@@ -122,5 +123,19 @@ describe("crop export placement", () => {
       source: { x: 0, y: 10, width: 160, height: 190 },
       destination: { x: 40, y: 0, width: 160, height: 190 },
     });
+  });
+});
+
+describe("cropOutputSize", () => {
+  it("scales a large crop down so its longest side is the cap", () => {
+    expect(cropOutputSize({ width: 3024, height: 3024 })).toEqual({ width: 512, height: 512 });
+    expect(cropOutputSize({ width: 2000, height: 1000 })).toEqual({ width: 512, height: 256 });
+    expect(cropOutputSize({ width: 1000, height: 2000 }, 200)).toEqual({ width: 100, height: 200 });
+  });
+
+  it("keeps a crop that already fits, and never returns a zero side", () => {
+    expect(cropOutputSize({ width: 300.4, height: 299.6 })).toEqual({ width: 300, height: 300 });
+    expect(cropOutputSize({ width: 0.2, height: 0.2 })).toEqual({ width: 1, height: 1 });
+    expect(cropOutputSize({ width: 10000, height: 1 })).toEqual({ width: 512, height: 1 });
   });
 });

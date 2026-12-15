@@ -63,6 +63,16 @@ const createFakeServer = () => {
         bulkSizes.set(id, (input as { records: unknown[] }).records.length);
         return { id };
       },
+      // Pass 2 adds relation fields one at a time and reads the whole Base back.
+      createField: async (input: unknown) => {
+        record("bases.createField", input);
+        const { baseId, slug } = input as { baseId: string; slug: string };
+        return { id: baseId, fields: [{ id: `bsf_${++seq}`, slug }] };
+      },
+      fieldChangeRequest: async (input: unknown) => {
+        record("bases.fieldChangeRequest", input);
+        return { id: `crq_${++seq}`, status: "merged" };
+      },
     },
     fileTrees: {
       create: async (input: unknown) => {
@@ -266,6 +276,65 @@ describe("installing a template", () => {
     expect(callsTo(calls, "bases.createBulkChangeRequest")[0].input.autoMerge).toBe(false);
     expect(result.created.records).toBe(0);
     expect(result.pendingChangeRequests).toBeGreaterThan(0);
+  });
+});
+
+describe("a template whose sample rows hang off a required relation", () => {
+  // The shape of a CRM: every Contact must belong to a Company.
+  const crm = {
+    "SKILL.md": SKILL_MD.replace("      - reviews", "      - companies\n      - contacts"),
+    "content/reviews/base.json": null,
+    "content/reviews/records.ndjson": null,
+    "content/companies/base.json": JSON.stringify({
+      name: "Companies",
+      fields: [{ slug: "name", name: "Name", type: "text", position: 0 }],
+    }),
+    "content/companies/records.ndjson": `${JSON.stringify({ key: "acme", fields: { name: "Acme" } })}\n`,
+    "content/contacts/base.json": JSON.stringify({
+      name: "Contacts",
+      fields: [
+        { slug: "name", name: "Name", type: "text", position: 0 },
+        {
+          slug: "company",
+          name: "Company",
+          type: "relation",
+          required: true,
+          position: 1,
+          options: { targetBaseSlug: "companies" },
+        },
+      ],
+    }),
+    "content/contacts/records.ndjson": `${JSON.stringify({ key: "maya", fields: { name: "Maya", company: "acme" } })}\n`,
+  };
+
+  it("merges every row, linking each Contact to its Company", async () => {
+    const { calls, result } = await install(crm, { autoMerge: true });
+    expect(result.created.records).toBe(2);
+    const contactRows = callsTo(calls, "bases.createBulkChangeRequest")[1].input.records as {
+      company: string[];
+    }[];
+    expect(contactRows[0].company).toHaveLength(1);
+  });
+
+  it("installs with --no-sample-records instead of failing at the records pass", async () => {
+    // Proposed Companies have no record ids, so a Contact cannot be proposed with
+    // the link its Base requires. This used to throw ("required relation … was
+    // scheduled before its targets existed") and roll the whole install back.
+    const { calls, result } = await install(crm, {
+      autoMerge: true,
+      installSampleRecords: false,
+    });
+    const bulk = callsTo(calls, "bases.createBulkChangeRequest");
+    expect(bulk).toHaveLength(1);
+    expect(bulk[0].input.records).toEqual([{ name: "Acme" }]);
+    expect(bulk[0].input.autoMerge).toBe(false);
+    expect(result.created.records).toBe(0);
+    expect(result.pendingChangeRequests).toBe(1);
+    expect(result.warnings).toContainEqual(
+      expect.stringMatching(
+        /1 sample record\(s\) in base "kelly-email-contacts" were not proposed/,
+      ),
+    );
   });
 });
 

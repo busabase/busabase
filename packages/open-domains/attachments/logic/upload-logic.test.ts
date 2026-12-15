@@ -221,7 +221,16 @@ describe("request-scoped attachment policy", () => {
   });
 
   it("checks host scope before reusing an existing hash", async () => {
-    const db = database([[{ id: "existing", storageKey: input.storageKey }]]);
+    const db = database([
+      [
+        {
+          id: "existing",
+          storageKey: input.storageKey,
+          fileName: input.fileName,
+          mimeType: input.mimeType,
+        },
+      ],
+    ]);
     const hostPolicy = policy();
 
     await expect(
@@ -234,7 +243,16 @@ describe("request-scoped attachment policy", () => {
   });
 
   it("rejects unauthorized scope before returning a deduplicated object", async () => {
-    const db = database([[{ id: "existing", storageKey: input.storageKey }]]);
+    const db = database([
+      [
+        {
+          id: "existing",
+          storageKey: input.storageKey,
+          fileName: input.fileName,
+          mimeType: input.mimeType,
+        },
+      ],
+    ]);
     const hostPolicy = policy();
     vi.mocked(hostPolicy.checkUpload).mockRejectedValue(new Error("Space access denied"));
 
@@ -356,7 +374,16 @@ describe("request-scoped attachment policy", () => {
   });
 
   it("deduplicates confirm retries without a content hash", async () => {
-    const db = database([[{ id: "existing", storageKey: input.storageKey }]]);
+    const db = database([
+      [
+        {
+          id: "existing",
+          storageKey: input.storageKey,
+          fileName: input.fileName,
+          mimeType: input.mimeType,
+        },
+      ],
+    ]);
     await expect(confirmUpload(input, "user-1", db, attachments)).resolves.toMatchObject({
       attachmentId: "existing",
     });

@@ -16,6 +16,7 @@ import { dirname, extname, join } from "node:path";
 import type { CustomAgentPrompts } from "busabase-contract/contract/node-agent-prompt-schemas";
 import {
   PACKAGE_SKILL_ENTRY,
+  PACKAGE_SKILL_README,
   PACKAGE_SKILL_SIDECAR_DIRS,
 } from "busabase-contract/domains/package/template";
 import {
@@ -385,6 +386,7 @@ export const writePackageFiles = async (
     // deleted from the Skill node must stop being shipped. Left behind, it would
     // reappear on the next install as guidance the author had already removed.
     await rm(join(outDir, PACKAGE_SKILL_ENTRY), { force: true });
+    await rm(join(outDir, PACKAGE_SKILL_README), { force: true });
     for (const dirName of PACKAGE_SKILL_SIDECAR_DIRS) {
       await rm(join(outDir, dirName), { recursive: true, force: true });
     }

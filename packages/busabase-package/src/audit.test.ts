@@ -62,6 +62,9 @@ const files = (overrides: Record<string, string | null> = {}): PackageFiles => {
   const base: Record<string, string> = {
     "SKILL.md": SKILL_MD,
     "references/taxonomy.md": "# Taxonomy\n",
+    // A publishable package gives its Skill node an overview page — see the
+    // `template/skill-without-readme` case below.
+    "README.html": "<!doctype html><title>Fixture Desk</title><h1>Fixture Desk</h1>",
     "busabase.json": JSON.stringify(MANIFEST),
     "assets/screenshots/overview.webp": "not really a webp",
     "content/_folder.json": JSON.stringify({ name: "Fixture Desk" }),
@@ -440,6 +443,30 @@ describe('installs, then leaves the user asking "now what?"', () => {
     expect(
       auditPackage(tree, map, { directoryName: NAME }).map((finding) => finding.rule),
     ).not.toContain("template/node-without-prompts");
+  });
+
+  it("warns when the root skill ships no README.html overview page", () => {
+    const findings = audit({ "README.html": null });
+    const warnings = findings.filter((finding) => finding.rule === "template/skill-without-readme");
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.severity).toBe("warning");
+    expect(warnings[0]?.message).toContain("busabase-cli guide skill-readme");
+  });
+
+  it("does not take the repository README.md for the overview page", () => {
+    const rules = audit({ "README.html": null, "README.md": "# Fixture Desk\n" }).map(
+      (finding) => finding.rule,
+    );
+    expect(rules).toContain("template/skill-without-readme");
+  });
+
+  it("does not ask a package with no skill for a skill README", () => {
+    const rules = audit({
+      "SKILL.md": null,
+      "references/taxonomy.md": null,
+      "README.html": null,
+    }).map((finding) => finding.rule);
+    expect(rules).not.toContain("template/skill-without-readme");
   });
 
   it("stays a warning — nothing here stops a package installing", () => {

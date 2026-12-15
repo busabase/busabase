@@ -105,6 +105,20 @@ describe("validateTemplate — the happy path", () => {
     // round trip from duplicating it.
     expect(tree.nodes.map((node) => node.slug)).toEqual(["kelly-email-app", "reviews"]);
   });
+
+  it("carries the root README.html into the skill as its overview page, but not README.md", () => {
+    const tree = readPackageTree(
+      templateFiles({
+        "README.html": "<!doctype html><h1>Kelly Email</h1>",
+        "README.md": "# Kelly Email\n\nInstall with busabase-cli install …\n",
+      }),
+    );
+    const paths = tree.rootSkill?.files.map((file) => file.path) ?? [];
+    expect(paths).toContain("README.html");
+    // The repository page stays on the publisher's side: install commands are
+    // not what a person who just installed the app needs to read.
+    expect(paths).not.toContain("README.md");
+  });
 });
 
 describe("validateTemplate — hard conditions", () => {
@@ -363,7 +377,7 @@ describe("deriveSkillDraft", () => {
 
 describe("round trip", () => {
   it("carries every root-skill and AirApp file through byte-for-byte", () => {
-    const files = templateFiles();
+    const files = templateFiles({ "README.html": "<!doctype html><h1>Kelly Email</h1>\n" });
     const rendered = renderPackageTree(readPackageTree(files));
     // JSON the writer owns (`busabase.json`, `base.json`) is re-serialized in a
     // canonical shape, so it is compared semantically. Everything the AUTHOR
@@ -371,6 +385,7 @@ describe("round trip", () => {
     // untouched, which is the property that makes the skill round-trippable.
     for (const path of [
       "SKILL.md",
+      "README.html",
       "references/schema.md",
       "scripts/setup.mjs",
       "content/kelly-email-app/server.js",

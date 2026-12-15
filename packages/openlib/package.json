@@ -121,6 +121,10 @@
       "types": "./storage/user-content-headers.ts",
       "default": "./storage/user-content-headers.ts"
     },
+    "./storage/mime-type": {
+      "types": "./storage/mime-type.ts",
+      "default": "./storage/mime-type.ts"
+    },
     "./storage/content-sniff": {
       "types": "./storage/content-sniff.ts",
       "default": "./storage/content-sniff.ts"
@@ -136,6 +140,10 @@
     "./ui/avatar-upload": {
       "types": "./ui/avatar-upload.tsx",
       "default": "./ui/avatar-upload.tsx"
+    },
+    "./ui/crop-frame": {
+      "types": "./ui/crop-frame.ts",
+      "default": "./ui/crop-frame.ts"
     },
     "./ui/cropped-upload-file": {
       "types": "./ui/cropped-upload-file.ts",

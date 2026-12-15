@@ -95,23 +95,52 @@ describe("NavMain row extras are opt-in", () => {
     expect(location.history?.at(-1)).toBe("/f/crm");
   });
 
-  it("runs a row's double-click without selecting text, and a single click does not run it", () => {
+  /** Two presses on `target`, `gap` ms apart, then the browser's `dblclick`. */
+  const doubleClick = (target: Element, gap = 100) => {
+    const press = (detail: number, at: number) => {
+      const event = new MouseEvent("mousedown", { bubbles: true, cancelable: true, detail });
+      Object.defineProperty(event, "timeStamp", { value: at });
+      fireEvent(target, event);
+      return event;
+    };
+    press(1, 1000);
+    const second = press(2, 1000 + gap);
+    fireEvent.doubleClick(target);
+    return second;
+  };
+
+  const doubleClickRows = () => {
     const onRowDoubleClick = vi.fn();
     mount([
       { title: "Sales", url: "/folder/sales", icon: Folder, items: [], onRowDoubleClick },
       { title: "Price list", url: "/doc/price", onRowDoubleClick },
     ]);
-    const folderRow = rowOf("/folder/sales");
-    fireEvent.click(folderRow);
+    return onRowDoubleClick;
+  };
+
+  it("runs a row's double-click without selecting text, and a single click does not run it", () => {
+    const onRowDoubleClick = doubleClickRows();
+    fireEvent.click(rowOf("/folder/sales"));
     expect(onRowDoubleClick).not.toHaveBeenCalled();
 
-    const press = new MouseEvent("mousedown", { bubbles: true, cancelable: true, detail: 2 });
-    folderRow.dispatchEvent(press);
-    expect(press.defaultPrevented).toBe(true);
-    fireEvent.doubleClick(folderRow);
+    expect(doubleClick(screen.getByText("Sales")).defaultPrevented).toBe(true);
     expect(onRowDoubleClick).toHaveBeenCalledTimes(1);
 
-    fireEvent.doubleClick(rowOf("/doc/price"));
+    doubleClick(screen.getByText("Price list"));
     expect(onRowDoubleClick).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores two presses that are too far apart to be a deliberate double-click", () => {
+    const onRowDoubleClick = doubleClickRows();
+    doubleClick(screen.getByText("Sales"), 300);
+    expect(onRowDoubleClick).not.toHaveBeenCalled();
+  });
+
+  it("ignores a double-click on the expand arrow", () => {
+    const onRowDoubleClick = doubleClickRows();
+    const arrow = rowOf("/folder/sales").querySelector("button");
+    if (!arrow) throw new Error("no expand arrow");
+    doubleClick(arrow);
+    expect(onRowDoubleClick).not.toHaveBeenCalled();
   });
 });
