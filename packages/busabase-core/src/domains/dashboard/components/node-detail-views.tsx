@@ -149,6 +149,7 @@ import { NodeShareDialog } from "./node-share-button";
 import { PreviewFullscreenButton, usePreviewFullscreen } from "./preview-fullscreen";
 import { EmptyState } from "./primitives";
 import { FileContentSkeleton, NodeDetailSkeleton } from "./skeletons";
+import { SkillOverviewActionBar } from "./skill-overview-action-bar";
 import { SplitSubmitButton, useWorkspacePermissionLevel } from "./split-submit-button";
 
 // Re-exported for backward compat — these building blocks moved to
@@ -225,6 +226,12 @@ interface FileTreeDetailViewProps {
    * what it was without this prop.
    */
   readmeTab?: boolean;
+  /**
+   * Pinned under the Overview tab's README, outside its frame. Gets a callback
+   * that switches to the Agent prompts tab, so a Skill can put its prompts one
+   * click away from the page that explains it without the README repeating them.
+   */
+  overviewFooter?: (openPrompts: () => void) => ReactNode;
   labels: {
     notFoundTitle: string;
     notFoundBody: string;
@@ -241,6 +248,7 @@ export function FileTreeDetailView({
   hideActions = false,
   agentPromptsTab,
   readmeTab = false,
+  overviewFooter,
   labels,
 }: FileTreeDetailViewProps) {
   const messages = useCoreI18n();
@@ -1856,8 +1864,18 @@ export function FileTreeDetailView({
       </header>
 
       {readme ? (
-        <TabsContent className="mt-0 flex min-h-0 flex-1 flex-col overflow-auto" value="overview">
-          <FileTreeReadmeTab node={fileTree.node} nodeType={nodeType} orpc={orpc} readme={readme} />
+        <TabsContent className="mt-0 flex min-h-0 flex-1 flex-col" value="overview">
+          <div className="flex min-h-0 flex-1 flex-col overflow-auto">
+            <FileTreeReadmeTab
+              node={fileTree.node}
+              nodeType={nodeType}
+              orpc={orpc}
+              readme={readme}
+            />
+          </div>
+          {overviewFooter && agentPromptsTab
+            ? overviewFooter(() => setSelectedTab("prompts"))
+            : null}
         </TabsContent>
       ) : null}
 
@@ -2006,6 +2024,8 @@ export function SkillDetailView({
   const messages = useCoreI18n();
   const isAnonymous = useIsAnonymousVisitor();
   const [loadedNode, setLoadedNode] = useState<LoadedNode | null>(null);
+  // Which prompt the Overview action bar asked the prompts tab to open.
+  const [focusPrompt, setFocusPrompt] = useState<{ key: string; nonce: number } | null>(null);
   const reportLoaded = useCallback(
     (node: LoadedNode) => {
       setLoadedNode(node);
@@ -2019,7 +2039,7 @@ export function SkillDetailView({
       readmeTab
       agentPromptsTab={
         isAnonymous ? undefined : loadedNode ? (
-          <SkillAgentPromptsTab node={loadedNode} orpc={orpc} />
+          <SkillAgentPromptsTab focusPrompt={focusPrompt} node={loadedNode} orpc={orpc} />
         ) : (
           <div className="flex h-full items-center justify-center text-muted-foreground text-sm">
             {messages.common.loading}
@@ -2027,6 +2047,20 @@ export function SkillDetailView({
         )
       }
       hideActions={hideActions}
+      overviewFooter={
+        loadedNode
+          ? (openPrompts) => (
+              <SkillOverviewActionBar
+                node={loadedNode}
+                onOpen={(key) => {
+                  if (key) setFocusPrompt((prev) => ({ key, nonce: (prev?.nonce ?? 0) + 1 }));
+                  openPrompts();
+                }}
+                orpc={orpc}
+              />
+            )
+          : undefined
+      }
       labels={{
         notFoundTitle: messages.nodeDetail.skillNotFoundTitle,
         notFoundBody: messages.nodeDetail.skillNotFoundBody,
@@ -2048,7 +2082,15 @@ export function SkillDetailView({
  * `onHandedOff` is a no-op here: there is no dialog to close once the prompt
  * reaches an agent, and the side panel it opens is its own confirmation.
  */
-function SkillAgentPromptsTab({ node, orpc }: { node: LoadedNode; orpc: BusabaseQueryUtils }) {
+function SkillAgentPromptsTab({
+  node,
+  orpc,
+  focusPrompt,
+}: {
+  node: LoadedNode;
+  orpc: BusabaseQueryUtils;
+  focusPrompt: { key: string; nonce: number } | null;
+}) {
   const {
     scenarios,
     capabilities,
@@ -2069,6 +2111,7 @@ function SkillAgentPromptsTab({ node, orpc }: { node: LoadedNode; orpc: Busabase
     <AgentPromptsView
       askAgent={{ orpc, sessionScopeId: node.id }}
       capabilities={capabilities}
+      focusPrompt={focusPrompt}
       loading={loading}
       locator={locator}
       recents={{ kind: "node", nodeType: "skill", scopeKind: "node" }}
