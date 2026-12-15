@@ -15,7 +15,14 @@ export interface SidePanelTabProps {
 
 export type SidePanelTabRenderer = (props: SidePanelTabProps) => ReactNode;
 
-const renderers = new Map<string, SidePanelTabRenderer>();
+// Next dev can reload this module without re-evaluating the modules that
+// registered renderers. Retain the registry across those reloads so open tabs
+// do not lose their content after a route compiles or hot reloads.
+const registryGlobal = globalThis as typeof globalThis & {
+  __busabaseSidePanelRenderers?: Map<string, SidePanelTabRenderer>;
+};
+const renderers = registryGlobal.__busabaseSidePanelRenderers ?? new Map();
+registryGlobal.__busabaseSidePanelRenderers = renderers;
 
 export const registerSidePanelTab = (type: string, renderer: SidePanelTabRenderer): void => {
   renderers.set(type, renderer);

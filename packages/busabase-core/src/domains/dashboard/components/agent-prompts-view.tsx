@@ -327,6 +327,7 @@ export function AgentPromptsView({
   locator: locatorProp,
   recents,
   footerSummary,
+  focusPrompt,
 }: {
   scenarios: NodePrompt[];
   capabilities: NodePrompt[];
@@ -362,11 +363,20 @@ export function AgentPromptsView({
   recents?: RecentPromptsContext;
   /** Non-node hosts can describe their own footer instead of node merge rules. */
   footerSummary?: string;
+  /**
+   * Select a prompt from outside, e.g. a Skill's Overview action bar sending the
+   * person here with the prompt they clicked already open. A new `nonce` re-selects
+   * the same key after the person has clicked elsewhere in the list.
+   */
+  focusPrompt?: { key: string; nonce: number } | null;
 }) {
   const messages = useCoreI18n();
   const agentIntegrationFromContext = useAgentIntegrationTarget();
   const locale = useCoreLocale();
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(focusPrompt?.key ?? null);
+  useEffect(() => {
+    if (focusPrompt) setSelected(focusPrompt.key);
+  }, [focusPrompt]);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
   const [editor, setEditor] = useState<EditorState | null>(null);
