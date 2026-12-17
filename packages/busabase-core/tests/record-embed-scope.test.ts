@@ -10,6 +10,7 @@ import {
 } from "../src/domains/embed-links/capability";
 import { resolveEmbedLink, resolveEmbedRequestContext } from "../src/domains/embed-links/logic";
 import { readEmbedCapabilityRequest } from "../src/domains/embed-links/rpc-capability";
+import { airAppEmbedDataRouter } from "../src/domains/embed-links/runtime-router";
 import { busabaseRouter } from "../src/router";
 import { seedScenario } from "./helpers/seed-scenario";
 
@@ -48,6 +49,7 @@ describe("record-detail embed authorization with a real database", () => {
       baseNodeId: base.nodeId,
       baseSlug: base.slug,
     });
+    const runtime = createRouterClient(airAppEmbedDataRouter);
     await runWithEmbedContext(auth.context, async () => {
       await expect(client.records.get({ recordId: target.id })).resolves.toMatchObject({
         id: target.id,
@@ -59,6 +61,15 @@ describe("record-detail embed authorization with a real database", () => {
       await expect(client.records.get({ recordId: sibling.id })).rejects.toMatchObject({
         code: "FORBIDDEN",
       });
+      // The batched read is not a side door to a neighbour, alone or beside the
+      // shared id — on the core router and on the AirApp runtime's router.
+      for (const surface of [client, runtime]) {
+        for (const recordIds of [[sibling.id], [target.id, sibling.id], [target.id]]) {
+          await expect(surface.records.getMany({ recordIds })).rejects.toMatchObject({
+            code: "FORBIDDEN",
+          });
+        }
+      }
       await expect(client.records.list({ baseId: base.id })).rejects.toMatchObject({
         code: "FORBIDDEN",
       });

@@ -59,7 +59,19 @@ export interface AirAppManifest {
    * overridden by node settings and never falls back to another engine.
    */
   requiredEngine?: AirAppRunnerKind;
+  /**
+   * Vault names this app reads from its environment on the remote engine, e.g.
+   * `["OPENAI_API_KEY"]`. When an API key (an agent, MCP, the CLI) starts the
+   * run, only these names are injected — resolved and throttled like
+   * `busabase-cli vault run` — and an app that declares none gets no Vault
+   * values. Names only, never values.
+   */
+  vault?: string[];
 }
+
+/** Same rule and limit as a named Vault runtime read (`POST /api/v1/vault/runtime`). */
+const VAULT_NAME = /^[A-Z_][A-Z0-9_]*$/;
+export const AIRAPP_MANIFEST_MAX_VAULT_NAMES = 20;
 
 /** How the runtime was decided — surfaced in the Logs tab so inference is never invisible. */
 export type RunPlanSource = "manifest" | "inferred" | "default";
@@ -350,6 +362,8 @@ const RETIRED_ENGINE = "srt";
 const PREFERRED_ENGINE_ERROR = `\`airapp.json\`'s \`preferredEngine\` must be one of ${Object.keys(ENGINE_EXECUTION_MODEL).join(", ")}`;
 const REQUIRED_ENGINE_ERROR = `\`airapp.json\`'s \`requiredEngine\` must be one of ${Object.keys(ENGINE_EXECUTION_MODEL).join(", ")}`;
 
+const VAULT_ERROR = `\`airapp.json\`'s \`vault\` must be a list of at most ${AIRAPP_MANIFEST_MAX_VAULT_NAMES} distinct Vault names (uppercase letters, numbers and underscores), such as ["OPENAI_API_KEY"]`;
+
 const parseManifest = (raw: string): { manifest: AirAppManifest } | { error: string } => {
   let parsed: unknown;
   try {
@@ -415,6 +429,18 @@ const parseManifest = (raw: string): { manifest: AirAppManifest } | { error: str
   ) {
     return { error: REQUIRED_ENGINE_ERROR };
   }
+  const vault = candidate.vault;
+  if (
+    vault !== undefined &&
+    (!Array.isArray(vault) ||
+      vault.length > AIRAPP_MANIFEST_MAX_VAULT_NAMES ||
+      new Set(vault).size !== vault.length ||
+      !vault.every(
+        (name) => typeof name === "string" && name.length <= 128 && VAULT_NAME.test(name),
+      ))
+  ) {
+    return { error: VAULT_ERROR };
+  }
 
   return {
     manifest: {
@@ -422,6 +448,18 @@ const parseManifest = (raw: string): { manifest: AirAppManifest } | { error: str
       ...(normalizedEngine ? { preferredEngine: normalizedEngine } : {}),
     },
   };
+};
+
+/**
+ * The Vault names an AirApp declares in `airapp.json`. A missing or malformed
+ * manifest declares none: the run itself reports a bad manifest, and failing
+ * closed here only means nothing is injected.
+ */
+export const declaredVaultNames = (files: Record<string, unknown>): string[] => {
+  const raw = files[AIRAPP_MANIFEST_PATH];
+  if (typeof raw !== "string") return [];
+  const result = parseManifest(raw);
+  return "error" in result ? [] : [...(result.manifest.vault ?? [])];
 };
 
 /** Thrown for a malformed `airapp.json`. A bad manifest is an authoring error worth surfacing. */

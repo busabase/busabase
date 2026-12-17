@@ -71,16 +71,25 @@ export const useNodeLocator = ({
   const integrationFromContext = useAgentIntegrationTarget();
   // Same resolution `useNodeAgentPrompts` applies, so the locator and the
   // dialog's prompts name the space identically.
-  const resolvedSpaceId = spaceId ?? (agentIntegration ?? integrationFromContext)?.targetSpaceId;
+  const integration = agentIntegration ?? integrationFromContext;
+  const resolvedSpaceId = spaceId ?? integration?.targetSpaceId;
+  const resolvedSpaceName = spaceName ?? (spaceId ? undefined : integration?.targetSpaceName);
   return useMemo(
     () => ({
       target: renderNodeLocatorTarget(
-        { nodeId, nodeName, nodeType, scope, spaceId: resolvedSpaceId, spaceName },
+        {
+          nodeId,
+          nodeName,
+          nodeType,
+          scope,
+          spaceId: resolvedSpaceId,
+          spaceName: resolvedSpaceName,
+        },
         locale,
       ),
       exampleKind: locatorExampleKind(nodeType, scope?.kind),
     }),
-    [locale, nodeId, nodeName, nodeType, resolvedSpaceId, scope, spaceName],
+    [locale, nodeId, nodeName, nodeType, resolvedSpaceId, scope, resolvedSpaceName],
   );
 };
 

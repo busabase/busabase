@@ -171,7 +171,7 @@ export interface BusabaseDashboardApiClient {
   listRecords: (options?: BusabaseListOptions) => Promise<RecordVO[]>;
   getRecord: (recordId: string) => Promise<RecordVO>;
   /**
-   * Batched `getRecord` (RPC-only `records.getMany`, at most 100 ids). Unknown
+   * Batched `getRecord` (`records.getMany`, at most 100 ids). Unknown
    * or invisible ids land in `missingIds` instead of failing the call. Older
    * servers do not have it — callers fall back to `getRecord` per id.
    */

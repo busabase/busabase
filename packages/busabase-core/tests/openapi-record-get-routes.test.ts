@@ -117,7 +117,7 @@ describe("Busabase OpenAPI record get route", () => {
     }
   });
 
-  it("keeps the compressed public API at 150 operations", async () => {
+  it("keeps the compressed public API at 155 operations", async () => {
     const spec = await getBusabaseOpenApiSpec();
     const operationCount = Object.values(spec.paths ?? {}).reduce(
       (count, pathItem) =>
@@ -264,6 +264,9 @@ describe("Busabase OpenAPI record get route", () => {
     // Writing one adds no operation: a new version (or making an old one
     // current) is `PUT /nodes/{nodeId}/content` with `{ kind: "file" }`.
     expect(spec.paths?.["/api/v1/files/{nodeId}/versions"]?.get).toBeDefined();
-    expect(operationCount).toBe(154);
+    // +1 -> 155: `GET /records/batch` reads up to 100 records by id, so an app
+    // resolves one screen of relation cells in one request.
+    expect(spec.paths?.["/api/v1/records/batch"]?.get).toBeDefined();
+    expect(operationCount).toBe(155);
   });
 });

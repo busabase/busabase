@@ -84,4 +84,23 @@ export type VaultSettingsVO = z.infer<typeof VaultSettingsVOSchema>;
 export const VaultRuntimeEnvSchema = z.record(VaultItemKeySchema, VaultItemValueSchema).default({});
 export type VaultRuntimeEnv = z.infer<typeof VaultRuntimeEnvSchema>;
 
+/** Most names one named runtime read may request. */
+export const VAULT_NAMED_RUNTIME_MAX_NAMES = 20;
+
+export const VaultNamedRuntimeInputSchema = z.object({
+  names: z.array(VaultItemKeySchema).min(1).max(VAULT_NAMED_RUNTIME_MAX_NAMES),
+});
+export type VaultNamedRuntimeDTO = z.infer<typeof VaultNamedRuntimeInputSchema>;
+
+export const VaultNamedRuntimeSourceSchema = z.enum(["personal", "workspace", "api_key"]);
+export type VaultNamedRuntimeSource = z.infer<typeof VaultNamedRuntimeSourceSchema>;
+
+export const VaultNamedRuntimeResultSchema = z.object({
+  values: z.record(VaultItemKeySchema, VaultItemValueSchema),
+  sources: z.record(VaultItemKeySchema, VaultNamedRuntimeSourceSchema),
+  /** `secret` or `variable` per name: a client conceals secrets and may show variables. */
+  kinds: z.record(VaultItemKeySchema, VaultItemKindSchema),
+});
+export type VaultNamedRuntimeVO = z.infer<typeof VaultNamedRuntimeResultSchema>;
+
 export const VaultSuccessSchema = z.object({ success: z.boolean() });

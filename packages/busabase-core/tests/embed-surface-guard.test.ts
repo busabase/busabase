@@ -235,6 +235,9 @@ describe("embed visitor procedure surface", () => {
         });
       }
     }
+    const readableId = (await client.records.list({ baseId: readable.id })).records[0]?.id;
+    const hiddenId = (await client.records.list({ baseId: hidden.id })).records[0]?.id;
+    if (!readableId || !hiddenId) throw new Error("expected seeded records in both Bases");
     await client.nodes.updateVisibility({ nodeId: hiddenNodeId, visibility: "private" });
 
     const doc = await client.docs.create({
@@ -298,6 +301,20 @@ describe("embed visitor procedure surface", () => {
         ).rejects.toMatchObject({ code: "NOT_FOUND" });
         // Unscoped: the whole-space count is the readable Base alone.
         await expect(surface.records.count({})).resolves.toEqual({ total: 3 });
+
+        // By id there is no Base to resolve first, so the per-row filter is the
+        // only gate: a hidden record is indistinguishable from a missing one,
+        // and naming a readable id beside it must not carry it through.
+        const batch = await surface.records.getMany({ recordIds: [hiddenId, readableId] });
+        expect(batch.records.map((record) => record.id)).toEqual([readableId]);
+        expect(batch.missingIds).toEqual([hiddenId]);
+
+        // Text-field buckets are field VALUES, so they answer to the same ACL.
+        const names = await surface.records.groupBy({ baseId: readable.id, fieldSlug: "name" });
+        expect(names.total).toBe(3);
+        await expect(
+          surface.records.groupBy({ baseId: hidden.id, fieldSlug: "name" }),
+        ).rejects.toMatchObject({ code: "NOT_FOUND" });
       }
 
       // The space-scoped surface stays refused on the core router.

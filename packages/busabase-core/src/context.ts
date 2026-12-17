@@ -304,6 +304,14 @@ export interface BusabaseContext {
    * are set.
    */
   loadVaultRuntimeEnv?: () => Promise<Record<string, string>>;
+  /**
+   * For callers that must name the Vault values they need (Cloud: an API key,
+   * which also covers MCP and the CLI). When set, a remote AirApp run resolves
+   * only the names its `airapp.json` declares, through this loader, and never
+   * the whole runtime slice; no declared names means no values. The host
+   * applies its own per-name access checks, throttling and auditing.
+   */
+  loadNamedVaultRuntimeEnv?: (names: readonly string[]) => Promise<Record<string, string>>;
   /** Server-only Drive preview configuration. The API key must never cross a contract boundary. */
   filePreview?: FilePreviewRuntimeConfig;
   resolveUsers?: (userIds: string[]) => Promise<Map<string, UserRefVO>>;
@@ -922,6 +930,22 @@ export async function readContextVaultRuntimeEnv(): Promise<Record<string, strin
     pending.catch(() => vaultRuntimeLoads.delete(load));
   }
   return pending;
+}
+
+/**
+ * The Vault values to hand a remote AirApp run that declared `names`.
+ *
+ * A host that requires named reads (`loadNamedVaultRuntimeEnv`) gets exactly
+ * the declared names, or nothing when none are declared. Otherwise — a signed-in
+ * person on Cloud, or the single-user open-source app — the run receives the
+ * caller's runtime values as before.
+ */
+export async function readContextVaultRuntimeEnvForNames(
+  names: readonly string[],
+): Promise<Record<string, string>> {
+  const loadNamed = storage.getStore()?.loadNamedVaultRuntimeEnv;
+  if (loadNamed) return names.length > 0 ? loadNamed([...new Set(names)]) : {};
+  return readContextVaultRuntimeEnv();
 }
 
 /**

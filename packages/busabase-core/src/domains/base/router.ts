@@ -173,7 +173,9 @@ export const recordRouter = {
     }
     return record;
   }),
-  getMany: os.records.getMany.handler(async ({ input }) => getRecords(input.recordIds)),
+  getMany: os.records.getMany.handler(async ({ input }) =>
+    getRecords(input.recordIds, { summary: input.summary }),
+  ),
   search: os.records.search.handler(async ({ input }) => listRecordsByFieldText(input)),
   changeRequest: os.records.changeRequest.handler(async ({ input }) => {
     switch (input.operation) {
