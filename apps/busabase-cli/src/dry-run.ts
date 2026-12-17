@@ -96,6 +96,8 @@ export interface ObservedRequest {
   priorWrite?: boolean;
   /** Overlapping requests prevent attributing a thrown error to the last request. */
   ambiguous?: boolean;
+  /** A POST that only reads, such as the named Vault runtime read. */
+  read?: boolean;
 }
 
 /**

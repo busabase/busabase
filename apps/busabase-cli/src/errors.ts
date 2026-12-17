@@ -72,6 +72,8 @@ export interface ErrorRequestContext {
     requestId?: string;
     priorWrite?: boolean;
     ambiguous?: boolean;
+    /** A POST that only reads, such as the named Vault runtime read. */
+    read?: boolean;
   };
   intendedMethod?: string;
 }
@@ -339,7 +341,7 @@ export function classifyError(error: unknown, context: ErrorRequestContext = {})
     !context.request?.ambiguous &&
     context.request?.status === status;
   const writeOutcome =
-    method && !READ_METHODS.has(method.toUpperCase())
+    method && !context.request?.read && !READ_METHODS.has(method.toUpperCase())
       ? !context.request
         ? ("not_sent" as const)
         : status !== undefined && status >= 400 && status < 500 && status !== 408

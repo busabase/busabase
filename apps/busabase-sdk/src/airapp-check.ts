@@ -123,55 +123,45 @@ const SDK_RUNTIME_PROBE = /\bdetectAirAppRuntime\s*\(/;
  */
 export const AIRAPP_DEFAULT_READ_LIMIT = 50;
 
-/**
- * Strip comments before pattern-matching source.
- *
- * Load-bearing, not tidiness. A file that explains a rule necessarily *names* the
- * thing the rule forbids, and matching that prose let a server which had genuinely
- * stopped reading `BUSABASE_AIRAPP_RUNTIME` pass its gate — the comment about the
- * variable satisfied the check for the variable. Prose about a rule must never
- * satisfy the rule.
- */
-export const stripComments = (source: string): string =>
-  source.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|[^:'"`\\])\/\/[^\n]*/g, "$1 ");
-
 // Characters after which a `/` starts a regular expression rather than a division.
 const REGEX_PREFIX = /[(,=:[!&|?{};+\-*%<>~^]$/;
 const REGEX_KEYWORD =
   /\b(?:return|typeof|instanceof|in|of|new|delete|void|throw|case|do|else|yield|await)$/;
 
+/** A comment, or the inside of a string, a template literal's text or a regex literal. */
+interface SourceSpan {
+  kind: "comment" | "literal";
+  from: number;
+  to: number;
+}
+
 /**
- * The source with every comment, string, template-literal text, and regex
- * literal blanked to spaces — newlines kept, so an offset still maps to its line.
- *
- * Stricter than {@link stripComments}, and for a rule that matches an
- * identifier that has to be: the prose and messages explaining `autoMerge` name
- * it constantly (`"pass autoMerge: false to force review"`), and a rule that
- * fires on its own explanation stops being read. Template-literal
- * *interpolations* stay code — `${autoMerge}` is a real use.
+ * Every comment and literal in `source`, in order. One pass, because which of
+ * them a `/*` belongs to is only knowable left to right: `"image/*"` and
+ * `// proxied under /auth/*` both contain the two characters that open a block
+ * comment and neither opens one.
  */
-export const codeOnly = (source: string): string => {
-  const out = source.split("");
-  const blank = (from: number, to: number) => {
-    for (let index = from; index < to; index += 1) if (out[index] !== "\n") out[index] = " ";
-  };
+const scanSource = (source: string): SourceSpan[] => {
+  const spans: SourceSpan[] = [];
+  const literal = (from: number, to: number) => spans.push({ kind: "literal", from, to });
   // One entry per open `${`: the brace depth inside that interpolation.
   const templateDepth: number[] = [];
   let index = 0;
   while (index < source.length) {
     const char = source[index];
     const next = source[index + 1];
-    if (char === "/" && next === "/") {
+    // `://` outside a string is a URL in markup or prose, not a comment.
+    if (char === "/" && next === "/" && source[index - 1] !== ":") {
       const end = source.indexOf("\n", index);
       const stop = end === -1 ? source.length : end;
-      blank(index, stop);
+      spans.push({ kind: "comment", from: index, to: stop });
       index = stop;
       continue;
     }
     if (char === "/" && next === "*") {
       const end = source.indexOf("*/", index + 2);
       const stop = end === -1 ? source.length : end + 2;
-      blank(index, stop);
+      spans.push({ kind: "comment", from: index, to: stop });
       index = stop;
       continue;
     }
@@ -180,7 +170,7 @@ export const codeOnly = (source: string): string => {
       while (cursor < source.length && source[cursor] !== char && source[cursor] !== "\n") {
         cursor += source[cursor] === "\\" ? 2 : 1;
       }
-      blank(index + 1, cursor);
+      literal(index + 1, cursor);
       index = cursor + 1;
       continue;
     }
@@ -195,7 +185,7 @@ export const codeOnly = (source: string): string => {
         if (source[cursor] === "$" && source[cursor + 1] === "{") break;
         cursor += 1;
       }
-      blank(index + 1, cursor);
+      literal(index + 1, cursor);
       if (source[cursor] === "$") {
         templateDepth.push(0);
         index = cursor + 2;
@@ -220,7 +210,7 @@ export const codeOnly = (source: string): string => {
           else if (current === "/" && !inClass) break;
           cursor += 1;
         }
-        blank(index + 1, cursor);
+        literal(index + 1, cursor);
         index = cursor + 1;
         continue;
       }
@@ -231,8 +221,66 @@ export const codeOnly = (source: string): string => {
     }
     index += 1;
   }
+  return spans;
+};
+
+/**
+ * Strip comments before pattern-matching source.
+ *
+ * Load-bearing, not tidiness. A file that explains a rule necessarily *names* the
+ * thing the rule forbids, and matching that prose let a server which had genuinely
+ * stopped reading `BUSABASE_AIRAPP_RUNTIME` pass its gate — the comment about the
+ * variable satisfied the check for the variable. Prose about a rule must never
+ * satisfy the rule.
+ *
+ * Equally load-bearing that it strips *only* comments. Matching `/*` with a regex
+ * let a line comment reading "the local `/auth/*` gateway" delete everything up to
+ * the next real block comment, and an app that read its whole Base in a
+ * `while (true)` passed `airapp/unbounded-read` because the loop was in there.
+ */
+export const stripComments = (source: string): string => {
+  let out = "";
+  let last = 0;
+  for (const span of scanSource(source)) {
+    if (span.kind !== "comment") continue;
+    // An unclosed `/*` is not a comment; deleting to the end of the corpus would hide code.
+    if (source[span.from + 1] === "*" && !source.slice(span.from + 2, span.to).endsWith("*/")) {
+      continue;
+    }
+    out += `${source.slice(last, span.from)} `;
+    last = span.to;
+  }
+  return out + source.slice(last);
+};
+
+/**
+ * The source with every comment, string, template-literal text, and regex
+ * literal blanked to spaces — newlines kept, so an offset still maps to its line.
+ *
+ * Stricter than {@link stripComments}, and for a rule that matches an
+ * identifier that has to be: the prose and messages explaining `autoMerge` name
+ * it constantly (`"pass autoMerge: false to force review"`), and a rule that
+ * fires on its own explanation stops being read. Template-literal
+ * *interpolations* stay code — `${autoMerge}` is a real use.
+ */
+export const codeOnly = (source: string): string => {
+  const out = source.split("");
+  for (const { from, to } of scanSource(source)) {
+    for (let index = from; index < to; index += 1) if (out[index] !== "\n") out[index] = " ";
+  }
   return out.join("");
 };
+
+/** A loop over cursors, counting up to a page number, with a page read inside it. */
+const PAGE_WALKING =
+  /\b(?:for|while)\s*\([^)]*\bcursors?\b[^)]*\bpage\b[^)]*\)\s*\{[\s\S]{0,500}?(?:fetchPage|readPage|records\s*\.\s*list)\s*\(/i;
+
+/** A timer whose tick reads data: an inline callback that calls a loader, or a loader by name. */
+const TIMED_READ =
+  /\bsetInterval\s*\(\s*(?:(?:loadState|loadData|refresh|poll\w*)\s*,|(?:async\s*)?(?:\(\s*\)\s*=>|function\b)[\s\S]{0,300}?(?:\b(?:loadState|loadData|load|refresh|poll\w*|readPage|readAll\w*)\s*\(|\brecords\s*\.\s*(?:list|listPage|count|groupBy)\s*\())/;
+
+/** Any sign the app knows its tab can be in the background. */
+const VISIBILITY_AWARE = /\bdocument\s*\.\s*hidden\b|\bvisibilityState\b|visibilitychange/;
 
 /** The reason an `allow-forced-review` comment has to give, at minimum, in characters. */
 export const AIRAPP_FORCED_REVIEW_MIN_REASON = 20;
@@ -474,6 +522,15 @@ export const checkAirApp = (sources: AirAppSources): AirAppFinding[] => {
       );
     }
 
+    // Both of these cost nothing on the day the app is installed and grow with
+    // the Base, which is why nobody sees them in review. Warnings: the app works.
+    if (TIMED_READ.test(code) && !VISIBILITY_AWARE.test(code)) {
+      warn(
+        "airapp/background-polling",
+        "Reads records on a timer without ever checking whether the page is visible, so a tab left open behind other work keeps reading for as long as it is open. Skip the tick while `document.hidden`, and read once on `visibilitychange`.",
+      );
+    }
+
     // ── Runtime detection ─────────────────────────────────────────────────────
     // Does this app have a hosted/standalone branch at all? A connect gate, a
     // `getRuntime()` / `detectAirAppRuntime()` call, or a `hosted` flag it reads
@@ -583,6 +640,24 @@ export const checkAirApp = (sources: AirAppSources): AirAppFinding[] => {
       error(
         "airapp/credential",
         "Browser code builds an Authorization header. A deployed AirApp uses the viewer's ambient same-origin session and needs none.",
+      );
+    }
+  }
+
+  // ── A distant page is one request ───────────────────────────────────────────
+  //
+  // Per file when the caller hands files: a pager usually lives in its own module,
+  // outside the `browserLogic` files most check scripts list.
+  const pagerCorpus: { path?: string; content: string }[] = sources.appSources
+    ? sources.appSources.filter((file) => isAirAppWriteRuleSource(file.path))
+    : sources.browserLogic !== undefined
+      ? [{ content: sources.browserLogic }]
+      : [];
+  for (const file of pagerCorpus) {
+    if (PAGE_WALKING.test(stripComments(file.content))) {
+      warn(
+        "airapp/page-walking",
+        `${file.path ? `${file.path}: ` : ""}Reaches page N by reading every page before it, so "last page" on a Base with 50,000 records is a thousand requests in a row. \`records.listPage({ baseId, page })\` returns any page in one; where the server is too old for it, show Prev/Next without page numbers.`,
       );
     }
   }

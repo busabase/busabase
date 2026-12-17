@@ -8,6 +8,13 @@
  * app's own row shape, which Base and sort to use). This module is that core and
  * nothing else; the business rules stay in the app.
  *
+ * **Reads that stay fast as a Base grows.** `readPage` reads one page whatever
+ * the Base's size. Everything an app used to get by reading more pages has a
+ * one-request form here: page N and whole-Base search (`readNumberedPage`),
+ * per-status counts and totals (`countBy`), the records one screen links to
+ * (`readRecords`). Each falls back honestly on a server too old for it — `null`,
+ * or more requests — and never by reading the whole Base.
+ *
  * **No helper here ever passes `autoMerge`.** A person's write follows their own
  * permission: Busabase merges it for someone with write access and opens a
  * ChangeRequest for someone without. Forcing review from the app — an explicit
@@ -45,10 +52,17 @@ import { type AirAppWriteOutcome, toAirAppWriteOutcome } from "./airapp-write-ou
 import type { BusabaseClient } from "./client.js";
 
 type ListRecordsInput = NonNullable<Parameters<BusabaseClient["records"]["list"]>[0]>;
+type ListRecordsPageInput = Parameters<BusabaseClient["records"]["listPage"]>[0];
+type GroupRecordsInput = Parameters<BusabaseClient["records"]["groupBy"]>[0];
 
-/** The client surface these helpers need. Both `BusabaseClient` and `Busabase#client` satisfy it. */
+/**
+ * The client surface these helpers need. Both `BusabaseClient` and `Busabase#client`
+ * satisfy it. The methods behind the large-Base reads are optional: a client
+ * without one behaves like a server without it.
+ */
 export type AirAppRecordsClient = {
-  records: Pick<BusabaseClient["records"], "list" | "get" | "changeRequest">;
+  records: Pick<BusabaseClient["records"], "list" | "get" | "changeRequest"> &
+    Partial<Pick<BusabaseClient["records"], "listPage" | "groupBy" | "getMany">>;
   bases: Pick<BusabaseClient["bases"], "createChangeRequest">;
 };
 
@@ -82,6 +96,70 @@ export interface AirAppReadPageInput {
   valueFilters?: ListRecordsInput["valueFilters"];
   /** One number or date field to sort by — see `records.list`. */
   sort?: ListRecordsInput["sort"];
+  /**
+   * Only these fields, by slug — for a list that renders a few columns of a wide
+   * Base. Values come back complete. A server older than the option ignores it
+   * and returns every field.
+   */
+  fields?: string[];
+  /**
+   * Compact rows: the Base's field definitions are left out and any value over
+   * 4 KB comes back as a placeholder. Off unless asked for: a page that parses a
+   * long value (JSON kept in a text field), or writes a row back, needs the real one.
+   */
+  summary?: boolean;
+}
+
+export interface AirAppNumberedPageInput {
+  baseId: string;
+  /** 1-based. Defaults to 1; a page past the end comes back as the last one. */
+  page?: number;
+  /** Rows per page. Defaults to 50. */
+  pageSize?: number;
+  /** Only records containing this text, looked for in the whole Base. Blank means no search. */
+  query?: string;
+  /** Only these fields, by slug — see {@link AirAppReadPageInput.fields}. */
+  fields?: string[];
+}
+
+/** One numbered page, and how much there is around it. */
+export interface AirAppNumberedPage {
+  records: AirAppRecord[];
+  page: number;
+  pageSize: number;
+  /** Records in the Base, or matching `query`. */
+  total: number;
+  /** Pages that can be opened by number. */
+  totalPages: number;
+  /** `total` is a lower bound (more than a million records match). */
+  totalCapped: boolean;
+  /** There are records past the last numbered page; search reaches them. */
+  pagesCapped: boolean;
+}
+
+export interface AirAppCountByInput {
+  baseId: string;
+  /**
+   * The field to split by: a select, a checkbox, or a single-line text field
+   * that works like a status. Omit it for one group over the whole Base.
+   */
+  fieldSlug?: string;
+  /** Number fields to total within each group, by slug. */
+  sum?: string[];
+  /** Exact value comparisons the counted records must satisfy — see `records.list`. */
+  valueFilters?: GroupRecordsInput["valueFilters"];
+}
+
+export interface AirAppCounts {
+  /** Records counted, over all groups. */
+  total: number;
+  groups: {
+    /** The stored value (a select gives its choice id); `null` for records without one. */
+    value: string | number | boolean | null;
+    count: number;
+    /** Per requested slug. `null` when no record in the group has a value for it. */
+    sums: Record<string, number | null>;
+  }[];
 }
 
 export interface AirAppFindRecordInput {
@@ -148,6 +226,28 @@ export interface AirAppRecordsOptions {
 export interface AirAppRecords {
   /** Read one page. Never loops: the next page is the caller's next call. */
   readPage(input: AirAppReadPageInput): Promise<AirAppRecordPage>;
+  /**
+   * Page N of a Base in one request, however deep N is — and with `query`, page N
+   * of the records that contain it. `null` when this server cannot: keep
+   * Prev/Next on `readPage`, and keep searching the rows already loaded.
+   */
+  readNumberedPage(input: AirAppNumberedPageInput): Promise<AirAppNumberedPage | null>;
+  /**
+   * How many records hold each value of a field, counted by the server over the
+   * whole Base — the numbers behind status tabs and totals, which a loaded page
+   * cannot give. `null` when this server cannot count that field: hide the
+   * number rather than show one computed from a page.
+   */
+  countBy(input: AirAppCountByInput): Promise<AirAppCounts | null>;
+  /**
+   * The records with these ids, in the order given, one request per 100 — for
+   * the records a screen's relation cells point at. Ids that no longer resolve
+   * are left out. A server without the batched read is asked one id at a time.
+   */
+  readRecords(
+    recordIds: readonly string[],
+    options?: { summary?: boolean },
+  ): Promise<AirAppRecord[]>;
   /** The one record whose `fieldSlug` is exactly `valueText`, or `null` when there is none. */
   findRecord(input: AirAppFindRecordInput): Promise<AirAppRecord | null>;
   /** Create a record. Permission-aware: never passes `autoMerge`. */
@@ -186,6 +286,31 @@ const withFields = (record: RecordVO): AirAppRecord => ({
   fields: airAppRecordFields(record),
 });
 
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : "");
+
+/**
+ * "This server has no such endpoint." An endpoint that exists also answers 404,
+ * for a Base or a field that is not there, and that must reach the caller.
+ */
+const isMissingEndpoint = (error: unknown): boolean => {
+  if (typeof error !== "object" || error === null) return false;
+  const { code, status } = error as { code?: unknown; status?: unknown };
+  if (status === 405 || status === 501) return true;
+  if (code !== "NOT_FOUND" && status !== 404) return false;
+  return !/\b(?:Base|Field|View) not found\b/i.test(messageOf(error));
+};
+
+/** A grouping the server declines on principle, rather than a request that failed. */
+const isUncountable = (error: unknown): boolean =>
+  /Cannot group by|more than \d+ different values|too long to compare exactly/.test(
+    messageOf(error),
+  );
+
+/** Ids per batched read — the server's own bound. */
+const READ_RECORDS_CHUNK = 100;
+/** Single-id reads in flight at once, against a server without the batched read. */
+const READ_RECORDS_CONCURRENCY = 6;
+
 /**
  * Bind the record helpers to one client.
  *
@@ -210,6 +335,8 @@ export function createAirAppRecords(
       ...(input.filters ? { filters: input.filters } : {}),
       ...(input.valueFilters ? { valueFilters: input.valueFilters } : {}),
       ...(input.sort ? { sort: input.sort } : {}),
+      ...(input.fields ? { fields: input.fields } : {}),
+      ...(input.summary ? { summary: true } : {}),
     })) as unknown;
     // A server from before `/records` was paginated answered a bare array — and
     // ignored `baseId` while doing it, returning the whole space. Keep only this
@@ -227,6 +354,131 @@ export function createAirAppRecords(
       records: (page?.records ?? []).map(withFields),
       nextCursor: page?.nextCursor || null,
     };
+  };
+
+  // Whether this server applies `find`, once it has proved it either way. A server
+  // older than the parameter drops it and answers with every record, which looks
+  // exactly like a search where everything matched.
+  let searchable: boolean | null = null;
+  const canSearch = async (
+    listPage: NonNullable<AirAppRecordsClient["records"]["listPage"]>,
+    baseId: string,
+  ): Promise<boolean> => {
+    if (searchable !== null) return searchable;
+    const probe = `no-such-record-${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+    const unmatched = await listPage({ baseId, pageSize: 1, find: { query: probe } });
+    if (unmatched.total > 0) {
+      searchable = false;
+      return false;
+    }
+    // No match proves nothing on an empty Base, so only a Base with records settles it.
+    const any = await listPage({ baseId, pageSize: 1 });
+    if (any.total > 0) searchable = true;
+    return true;
+  };
+
+  const readNumberedPage: AirAppRecords["readNumberedPage"] = async (input) => {
+    const listPage = client.records.listPage;
+    if (!listPage) return null;
+    const query = input.query?.trim() ?? "";
+    try {
+      if (query && !(await canSearch(listPage, input.baseId))) return null;
+      const result = await listPage({
+        baseId: input.baseId,
+        page: input.page ?? 1,
+        pageSize: input.pageSize ?? 50,
+        ...(query ? { find: { query } as ListRecordsPageInput["find"] } : {}),
+        ...(input.fields ? { fields: input.fields } : {}),
+      });
+      return {
+        records: result.records.map(withFields),
+        page: result.page,
+        pageSize: result.pageSize,
+        total: result.total,
+        totalPages: result.totalPages,
+        totalCapped: Boolean(result.totalCapped),
+        pagesCapped: Boolean(result.pagesCapped),
+      };
+    } catch (error) {
+      if (isMissingEndpoint(error)) return null;
+      throw error;
+    }
+  };
+
+  const countBy: AirAppRecords["countBy"] = async (input) => {
+    const groupBy = client.records.groupBy;
+    if (!groupBy) return null;
+    const sums = [...new Set(input.sum ?? [])];
+    try {
+      const result = await groupBy({
+        baseId: input.baseId,
+        ...(input.fieldSlug ? { fieldSlug: input.fieldSlug } : {}),
+        ...(input.valueFilters ? { valueFilters: input.valueFilters } : {}),
+        ...(sums.length
+          ? { aggregates: sums.map((fieldSlug) => ({ fn: "sum" as const, fieldSlug })) }
+          : {}),
+      });
+      // A server older than `aggregates` drops it and answers with counts alone.
+      if (sums.length && result.groups.some((group) => !group.aggregates)) return null;
+      return {
+        total: result.total,
+        groups: result.groups.map((group) => ({
+          value: group.value,
+          count: group.count,
+          sums: Object.fromEntries(
+            sums.map((slug) => [slug, group.aggregates?.[`sum:${slug}`] ?? null]),
+          ),
+        })),
+      };
+    } catch (error) {
+      if (isMissingEndpoint(error) || isUncountable(error)) return null;
+      throw error;
+    }
+  };
+
+  const readEachRecord = async (recordIds: readonly string[]): Promise<AirAppRecord[]> => {
+    const found = new Array<AirAppRecord | null>(recordIds.length).fill(null);
+    let next = 0;
+    const worker = async () => {
+      while (next < recordIds.length) {
+        const index = next;
+        next += 1;
+        try {
+          found[index] = withFields(await client.records.get({ recordId: recordIds[index] }));
+        } catch (error) {
+          if (!isNotFound(error)) throw error;
+        }
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(READ_RECORDS_CONCURRENCY, recordIds.length) }, worker),
+    );
+    return found.filter((record): record is AirAppRecord => record !== null);
+  };
+
+  const readRecords: AirAppRecords["readRecords"] = async (recordIds, readOptions) => {
+    const ids = [...new Set(recordIds.filter(Boolean))];
+    const records: AirAppRecord[] = [];
+    let batched = Boolean(client.records.getMany);
+    for (let start = 0; start < ids.length; start += READ_RECORDS_CHUNK) {
+      const chunk = ids.slice(start, start + READ_RECORDS_CHUNK);
+      if (batched && client.records.getMany) {
+        try {
+          const result = await client.records.getMany({
+            recordIds: chunk,
+            ...(readOptions?.summary ? { summary: true } : {}),
+          });
+          records.push(...result.records.map(withFields));
+          continue;
+        } catch (error) {
+          // It reports unknown ids in `missingIds`, so a 404 is never about the ids.
+          if (!isNotFound(error) && !isMissingEndpoint(error)) throw error;
+          batched = false;
+        }
+      }
+      records.push(...(await readEachRecord(chunk)));
+    }
+    return records;
   };
 
   const findRecord: AirAppRecords["findRecord"] = async ({ baseId, fieldSlug, valueText }) => {
@@ -289,5 +541,14 @@ export function createAirAppRecords(
     return { ...result, action: "create" };
   };
 
-  return { readPage, findRecord, createRecord, updateRecord, upsert };
+  return {
+    readPage,
+    readNumberedPage,
+    countBy,
+    readRecords,
+    findRecord,
+    createRecord,
+    updateRecord,
+    upsert,
+  };
 }
