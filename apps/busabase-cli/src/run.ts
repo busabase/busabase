@@ -176,6 +176,15 @@ import {
 import { spaceWelcomeGetCommand, spaceWelcomeSetCommand } from "./space-welcome-command.js";
 import { registerTaskCommands } from "./task-command.js";
 import { checkForUpdate } from "./update-check.js";
+import {
+  childEnvironment,
+  describeSources,
+  type NamedRuntimeResult,
+  parseVaultNames,
+  requestedNames,
+  runWithValues,
+  valuesToConceal,
+} from "./vault-command.js";
 import { findChangeRequestId, waitForChangeRequest } from "./wait.js";
 
 /**
@@ -3656,6 +3665,73 @@ To copy a still-live space's current content into another space, use
         );
       }),
     );
+
+  const vault = program
+    .command("vault")
+    .description("Use Vault secrets and variables without printing them");
+  addGlobalFlags(vault.command("run"))
+    .description(
+      "Run a command with named Vault values in its environment, secrets masked in its output",
+    )
+    .option(
+      "--name <NAME[:ENV_VAR]>",
+      "Vault name to inject (repeatable, or comma-separated); NAME:ENV_VAR renames it",
+      collectValues,
+    )
+    .argument("<command...>", "the command to run, after `--`")
+    .addHelpText(
+      "after",
+      `
+Reads only the names you list (POST /api/v1/vault/runtime), puts them in the
+command's environment, and relays its output with each secret replaced by
+${"`<concealed>`"} (variables stay readable). Values are never printed, logged,
+or written to disk, and the Busabase API key itself is removed from the
+child's environment.
+
+  busabase-cli vault run --name OPENAI_API_KEY -- python task.py
+  busabase-cli vault run --name DB_URL:DATABASE_URL --name REGION -- node sync.js
+  busabase-cli vault run --profile task-x --name OPENAI_API_KEY -- true   # check it resolves
+
+Names resolve personal → Space → API key (most specific wins). The scope each
+value came from goes to stderr, never the value. If any name does not exist or
+this key cannot read it, nothing runs (exit 4) and the error does not say which;
+check the names in Account Settings > Vault. Repeated misses pause the key's
+Vault reads (exit 7). The command's own exit code is returned.
+
+For agents: use this instead of reading values yourself. Do not call the Vault
+API directly, print a value, or read credential files such as ~/.busabase/.env.`,
+    )
+    .action(async (command: string[], _opts: OptionValues, cmd: Command) => {
+      const opts = cmd.optsWithGlobals();
+      const mappings = parseVaultNames(opts.name as string[] | undefined);
+      const config = resolveConfig(opts);
+      const refreshedToken = await maybeAutoRefresh(config.baseUrl, config.apiKey);
+      if (refreshedToken) config.apiKey = refreshedToken;
+      state.config = config;
+      assertCredentialNotExpired(config.apiKey);
+      // A 429 here is the server's guess throttle, not a blip: retrying would
+      // only spend the remaining budget. No retries for this one request.
+      config.fetch = observeRequests(withStrictSnapshotTransport(fetch), (seen) => {
+        seen.read = true;
+        state.lastRequest = seen;
+      });
+      const [executable, ...args] = command;
+      if (!executable) {
+        throw new CliOutcomeError("USAGE", "vault run needs a command after `--`.");
+      }
+      const result = (await rawFetch(config, "POST", "/api/v1/vault/runtime", {
+        names: requestedNames(mappings),
+      })) as NamedRuntimeResult;
+      const env = childEnvironment(process.env, mappings, result.values);
+      console.error(describeSources(mappings, result.sources));
+      const exitCode = await runWithValues({
+        command: executable,
+        args,
+        env,
+        secrets: valuesToConceal(result),
+      });
+      process.exitCode = exitCode;
+    });
 
   // `docs list|get`, `files list|get`, `folders list|get` — the names people
   // already type, kept alive on top of the unified Node surface.

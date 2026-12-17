@@ -502,6 +502,140 @@ async function upsert(key, idFieldSlug, idValue, fields, message) {
 
 const lines = (source: string) => findForcedReview(source).map((finding) => finding.line);
 
+describe("comments are found left to right", () => {
+  const loop = `
+    async function readAllPages(baseId) {
+      const rows = [];
+      let cursor;
+      while (true) {
+        const page = await client.records.list({ baseId, cursor });
+        rows.push(...page.records);
+        if (!page.nextCursor) return rows;
+        cursor = page.nextCursor;
+      }
+    }`;
+
+  it.each([
+    ["a line comment naming a wildcard path", "// The local `/auth/*` gateway applies here."],
+    ["a string holding an accept type", 'input.accept = "image/*";'],
+    ["a single-quoted glob", "const pattern = 'app/js/*.js';"],
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the fixture is source code containing a template literal
+    ["a template literal holding one", "const route = `${origin}/api/v1/*`;"],
+  ])("%s does not hide the code after it", (_, before) => {
+    const browserLogic = `${before}\n${loop}\n/** A real block comment further down. */\n`;
+    expect(stripComments(browserLogic)).toContain("while (true)");
+    expect(rules(sources({ browserLogic }))).toContain("airapp/unbounded-read");
+  });
+
+  it("an opener that is never closed hides nothing", () => {
+    expect(stripComments(`/* left open\n${loop}`)).toContain("while (true)");
+  });
+
+  it("still removes real comments, including ones that name the forbidden shape", () => {
+    const source = `/* while (true) { records.list() } */\nconst a = 1; // while (cursor)\nconst b = 2;`;
+    const stripped = stripComments(source);
+    expect(stripped).not.toContain("while");
+    expect(stripped).toContain("const a = 1;");
+    expect(stripped).toContain("const b = 2;");
+  });
+
+  it("keeps a URL", () => {
+    expect(stripComments("<a href=https://busabase.com/docs>docs</a>")).toContain(
+      "https://busabase.com/docs",
+    );
+  });
+});
+
+describe("airapp/page-walking", () => {
+  const walker = `
+    for (let next = state.cursors[key].length; next <= page; next += 1) {
+      const cursor = state.cursors[key][next - 1];
+      result = await provider.fetchPage(key, cursor);
+      state.cursors[key][next] = result.nextCursor;
+    }`;
+
+  it("warns about a pager that follows cursors up to the page it wants", () => {
+    expect(rules(sources({ browserLogic: walker }), "warning")).toContain("airapp/page-walking");
+    expect(rules(sources({ browserLogic: walker }))).not.toContain("airapp/page-walking");
+  });
+
+  it("warns about the while form", () => {
+    const browserLogic = `
+      while (cursors.length <= page) {
+        const result = await records.readPage({ baseId, cursor: cursors.at(-1) });
+        cursors.push(result.nextCursor);
+      }`;
+    expect(rules(sources({ browserLogic }), "warning")).toContain("airapp/page-walking");
+  });
+
+  it("finds a pager in its own file, and names the file", () => {
+    const findings = checkAirApp(
+      sources({
+        appSources: [
+          { path: "app/js/app.js", content: "render();" },
+          { path: "app/js/pagination.js", content: walker },
+        ],
+      }),
+    ).filter((finding) => finding.rule === "airapp/page-walking");
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.message).toContain("app/js/pagination.js");
+  });
+
+  it.each([
+    [
+      "a numbered pager",
+      "const result = await client.records.listPage({ baseId, page, pageSize: 50 });",
+    ],
+    [
+      "Load more",
+      "async function loadMore() { const next = await records.readPage({ baseId, cursor }); cursor = next.nextCursor; }",
+    ],
+    [
+      "a loop that draws page buttons",
+      "for (let page = 1; page <= totalPages; page += 1) { buttons.push(button(page)); }",
+    ],
+    [
+      "a comment describing the old pager",
+      "// for (const cursor of cursors up to page) { provider.fetchPage(key, cursor) }\nrender();",
+    ],
+  ])("says nothing about %s", (_, browserLogic) => {
+    expect(rules(sources({ browserLogic }), "warning")).not.toContain("airapp/page-walking");
+  });
+});
+
+describe("airapp/background-polling", () => {
+  it.each([
+    ["an inline tick", "setInterval(() => loadState({ quiet: true }).catch(() => {}), 15000);"],
+    ["a loader passed by name", "setInterval(pollLock, 5000);"],
+    [
+      "a guarded tick that never looks at visibility",
+      "window.setInterval(() => {\n  if (isEditing()) return;\n  load({ keepRoute: true });\n}, 60000);",
+    ],
+    [
+      "a direct read",
+      "setInterval(async () => { await client.records.count({ baseId }); }, 9000);",
+    ],
+  ])("warns about %s", (_, browserLogic) => {
+    expect(rules(sources({ browserLogic }), "warning")).toContain("airapp/background-polling");
+  });
+
+  it.each([
+    [
+      "a tick that skips while hidden",
+      "setInterval(() => { if (document.hidden) return; loadState(); }, 15000);",
+    ],
+    [
+      "a timer stopped on visibilitychange",
+      'setInterval(pollLock, 5000);\ndocument.addEventListener("visibilitychange", sync);',
+    ],
+    ["a clock", "setInterval(() => renderClock(), 1000);"],
+    ["a countdown with a refresh-ish name", "setInterval(() => refreshCountdownLabel(), 1000);"],
+    ["no timer at all", "await loadState();"],
+  ])("says nothing about %s", (_, browserLogic) => {
+    expect(rules(sources({ browserLogic }), "warning")).not.toContain("airapp/background-polling");
+  });
+});
+
 describe("airapp/forced-review", () => {
   it("fails the provider as it shipped before busabase/templates#38", () => {
     // Red half of the control: the derived value, then both pass-throughs.

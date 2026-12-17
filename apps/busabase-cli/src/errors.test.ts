@@ -253,6 +253,14 @@ describe("safe diagnostics and retry guidance", () => {
     },
   );
 
+  it("does not call a read-only POST, such as the named Vault read, a rejected write", () => {
+    const result = classifyError(orpc(429, "TOO_MANY_REQUESTS", "Too many Vault requests"), {
+      request: { method: "POST", status: 429, read: true },
+    });
+    expect(result.code).toBe("RATE_LIMITED");
+    expect(result).not.toHaveProperty("writeOutcome");
+  });
+
   it("does not suggest repeating a write whose connection dropped", () => {
     const failure = new TypeError("fetch failed");
     const write = classifyError(failure, { request: { method: "POST" } });

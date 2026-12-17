@@ -63,8 +63,12 @@ export {
   shouldUseLocalAirAppGateway,
 } from "./airapp-browser-runtime.js";
 export {
+  type AirAppCountByInput,
+  type AirAppCounts,
   type AirAppCreateRecordInput,
   type AirAppFindRecordInput,
+  type AirAppNumberedPage,
+  type AirAppNumberedPageInput,
   type AirAppReadPageInput,
   type AirAppRecord,
   type AirAppRecordPage,
