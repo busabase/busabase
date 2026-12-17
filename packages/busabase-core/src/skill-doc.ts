@@ -271,7 +271,12 @@ Quick reference — every path is relative to the base URL above; worked example
 | Space welcome page | \`GET\` / \`PUT /api/v1/space-welcome\` | which Doc/HTML node Home shows first; write the node, then \`PUT { nodeId, expectedVersion }\` (managers) — CLI \`${BUSABASE_CLI} space-welcome set --node <id>\` |
 | AirApp website | \`GET /api/v1/airapps/:nodeId/site\`, \`POST …/site/preview\`, \`POST …/site/go-live\` | after a site's files change: deploy the members-only preview, then go live with that same version (only when the user asks; \`preview-stale\` = deploy the preview again). Also \`…/site/unpublish\`, \`…/site/republish\`, \`…/site/domains\` — CLI \`${BUSABASE_CLI} airapps site-go-live --node-id <id>\` |
 | AirApp runtime preview | \`POST /api/v1/airapps/:nodeId/preview/start\`, \`GET …/preview\`, \`POST …/preview/stop\` | start saved, merged files with explicit \`engine: "local"\` or \`"remote"\`; poll until \`status: "running"\` and \`previewUrl\` is present, inspect logs on failure, stop when done. Caller-scoped, never publishes a website. CLI \`${BUSABASE_CLI} airapps preview-start --node-id <id> --engine local\` |
-
+${
+  isLocal
+    ? ""
+    : `| Use Vault secrets / variables | CLI \`${BUSABASE_CLI} vault run --name NAME -- <command>\` | Cloud: injects only the named values into the command's environment and shows each Secret as \`<concealed>\` in its output (Variables stay readable). Ask the user for the names; there is no listing. Never print a value, read credential files, or call \`POST /api/v1/vault/runtime\` from an agent shell (it returns plaintext). Exit 4 = a name did not resolve; exit 7 = paused after repeated misses |
+`
+}
 List Bases:
 
 \`\`\`bash

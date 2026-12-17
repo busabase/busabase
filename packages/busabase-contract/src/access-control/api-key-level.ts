@@ -504,8 +504,8 @@ export const PROCEDURE_PERMISSION_POLICY: Record<string, ProcedurePermissionPoli
   "records.count": node("read"),
   "records.groupBy": node("read"),
   "records.get": node("read"),
-  // RPC-only batch of `records.get`: same space + Base-visibility filter per id,
-  // so it carries exactly the same node-scoped read floor.
+  // Batched `records.get`: same space + Base-visibility filter per id, so it
+  // carries exactly the same node-scoped read floor.
   "records.getMany": node("read"),
   "records.search": node("read"),
   "records.listChangeRequests": node("read"),

@@ -185,6 +185,10 @@ export const AGENT_EXCLUDED_MCP_TOOLS: readonly string[] = [
   "dump_import_tables",
   "dump_import_commit",
   "dump_import_abort",
+  // Batched `records.get`, shaped for a screen full of relation chips. It is on
+  // `/api/v1` for apps; an agent already has `records_get` and `records_list`,
+  // and a third way to read the same rows only adds a tool to choose between.
+  "records_get_many",
   // Internal tree predicate used by the UI to validate a drag target.
   "nodes_is_descendant",
   // The same category: the sidebar asks for a node's ancestor chain purely to

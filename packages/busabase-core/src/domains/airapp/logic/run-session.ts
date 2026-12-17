@@ -9,11 +9,11 @@ import type {
 type AirAppRunnerEngine = "local" | "remote";
 
 import { ORPCError } from "@orpc/server";
-import { readContextVaultRuntimeEnv } from "../../../context";
 import { assertNodePermission } from "../../../logic/node-acl";
 import { assertEngineIncludedInPlan, resolveAvailableAirAppEngines } from "./engine-availability";
 import { currentPreviewOwner } from "./local-preview-registry";
 import { runAirAppLocal } from "./local-runtime";
+import { readRemoteRunVaultEnv } from "./run-vault-env";
 import { __resetSandockRuntimeForTest, runAirAppSandock } from "./sandock-runtime";
 
 /**
@@ -356,7 +356,7 @@ const ensureRunSession = async (input: RunInput, owner: string): Promise<RunSess
     // Read Vault bindings while the authenticated request is still in scope.
     // A live run keeps its startup values until explicitly stopped and restarted.
     const runtimeEnv =
-      input.engine === "remote" ? { ...(await readContextVaultRuntimeEnv()) } : undefined;
+      input.engine === "remote" ? await readRemoteRunVaultEnv(input.files) : undefined;
     await enforceOwnerLimit(owner, DEFAULT_MAX_RUNS_PER_OWNER);
     return beginSession(input, input.engine, owner, runtimeEnv);
   });

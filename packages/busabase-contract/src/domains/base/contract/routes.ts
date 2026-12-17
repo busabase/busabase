@@ -242,10 +242,10 @@ export const recordContract = {
       summary: "Count records per group",
       description:
         "One SQL GROUP BY returning every bucket's exact count — the split a board column header or a summary tile needs, without reading the records themselves. " +
-        "`fieldSlug` must name a `select` or `checkbox` field: their stored value IS the grouping key, so the buckets are exactly the ones a client would build. Grouping by a text, number or date field is rejected rather than approximated (text keys are truncated at the projection limit; date keys would bucket by the server's timezone, not the viewer's). " +
+        '`fieldSlug` names a `select`, `checkbox` or single-line `text` field: their stored value IS the grouping key, so the buckets are exactly the ones a client would build. A text field is grouped only while the answer can stay exact — more than 200 distinct values, or a value too long for the index, is a 400. Under `bucketing: "grid"` number and date fields are rejected rather than approximated (date keys would bucket by the server\'s timezone, not the viewer\'s); `bucketing: "sql"` groups them by their stored value. ' +
         "`viewId` and `filters` narrow the set first, with the same exactness rules as `records.count`: provably-exact conditions stay a cheap SQL aggregate, anything else falls back to evaluating every matching row server-side — exact, but not free on a large Base. " +
         "A `find` (the grid's record search), a `filled` aggregate (records the `not_empty` filter would keep, any field type) or a `checked` aggregate (records the `is_true` filter would keep, checkbox fields only) always takes that evaluating path. " +
-        'Groups come back keyed by raw choice id (or `"true"`/`"false"`), with `null` for records that have no value; labels are the client\'s to render.',
+        'Groups come back keyed by raw choice id (or `"true"`/`"false"`, or the stored text), with `null` for records that have no value; labels are the client\'s to render.',
       successDescription:
         "Every group's exact count, plus the total across all groups. Groups with zero records are omitted — a Base's full choice list lives in its field definition, so the client already knows which buckets to render empty.",
     })
@@ -271,10 +271,23 @@ export const recordContract = {
     })
     .input(recordGetInputSchema)
     .output(recordSchema),
-  // The dashboard's linked-record loader: one call per chunk of relation ids
-  // instead of one `records.get` each. RPC-only on purpose (no `.route()`), so
-  // it stays out of the /api/v1 spec, the SDKs and every MCP catalog.
-  getMany: oc.input(recordGetManyInputSchema).output(recordGetManyResponseSchema),
+  // One call per chunk of relation ids instead of one `records.get` each. The
+  // dashboard reads it over RPC; an AirApp reaches it here. Kept out of the
+  // agent MCP catalog (see `AGENT_EXCLUDED_MCP_TOOLS`) — agents have
+  // `records.get` and `records.list`.
+  getMany: oc
+    .route({
+      method: "GET",
+      path: "/records/batch",
+      tags: ["Records"],
+      summary: "Get records by id",
+      description:
+        "Reads up to 100 records by id in one request — for example the records that the relation cells on one screen point at. Ids that do not exist, or that sit in a Base the caller cannot read, come back in `missingIds` instead of failing the request.",
+      successDescription:
+        "The records found, in the order requested (duplicates collapsed), plus the ids that did not resolve.",
+    })
+    .input(recordGetManyInputSchema)
+    .output(recordGetManyResponseSchema),
   search: oc
     .route({
       method: "GET",

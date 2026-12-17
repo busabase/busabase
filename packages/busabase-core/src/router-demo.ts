@@ -1570,16 +1570,11 @@ export const busabaseDemoRouter: EnhancedRouter<
         // Demo mode mirrors the real endpoint's rule rather than its table: SQL
         // bucketing groups on the raw stored value, so number and date join the
         // grid's select/checkbox.
-        const groupable = sqlBuckets
-          ? new Set([
-              ...GROUPABLE_FIELD_TYPES,
-              "number",
-              "auto_number",
-              "date",
-              "created_time",
-              "updated_time",
-            ])
-          : GROUPABLE_FIELD_TYPES;
+        const groupable: ReadonlySet<string> = new Set([
+          ...GROUPABLE_FIELD_TYPES,
+          "text",
+          ...(sqlBuckets ? ["number", "auto_number", "date", "created_time", "updated_time"] : []),
+        ]);
         if (!groupable.has(field.type)) {
           throw new ORPCError("BAD_REQUEST", {
             message: `Cannot group by a ${field.type} field: ${groupSlug}. Groupable types (bucketing: ${input.bucketing}): ${[...groupable].join(", ")}.`,

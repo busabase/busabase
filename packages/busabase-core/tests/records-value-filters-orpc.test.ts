@@ -654,10 +654,15 @@ describe("records.list valueFilters", () => {
       ]);
     });
 
-    it("still refuses to group by TEXT under sql — truncation can collide", async () => {
-      await expect(
-        client.records.groupBy({ baseId, fieldSlug: "name", bucketing: "sql" } as never),
-      ).rejects.toThrow(/Cannot group by a text field/);
+    it("groups by single-line TEXT under sql, on the stored value itself", async () => {
+      const grouped = await client.records.groupBy({
+        baseId,
+        fieldSlug: "name",
+        bucketing: "sql",
+      } as never);
+      const counted = await client.records.count({ baseId });
+      expect(grouped.total).toBe(counted.total);
+      expect(grouped.groups.map((group) => group.value)).toContain("alpha");
     });
 
     it("carries aggregates through sql bucketing", async () => {

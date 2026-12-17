@@ -179,6 +179,9 @@ export function CreateNodeModal({
   const locale = useCoreLocale();
   const integrationFromContext = useAgentIntegrationTarget();
   const resolvedSpaceId = spaceId ?? (agentIntegration ?? integrationFromContext)?.targetSpaceId;
+  const resolvedSpaceName =
+    spaceName ??
+    (spaceId ? undefined : (agentIntegration ?? integrationFromContext)?.targetSpaceName);
   const [, setLocation] = useLocation();
   const [selectedType, setSelectedType] = useState(CREATABLE_TYPES[0]?.type ?? "base");
   const [name, setName] = useState("");
@@ -231,7 +234,7 @@ export function CreateNodeModal({
       parentNodeId: parent?.id,
       parentName: parent?.name,
       spaceId: resolvedSpaceId,
-      spaceName,
+      spaceName: resolvedSpaceName,
     };
     // The locator here is "create under this folder" — same card, same copy.
     return {
@@ -240,7 +243,7 @@ export function CreateNodeModal({
         : { scenarios: [], capabilities: [] }),
       locator: createLocator(context, locale),
     };
-  }, [promptsModule, parent?.id, parent?.name, resolvedSpaceId, spaceName, locale]);
+  }, [promptsModule, parent?.id, parent?.name, resolvedSpaceId, resolvedSpaceName, locale]);
   /**
    * Browsing and installing stay where they already work: the Template Center
    * route owns the detail view, the screenshots, and the install dialog. This

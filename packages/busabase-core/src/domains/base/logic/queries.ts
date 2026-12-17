@@ -457,8 +457,11 @@ const SQL_GROUPABLE_FIELD_TYPES: ReadonlySet<string> = new Set([
 
 const VALUE_FILTER_COMPARATORS = { eq, ne, gt, gte, lt, lte } as const;
 
+type ValueFilterLeaf = { fieldSlug: string; operator: string; value: number | string | boolean };
+
 /**
- * One value filter → SQL, or a 400 explaining why it cannot be exact.
+ * One value filter → the comparison against the field's stored column, or a 400
+ * explaining why it cannot be exact.
  *
  * Refusing is the feature. Silently dropping a condition the way the superset
  * path does would return a superset while the caller believes it was filtered —
@@ -469,9 +472,8 @@ const VALUE_FILTER_COMPARATORS = { eq, ne, gt, gte, lt, lte } as const;
  * caller-supplied hint: a lying hint here would produce confidently wrong rows,
  * whereas on the superset path it only ever costs a missed optimization.
  */
-const buildExactValueFilter = (
-  db: Awaited<ReturnType<typeof getDb>>,
-  filter: { fieldSlug: string; operator: string; value: number | string | boolean },
+const buildExactValueComparison = (
+  filter: ValueFilterLeaf,
   field: { slug: string; type: string } | undefined,
 ): SQL => {
   if (!field) {
@@ -575,26 +577,56 @@ const buildExactValueFilter = (
     });
   }
 
-  // A record with no stored row for this field does not match — the same way
-  // SQL's three-valued logic drops a NULL from every comparison, including the
-  // negative ones (`ne` on an absent field is UNKNOWN, not true).
-  return exists(
-    db
-      .select({ one: sql`1` })
-      .from(busabaseFieldValues)
-      .where(
-        and(
-          eq(busabaseFieldValues.recordId, busabaseRecords.id),
-          eq(busabaseFieldValues.fieldSlug, filter.fieldSlug),
-          isNull(busabaseFieldValues.deletedAt),
-          predicate,
-        ),
-      ),
-  );
+  return predicate;
 };
 
 /**
- * One CNF conjunct → SQL: either a single comparison, or an OR of them.
+ * One `valueFilters` condition in the two shapes its callers need. Both mean
+ * the record has a live row for the field and that row compares true. A record
+ * with no stored row does not match — the same way SQL's three-valued logic
+ * drops a NULL from every comparison, including the negative ones (`ne` on an
+ * absent field is UNKNOWN, not true).
+ */
+interface ValueFilterClause {
+  /** A correlated EXISTS. For a listing, which stops after `limit` records. */
+  predicate: SQL;
+  /** The matching record ids. For an aggregate — see `scopedRecordIds`. */
+  recordIds: SQL;
+}
+
+const buildExactValueFilter = (
+  db: Awaited<ReturnType<typeof getDb>>,
+  baseId: string,
+  filter: ValueFilterLeaf,
+  field: { slug: string; type: string } | undefined,
+): ValueFilterClause => {
+  const conditions = [
+    eq(busabaseFieldValues.fieldSlug, filter.fieldSlug),
+    isNull(busabaseFieldValues.deletedAt),
+    buildExactValueComparison(filter, field),
+  ];
+  return {
+    predicate: exists(
+      db
+        .select({ one: sql`1` })
+        .from(busabaseFieldValues)
+        .where(and(eq(busabaseFieldValues.recordId, busabaseRecords.id), ...conditions)),
+    ),
+    recordIds: sql`${db
+      .select({ recordId: busabaseFieldValues.recordId })
+      .from(busabaseFieldValues)
+      .where(
+        and(
+          eq(busabaseFieldValues.baseId, baseId),
+          isNotNull(busabaseFieldValues.recordId),
+          ...conditions,
+        ),
+      )}`,
+  };
+};
+
+/**
+ * One CNF conjunct: either a single comparison, or an OR of them.
  *
  * A disjunct is built with the same `buildExactValueFilter` as a bare
  * comparison, so an unpushable field inside an `any` raises exactly as it would
@@ -605,22 +637,59 @@ const buildExactValueFilter = (
  */
 const buildExactValueFilterNode = (
   db: Awaited<ReturnType<typeof getDb>>,
-  node:
-    | { fieldSlug: string; operator: string; value: number | string | boolean }
-    | { any: { fieldSlug: string; operator: string; value: number | string | boolean }[] },
+  baseId: string,
+  node: ValueFilterLeaf | { any: ValueFilterLeaf[] },
   fieldFor: (slug: string) => { slug: string; type: string } | undefined,
-): SQL => {
+): ValueFilterClause => {
   if ("any" in node) {
     const branches = node.any.map((leaf) =>
-      buildExactValueFilter(db, leaf, fieldFor(leaf.fieldSlug)),
+      buildExactValueFilter(db, baseId, leaf, fieldFor(leaf.fieldSlug)),
     );
-    return (branches.length === 1 ? branches[0] : or(...branches)) as SQL;
+    const [only] = branches;
+    if (only && branches.length === 1) return only;
+    return {
+      predicate: or(...branches.map((branch) => branch.predicate)) as SQL,
+      // Parenthesised as one operand: INTERSECT binds tighter than UNION.
+      recordIds: sql`(${sql.join(
+        branches.map((branch) => branch.recordIds),
+        sql` union `,
+      )})`,
+    };
   }
-  return buildExactValueFilter(db, node, fieldFor(node.fieldSlug));
+  return buildExactValueFilter(db, baseId, node, fieldFor(node.fieldSlug));
 };
 
 /**
- * `valueFilters` → SQL predicates, for any endpoint that takes them.
+ * The ids of the records an aggregate covers: `filters` on the records table,
+ * intersected with the ids each value filter matches.
+ *
+ * Not the EXISTS a listing uses. An aggregate reads every record in scope, so
+ * Postgres makes the EXISTS a join, and both joins it can pick are bad. Without
+ * the Base in the subquery it hashes the field's rows from every Base in the
+ * database that has a field of that name (300 ms to count a 4k-record Base).
+ * With the Base in it, a Base imported since the last ANALYZE looks empty to
+ * the planner, which then scans the Base's rows once per record (25k records:
+ * still running after 20 s). INTERSECT reads each side once and leaves no join
+ * to get wrong.
+ */
+const scopedRecordIds = (
+  db: Awaited<ReturnType<typeof getDb>>,
+  filters: SQL[],
+  valueFilters: ValueFilterClause[],
+): SQL =>
+  sql.join(
+    [
+      sql`${db
+        .select({ id: busabaseRecords.id })
+        .from(busabaseRecords)
+        .where(and(...filters))}`,
+      ...valueFilters.map((clause) => clause.recordIds),
+    ],
+    sql` intersect `,
+  );
+
+/**
+ * `valueFilters` → SQL, for any endpoint that takes them.
  *
  * Shared by list / count / groupBy because the exactness argument is what makes
  * them worth having on the aggregates at all: an ad-hoc view `filters` set that
@@ -628,18 +697,18 @@ const buildExactValueFilterNode = (
  * decide in memory, while these are exact by construction and stay a single SQL
  * aggregate. Two copies of this would be two chances for that property to drift.
  */
-const buildValueFilterPredicates = async (
+const buildValueFilterClauses = async (
   db: Awaited<ReturnType<typeof getDb>>,
   baseId: string,
   nodes: z.infer<typeof listRecordsValueFilterNodeSchema>[],
-): Promise<SQL[]> => {
+): Promise<ValueFilterClause[]> => {
   const base = await getBase(baseId);
   if (!base) {
     throw new ORPCError("NOT_FOUND", { message: `Base not found: ${baseId}` });
   }
   assertNoReverseRelationQueryOrThrow(base.fields, collectFieldSlugs(nodes), "filter");
   const fieldFor = (slug: string) => base.fields.find((entry) => entry.slug === slug);
-  return nodes.map((node) => buildExactValueFilterNode(db, node, fieldFor));
+  return nodes.map((node) => buildExactValueFilterNode(db, base.id, node, fieldFor));
 };
 
 // Which typed value column a sort field maps to. Only number/date sort in SQL —
@@ -796,6 +865,30 @@ const resolveListingBase = async (baseId: string) => {
 };
 
 /**
+ * A listing's `fields` → the slugs to hydrate, checked against the Base. A typo
+ * is a 400: answered with a projection it would look like an empty field.
+ */
+const resolveOutputFields = (
+  fields: ReadonlyArray<string> | undefined,
+  base: { fields: ReadonlyArray<{ slug: string }> } | null,
+): ReadonlySet<string> | undefined => {
+  if (!fields) return undefined;
+  if (!base) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "fields requires baseId — a field slug only resolves within one Base",
+    });
+  }
+  const known = new Set(base.fields.map((field) => field.slug));
+  const unknown = [...new Set(fields.filter((slug) => !known.has(slug)))];
+  if (unknown.length > 0) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: `Unknown ${unknown.length > 1 ? "fields" : "field"} in fields: ${unknown.join(", ")}. This Base has: ${[...known].join(", ")}`,
+    });
+  }
+  return new Set(fields);
+};
+
+/**
  * Keyset-paginated record list. Default order is (createdAt DESC, id DESC). When
  * a number/date `sort` is given it pushes down: LEFT JOINs the field value and
  * orders by that typed column (NULLS LAST, id ASC tiebreak), so a sorted big base
@@ -817,6 +910,7 @@ export const listRecordsPaged = async (input?: z.input<typeof listRecordsInputSc
   if (base) {
     filters.push(eq(busabaseRecords.baseId, base.id));
   }
+  const outputFields = resolveOutputFields(parsed.fields, base);
   // Settle the sort's field type before anything branches on it: an omitted
   // `fieldType` is read from the Base's schema, an unknown slug is a 400.
   const sort = parsed.sort ? resolveRecordSort(parsed.sort, base?.fields ?? null) : undefined;
@@ -861,7 +955,8 @@ export const listRecordsPaged = async (input?: z.input<typeof listRecordsInputSc
         message: "valueFilters requires baseId — a field slug only resolves within one Base",
       });
     }
-    filters.push(...(await buildValueFilterPredicates(db, base.id, parsed.valueFilters)));
+    const valueFilters = await buildValueFilterClauses(db, base.id, parsed.valueFilters);
+    filters.push(...valueFilters.map((clause) => clause.predicate));
   }
 
   const sortInfo = sort ? sortColumnFor(sort.fieldType) : null;
@@ -896,11 +991,12 @@ export const listRecordsPaged = async (input?: z.input<typeof listRecordsInputSc
     const page = candidates.slice(0, parsed.limit);
     const last = page.at(-1);
     let records = page;
-    if (parsed.summary) {
+    if (parsed.summary || outputFields) {
+      // The sort read full rows; the page is re-read in the shape asked for.
       const ids = new Set(page.map((record) => record.id));
       const summaries = await hydrateRecords(
         rows.filter((row) => ids.has(row.id)),
-        { summary: true },
+        { summary: parsed.summary, outputFields },
       );
       const byId = new Map(summaries.map((record) => [record.id, record]));
       records = page.flatMap((record) => {
@@ -974,6 +1070,7 @@ export const listRecordsPaged = async (input?: z.input<typeof listRecordsInputSc
       pageRows.map((row) => row.record),
       {
         summary: parsed.summary,
+        outputFields,
       },
     );
     return { records, nextCursor };
@@ -1005,7 +1102,7 @@ export const listRecordsPaged = async (input?: z.input<typeof listRecordsInputSc
   const last = pageRows[pageRows.length - 1];
   const nextCursor = hasMore && last ? encodeRecordCursor(last.createdAt, last.id) : null;
 
-  const records = await hydrateRecords(pageRows, { summary: parsed.summary });
+  const records = await hydrateRecords(pageRows, { summary: parsed.summary, outputFields });
   return { records, nextCursor };
 };
 
@@ -1071,6 +1168,11 @@ export const listRecordsPage = async (input: z.input<typeof listRecordsPageInput
   const budgeted = createStatementBudget();
   const parsed = listRecordsPageInputSchema.parse(input);
   const tableListMode = parsed.listMode === "table";
+  const base = await getBase(parsed.baseId);
+  if (!base) {
+    throw new ORPCError("NOT_FOUND", { message: `Base not found: ${parsed.baseId}` });
+  }
+  const outputFields = resolveOutputFields(parsed.fields, base);
   const hydratePageRows = (rows: RecordPO[]) =>
     hydrateRecords(
       rows,
@@ -1080,13 +1182,10 @@ export const listRecordsPage = async (input: z.input<typeof listRecordsPageInput
             preserveBaseSchema: true,
             includeComputedFields: true,
             keepWhiteboardPreview: true,
+            outputFields,
           }
-        : undefined,
+        : { outputFields },
     );
-  const base = await getBase(parsed.baseId);
-  if (!base) {
-    throw new ORPCError("NOT_FOUND", { message: `Base not found: ${parsed.baseId}` });
-  }
   // An omitted `fieldType` is read from the Base's schema; an unknown slug is a 400.
   const sort = parsed.sort ? resolveRecordSort(parsed.sort, base.fields) : undefined;
 
@@ -1908,27 +2007,32 @@ export const countRecords = async (input?: z.input<typeof countRecordsInputSchem
   if (countBase) {
     baseFilters.push(eq(busabaseRecords.baseId, countBase.id));
   }
-  // Pushed into the BASE filters, not into the exact-path predicates, so every
-  // route below inherits them — the fast SQL count, the proven-exact count, and
-  // both in-memory fallbacks. The fallbacks only know about `allFilters`, so a
-  // value filter left out here would be silently dropped on those paths.
-  //
-  // They are also exact by construction, so unlike an ad-hoc view `filters` set
-  // they never push a count off its single-`count(*)` fast path.
-  if (parsed.valueFilters?.length && countBase) {
-    baseFilters.push(...(await buildValueFilterPredicates(db, countBase.id, parsed.valueFilters)));
-  }
+  // Every route below applies these: the SQL counts as id sets, both in-memory
+  // fallbacks as predicates. The fallbacks only know about `allFilters`, so a
+  // value filter left out there would be silently dropped. They are exact by
+  // construction, so unlike an ad-hoc view `filters` set they never push a
+  // count off its SQL path.
+  const valueFilters =
+    parsed.valueFilters?.length && countBase
+      ? await buildValueFilterClauses(db, countBase.id, parsed.valueFilters)
+      : [];
 
   // Exact by contract — ORM drivers emulate SQL COUNT with it — so it is never
   // capped like a page's total; a Base too large to count in time fails loudly.
   const sqlCount = async (extra: SQL[] = []) => {
-    const [row] = await budgeted(db, (tx) =>
-      tx
-        .select({ count: sql<number>`count(*)::int` })
-        .from(busabaseRecords)
-        .where(and(...baseFilters, ...extra)),
+    const filters = [...baseFilters, ...extra];
+    const [row] = await budgeted<{ count: number | string }[]>(db, (tx) =>
+      valueFilters.length > 0
+        ? executeRows(
+            tx,
+            sql`select count(*)::int as count from (${scopedRecordIds(db, filters, valueFilters)}) scoped_records`,
+          )
+        : tx
+            .select({ count: sql<number>`count(*)::int` })
+            .from(busabaseRecords)
+            .where(and(...filters)),
     );
-    return { total: row?.count ?? 0 };
+    return { total: Number(row?.count ?? 0) };
   };
 
   // Fast path: unchanged from before viewId/filters existed on this endpoint.
@@ -1956,7 +2060,11 @@ export const countRecords = async (input?: z.input<typeof countRecordsInputSchem
   // Exact, not free: the conditions SQL could not decide are evaluated the way
   // `listRecordsPage`'s exact-view path does, over the candidates the decided
   // ones already narrowed to, reading only the fields those conditions name.
-  const narrowedFilters = [...baseFilters, ...plan.pushed];
+  const narrowedFilters = [
+    ...baseFilters,
+    ...valueFilters.map((clause) => clause.predicate),
+    ...plan.pushed,
+  ];
   if (!dependsOnLookup) {
     const candidateRows = await budgeted(db, (tx) =>
       tx
@@ -2012,6 +2120,49 @@ export const countRecords = async (input?: z.input<typeof countRecordsInputSchem
  * evaluating path: neither has a SQL form proven identical to the matcher the
  * grid's rows come from (`filterRecordsForFind`, the `not_empty` view filter).
  */
+/**
+ * Single-line text is groupable on top of the grid's set, because a status kept
+ * as text is as common as one kept as a select and otherwise costs a full read
+ * of the Base to count. Deliberately NOT added to `GROUPABLE_FIELD_TYPES`: that
+ * set also decides which fields the workbench offers in its Group by menu.
+ */
+const TEXT_GROUPABLE_FIELD_TYPES: ReadonlySet<string> = new Set(["text"]);
+
+/** More distinct values than this and the field is free text, not a status. */
+export const TEXT_GROUP_LIMIT = 200;
+
+/**
+ * Up to this many records in scope, a grouped count or aggregate looks up each
+ * record's own value. Past it, each field is read once for the whole Base,
+ * which is much faster for many records and much slower for a few.
+ */
+export const PER_RECORD_GROUP_LIMIT = 500;
+
+/**
+ * Refuse a text grouping that could not be answered exactly: too many distinct
+ * values to be a bounded answer, or a key at the index's truncation limit, where
+ * two different values may already have become the same key.
+ */
+const assertExactTextGroups = (fieldSlug: string, keys: Iterable<unknown>) => {
+  let distinct = 0;
+  for (const key of keys) {
+    if (typeof key !== "string" || key === "") continue;
+    if (key.length >= VALUE_TEXT_INDEX_LIMIT) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: `Cannot group by ${fieldSlug}: it holds a value too long to compare exactly. Group by a select field instead.`,
+        data: { reason: "group_value_too_long", fieldSlug },
+      });
+    }
+    distinct += 1;
+    if (distinct > TEXT_GROUP_LIMIT) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: `Cannot group by ${fieldSlug}: it holds more than ${TEXT_GROUP_LIMIT} different values. A text field can be grouped while it works like a status; filter the records first, or group by a select field.`,
+        data: { reason: "too_many_groups", fieldSlug, limit: TEXT_GROUP_LIMIT },
+      });
+    }
+  }
+};
+
 export const groupRecords = async (input: z.input<typeof groupRecordsInputSchema>) => {
   await ensureReady();
   const db = await getDb();
@@ -2029,10 +2180,15 @@ export const groupRecords = async (input: z.input<typeof groupRecordsInputSchema
   // that narrowed it: `GROUPABLE_FIELD_TYPES` excludes number and date because
   // GRID bucketing groups on the truncatable text projection and buckets dates
   // by the viewer's day. Grouping on `value_number` / `value_date` — the raw
-  // stored instant, not a day — has neither problem. Text stays out either way:
-  // two long values can collide at the projection limit.
-  const groupable = sqlBuckets ? SQL_GROUPABLE_FIELD_TYPES : GROUPABLE_FIELD_TYPES;
+  // stored instant, not a day — has neither problem. Single-line text is allowed
+  // under both, behind `assertExactTextGroups`: two long values can collide at
+  // the projection limit, and free text has no bounded number of groups.
+  const groupable = new Set<string>([
+    ...(sqlBuckets ? SQL_GROUPABLE_FIELD_TYPES : GROUPABLE_FIELD_TYPES),
+    ...TEXT_GROUPABLE_FIELD_TYPES,
+  ]);
   const field = groupSlug ? base.fields.find((entry) => entry.slug === groupSlug) : undefined;
+  const groupsText = field ? TEXT_GROUPABLE_FIELD_TYPES.has(field.type) : false;
   assertNoReverseRelationQueryOrThrow(base.fields, groupSlug ? [groupSlug] : [], "group");
   if (groupSlug) {
     if (!field) {
@@ -2085,13 +2241,20 @@ export const groupRecords = async (input: z.input<typeof groupRecordsInputSchema
   if (groupVisible) {
     baseFilters.push(groupVisible);
   }
-  // Exact by construction, so they cost nothing on the fast path — and they are
-  // added to `baseFilters` rather than to `plan.pushed` so BOTH paths honour
-  // them. The in-memory fallback only knows about `allFilters`, so a value
-  // filter left out of the SQL would be silently dropped there.
-  if (parsed.valueFilters?.length) {
-    baseFilters.push(...(await buildValueFilterPredicates(db, parsed.baseId, parsed.valueFilters)));
-  }
+  // Both kinds of path below apply these: the SQL aggregates as id sets, the
+  // in-memory fallback as predicates. It only knows about `allFilters`, so a
+  // value filter left out there would be silently dropped.
+  const valueFilters = parsed.valueFilters?.length
+    ? await buildValueFilterClauses(db, parsed.baseId, parsed.valueFilters)
+    : [];
+  /** One field's live projected rows in this Base. */
+  const fieldRowsOf = (slug: string) =>
+    and(
+      eq(busabaseFieldValues.baseId, base.id),
+      eq(busabaseFieldValues.fieldSlug, slug),
+      isNull(busabaseFieldValues.deletedAt),
+      isNotNull(busabaseFieldValues.recordId),
+    );
 
   // Numeric aggregates read `value_number`, so they are exact for the same
   // reason `valueFilters` are — the column holds the value itself. A field with
@@ -2215,132 +2378,119 @@ export const groupRecords = async (input: z.input<typeof groupRecordsInputSchema
     return { groups, total: groups.reduce((sum, group) => sum + group.count, 0) };
   };
 
-  if (
-    !mustEvaluate &&
-    plan.residual.length === 0 &&
-    groupSlug &&
-    aggregates.length === 0 &&
-    groupColumn() !== busabaseFieldValues.valueDate
-  ) {
-    // Plain counts per value: the records in scope LEFT JOIN the field's rows
-    // of this Base. The scalar subquery below instead walks every projected
-    // row of each record to find one field — on a database where the Base is
-    // a small share of the table, 0.36 s → 0.05 s at 14k records and 0.69 s →
-    // 0.13 s at 60k. The join is left to the planner rather than to a
-    // materialized CTE, which kept it to one process: a 3M-record Base's
-    // board counts went 7.9 s → 2.4 s, and a 125-record Base in the same
-    // table stays under 1 ms either way.
-    //
-    // A LEFT JOIN emits one row per record unless a record has two live rows
-    // for the field (the projection's delete-then-insert should prevent it,
-    // nothing enforces it). So the joined rows must add up to the records in
-    // scope; if they don't, the scalar subquery path below answers instead.
-    // Dates stay there too: they come back from a raw query as text, not as
-    // the instants that path buckets.
-    const column = groupColumn();
-    const scope = and(...baseFilters, ...plan.pushed);
-    const [groupRows, [scopeRow]] = await budgeted(db, async (tx) => [
-      await executeRows<{ group_value: unknown; count: number | string }>(
-        tx,
-        sql`select ${column} as group_value, count(*)::int as count
-        from ${busabaseRecords}
-        left join ${busabaseFieldValues}
-          on ${busabaseFieldValues.recordId} = ${busabaseRecords.id}
-          and ${busabaseFieldValues.baseId} = ${base.id}
-          and ${busabaseFieldValues.fieldSlug} = ${groupSlug}
-          and ${busabaseFieldValues.deletedAt} is null
-        where ${scope}
-        group by ${column}`,
-      ),
-      await tx.select({ count: sql<number>`count(*)::int` }).from(busabaseRecords).where(scope),
-    ]);
-    const joined = groupRows.reduce((sum, row) => sum + Number(row.count), 0);
-    if (joined === Number(scopeRow?.count ?? 0)) {
-      const counts = new Map<BucketKey, number>();
-      for (const row of groupRows) {
-        const key = bucketKeyFor(row.group_value);
-        counts.set(key, (counts.get(key) ?? 0) + Number(row.count));
-      }
-      return toResponse(counts);
-    }
-  }
-
   if (!mustEvaluate && plan.residual.length === 0) {
-    // The group key is read as a scalar SUBQUERY rather than a JOIN on
-    // busabase_field_values: that table has no unique index on
-    // (record_id, field_slug) — uniqueness is maintained by the projection's
-    // delete-then-insert (see logic/field-values.ts) — so a JOIN would
-    // double-count any record that ever ends up with a duplicate row. A
-    // subquery makes every record contribute exactly once no matter what,
-    // which is the same guarantee `buildExactRecordFilter`'s EXISTS gives.
-    //
-    // It has to be a two-level query: Postgres rejects grouping BY a
-    // correlated subquery directly ("subquery uses ungrouped column ... from
-    // outer query"), so the inner select resolves one key per record and the
-    // outer one aggregates those keys.
-    //
-    // Each AGGREGATE field gets its own scalar subquery in that inner select,
-    // for the same reason the group key does.
-    const scalarValue = (
-      slug: string,
-      column:
-        | typeof busabaseFieldValues.valueText
-        | typeof busabaseFieldValues.valueNumber
-        | typeof busabaseFieldValues.valueBool
-        | typeof busabaseFieldValues.valueDate,
-    ) =>
-      sql`(${db
-        .select({ value: column })
-        .from(busabaseFieldValues)
-        .where(
-          and(
-            eq(busabaseFieldValues.recordId, busabaseRecords.id),
-            eq(busabaseFieldValues.fieldSlug, slug),
-            isNull(busabaseFieldValues.deletedAt),
-          ),
-        )
-        .limit(1)})`;
+    const scopedIds = scopedRecordIds(db, [...baseFilters, ...plan.pushed], valueFilters);
+    const [scopeRow] = await budgeted(db, (tx) =>
+      executeRows<{ count: number | string }>(
+        tx,
+        sql`select count(*)::int as count from (${scopedIds}) scoped_records`,
+      ),
+    );
+    const scopeSize = Number(scopeRow?.count ?? 0);
+    if (scopeSize === 0) return toResponse(new Map());
 
-    const innerSelection: Record<string, SQL.Aliased> = {
-      groupKey: (groupSlug ? scalarValue(groupSlug, groupColumn()) : sql`null`) as SQL<
-        string | null
-      >,
-    } as never;
-    innerSelection.groupKey = (
-      groupSlug ? scalarValue(groupSlug, groupColumn()) : sql`null::text`
-    ).as("group_key") as SQL.Aliased;
-    aggregateFieldSlugs.forEach((slug, index) => {
-      innerSelection[`agg${index}`] = scalarValue(
-        slug,
-        busabaseFieldValues.valueNumber as never,
-      ).as(`agg${index}`) as SQL.Aliased;
-    });
+    type ValueColumn =
+      | typeof busabaseFieldValues.valueText
+      | typeof busabaseFieldValues.valueNumber
+      | typeof busabaseFieldValues.valueBool
+      | typeof busabaseFieldValues.valueDate;
 
-    const keyed = db
-      .select(innerSelection as never)
-      .from(busabaseRecords)
-      .where(and(...baseFilters, ...plan.pushed))
-      .as("keyed_records");
+    /**
+     * One row per group: its key, its records, and its aggregates.
+     *
+     * `perRecord` looks each record's values up by record id — exactly one per
+     * record and field, but a lookup walks all of a record's fields to find one
+     * (630 ms to sum one field of 4k records with 40 fields). Otherwise each
+     * field is read once for the Base and joined to the records in scope
+     * (10 ms for the same sum). That join is FULL because Postgres can only
+     * hash or merge a full join: offered a LEFT one it takes a nested loop
+     * whenever the Base has been imported since the last ANALYZE (the
+     * statistics say the Base is empty) and scans the Base's rows once per
+     * record — a 25k-record board's counts timed out until autovacuum came
+     * round. A row that belongs to no record in scope has no `scoped_id`, so it
+     * is left out of every count and aggregate.
+     */
+    const readGroups = async (perRecord: boolean) => {
+      const columns: SQL[] = [sql`scoped_records.id as scoped_id`];
+      const joins: SQL[] = [];
+      const addValue = (slug: string, column: ValueColumn, output: string) => {
+        if (perRecord) {
+          columns.push(sql`(
+            select ${column} from ${busabaseFieldValues}
+            where ${busabaseFieldValues.recordId} = scoped_records.id
+              and ${busabaseFieldValues.fieldSlug} = ${slug}
+              and ${busabaseFieldValues.deletedAt} is null
+            order by ${busabaseFieldValues.createdAt} desc, ${busabaseFieldValues.id} desc
+            limit 1
+          ) as ${sql.identifier(output)}`);
+          return;
+        }
+        const alias = sql.identifier(`${output}_rows`);
+        columns.push(sql`${alias}.value as ${sql.identifier(output)}`);
+        joins.push(sql`full join (
+          select ${busabaseFieldValues.recordId} as record_id, ${column} as value
+          from ${busabaseFieldValues}
+          where ${fieldRowsOf(slug)}
+        ) ${alias} on ${alias}.record_id = scoped_records.id`);
+      };
+      if (groupSlug) {
+        addValue(groupSlug, groupColumn(), "group_key");
+      } else {
+        columns.push(sql`null::text as group_key`);
+      }
+      aggregateFieldSlugs.forEach((slug, index) => {
+        addValue(slug, busabaseFieldValues.valueNumber, `agg${index}`);
+      });
 
-    const outerSelection: Record<string, SQL> = {
-      value: sql<string | null>`${sql.identifier("keyed_records")}.${sql.identifier("group_key")}`,
-      count: sql<number>`count(*)::int`,
+      const keyed = sql`(
+        select ${sql.join(columns, sql`, `)}
+        from (${scopedIds}) scoped_records
+        ${sql.join(joins, sql` `)}
+      ) as keyed_records`;
+
+      const inScope = sql`filter (where keyed_records.scoped_id is not null)`;
+      const selection: Record<string, SQL> = {
+        value: sql<string | null>`keyed_records.group_key`,
+        count: sql<number>`count(keyed_records.scoped_id)::int`,
+      };
+      for (const aggregate of aggregates) {
+        const index = aggregateFieldSlugs.indexOf(aggregate.fieldSlug);
+        const column = sql`keyed_records.${sql.identifier(`agg${index}`)}`;
+        selection[aggregateKey(aggregate)] =
+          aggregate.fn === "count"
+            ? sql<number>`(count(${column}) ${inScope})::int`
+            : sql<
+                number | null
+              >`(${sql.raw(aggregate.fn)}(${column}) ${inScope})::double precision`;
+      }
+
+      const rows = (await budgeted(db, (tx) => {
+        const grouped = tx
+          .select(selection as never)
+          .from(keyed)
+          .groupBy(sql`keyed_records.group_key`)
+          .having(sql`count(keyed_records.scoped_id) > 0`);
+        // A free-text field has as many groups as records; stop reading them as
+        // soon as there are enough to refuse (the null and "" groups ride along).
+        return groupsText ? grouped.limit(TEXT_GROUP_LIMIT + 3) : grouped;
+      })) as unknown as Record<string, unknown>[];
+      if (groupsText && groupSlug) {
+        assertExactTextGroups(
+          groupSlug,
+          rows.map((row) => row.value),
+        );
+      }
+      return rows;
     };
-    for (const aggregate of aggregates) {
-      const index = aggregateFieldSlugs.indexOf(aggregate.fieldSlug);
-      const column = sql`${sql.identifier("keyed_records")}.${sql.identifier(`agg${index}`)}`;
-      outerSelection[aggregateKey(aggregate)] =
-        aggregate.fn === "count"
-          ? sql<number>`count(${column})::int`
-          : sql<number | null>`${sql.raw(aggregate.fn)}(${column})::double precision`;
-    }
 
-    const rows = (await budgeted(db, (tx) =>
-      tx
-        .select(outerSelection as never)
-        .from(keyed)
-        .groupBy(sql`${sql.identifier("keyed_records")}.${sql.identifier("group_key")}`),
-    )) as unknown as Record<string, unknown>[];
+    const perRecord = scopeSize <= PER_RECORD_GROUP_LIMIT;
+    let rows = await readGroups(perRecord);
+    // A join emits one row per record unless a record has two live rows for a
+    // field (nothing enforces that it cannot), and that record would be counted
+    // and summed twice. Such a join has more rows than there are records.
+    if (!perRecord && rows.reduce((sum, row) => sum + Number(row.count), 0) !== scopeSize) {
+      rows = await readGroups(true);
+    }
 
     const counts = new Map<BucketKey, number>();
     const perGroup = new Map<BucketKey, Record<string, number | null> | undefined>();
@@ -2410,6 +2560,7 @@ export const groupRecords = async (input: z.input<typeof groupRecordsInputSchema
         }
       }
     }
+    if (groupsText && groupSlug) assertExactTextGroups(groupSlug, counts.keys());
     const perGroup = new Map<BucketKey, Record<string, number | null> | undefined>();
     for (const key of counts.keys()) {
       perGroup.set(key, aggregateOver(values.get(key) ?? new Map(), filled.get(key) ?? new Map()));
@@ -2417,7 +2568,11 @@ export const groupRecords = async (input: z.input<typeof groupRecordsInputSchema
     return { counts, perGroup };
   };
 
-  const narrowedFilters = [...baseFilters, ...plan.pushed];
+  const narrowedFilters = [
+    ...baseFilters,
+    ...valueFilters.map((clause) => clause.predicate),
+    ...plan.pushed,
+  ];
   // Only what grouping, the aggregates, the find and the undecided conditions read.
   const evaluatedSlugs = [
     ...residualSlugs,
@@ -2509,7 +2664,7 @@ export const getRecord = async (recordId: string) => {
  * do not resolve (missing, other space, or a Base the caller cannot read) are
  * reported in `missingIds` rather than failing the batch.
  */
-export const getRecords = async (recordIds: readonly string[]) => {
+export const getRecords = async (recordIds: readonly string[], options?: { summary?: boolean }) => {
   const ids = [...new Set(recordIds)];
   if (ids.length === 0) return { records: [], missingIds: [] };
   await ensureReady();
@@ -2524,7 +2679,12 @@ export const getRecords = async (recordIds: readonly string[]) => {
         buildBaseVisibilityExists(db, busabaseRecords.baseId),
       ),
     );
-  const hydrated = new Map((await hydrateRecords(rows)).map((record) => [record.id, record]));
+  const hydrated = new Map(
+    (await hydrateRecords(rows, { summary: options?.summary })).map((record) => [
+      record.id,
+      record,
+    ]),
+  );
   const records: Awaited<ReturnType<typeof hydrateRecords>> = [];
   const missingIds: string[] = [];
   for (const id of ids) {
@@ -2840,9 +3000,11 @@ export const listArchivedRecordsPaged = async (input?: z.input<typeof listRecord
     eq(busabaseRecords.spaceId, getContextSpaceId()),
     eq(busabaseRecords.status, "archived"),
   ];
-  if (parsed.baseId) {
-    filters.push(eq(busabaseRecords.baseId, (await resolveListingBase(parsed.baseId)).id));
+  const base = parsed.baseId ? await resolveListingBase(parsed.baseId) : null;
+  if (base) {
+    filters.push(eq(busabaseRecords.baseId, base.id));
   }
+  const outputFields = resolveOutputFields(parsed.fields, base);
   const archivedVisible = buildBaseVisibilityExists(db, busabaseRecords.baseId);
   if (archivedVisible) {
     filters.push(archivedVisible);
@@ -2868,6 +3030,6 @@ export const listArchivedRecordsPaged = async (input?: z.input<typeof listRecord
   const pageRows = hasMore ? rows.slice(0, parsed.limit) : rows;
   const last = pageRows[pageRows.length - 1];
   const nextCursor = hasMore && last ? encodeRecordCursor(last.createdAt, last.id) : null;
-  const records = await hydrateRecords(pageRows, { summary: parsed.summary });
+  const records = await hydrateRecords(pageRows, { summary: parsed.summary, outputFields });
   return { records, nextCursor };
 };

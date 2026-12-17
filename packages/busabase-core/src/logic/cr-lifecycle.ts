@@ -1096,7 +1096,11 @@ const compactListComputedFields = (
 const LIST_MAX_WHITEBOARD_PREVIEW_BYTES = 32_768;
 
 /** Build a compact payload before PostgreSQL sends the jsonb column to Node. */
-const listCommitPayloadExpression = (options?: { keepWhiteboardPreview?: boolean }) =>
+const listCommitPayloadExpression = (options?: {
+  keepWhiteboardPreview?: boolean;
+  /** Read only these top-level keys; the rest are never measured or shipped. */
+  outputFields?: ReadonlySet<string>;
+}) =>
   sql<Record<string, unknown>>`coalesce(
     (
       select jsonb_object_agg(
@@ -1125,6 +1129,14 @@ const listCommitPayloadExpression = (options?: { keepWhiteboardPreview?: boolean
         end
       )
       from jsonb_each(${busabaseCommits.payload}) as payload_entry(key, value)
+      ${
+        options?.outputFields
+          ? sql`where payload_entry.key in (${sql.join(
+              [...options.outputFields].map((slug) => sql`${slug}`),
+              sql`, `,
+            )})`
+          : sql``
+      }
     ),
     '{}'::jsonb
   )`.as("payload");
@@ -1538,6 +1550,13 @@ export const hydrateRecords = async (
     keepWhiteboardPreview?: boolean;
     /** Rows that only decide view membership and order read just these fields. */
     payloadFields?: Iterable<string>;
+    /**
+     * The caller's `fields` projection: values, computed values and the Base's
+     * field definitions are cut to these slugs. Unlike `payloadFields` this is
+     * what the caller sees, so read-time formulas among them still get their
+     * inputs, and those inputs are dropped again before the row leaves.
+     */
+    outputFields?: ReadonlySet<string>;
   },
 ): Promise<RecordVO[]> => {
   // Include source schema/config reads, not only the later target resolution.
@@ -1562,6 +1581,22 @@ export const hydrateRecords = async (
       .filter((base) => base.fields.some((field) => field.type === "lookup"))
       .map((base) => base.id),
   );
+  const outputFields = options?.outputFields;
+  const isOutput = (slug: string) => !outputFields || outputFields.has(slug);
+  const outputFieldsOf = (baseId: string) =>
+    (baseMap.get(baseId)?.fields ?? []).filter((field) => isOutput(field.slug));
+  // Resolving lookups reads other Bases. A projection that asks for no lookup
+  // and no formula built on one has nothing to resolve.
+  const lookupFreeProjection = new Set(
+    outputFields
+      ? [...baseMap.values()]
+          .filter((base) => {
+            const dynamic = lookupDependentFieldSlugs(base.fields);
+            return ![...outputFields].some((slug) => dynamic.has(slug));
+          })
+          .map((base) => base.id)
+      : [],
+  );
   const headCommitIds = [...new Set(records.map((record) => record.headCommitId))];
   const commitRows = options?.summary
     ? await db
@@ -1579,29 +1614,49 @@ export const hydrateRecords = async (
           })
           .from(busabaseCommits)
           .where(inArray(busabaseCommits.id, headCommitIds))
-      : await db.select().from(busabaseCommits).where(inArray(busabaseCommits.id, headCommitIds));
+      : outputFields
+        ? await db
+            .select({
+              ...getTableColumns(busabaseCommits),
+              payload: commitPayloadWithFields([
+                ...outputFields,
+                ...[...baseMap.values()].flatMap((base) =>
+                  lookupFreeProjection.has(base.id)
+                    ? []
+                    : [...lookupFormulaInputSlugs(base.fields)],
+                ),
+              ]).as("payload"),
+            })
+            .from(busabaseCommits)
+            .where(inArray(busabaseCommits.id, headCommitIds))
+        : await db.select().from(busabaseCommits).where(inArray(busabaseCommits.id, headCommitIds));
   const commitsById = new Map(commitRows.map((commit) => [commit.id, commit]));
   // Derived values are refreshed on read, without changing the source commit.
-  const lookupRecords = options?.summary
-    ? records.filter((record) =>
-        options.includeComputedFields
-          ? lookupBases.has(record.baseId)
-          : dynamicFormulaBases.has(record.baseId),
-      )
-    : records;
+  const lookupRecords = (
+    options?.summary
+      ? records.filter((record) =>
+          options.includeComputedFields
+            ? lookupBases.has(record.baseId)
+            : dynamicFormulaBases.has(record.baseId),
+        )
+      : records
+  ).filter((record) => !lookupFreeProjection.has(record.baseId));
   const lookupValues = await resolveLookupValues(db, lookupRecords, baseMap, dependencyReadAt);
   // Reverse relation columns store nothing; read who links here from the
   // record-link table, for summaries too (ids only, so it stays cheap).
   const reverseValues = await resolveReverseRelationValues(
     db,
     records,
-    new Map([...baseMap].map(([baseId, base]) => [baseId, base.fields])),
+    new Map([...baseMap.keys()].map((baseId) => [baseId, outputFieldsOf(baseId)])),
   );
   // Lookup cells never read the row's own payload, so only read-time formulas need
   // more than the compact projection: exactly their inputs, not every sibling
   // field. Large formula outputs still leave through the compact projection.
   const dynamicFormulaRecords = options?.summary
-    ? records.filter((record) => dynamicFormulaBases.has(record.baseId))
+    ? records.filter(
+        (record) =>
+          dynamicFormulaBases.has(record.baseId) && !lookupFreeProjection.has(record.baseId),
+      )
     : [];
   const fullSummaryCommits = dynamicFormulaRecords.length
     ? await db
@@ -1628,15 +1683,14 @@ export const hydrateRecords = async (
   const includeTableMetadata = options?.summary && options.includeComputedFields;
   const peopleIdsByRecord = new Map<string, string[]>(
     records.map((record) => {
-      const fields =
-        options?.summary && !includeTableMetadata ? [] : (baseMap.get(record.baseId)?.fields ?? []);
+      const fields = options?.summary && !includeTableMetadata ? [] : outputFieldsOf(record.baseId);
       const payload = commitsById.get(record.headCommitId)?.payload ?? {};
-      const lookupPeople = Object.values(
+      const lookupPeople = Object.entries(
         options?.summary && !includeTableMetadata
           ? {}
           : (lookupValues.get(record.id)?.computedFields ?? {}),
-      ).flatMap((computed) =>
-        computed.targetField
+      ).flatMap(([slug, computed]) =>
+        isOutput(slug) && computed.targetField
           ? collectPeopleFieldIds([computed.targetField], {
               [computed.targetField.slug]: computed.sources.flatMap((source) => source.value),
             })
@@ -1683,12 +1737,24 @@ export const hydrateRecords = async (
         payload[field.slug] = compactListValue(resolvedPayload[field.slug]);
       }
     }
-    const computedFields =
+    let computedFields =
       lookups && (!options?.summary || options.includeComputedFields)
         ? options?.summary
           ? compactListComputedFields(lookups.computedFields)
           : lookups.computedFields
         : undefined;
+    if (outputFields) {
+      // Formula inputs and sibling lookups were read to compute the answer; only
+      // what was asked for leaves.
+      payload = Object.fromEntries(
+        Object.entries(payload).filter(([slug]) => outputFields.has(slug)),
+      );
+      if (computedFields) {
+        computedFields = Object.fromEntries(
+          Object.entries(computedFields).filter(([slug]) => outputFields.has(slug)),
+        );
+      }
+    }
     return {
       id: record.id,
       baseId: record.baseId,
@@ -1712,7 +1778,9 @@ export const hydrateRecords = async (
       base:
         options?.summary && !options.preserveBaseSchema
           ? { ...base, description: "", fields: [] }
-          : base,
+          : outputFields
+            ? { ...base, fields: outputFieldsOf(base.id) }
+            : base,
       ...(computedFields ? { computedFields } : {}),
       headCommit: { ...commitVO, payload: { ...payload, ...reverseValues.get(record.id) } },
     };

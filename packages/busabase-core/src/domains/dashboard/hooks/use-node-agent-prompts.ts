@@ -80,6 +80,7 @@ export const useNodeAgentPrompts = ({
   // connection target carries the stable API space id instead.
   const agentIntegration = useAgentIntegrationTarget();
   const resolvedSpaceId = spaceId ?? agentIntegration?.targetSpaceId;
+  const resolvedSpaceName = spaceName ?? (spaceId ? undefined : agentIntegration?.targetSpaceName);
 
   const promptsOptions = orpc?.nodes.getAgentPrompts.queryOptions({ input: { nodeId } });
   const promptsQuery = useQuery({
@@ -116,11 +117,11 @@ export const useNodeAgentPrompts = ({
       nodeName,
       nodeId,
       spaceId: resolvedSpaceId,
-      spaceName,
+      spaceName: resolvedSpaceName,
       scope,
       customPrompts: promptsQuery.data?.agentPrompts ?? undefined,
     }),
-    [nodeType, nodeName, nodeId, resolvedSpaceId, spaceName, scope, promptsQuery.data],
+    [nodeType, nodeName, nodeId, resolvedSpaceId, resolvedSpaceName, scope, promptsQuery.data],
   );
 
   const { scenarios, capabilities } = useMemo(

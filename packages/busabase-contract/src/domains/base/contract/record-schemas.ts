@@ -159,6 +159,32 @@ export const listRecordsValueFilterNodeSchema = z.union([
   z.object({ any: z.array(listRecordsValueFilterSchema).min(1) }),
 ]);
 
+/**
+ * `fields` on the record listings: a column projection.
+ *
+ * Without it a list row carries every field of the Base plus every field
+ * definition, so a 65-column Base costs 65 columns to render a three-column
+ * list. Unlike `summary`, nothing is shortened: a field that is asked for comes
+ * back complete, and a field that is not asked for is absent.
+ *
+ * A comma-separated string is accepted alongside the array so
+ * `?fields=name,status` works from curl and from clients that do not speak the
+ * bracket query encoding.
+ */
+export const recordOutputFieldsSchema = z
+  .preprocess(
+    (value: string | string[]) => (typeof value === "string" ? value.split(",") : value),
+    z.array(z.string().trim().min(1)).min(1).max(200),
+  )
+  .optional()
+  .describe(
+    "Return only these fields, by slug (an array, or a comma-separated string): " +
+      "`headCommit.payload`, `computedFields` and `base.fields` are all cut to this set. " +
+      "Values come back complete. Filters and `sort` may still use fields not listed here. " +
+      "Requires `baseId`; a slug the Base does not have is a 400. Servers older than this " +
+      "option ignore it and return every field.",
+  );
+
 export const listRecordsInputSchema = z
   .object({
     limit: z.coerce
@@ -202,6 +228,7 @@ export const listRecordsInputSchema = z
           "and Base field definitions and computed lookup values are omitted. Omit for full records; " +
           "use records.get to read the complete content of a selected row.",
       ),
+    fields: recordOutputFieldsSchema,
     filters: z
       .array(listRecordsFilterSchema)
       .optional()
@@ -292,6 +319,7 @@ export const listRecordsPageInputSchema = z.object({
         "the Base schema and computed lookup metadata stay available for cell rendering. " +
         "Use records.get to read a selected record's complete content.",
     ),
+  fields: recordOutputFieldsSchema,
   viewId: z
     .string()
     .min(1)
@@ -547,12 +575,13 @@ export const recordAggregateSchema = z.object({
 export const groupRecordsInputSchema = z.object({
   baseId: z.string().min(1).describe("Required: a field slug is only unambiguous within one Base."),
   /**
-   * The field to group by. Restricted to `select` and `checkbox`: their stored
-   * value IS the grouping key (a choice id / a boolean), so a SQL GROUP BY
-   * returns exactly the buckets a client would build. Text/number keys would
-   * be truncated at the projection limit, and date keys would bucket by the
-   * server's timezone rather than the viewer's — both would report a
-   * confidently wrong split, so they're rejected instead of approximated.
+   * The field to group by. `select` and `checkbox` store the grouping key
+   * itself (a choice id / a boolean), so a SQL GROUP BY returns exactly the
+   * buckets a client would build. Single-line `text` does too — a status kept
+   * as text is the common case — until a value reaches the index's truncation
+   * limit or the field turns out to be free text with many distinct values;
+   * the server refuses both rather than report a wrong or unbounded split.
+   * Dates would bucket by the server's timezone rather than the viewer's.
    *
    * OMIT it to aggregate the whole filtered set as a single bucket. That is the
    * shape a summary tile wants ("total pipeline value"), and it costs one query
@@ -564,8 +593,9 @@ export const groupRecordsInputSchema = z.object({
     .optional()
     .describe(
       "The field to group by. OMIT it to aggregate the whole filtered set as a single bucket, " +
-        "which is what a summary tile wants. Under the default `grid` bucketing only `select` and " +
-        "`checkbox` can be grouped; `sql` bucketing also allows number and date fields.",
+        "which is what a summary tile wants. Under the default `grid` bucketing `select`, " +
+        "`checkbox` and single-line `text` can be grouped (text: up to 200 distinct values); " +
+        "`sql` bucketing also allows number and date fields.",
     ),
   /**
    * Which bucketing rules to use, and they genuinely differ.
@@ -855,12 +885,27 @@ export const recordGetInputSchema = z.union([
 export const RECORD_GET_MANY_MAX_IDS = 100;
 
 /**
- * Batched id read for the dashboard's linked-record chips. RPC-only: the
- * server dedupes ids and reads them in one query instead of N `records.get`.
+ * Batched id read: the dashboard's linked-record chips, and an app resolving
+ * the records one screen's relation cells point at. The server dedupes ids and
+ * reads them in one query instead of N `records.get`.
  */
 export const recordGetManyInputSchema = z
   .object({
-    recordIds: z.array(z.string().min(1)).min(1).max(RECORD_GET_MANY_MAX_IDS),
+    recordIds: z
+      .preprocess(
+        (value: string | string[]) => (typeof value === "string" ? value.split(",") : value),
+        z.array(z.string().min(1)).min(1).max(RECORD_GET_MANY_MAX_IDS),
+      )
+      .describe(
+        `Record ids to read, at most ${RECORD_GET_MANY_MAX_IDS} (an array, or a comma-separated string). They may belong to different Bases.`,
+      ),
+    summary: z
+      .union([z.boolean(), z.literal("true"), z.literal("false")])
+      .transform((value) => value === true || value === "true")
+      .optional()
+      .describe(
+        "Return compact previews, as on `records.list`: values larger than 4 KB are replaced with omission markers and Base field definitions are omitted.",
+      ),
   })
   .strict();
 

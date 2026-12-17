@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   AIRAPP_MANIFEST_PATH,
   AirAppManifestError,
+  declaredVaultNames,
   isEngineEligible,
   resolveEngine,
   resolveRunPlan,
@@ -137,6 +138,35 @@ describe("resolveRunPlan — explicit manifest", () => {
     // why theirs went away.
     expect(() => resolveRunPlan(manifest({ preferredEngine: "srt" }))).toThrow(/removed/);
     expect(() => resolveRunPlan(manifest({ preferredEngine: "srt" }))).toThrow(/remote/);
+  });
+});
+
+describe("airapp.json vault names", () => {
+  it("reads the declared names, and declares none without a manifest or the field", () => {
+    expect(declaredVaultNames(manifest({ vault: ["OPENAI_API_KEY", "REGION"] }))).toEqual([
+      "OPENAI_API_KEY",
+      "REGION",
+    ]);
+    expect(declaredVaultNames({ "package.json": "{}" })).toEqual([]);
+    expect(declaredVaultNames(manifest({ runtime: "node" }))).toEqual([]);
+  });
+
+  it("rejects anything but a short list of distinct Vault names", () => {
+    for (const vault of [
+      "OPENAI_API_KEY",
+      ["openai_api_key"],
+      ["OPENAI_*"],
+      ["A", "A"],
+      [1],
+      Array.from({ length: 21 }, (_, index) => `NAME_${index}`),
+    ]) {
+      expect(() => resolveRunPlan(manifest({ vault })), JSON.stringify(vault)).toThrow(/`vault`/);
+    }
+  });
+
+  it("declares no names when the manifest is malformed, so nothing is injected", () => {
+    expect(declaredVaultNames({ [AIRAPP_MANIFEST_PATH]: "{ not json" })).toEqual([]);
+    expect(declaredVaultNames(manifest({ vault: ["ok_lower"] }))).toEqual([]);
   });
 });
 

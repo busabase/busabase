@@ -584,6 +584,73 @@ describe("remote Vault environment snapshots", () => {
   });
 });
 
+describe("remote Vault environment for a host that requires named reads", () => {
+  const withManifest = (manifest?: unknown) => ({
+    ...INPUT,
+    engine: "remote" as const,
+    files: {
+      "package.json": "{}",
+      ...(manifest === undefined ? {} : { "airapp.json": JSON.stringify(manifest) }),
+    },
+  });
+  const startAndDetach = async (input: ReturnType<typeof withManifest>) => {
+    const count = runs;
+    const stream = mod.runOrAttachSession(input);
+    const pending = stream.next();
+    await vi.waitFor(() => expect(runs).toBe(count + 1));
+    emit?.({ type: "log", line: "started\n" });
+    await pending;
+    await stream.return(undefined as never);
+  };
+
+  it("injects only the names airapp.json declares, never the whole runtime slice", async () => {
+    const loadVaultRuntimeEnv = vi.fn(async () => ({ EVERYTHING: "must-not-leak" }));
+    const loadNamedVaultRuntimeEnv = vi.fn(async (names: readonly string[]) =>
+      Object.fromEntries(names.map((name) => [name, `value-of-${name}`])),
+    );
+    await runWithBusabaseContext({ loadVaultRuntimeEnv, loadNamedVaultRuntimeEnv }, () =>
+      startAndDetach(withManifest({ vault: ["OPENAI_API_KEY"] })),
+    );
+    expect(loadNamedVaultRuntimeEnv).toHaveBeenCalledWith(["OPENAI_API_KEY"]);
+    expect(loadVaultRuntimeEnv).not.toHaveBeenCalled();
+    expect(remoteInputs).toEqual([
+      expect.objectContaining({ runtimeEnv: { OPENAI_API_KEY: "value-of-OPENAI_API_KEY" } }),
+    ]);
+  });
+
+  it("injects nothing when the app declares no names", async () => {
+    const loadVaultRuntimeEnv = vi.fn(async () => ({ EVERYTHING: "must-not-leak" }));
+    const loadNamedVaultRuntimeEnv = vi.fn(async () => ({ NEVER: "asked" }));
+    await runWithBusabaseContext({ loadVaultRuntimeEnv, loadNamedVaultRuntimeEnv }, () =>
+      startAndDetach(withManifest()),
+    );
+    expect(loadNamedVaultRuntimeEnv).not.toHaveBeenCalled();
+    expect(loadVaultRuntimeEnv).not.toHaveBeenCalled();
+    expect(remoteInputs).toEqual([expect.objectContaining({ runtimeEnv: {} })]);
+  });
+
+  it("starts nothing when a declared name does not resolve", async () => {
+    const loadNamedVaultRuntimeEnv = vi.fn(async () => {
+      throw new Error("does not exist or cannot be read");
+    });
+    await runWithBusabaseContext({ loadNamedVaultRuntimeEnv }, async () => {
+      await expect(
+        mod.runOrAttachSession(withManifest({ vault: ["MISSING"] })).next(),
+      ).rejects.toThrow("does not exist or cannot be read");
+    });
+    expect(remoteInputs).toEqual([]);
+  });
+
+  it("keeps the full runtime slice on a host without named reads", async () => {
+    await runWithBusabaseContext({ vaultRuntimeEnv: { TOKEN: "person-run" } }, () =>
+      startAndDetach(withManifest({ vault: ["OTHER"] })),
+    );
+    expect(remoteInputs).toEqual([
+      expect.objectContaining({ runtimeEnv: { TOKEN: "person-run" } }),
+    ]);
+  });
+});
+
 describe("finite agent preview snapshots", () => {
   it("separates installed from ready and clears a dead preview URL", async () => {
     expect(await mod.startRunSession(INPUT)).toMatchObject({

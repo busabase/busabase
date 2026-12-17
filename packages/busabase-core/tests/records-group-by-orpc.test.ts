@@ -166,9 +166,158 @@ describe("records.groupBy — oRPC integration", () => {
   });
 
   it("rejects grouping by a field whose stored value is not the bucket key", async () => {
-    // text: valueText is truncated at the projection limit, so long values collide.
-    await expect(client.records.groupBy({ baseId, fieldSlug: "owner" })).rejects.toThrow(
-      /Cannot group by a text field/,
+    await expect(client.records.groupBy({ baseId, fieldSlug: "notes" })).rejects.toThrow(
+      /Cannot group by a html field/,
+    );
+  });
+
+  // A status kept in a plain text field. Three implementations can answer, and
+  // each has to apply the same rules: the LEFT JOIN (plain counts), the scalar
+  // subquery (anything with a SQL aggregate) and the in-memory fallback
+  // (anything with a filter SQL cannot decide — an html `contains` here).
+  describe("single-line text", () => {
+    const paths = {
+      join: {},
+      subquery: { aggregates: [{ fn: "sum" as const, fieldSlug: "points" }] },
+      fallback: {
+        filters: [
+          { fieldSlug: "notes", fieldType: "html", operator: "contains" as const, value: "keep" },
+        ],
+      },
+    };
+
+    const createBase = async (slug: string, statuses: Array<string | undefined>) => {
+      const base = await client.bases.create({
+        slug,
+        name: slug,
+        fields: [
+          { slug: "status", name: "Status", type: "text", required: false, options: {} },
+          { slug: "points", name: "Points", type: "number", required: false, options: {} },
+          { slug: "notes", name: "Notes", type: "html", required: false, options: {} },
+        ],
+        autoMerge: true,
+      });
+      const bulk = await client.bases.createBulkChangeRequest({
+        baseId: base.id,
+        records: statuses.map((status) => ({
+          ...(status === undefined ? {} : { status }),
+          points: 2,
+          notes: "<p>keep</p>",
+        })),
+        message: `Seed ${slug}`,
+      });
+      await client.changeRequests.review({ changeRequestIds: [bulk.id], verdict: "approved" });
+      const {
+        results: [merged],
+      } = await client.changeRequests.merge({ changeRequestIds: [bulk.id] });
+      if (!merged?.ok) throw new Error(merged?.error ?? "seed merge failed");
+      return base.id;
+    };
+
+    let statusesId = "";
+    let atLimitId = "";
+    let overLimitId = "";
+    let tooLongId = "";
+    const distinct = (count: number) => Array.from({ length: count }, (_, i) => `value-${i}`);
+
+    beforeAll(async () => {
+      statusesId = await createBase("text-statuses", [
+        "open",
+        "open",
+        "Open",
+        "done",
+        "待审核",
+        "待审核",
+        "待审核",
+        undefined,
+      ]);
+      atLimitId = await createBase("text-at-limit", [...distinct(200), undefined]);
+      overLimitId = await createBase("text-over-limit", distinct(201));
+      tooLongId = await createBase("text-too-long", ["open", "x".repeat(8_200)]);
+    }, 240_000);
+
+    it.each(Object.entries(paths))("counts each stored value exactly (%s)", async (_, extra) => {
+      const { groups, total } = await client.records.groupBy({
+        baseId: statusesId,
+        fieldSlug: "status",
+        ...extra,
+      });
+      expect(groups.map(({ value, count }) => ({ value, count }))).toEqual([
+        { value: "Open", count: 1 },
+        { value: "done", count: 1 },
+        { value: "open", count: 2 },
+        { value: "待审核", count: 3 },
+        { value: null, count: 1 },
+      ]);
+      expect(total).toBe(8);
+    });
+
+    it("carries aggregates per text value", async () => {
+      const { groups } = await client.records.groupBy({
+        baseId: statusesId,
+        fieldSlug: "status",
+        ...paths.subquery,
+      });
+      expect(groups.find((group) => group.value === "待审核")?.aggregates).toEqual({
+        "sum:points": 6,
+      });
+    });
+
+    it("combines with valueFilters", async () => {
+      const { groups, total } = await client.records.groupBy({
+        baseId: statusesId,
+        fieldSlug: "status",
+        valueFilters: [
+          {
+            any: [
+              { fieldSlug: "status", operator: "eq", value: "open" },
+              { fieldSlug: "status", operator: "eq", value: "done" },
+            ],
+          },
+        ],
+      });
+      expect(groups).toEqual([
+        { value: "done", count: 1 },
+        { value: "open", count: 2 },
+      ]);
+      expect(total).toBe(3);
+    });
+
+    it("groups under sql bucketing too", async () => {
+      const { total } = await client.records.groupBy({
+        baseId: statusesId,
+        fieldSlug: "status",
+        bucketing: "sql",
+      });
+      expect(total).toBe(8);
+    });
+
+    it.each(Object.entries(paths))(
+      "answers at exactly 200 distinct values, with empty records besides (%s)",
+      async (_, extra) => {
+        const { groups, total } = await client.records.groupBy({
+          baseId: atLimitId,
+          fieldSlug: "status",
+          ...extra,
+        });
+        expect(groups).toHaveLength(201);
+        expect(total).toBe(201);
+      },
+    );
+
+    it.each(Object.entries(paths))("refuses 201 distinct values (%s)", async (_, extra) => {
+      await expect(
+        client.records.groupBy({ baseId: overLimitId, fieldSlug: "status", ...extra }),
+      ).rejects.toThrow(/more than 200 different values/);
+    });
+
+    it.each(Object.entries(paths))(
+      "refuses a value at the index's truncation limit (%s)",
+      async (_, extra) => {
+        await expect(
+          client.records.groupBy({ baseId: tooLongId, fieldSlug: "status", ...extra }),
+        ).rejects.toThrow(/too long to compare exactly/);
+      },
     );
   });
 

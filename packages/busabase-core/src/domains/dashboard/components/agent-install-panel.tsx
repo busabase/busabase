@@ -34,6 +34,8 @@ export interface AgentIntegrationTarget {
   promptOrigin?: string | null;
   /** Cloud only: pins the copied setup prompt to the space being installed into. */
   targetSpaceId?: string;
+  /** Cloud only: that space's display name, so copied prompts say it instead of the raw id. */
+  targetSpaceName?: string;
 }
 
 export function AgentInstallPanel({

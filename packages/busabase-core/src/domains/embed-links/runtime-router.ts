@@ -32,6 +32,8 @@ const READABLE_PROCEDURES = new Set([
   "records.groupBy",
   "records.count",
   "records.get",
+  // `records.get` for up to 100 ids, through the same per-row visibility filter.
+  "records.getMany",
   "records.search",
   "records.listLinks",
   // Renamed from `docs.readLines`: it now serves every content-bearing node
