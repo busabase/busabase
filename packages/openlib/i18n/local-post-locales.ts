@@ -52,7 +52,7 @@ export interface LocalPageLocales {
  * Everything a locally-authored (MDX) page route needs to describe its locales honestly:
  * the hreflang set, which file is actually rendered, and whether this is a fallback. Shared by
  * the docs and release-notes routes (share-domains/cms) so every app gets the same rule blog
- * posts follow (PR #7652).
+ * posts follow.
  */
 export const getLocalPageLocales = (
   source: LocalPostSource,
