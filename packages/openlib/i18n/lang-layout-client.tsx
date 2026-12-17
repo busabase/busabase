@@ -49,14 +49,13 @@ export interface LangLayoutClientProps<Locale extends string> {
   /**
    * Only buda sets this. Re-derives the active locale from the current URL
    * pathname (first segment) instead of trusting the `lang` prop directly.
-   * Added in buda's PR #3511 ("Fix Buda SEO metadata and sitemap issues") to
-   * fix `<html lang>` not updating after a locale switch — see `syncHtmlLang`
+   * Fixes `<html lang>` not updating after a locale switch — see `syncHtmlLang`
    * below, which depends on this resolved value.
    */
   resolvePathnameLocale?: { supportedLocales: readonly Locale[] };
   /**
    * Only buda sets this. Keeps `document.documentElement.lang` in sync with
-   * the resolved locale (see `resolvePathnameLocale`). Also from PR #3511.
+   * the resolved locale (see `resolvePathnameLocale`).
    */
   syncHtmlLang?: boolean;
 }

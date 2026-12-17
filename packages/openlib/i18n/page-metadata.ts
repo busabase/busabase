@@ -44,8 +44,7 @@
  *     is a compile error instead of a silently wrong `<head>`.
  *
  * The split exists because the old single function DEFAULTED `availableLocales`
- * to every supported locale. Content routes forgot to pass it (every app, until
- * PR #7652) and nothing failed: a post that exists only in English advertised
+ * to every supported locale. Content routes forgot to pass it and nothing failed: a post that exists only in English advertised
  * `hreflang="ja"` for a URL whose canonical points back at the English original,
  * which makes Google discard the whole hreflang cluster (no matching return tag)
  * and wastes crawl budget on duplicates. Compute the set with busabase-cms-sdk
@@ -198,7 +197,7 @@ export interface PageAlternatesHelpers {
  * This is not cosmetic: before it existed, the apps' docs catch-all route built
  * its path by interpolating the slug and emitted `…/docs/` for the index while
  * the page is actually served at `…/docs` — a self-inflicted duplicate, recorded
- * as a known issue when page-level canonicals first landed (PR #5234), fixed here.
+ * as a known issue when page-level canonicals first landed, fixed here.
  */
 function normalizeMetadataPath(path: string): string {
   const withLeadingSlash = path.startsWith("/") ? path : `/${path}`;
