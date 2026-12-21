@@ -6,7 +6,7 @@ import {
 } from "./background-refresh.js";
 import { flushStdio } from "./flush-stdio.js";
 import { pkgVersion, type RunObservation, runCli } from "./run.js";
-import { takeSkillAutoUpdateNotices } from "./skill-auto-update.js";
+import { takeSkillUpdateNotices } from "./skill-auto-update.js";
 import {
   agentUpdateNoticeDue,
   checkForUpdate,
@@ -25,19 +25,20 @@ if (argv[0] === BACKGROUND_REFRESH_COMMAND) {
 const observed: RunObservation = {};
 const exitCode = await runCli(argv, observed);
 
-// Keeping busabase-cli and its agent skills current, in two halves (see
+// Saying when busabase-cli or its agent skills are out of date, in two halves (see
 // background-refresh.ts). Here, after the command's output, only cached answers:
 // what the last refresh found, a few ms of file reads, never the network. Agents
 // run the CLI non-interactively and read stderr, and they are the callers most
 // likely to be on a stale global install or an old skill, so this runs without a
-// TTY too — only CI and the opt-out env vars silence it.
+// TTY too — only CI and the opt-out env vars silence it. Neither half installs
+// anything: the notices name the command, and an agent asks the user before running it.
 const cliVersion = pkgVersion();
 const [cliNotice, serverNotice, skillNotices] = await Promise.all([
   checkForUpdate("busabase-cli", cliVersion, { interactiveOnly: false, cacheOnly: true }),
   observed.baseUrl
     ? checkServerVersion(observed.baseUrl, cliVersion, { interactiveOnly: false, cacheOnly: true })
     : Promise.resolve(null),
-  takeSkillAutoUpdateNotices(),
+  takeSkillUpdateNotices(),
 ]);
 
 // stderr only — stdout is the contract a caller's `--output json` parses
@@ -53,6 +54,8 @@ if (updateNotice) {
     if (audience === "agent") await markAgentUpdateNoticeShown();
   }
 }
+// Skill notices come from the daily check and are taken once per check, so an agent
+// is asked about a new skill version at most once a day too.
 for (const notice of skillNotices) console.error(notice);
 
 // The network half, when something is due: a detached process the next command hears from.

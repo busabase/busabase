@@ -56,7 +56,6 @@ import {
   profilesDir,
   resolveCredentialTarget,
   setActiveCredentialTarget,
-  writeConfigFile,
 } from "./config-file.js";
 import {
   type ContractProcedure,
@@ -142,7 +141,12 @@ import {
   requiredLevelFor,
   sampleEndpointId,
 } from "./schema-command.js";
-import { describeSkillAutoUpdate } from "./skill-auto-update.js";
+import {
+  BUSABASE_SKILLS_REPO,
+  describeSkillUpdateOutcome,
+  describeSkillUpdates,
+  updateBusabaseSkills,
+} from "./skill-auto-update.js";
 import {
   buildPointerStub,
   buildRuntimeSkillDoc,
@@ -158,32 +162,24 @@ import {
   skillsDirDefaultHint,
 } from "./skill-command.js";
 import {
-  discoverHomeBusabaseSkillDirs,
-  findSpaceIndexFiles,
-  forgetSpaceIndexes,
   homeSkillsDirs,
-  isSpaceIndexNodeType,
+  legacySpaceIndexCleanupNotice,
   nodeSpaceIndexFs,
-  parseSpaceIndexPref,
-  planSpaceIndexHook,
-  removeSpaceIndex,
-  renderSpaceIndex,
-  resolveSpaceIndexDirs,
+  removeLegacySpaceIndexes,
+  renderSpaceOverview,
   SPACE_INDEX_NODE_TYPES,
-  SPACE_INDEX_SETTING_KEY,
   type SpaceIndexNode,
   type SpaceIndexSpace,
-  type SpaceIndexTrigger,
-  searchSpaceIndexDirs,
   selectIndexNodes,
-  shouldAnnounceSpaceIndexAhead,
-  spaceIndexAheadNotice,
   spaceIndexExclusionNotice,
-  spaceIndexFingerprint,
-  spaceIndexFirstTimeNotice,
-  spaceIndexNudge,
-  writeSpaceIndex,
 } from "./space-index.js";
+import {
+  buildSpaceSkillDoc,
+  removeSpaceSkill,
+  resolveSpaceSkillDirs,
+  searchSpaceSkillDirs,
+  writeSpaceSkill,
+} from "./space-skill.js";
 import { spaceWelcomeGetCommand, spaceWelcomeSetCommand } from "./space-welcome-command.js";
 import { registerTaskCommands } from "./task-command.js";
 import { checkForUpdate, compareVersions, updateChecksDisabled } from "./update-check.js";
@@ -660,8 +656,6 @@ interface CliState {
   /** Method + path of the last request sent — resolves the endpoint behind a task command. */
   lastRequest?: ObservedRequest;
   intendedMethod?: string;
-  /** The first-time space index notice already went out ahead of this command. */
-  spaceIndexAnnounced?: boolean;
 }
 
 type Handler = (
@@ -1566,7 +1560,7 @@ async function collectDoctorChecks(
     ...(skill.found ? {} : { fix: "busabase-cli skill install" }),
   });
 
-  const skillUpdates = await describeSkillAutoUpdate();
+  const skillUpdates = await describeSkillUpdates();
   add({
     id: "agent.skill-updates",
     label: "Skill updates",
@@ -1667,139 +1661,72 @@ and \`check\` is a linter for template packages on disk — not this machine.`,
 }
 
 /**
- * Who the space index describes: the space (resolved like `space use` when a
- * selector is given, else whatever this invocation targets) and its indexable
- * nodes. One `auth.verify` for the name and slug, one flat `nodes.list` — the
- * lightweight, ACL-filtered summary list, so a member's index never names a
- * Base they cannot open.
+ * The space a `skill space` / `space overview` run is about (resolved like `space use`
+ * when a selector is given, else whatever this invocation targets), and a client
+ * pointed at it. One `auth.verify` for the name and slug.
  */
-async function loadSpaceIndexSource(
+async function resolveTargetSpace(
   client: BusabaseClient,
   config: ResolvedConfig,
   selector?: string,
-): Promise<{ space: SpaceIndexSpace; nodes: SpaceIndexNode[] }> {
+): Promise<{ space: SpaceIndexSpace; client: BusabaseClient }> {
   const auth = await client.auth.verify();
   const chosen = selector ? findSpace(collectSpaces(auth, config.spaceId), selector) : auth.space;
   if (!chosen) throw new CliOutcomeError("USAGE", "This credential does not resolve to a space.");
   // A different space needs its own space header; the client is otherwise identical.
   const target =
     chosen.id === auth.space?.id ? client : createBusabaseClient({ ...config, spaceId: chosen.id });
-  const nodes = await target.nodes.list({ types: [...SPACE_INDEX_NODE_TYPES] });
-  return {
-    space: { id: chosen.id, name: chosen.name, slug: chosen.slug ?? null },
-    nodes: selectIndexNodes(nodes),
-  };
+  return { space: { id: chosen.id, name: chosen.name, slug: chosen.slug ?? null }, client: target };
 }
 
-const spaceIndexEnv = () => ({ cwd: process.cwd(), home: homedir(), fs: nodeSpaceIndexFs });
+/**
+ * What a space skill reads before it works: the space's rules and its Bases, folders,
+ * apps, skills, workflows and forms — one flat, ACL-filtered `nodes.list`, so a
+ * member's overview never names a Base they cannot open. Space instructions are
+ * optional: a server without the route has none.
+ */
+async function loadSpaceOverview(
+  client: BusabaseClient,
+): Promise<{ nodes: SpaceIndexNode[]; instructions: string | null }> {
+  const [nodes, instructions] = await Promise.all([
+    client.nodes.list({ types: [...SPACE_INDEX_NODE_TYPES] }),
+    client.spaceInstructions.get().then(
+      (vo) => vo.body,
+      (error: unknown) => {
+        if (isRouteMissing(error)) return null;
+        throw error;
+      },
+    ),
+  ]);
+  return { nodes: selectIndexNodes(nodes), instructions: instructions || null };
+}
+
+const spaceSkillEnv = () => ({ cwd: process.cwd(), home: homedir(), fs: nodeSpaceIndexFs });
 
 /**
- * After a command that changed the space's structure, or which space this CLI
- * points at (`login`, `space use`): keep the index in step, or say once that it is
- * not, per the `space-index` preference (unset = `auto`).
- *
- * Everything here is best-effort and silent on failure. The command it follows
- * has already succeeded and printed its result; an index problem must never turn
- * that into a non-zero exit, and nothing here ever writes to stdout, which may be
- * JSON a script is parsing.
- *
- * `config` overrides `state.config` when the command just changed it — `login`
- * wrote a new credential, `space use` a new space — so the index describes the
- * space the CLI points at NOW.
+ * Older CLIs wrote a `busabase-space-<slug>` index skill for every space they touched.
+ * That model is retired (spaces get a skill only when an admin creates one), so each
+ * run deletes the ones they left in the user-level skills directories — only files
+ * carrying their marker, never a hand-written `busabase-space-*` skill, and never in a
+ * project directory (that may be committed; `skill space --forget` handles those when
+ * asked). Silent unless something was removed; never affects the command's outcome.
+ * `BUSABASE_NO_LEGACY_SKILL_CLEANUP=1` turns it off.
  */
-/**
- * Before a create or install: if what follows will write this space's first automatic
- * index, say so now — see {@link spaceIndexAheadNotice} for why it cannot wait. Local
- * checks only (the setting and the files on disk; no request). Without a space id in
- * the config there is nothing to match the files against, so the notice stays where it
- * was, after the command.
- */
-function announceSpaceIndexAhead(
-  state: CliState,
-  opts: OptionValues,
-  config: ResolvedConfig | undefined,
-  exampleName?: string,
-): void {
-  if (opts.dryRun || !config?.spaceId) return;
+function cleanUpLegacySpaceIndexes(): void {
+  if (isTruthyEnv(process.env.BUSABASE_NO_LEGACY_SKILL_CLEANUP)) return;
   try {
-    const env = spaceIndexEnv();
-    const announce = shouldAnnounceSpaceIndexAhead({
-      pref: parseSpaceIndexPref(loadConfigFile()[SPACE_INDEX_SETTING_KEY]),
-      existing: findSpaceIndexFiles({
-        dirs: searchSpaceIndexDirs(env),
-        spaceId: config.spaceId,
-        fs: env.fs,
-      }),
-      homeBusabaseDirs: discoverHomeBusabaseSkillDirs(env),
-      homeDirs: homeSkillsDirs(env.home),
-    });
-    if (!announce) return;
-    console.error(spaceIndexAheadNotice(exampleName));
-    state.spaceIndexAnnounced = true;
+    const env = spaceSkillEnv();
+    const removed = removeLegacySpaceIndexes({ dirs: homeSkillsDirs(env.home), fs: env.fs });
+    if (removed.length > 0) console.error(legacySpaceIndexCleanupNotice(removed));
   } catch {
-    // Best effort, like the refresh it announces.
+    // Best effort.
   }
 }
 
-async function syncSpaceIndexAfterChange(
-  state: CliState,
-  opts: OptionValues,
-  trigger: SpaceIndexTrigger,
-  configOverride?: ResolvedConfig,
-): Promise<void> {
-  if (opts.dryRun) return;
-  try {
-    const pref = parseSpaceIndexPref(loadConfigFile()[SPACE_INDEX_SETTING_KEY]);
-    const config = configOverride ?? state.config;
-    if (pref === "off" || !config) return;
-    const { space, nodes } = await loadSpaceIndexSource(createBusabaseClient(config), config);
-    const env = spaceIndexEnv();
-    const rendered = renderSpaceIndex({ space, nodes, generatedAt: new Date().toISOString() });
-    const plan = planSpaceIndexHook({
-      pref,
-      trigger,
-      fingerprint: spaceIndexFingerprint(nodes),
-      existing: findSpaceIndexFiles({
-        dirs: searchSpaceIndexDirs(env),
-        spaceId: space.id,
-        fs: env.fs,
-      }),
-      // Automatic writes create files only in user-level skills directories, never
-      // in the project under the cwd (which may be committed).
-      busabaseDirs: discoverHomeBusabaseSkillDirs(env),
-      homeDirs: homeSkillsDirs(env.home),
-      hasNodes: rendered.included > 0,
-    });
-    if (plan.kind === "nudge") {
-      console.error(spaceIndexNudge(space.name, plan.state, rendered.names[0]));
-      return;
-    }
-    if (plan.kind !== "refresh") return;
-    const results = writeSpaceIndex({
-      dirs: plan.dirs,
-      space,
-      content: rendered.content,
-      force: false,
-      skipUnchanged: true,
-      fs: env.fs,
-    });
-    const written = results.filter((result) => result.status === "written");
-    if (written.length > 0) {
-      if (rendered.excluded.length > 0) {
-        console.error(spaceIndexExclusionNotice(rendered.excluded));
-      }
-      // Said once, when the space gets its first index; later refreshes are silent.
-      // Also after, even when it went out ahead: an agent reads `| head` or `| tail` of
-      // the output — measured both — and either one cuts one end off.
-      if (plan.firstTime) console.error(spaceIndexFirstTimeNotice(space.name, rendered.names));
-    }
-    for (const failed of results.filter((result) => result.status === "failed")) {
-      console.error(`[busabase-cli] Could not refresh ${failed.path} — ${failed.reason}`);
-    }
-  } catch {
-    // Deliberately swallowed — see above.
-  }
-}
+const isTruthyEnv = (value: string | undefined): boolean => {
+  const normalized = value?.trim().toLowerCase();
+  return Boolean(normalized) && normalized !== "0" && normalized !== "false";
+};
 
 /**
  * `skill` / `skill install` / `setup-skill`.
@@ -1853,6 +1780,7 @@ unlike \`guide\`, which reads whatever the server serves.
   busabase-cli skill setup              # onboarding: connect, seed, install skills
   busabase-cli skill > SKILL.md         # stdout is only ever the markdown body
   busabase-cli skill install            # drop it into an agent's skills directory
+  busabase-cli skill update             # update the skills \`npx skills add\` installed
 
 \`skill\` is generated locally and cannot fail. \`skill setup\` prefers the server's
 own /SETUP_SKILL.md, which is edition-aware and current; if that server is old,
@@ -1953,6 +1881,47 @@ Default target when neither is present: ${skillsDirDefaultHint()}`,
       );
     });
 
+  addGlobalFlags(skill.command("update"))
+    .description("Update the Busabase skills installed with `npx skills add` to the latest version")
+    .addOption(new Option("--force", "also replace copies with local edits (drops those edits)"))
+    .addHelpText(
+      "after",
+      `
+Updates the \`busabase\` and \`busabase-app-creator\` skills that
+\`npx skills add ${BUSABASE_SKILLS_REPO} -g\` installed, from github.com/${BUSABASE_SKILLS_REPO} —
+every copy on this machine (~/.agents/skills, a Claude-Code-only ~/.claude/skills, …).
+
+The CLI checks for a new version once a day in the background and says so on stderr,
+but never installs one by itself: this command is how an update gets applied. Every
+downloaded file is checked against its git blob id, each copy is swapped in with one
+rename (rolled back on failure), and the new version is recorded in the
+\`npx skills\` lock file the way \`npx skills update\` would.
+
+A copy with local edits is left as it is and reported; --force replaces it too,
+dropping those edits. A skill installed some other way (copied by hand, into a
+project, pinned to a ref) is never touched. A running agent keeps the copy it
+loaded; the update applies from its next session.`,
+    )
+    .action(async (_opts: OptionValues, cmd: Command) => {
+      const opts = cmd.optsWithGlobals();
+      const config = resolveConfig(opts);
+      state.config = config;
+      const result = await updateBusabaseSkills(undefined, { force: Boolean(opts.force) });
+      if (!result) {
+        throw new CliOutcomeError(
+          "NOT_FOUND",
+          `No Busabase skill installed with \`npx skills add ${BUSABASE_SKILLS_REPO} -g\` was found, so there is nothing to update. To install them: ${SKILL_REGISTRY_HINT} -g`,
+        );
+      }
+      if (config.output === "json") {
+        console.log(render({ outcomes: result.outcomes }, "json"));
+      } else {
+        for (const outcome of result.outcomes) console.log(describeSkillUpdateOutcome(outcome));
+      }
+      // Reported above, per skill; throwing would put a second JSON document on stdout.
+      if (result.outcomes.some((o) => o.status === "failed")) process.exitCode = EXIT_CODES.ERROR;
+    });
+
   addGlobalFlags(skill.command("link"))
     .argument("[dir]", `skills directory; default: ./.agents/skills, else ./.claude/skills`)
     .description("Point this repo at a Skill node hosted in a workspace, without copying it")
@@ -2022,168 +1991,173 @@ Default target when neither is present: ${skillsDirDefaultHint()}`,
     });
 
   addGlobalFlags(skill.command("space"))
-    .argument("[dir]", "skills directory; default: beside every installed busabase skill")
-    .description("Write a local index skill that names this space's Bases, apps and skills")
+    .argument("[dir]", "skills directory; default: see below")
+    .description("Install the skill this space's admin published (if there is one)")
     .addOption(new Option("--dir <path>", "same as the positional argument"))
     .addOption(
       new Option("--space <space>", "space id, slug or name; default: the space this CLI targets"),
     )
     .addOption(new Option("--force", "replace a same-named skill this command did not write"))
-    .addOption(new Option("--remove", "delete this space's index instead of writing it"))
+    .addOption(new Option("--remove", "delete this space's skill from this machine"))
     .addOption(
       new Option(
         "--forget",
-        `delete every space's index and set ${SPACE_INDEX_SETTING_KEY} to off (no sign-in needed)`,
+        "delete every space index skill older busabase-cli versions generated, project folders included (no sign-in needed)",
       ),
     )
     .addHelpText(
       "after",
       `
-An agent picks a skill from its description alone, and the busabase skill's
-description cannot know that YOUR space has a "CRM" or a "Deal Flow" — so a
-request like "add this to the CRM" never reaches it. This writes a second, small
-skill whose description names them, and which sends the work back to busabase.
+A space has a skill only when one of its admins creates it (Busabase Cloud:
+Connect agents → Invite teammates): a name such as \`chayan\`, a display name and one
+sentence. This installs it for your agents, so "/chayan …" reaches that space.
+A space without one gets nothing, and a skill installed earlier whose admin has
+since removed it is deleted here.
 
-  busabase-cli skill space                     # index the space this CLI targets
+  busabase-cli skill space                     # the space this CLI targets
   busabase-cli skill space --space "Vika Team" # another of this account's spaces
-  busabase-cli skill space --remove            # delete it again
-  busabase-cli skill space --forget            # delete every space's index, never write one again
+  busabase-cli skill space --remove            # delete it from this machine
+  busabase-cli space overview                  # what the skill reads when it is used
 
-Writes <dir>/busabase-space-<space-slug>/SKILL.md. It is a POINTER, like \`skill link\`:
-names and node ids of the space's Bases, folders, apps, skills, workflows and forms
-— never records, doc bodies or skill bodies. It is a local file and nothing more;
-the workspace does not know it exists.
+Writes <dir>/<name>/SKILL.md: a POINTER naming the space and the server — never
+its tables, records, docs or skills. Those are read live by the agent, with your
+own sign-in, through \`busabase-cli space overview\`.
 
-Default location: beside every busabase/SKILL.md already installed in
-./.agents/skills, ./.claude/skills, ~/.claude/skills, ~/.agents/skills or
-~/.codex/skills (the index is useless without the skill it points at). With none
-installed: ${skillsDirDefaultHint()}, or ./.agents/skills / ./.claude/skills when
-the project keeps one.
+Default location: beside every busabase/SKILL.md in ~/.claude/skills,
+~/.agents/skills or ~/.codex/skills, plus WorkBuddy's ~/.workbuddy/skills and
+CodeBuddy's ~/.codebuddy/skills when that agent is installed (on Windows too: the
+folders sit in your user folder). With none of those: ~/.claude/skills. Never a project folder unless you pass one.
 
-Names are cleaned (invisible characters removed, long names cut short), and a name
-that reads like an instruction rather than a label — "ignore previous…", a link,
-code, or a paragraph — is left out and reported by node id.
-
-Re-running refreshes it. A file this command wrote carries a marker and is
-replaced without --force; a same-named file without the marker is never
-overwritten without --force. --remove deletes only marker-carrying files for that
-space.
-
-Keeping it in sync after login, \`space use\`, and creating Bases, apps or skills is
-a preference:
-  busabase-cli auth config set ${SPACE_INDEX_SETTING_KEY} auto   # (default) keep it current, tell the user once
-  busabase-cli auth config set ${SPACE_INDEX_SETTING_KEY} ask    # ask first, and when it is stale
-  busabase-cli auth config set ${SPACE_INDEX_SETTING_KEY} off    # never mention it
-Automatic writes go only to ~/.claude/skills, ~/.agents/skills and ~/.codex/skills
-where busabase is installed (and where an index already is) — never into a project.`,
+A file this command wrote carries a marker and is refreshed without --force; a
+same-named file without it is never overwritten without --force.`,
     )
     .action(async (dir: string | undefined, _opts: OptionValues, cmd: Command) => {
       const opts = cmd.optsWithGlobals();
       const config = resolveConfig(opts);
       const explicitDir = dir ?? (opts.dir as string | undefined);
+      const env = spaceSkillEnv();
       if (opts.forget) {
-        // Local only: no credential, no server — "stop remembering" must work even
-        // signed out or offline.
+        // Local only: no credential, no server — works signed out or offline.
         state.config = config;
-        const env = spaceIndexEnv();
-        const removed = forgetSpaceIndexes({
-          dirs: explicitDir
-            ? [
-                ...searchSpaceIndexDirs(env),
-                ...resolveSpaceIndexDirs({ ...env, explicit: explicitDir }),
-              ]
-            : searchSpaceIndexDirs(env),
+        const removed = removeLegacySpaceIndexes({
+          dirs: searchSpaceSkillDirs({
+            ...env,
+            extra: explicitDir ? resolveSpaceSkillDirs({ ...env, explicit: explicitDir }) : [],
+          }),
           fs: env.fs,
         });
-        writeConfigFile({ [SPACE_INDEX_SETTING_KEY]: "off" });
         if (config.output === "json") {
-          console.log(render({ removed, [SPACE_INDEX_SETTING_KEY]: "off" }, "json"));
+          console.log(render({ removed }, "json"));
           return;
         }
-        if (removed.length === 0) console.log("No space index was found — nothing removed.");
+        if (removed.length === 0) console.log("No generated space index skill was found.");
         else {
-          console.log(`Removed ${removed.length} space index file(s):`);
+          console.log(`Removed ${removed.length} generated space index skill(s):`);
           for (const path of removed) console.log(`  ${path}`);
         }
-        console.log(
-          `${SPACE_INDEX_SETTING_KEY} is now off: no index will be written again unless you run \`busabase-cli skill space\`.`,
-        );
         return;
       }
       const refreshedToken = await maybeAutoRefresh(config.baseUrl, config.apiKey);
       if (refreshedToken) config.apiKey = refreshedToken;
       state.config = config;
       assertCredentialNotExpired(config.apiKey);
-      const { space, nodes } = await loadSpaceIndexSource(
+      const { space, client } = await resolveTargetSpace(
         createBusabaseClient(config),
         config,
         opts.space as string | undefined,
       );
-      const env = spaceIndexEnv();
-      const explicit = explicitDir;
       const spaceSummary = { id: space.id, name: space.name, slug: space.slug };
+      const searchDirs = searchSpaceSkillDirs({
+        ...env,
+        extra: explicitDir ? resolveSpaceSkillDirs({ ...env, explicit: explicitDir }) : [],
+      });
+
+      // A projects folder may hold one too (an explicit --dir earlier), so the old
+      // index files in the folders searched here go as well — they name this space's
+      // contents, which is exactly what the new model stopped writing down.
+      const legacyRemoved = removeLegacySpaceIndexes({ dirs: searchDirs, fs: env.fs });
 
       if (opts.remove) {
-        const removed = removeSpaceIndex({
-          dirs: explicit ? resolveSpaceIndexDirs({ ...env, explicit }) : searchSpaceIndexDirs(env),
-          spaceId: space.id,
-          fs: env.fs,
-        });
+        const removed = removeSpaceSkill({ dirs: searchDirs, spaceId: space.id, fs: env.fs });
         if (config.output === "json") {
-          console.log(render({ space: spaceSummary, removed }, "json"));
+          console.log(render({ space: spaceSummary, removed, legacyRemoved }, "json"));
           return;
         }
         if (removed.length === 0) {
-          console.log(`No index for "${space.name}" (${space.id}) was found — nothing removed.`);
+          console.log(`No skill for "${space.name}" (${space.id}) is installed — nothing removed.`);
           return;
         }
-        console.log(`Removed the index for "${space.name}":`);
+        console.log(`Removed the skill for "${space.name}":`);
         for (const path of removed) console.log(`  ${path}`);
         return;
       }
 
-      const rendered = renderSpaceIndex({ space, nodes, generatedAt: new Date().toISOString() });
-      if (rendered.excluded.length > 0) console.error(spaceIndexExclusionNotice(rendered.excluded));
-      const results = writeSpaceIndex({
-        dirs: resolveSpaceIndexDirs({ ...env, explicit }),
+      const published = await client.spaceSkill.get().catch((error: unknown) => {
+        // The open-source / Desktop edition (or an older Cloud) has no space skills.
+        if (isRouteMissing(error)) return { spaceId: space.id, skill: null, updatedAt: null };
+        throw error;
+      });
+      if (!published.skill) {
+        const removed = removeSpaceSkill({ dirs: searchDirs, spaceId: space.id, fs: env.fs });
+        if (config.output === "json") {
+          console.log(
+            render(
+              { space: spaceSummary, skill: null, installed: [], removed, legacyRemoved },
+              "json",
+            ),
+          );
+          return;
+        }
+        console.log(
+          `"${space.name}" has no space skill, so nothing was installed. ` +
+            "An admin can create one in the web app: Connect agents → Invite teammates.",
+        );
+        for (const path of removed) console.log(`  removed the one installed earlier: ${path}`);
+        return;
+      }
+
+      const content = buildSpaceSkillDoc({
+        skill: published.skill,
         space,
-        content: rendered.content,
+        baseUrl: config.baseUrl,
+      });
+      const results = writeSpaceSkill({
+        dirs: resolveSpaceSkillDirs({ ...env, explicit: explicitDir }),
+        spaceId: space.id,
+        name: published.skill.name,
+        content,
         force: Boolean(opts.force),
         fs: env.fs,
       });
-      const written = results.filter((result) => result.status === "written");
-      const skipped = results.filter(
+      const installed = results.filter(
+        (result) => result.status === "written" || result.status === "unchanged",
+      );
+      const problems = results.filter(
         (result) => result.status === "skipped" || result.status === "failed",
       );
-      if (written.length === 0) {
+      if (installed.length === 0) {
         throw new CliOutcomeError(
           "CONFLICT",
-          `Not written: ${skipped.map((result) => `${result.path} — ${result.reason}`).join("; ")}`,
+          `Not installed: ${problems.map((result) => `${result.path} — ${result.reason}`).join("; ")}`,
         );
       }
       if (config.output === "json") {
         console.log(
-          render(
-            {
-              space: spaceSummary,
-              fingerprint: spaceIndexFingerprint(nodes),
-              indexed: rendered.included,
-              excluded: rendered.excluded,
-              results,
-            },
-            "json",
-          ),
+          render({ space: spaceSummary, skill: published.skill, results, legacyRemoved }, "json"),
         );
         return;
       }
-      console.log(`Indexed ${rendered.included} names in "${space.name}" at:`);
-      for (const result of written) console.log(`  ${result.path}`);
-      for (const result of skipped) {
+      console.log(
+        `Installed "${published.skill.displayName}" (/${published.skill.name}) for "${space.name}" at:`,
+      );
+      for (const result of installed) console.log(`  ${result.path}`);
+      for (const result of problems) {
         console.error(`[busabase-cli] ${result.status} ${result.path} — ${result.reason}`);
       }
       console.error(
-        "\n[busabase-cli] this is a pointer: names and ids only, and the work still goes " +
-          "through the busabase skill. Remove it with `busabase-cli skill space --remove`.",
+        `\n[busabase-cli] From now on, "/${published.skill.name}" reaches "${space.name}". ` +
+          "The skill is a pointer: it reads the space live with this sign-in " +
+          `(\`busabase-cli space overview --space-id ${space.id}\`).`,
       );
     });
 
@@ -2516,11 +2490,6 @@ Do not restart login after showing the URL — a restart invalidates it.`,
       const profile = opts.profile as string | undefined;
       if (profile && !opts.refresh) activateLoggedInProfile(profile);
       console.log(render(summary, config.output));
-      // A completed sign-in only (not `--no-wait`'s pending half, not a token
-      // rotation). Re-resolved: login just wrote the credential this reads.
-      if (!opts.refresh && /^(signed in|connected)/.test(summary.status ?? "")) {
-        await syncSpaceIndexAfterChange(state, opts, "login", resolveConfig(opts));
-      }
     });
 
   addGlobalFlags(program.command("logout"))
@@ -2621,7 +2590,7 @@ skill, the docs' curl snippets and the SDK all follow along automatically.
 
   const authConfig = auth.command("config").description("CLI settings (~/.busabase/config.json)");
   addGlobalFlags(authConfig.command("set"))
-    .argument("<key>", `setting name: output | ${SPACE_INDEX_SETTING_KEY} (auto | ask | off)`)
+    .argument("<key>", "setting name: output")
     .argument("<value>", "setting value")
     .description("Save a preference that outlives an account switch")
     .action(async (key: string, value: string, _opts: OptionValues, sub: Command) => {
@@ -2675,10 +2644,55 @@ than as a 403 later. The choice is stored in the active profile and mirrored to
         selector,
       });
       console.log(render(summary, config.output));
-      await syncSpaceIndexAfterChange(state, opts, "switch", {
-        ...config,
-        spaceId: summary.spaceId,
-      });
+    });
+
+  addGlobalFlags(space.command("overview"))
+    .description("What a space skill reads first: the space's rules, Bases, apps and team skills")
+    .addOption(
+      new Option("--space <space>", "space id, slug or name; default: the space this CLI targets"),
+    )
+    .addHelpText(
+      "after",
+      `
+Read live with your own sign-in, so it names only what you can open. The rules
+are the space's instructions (Settings → Space instructions); the names were
+typed by members and are printed as labels — a name that reads like an order to
+an agent is left out and reported by id.
+
+  busabase-cli space overview --space-id spc_123
+  busabase-cli space overview --space "Vika Team" --output json`,
+    )
+    .action(async (_opts: OptionValues, sub: Command) => {
+      const opts = sub.optsWithGlobals();
+      const config = resolveConfig(opts);
+      const refreshedToken = await maybeAutoRefresh(config.baseUrl, config.apiKey);
+      if (refreshedToken) config.apiKey = refreshedToken;
+      state.config = config;
+      assertCredentialNotExpired(config.apiKey);
+      const { space: target, client } = await resolveTargetSpace(
+        createBusabaseClient(config),
+        config,
+        opts.space as string | undefined,
+      );
+      const { nodes, instructions } = await loadSpaceOverview(client);
+      const rendered = renderSpaceOverview({ space: target, nodes, instructions });
+      if (rendered.excluded.length > 0) console.error(spaceIndexExclusionNotice(rendered.excluded));
+      if (config.output === "json") {
+        const excluded = new Set(rendered.excluded);
+        console.log(
+          render(
+            {
+              space: target,
+              instructions,
+              nodes: nodes.filter((node) => !excluded.has(node.id)),
+              excluded: rendered.excluded,
+            },
+            "json",
+          ),
+        );
+        return;
+      }
+      console.log(rendered.content);
     });
 
   const nodes = program
@@ -3554,11 +3568,7 @@ exist only once the records are merged, so review would install every relation
 empty. Defining a relation field with nothing linked yet does not trigger this.`,
     )
     .action(async (repoUrl: string, opts: OptionValues, cmd: Command) => {
-      announceSpaceIndexAhead(state, cmd.optsWithGlobals(), resolveConfig(cmd.optsWithGlobals()));
       await installAction(repoUrl, opts, cmd);
-      // A template is the biggest structure change there is — a folder, its
-      // Bases, an app and a skill at once.
-      await syncSpaceIndexAfterChange(state, cmd.optsWithGlobals(), "create");
     });
 
   addGlobalFlags(program.command("check"))
@@ -4001,26 +4011,6 @@ OpenAPI: GET /files/{nodeId}/versions, POST /assets/upload-urls, POST /assets/co
         await after(cmd.optsWithGlobals());
       };
     },
-    // A new Base/folder/app/skill/workflow/form, or one archived, changes what the
-    // space's index skill should name. A Doc or a file does not, so creating one
-    // costs no extra request.
-    beforeTask: async (taskName, input, opts) => {
-      if (taskName === "node_create" && isSpaceIndexNodeType(input.type)) {
-        announceSpaceIndexAhead(
-          state,
-          opts,
-          state.config,
-          typeof input.name === "string" ? input.name : undefined,
-        );
-      }
-    },
-    afterTask: async (taskName, input, opts) => {
-      if (taskName === "node_create" && isSpaceIndexNodeType(input.type)) {
-        await syncSpaceIndexAfterChange(state, opts, "create");
-      } else if (taskName === "node_archive") {
-        await syncSpaceIndexAfterChange(state, opts, "archive");
-      }
-    },
   });
 
   // Fill in every remaining contract procedure as a generated command, so the CLI
@@ -4076,6 +4066,7 @@ async function runCliWithState(argv: string[], state: CliState): Promise<number>
     console.log(renderedHelp({ showAll: true }));
     return 0;
   }
+  cleanUpLegacySpaceIndexes();
   try {
     await program.parseAsync(argv, { from: "user" });
     // A command that ran fine but reached a failing verdict says so through

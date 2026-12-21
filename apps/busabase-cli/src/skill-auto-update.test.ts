@@ -14,15 +14,17 @@ import os from "node:os";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import * as tar from "tar-stream";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { HELP, runCli } from "./run";
 import {
-  autoUpdateBusabaseSkills,
-  describeSkillAutoUpdate,
-  formatSkillAutoUpdateNotices,
+  checkBusabaseSkillUpdates,
+  describeSkillUpdates,
+  formatSkillUpdateNotices,
   gitBlobSha,
-  type SkillAutoUpdateEnv,
-  skillAutoUpdateDue,
-  takeSkillAutoUpdateNotices,
+  type SkillUpdateEnv,
+  skillUpdateCheckDue,
+  takeSkillUpdateNotices,
+  updateBusabaseSkills,
 } from "./skill-auto-update";
 
 /**
@@ -160,7 +162,7 @@ function makeFetch(gh: FakeGithub): typeof fetch {
 
 let clock = Date.parse("2026-12-21T00:00:00Z");
 
-function env(gh: FakeGithub): SkillAutoUpdateEnv {
+function env(gh: FakeGithub): SkillUpdateEnv {
   return {
     lockPath: path.join(home, ".agents", ".skill-lock.json"),
     skillDirs: [
@@ -261,21 +263,184 @@ afterEach(async () => {
   await rm(home, { recursive: true, force: true });
 });
 
-describe("autoUpdateBusabaseSkills", () => {
-  it("replaces an unedited older copy, records it in the lock, and says so", async () => {
+/** Every file under `dir` plus the lock bytes — what "nothing was written" is checked against. */
+const snapshot = async () => ({
+  agents: await readTree(path.join(home, ".agents", "skills")),
+  lock: await readFile(path.join(home, ".agents", ".skill-lock.json"), "utf8"),
+  listing: (await readdir(path.join(home, ".agents", "skills"))).sort(),
+});
+
+const downloadedAnything = (gh: FakeGithub) =>
+  gh.calls.some(
+    (u) =>
+      u.startsWith("https://raw.githubusercontent.com") ||
+      u.startsWith("https://codeload.github.com"),
+  );
+
+describe("checkBusabaseSkillUpdates — the daily background check only looks", () => {
+  it("reports a newer version and writes nothing: not the copies, not the lock", async () => {
     await installOldBusabase();
+    const before = await snapshot();
     const gh = newRelease();
 
-    const result = await autoUpdateBusabaseSkills(env(gh));
+    const result = await checkBusabaseSkillUpdates(env(gh));
 
     expect(result?.checked).toBe(true);
     expect(result?.outcomes).toEqual([
-      expect.objectContaining({
+      {
+        name: "busabase",
+        status: "available",
+        from: OLD_TREE,
+        to: NEW_TREE,
+        paths: [path.join(home, ".agents", "skills", "busabase")],
+        keptEdited: [],
+      },
+      { name: "busabase-app-creator", status: "up-to-date", version: APP_TREE },
+    ]);
+    expect(await snapshot()).toEqual(before);
+    expect(downloadedAnything(gh)).toBe(false);
+  });
+
+  it("reports local edits without downloading or touching anything", async () => {
+    await installOldBusabase();
+    const edited = path.join(home, ".agents", "skills", "busabase", "SKILL.md");
+    await writeFile(edited, `${OLD_FILES["SKILL.md"]}\nmy own team rule\n`);
+    const before = await snapshot();
+    const gh = newRelease();
+
+    const result = await checkBusabaseSkillUpdates(env(gh));
+
+    expect(result?.outcomes[0]).toEqual({
+      name: "busabase",
+      status: "local-edits",
+      path: path.join(home, ".agents", "skills", "busabase"),
+      from: OLD_TREE,
+      to: NEW_TREE,
+    });
+    expect(await snapshot()).toEqual(before);
+    expect(downloadedAnything(gh)).toBe(false);
+  });
+
+  it("costs two small API calls and nothing else when everything is current", async () => {
+    await installOldBusabase();
+    const gh = newRelease();
+    gh.folders.busabase = OLD_TREE;
+
+    const result = await checkBusabaseSkillUpdates(env(gh));
+
+    expect(result?.outcomes.map((o) => o.status)).toEqual(["up-to-date", "up-to-date"]);
+    expect(gh.calls).toEqual([
+      "https://api.github.com/repos/busabase/skills/commits/HEAD",
+      `https://api.github.com/repos/busabase/skills/contents/skills?ref=${NEW_COMMIT}`,
+    ]);
+    expect(formatSkillUpdateNotices(result, "agent")).toEqual([]);
+  });
+
+  it("goes to GitHub at most once a day", async () => {
+    await installOldBusabase();
+    const gh = newRelease();
+    gh.folders.busabase = OLD_TREE;
+    await checkBusabaseSkillUpdates(env(gh));
+    const after = gh.calls.length;
+
+    clock += 23 * 60 * 60 * 1000;
+    const again = await checkBusabaseSkillUpdates(env(gh));
+    expect(again?.checked).toBe(false);
+    expect(formatSkillUpdateNotices(again, "agent")).toEqual([]);
+    expect(gh.calls.length).toBe(after);
+
+    clock += 2 * 60 * 60 * 1000;
+    expect((await checkBusabaseSkillUpdates(env(gh)))?.checked).toBe(true);
+    expect(gh.calls.length).toBeGreaterThan(after);
+  });
+
+  it("after a network failure, retries within the hour instead of the day — and not on every run", async () => {
+    await installOldBusabase();
+    const gh = newRelease();
+    gh.down = true;
+
+    const failed = await checkBusabaseSkillUpdates(env(gh));
+    expect(failed?.outcomes.map((o) => o.status)).toEqual(["failed", "failed"]);
+    expect(formatSkillUpdateNotices(failed, "agent")).toEqual([]);
+
+    const calls = gh.calls.length;
+    clock += 10 * 60 * 1000;
+    expect((await checkBusabaseSkillUpdates(env(gh)))?.checked).toBe(false);
+    expect(gh.calls.length).toBe(calls);
+
+    gh.down = false;
+    clock += 60 * 60 * 1000;
+    const retried = await checkBusabaseSkillUpdates(env(gh));
+    expect(retried?.outcomes[0]?.status).toBe("available");
+  });
+
+  it("only looks at busabase/skills installs on the default branch", async () => {
+    await installOldBusabase();
+    await writeLock({
+      busabase: lockEntry("busabase", OLD_TREE, { ref: "v1" }),
+      "busabase-app-creator": lockEntry("busabase-app-creator", APP_TREE, {
+        source: "someone/fork",
+      }),
+      "other-skill": lockEntry("other-skill", OLD_TREE),
+    });
+    const gh = newRelease();
+
+    expect(await checkBusabaseSkillUpdates(env(gh))).toBeNull();
+    expect(gh.calls).toEqual([]);
+  });
+
+  it("is off with BUSABASE_NO_SKILL_UPDATE, BUSABASE_NO_UPDATE_CHECK or CI=true", async () => {
+    await installOldBusabase();
+    const gh = newRelease();
+    for (const [key, value] of [
+      ["BUSABASE_NO_SKILL_UPDATE", "1"],
+      ["BUSABASE_NO_UPDATE_CHECK", "1"],
+      ["CI", "true"],
+    ] as const) {
+      process.env[key] = value;
+      expect(await checkBusabaseSkillUpdates(env(gh))).toBeNull();
+      expect(await skillUpdateCheckDue(env(gh))).toBe(false);
+      delete process.env[key];
+    }
+    expect(gh.calls).toEqual([]);
+  });
+
+  it("lets only one of several concurrent CLI processes go to GitHub", async () => {
+    await installOldBusabase();
+    const gh = newRelease();
+
+    const results = await Promise.all([
+      checkBusabaseSkillUpdates(env(gh)),
+      checkBusabaseSkillUpdates(env(gh)),
+      checkBusabaseSkillUpdates(env(gh)),
+    ]);
+
+    expect(results.filter((r) => r?.checked)).toHaveLength(1);
+    expect(gh.calls.filter((u) => u.endsWith("/commits/HEAD"))).toHaveLength(1);
+    // The run slot is released afterwards.
+    await expect(
+      stat(path.join(home, ".cache", "busabase", "skill-update.lock")),
+    ).rejects.toThrow();
+  });
+});
+
+describe("updateBusabaseSkills — `busabase-cli skill update`", () => {
+  it("replaces an unedited older copy and records it in the lock", async () => {
+    await installOldBusabase();
+    const gh = newRelease();
+
+    const result = await updateBusabaseSkills(env(gh));
+
+    expect(result?.checked).toBe(true);
+    expect(result?.outcomes).toEqual([
+      {
         name: "busabase",
         status: "updated",
         from: OLD_TREE,
         to: NEW_TREE,
-      }),
+        paths: [path.join(home, ".agents", "skills", "busabase")],
+        keptEdited: [],
+      },
       { name: "busabase-app-creator", status: "up-to-date", version: APP_TREE },
     ]);
     expect(await readTree(path.join(home, ".agents", "skills", "busabase"))).toEqual(NEW_FILES);
@@ -308,41 +473,54 @@ describe("autoUpdateBusabaseSkills", () => {
       "busabase",
       "busabase-app-creator",
     ]);
-
-    expect(formatSkillAutoUpdateNotices(result)).toEqual([
-      expect.stringMatching(
-        /^Updated the busabase agent skill to the latest version .*next session\.$/,
-      ),
-    ]);
+    // It counts as the day's check, and leaves nothing for the next command to announce.
+    expect(await skillUpdateCheckDue(env(gh))).toBe(false);
+    expect(await takeSkillUpdateNotices(env(gh), "agent")).toEqual([]);
   });
 
-  it("never overwrites a copy with local edits — leaves files and lock alone and says how to replace it", async () => {
+  it("never overwrites a copy with local edits — leaves files and lock alone", async () => {
     await installOldBusabase();
     const edited = path.join(home, ".agents", "skills", "busabase", "SKILL.md");
     await writeFile(edited, `${OLD_FILES["SKILL.md"]}\nmy own team rule\n`);
     const gh = newRelease();
 
-    const result = await autoUpdateBusabaseSkills(env(gh));
+    const result = await updateBusabaseSkills(env(gh));
 
     expect(result?.outcomes[0]).toEqual({
       name: "busabase",
       status: "local-edits",
       path: path.join(home, ".agents", "skills", "busabase"),
+      from: OLD_TREE,
+      to: NEW_TREE,
     });
     expect(await readFile(edited, "utf8")).toContain("my own team rule");
     expect((await readLock()).skills.busabase.skillFolderHash).toBe(OLD_TREE);
-    expect(gh.calls.some((u) => u.startsWith("https://raw.githubusercontent.com"))).toBe(false);
-    expect(formatSkillAutoUpdateNotices(result)).toEqual([
-      expect.stringContaining("has local edits, so it was not updated automatically"),
-    ]);
-    expect(formatSkillAutoUpdateNotices(result)[0]).toContain("npx skills update busabase -g -y");
+    expect(downloadedAnything(gh)).toBe(false);
+  });
+
+  it("replaces an edited copy only when forced — the user asked to drop the edits", async () => {
+    await installOldBusabase();
+    const edited = path.join(home, ".agents", "skills", "busabase", "SKILL.md");
+    await writeFile(edited, `${OLD_FILES["SKILL.md"]}\nmy own team rule\n`);
+
+    const result = await updateBusabaseSkills(env(newRelease()), { force: true });
+
+    expect(result?.outcomes[0]).toEqual(
+      expect.objectContaining({
+        status: "updated",
+        paths: [path.join(home, ".agents", "skills", "busabase")],
+        keptEdited: [],
+      }),
+    );
+    expect(await readTree(path.join(home, ".agents", "skills", "busabase"))).toEqual(NEW_FILES);
+    expect((await readLock()).skills.busabase.skillFolderHash).toBe(NEW_TREE);
   });
 
   it("treats an added file as an edit too", async () => {
     await installOldBusabase();
     await writeFile(path.join(home, ".agents", "skills", "busabase", "references", "mine.md"), "x");
 
-    const result = await autoUpdateBusabaseSkills(env(newRelease()));
+    const result = await updateBusabaseSkills(env(newRelease()));
 
     expect(result?.outcomes[0]?.status).toBe("local-edits");
   });
@@ -351,63 +529,33 @@ describe("autoUpdateBusabaseSkills", () => {
     await installOldBusabase();
     await rm(path.join(home, ".agents", "skills", "busabase", "LICENSE"));
 
-    const result = await autoUpdateBusabaseSkills(env(newRelease()));
+    const result = await updateBusabaseSkills(env(newRelease()));
 
     expect(result?.outcomes[0]?.status).toBe("updated");
     expect(await readTree(path.join(home, ".agents", "skills", "busabase"))).toEqual(NEW_FILES);
   });
 
-  it("costs two small API calls and nothing else when everything is current", async () => {
+  it("goes to GitHub whenever asked, ignoring the daily throttle", async () => {
     await installOldBusabase();
     const gh = newRelease();
     gh.folders.busabase = OLD_TREE;
+    await checkBusabaseSkillUpdates(env(gh));
+    gh.folders.busabase = NEW_TREE;
 
-    const result = await autoUpdateBusabaseSkills(env(gh));
+    // Checked a minute ago; the user asks anyway.
+    clock += 60 * 1000;
+    const result = await updateBusabaseSkills(env(gh));
 
-    expect(result?.outcomes.map((o) => o.status)).toEqual(["up-to-date", "up-to-date"]);
-    expect(gh.calls).toEqual([
-      "https://api.github.com/repos/busabase/skills/commits/HEAD",
-      `https://api.github.com/repos/busabase/skills/contents/skills?ref=${NEW_COMMIT}`,
-    ]);
-    expect(formatSkillAutoUpdateNotices(result)).toEqual([]);
+    expect(result?.outcomes[0]?.status).toBe("updated");
   });
 
-  it("goes to GitHub at most once a day", async () => {
+  it("works with the daily check turned off — running it is the request", async () => {
     await installOldBusabase();
-    const gh = newRelease();
-    gh.folders.busabase = OLD_TREE;
-    await autoUpdateBusabaseSkills(env(gh));
-    const after = gh.calls.length;
+    process.env.BUSABASE_NO_SKILL_UPDATE = "1";
 
-    clock += 23 * 60 * 60 * 1000;
-    const again = await autoUpdateBusabaseSkills(env(gh));
-    expect(again?.checked).toBe(false);
-    expect(formatSkillAutoUpdateNotices(again)).toEqual([]);
-    expect(gh.calls.length).toBe(after);
+    const result = await updateBusabaseSkills(env(newRelease()));
 
-    clock += 2 * 60 * 60 * 1000;
-    expect((await autoUpdateBusabaseSkills(env(gh)))?.checked).toBe(true);
-    expect(gh.calls.length).toBeGreaterThan(after);
-  });
-
-  it("after a network failure, retries within the hour instead of the day — and not on every run", async () => {
-    await installOldBusabase();
-    const gh = newRelease();
-    gh.down = true;
-
-    const failed = await autoUpdateBusabaseSkills(env(gh));
-    expect(failed?.outcomes.map((o) => o.status)).toEqual(["failed", "failed"]);
-    expect(formatSkillAutoUpdateNotices(failed)).toEqual([]);
-
-    const calls = gh.calls.length;
-    clock += 10 * 60 * 1000;
-    expect((await autoUpdateBusabaseSkills(env(gh)))?.checked).toBe(false);
-    expect(gh.calls.length).toBe(calls);
-
-    gh.down = false;
-    clock += 60 * 60 * 1000;
-    const retried = await autoUpdateBusabaseSkills(env(gh));
-    expect(retried?.outcomes[0]?.status).toBe("updated");
+    expect(result?.outcomes[0]?.status).toBe("updated");
   });
 
   it("retries a file whose download failed once", async () => {
@@ -415,7 +563,7 @@ describe("autoUpdateBusabaseSkills", () => {
     const gh = newRelease();
     gh.flakyOnce = new Set(["SKILL.md"]);
 
-    const result = await autoUpdateBusabaseSkills(env(gh));
+    const result = await updateBusabaseSkills(env(gh));
 
     expect(result?.outcomes[0]?.status).toBe("updated");
     expect(gh.calls.some((u) => u.startsWith("https://codeload.github.com"))).toBe(false);
@@ -427,7 +575,7 @@ describe("autoUpdateBusabaseSkills", () => {
     const gh = newRelease();
     gh.rawDown = true;
 
-    const result = await autoUpdateBusabaseSkills(env(gh));
+    const result = await updateBusabaseSkills(env(gh));
 
     expect(result?.outcomes[0]?.status).toBe("updated");
     expect(gh.calls).toContain(`https://codeload.github.com/busabase/skills/tar.gz/${NEW_COMMIT}`);
@@ -440,7 +588,7 @@ describe("autoUpdateBusabaseSkills", () => {
     gh.corrupt = { "references/links.md": "tampered\n" };
     gh.tarballDown = true;
 
-    const result = await autoUpdateBusabaseSkills(env(gh));
+    const result = await updateBusabaseSkills(env(gh));
 
     expect(result?.outcomes[0]).toEqual(
       expect.objectContaining({ name: "busabase", status: "failed" }),
@@ -476,7 +624,7 @@ describe("autoUpdateBusabaseSkills", () => {
       }) as typeof fetch,
     };
 
-    const result = await autoUpdateBusabaseSkills(lyingEnv);
+    const result = await updateBusabaseSkills(lyingEnv);
 
     expect(result?.outcomes[0]).toEqual(expect.objectContaining({ status: "failed" }));
     expect(await readTree(path.join(home, ".agents", "skills", "busabase"))).toEqual(OLD_FILES);
@@ -488,7 +636,7 @@ describe("autoUpdateBusabaseSkills", () => {
     await writeTree(path.join(home, ".claude", "skills", "busabase"), OLD_FILES);
     await writeLock({ busabase: lockEntry("busabase", OLD_TREE) });
 
-    const result = await autoUpdateBusabaseSkills(env(newRelease()));
+    const result = await updateBusabaseSkills(env(newRelease()));
 
     expect(result?.outcomes[0]).toEqual(
       expect.objectContaining({
@@ -511,7 +659,7 @@ describe("autoUpdateBusabaseSkills", () => {
       "SKILL.md": "mine\n",
     });
 
-    const result = await autoUpdateBusabaseSkills(env(newRelease()));
+    const result = await updateBusabaseSkills(env(newRelease()));
 
     expect(result?.outcomes[0]).toEqual(
       expect.objectContaining({
@@ -527,12 +675,6 @@ describe("autoUpdateBusabaseSkills", () => {
     expect((await readTree(path.join(home, ".claude", "skills", "busabase")))["SKILL.md"]).toBe(
       "mine\n",
     );
-    expect(formatSkillAutoUpdateNotices(result)).toEqual([
-      expect.stringMatching(/^Updated the busabase agent skill/),
-      expect.stringContaining(
-        `${path.join(home, ".claude", "skills", "busabase")} has local edits`,
-      ),
-    ]);
   });
 
   it("repairs the lock without downloading when an earlier run already swapped the files in", async () => {
@@ -541,13 +683,19 @@ describe("autoUpdateBusabaseSkills", () => {
     await writeTree(path.join(home, ".agents", "skills", "busabase"), NEW_FILES);
     const gh = newRelease();
 
-    const result = await autoUpdateBusabaseSkills(env(gh));
+    // The daily check does not repair it (it writes nothing) and has nothing to announce…
+    const checked = await checkBusabaseSkillUpdates(env(gh));
+    expect(checked?.outcomes[0]).toEqual(
+      expect.objectContaining({ status: "available", paths: [] }),
+    );
+    expect(formatSkillUpdateNotices(checked, "agent")).toEqual([]);
+    expect((await readLock()).skills.busabase.skillFolderHash).toBe(OLD_TREE);
 
+    // …`skill update` does.
+    const result = await updateBusabaseSkills(env(gh));
     expect(result?.outcomes[0]).toEqual(expect.objectContaining({ status: "updated", paths: [] }));
-    expect(gh.calls.some((u) => u.startsWith("https://raw.githubusercontent.com"))).toBe(false);
+    expect(downloadedAnything(gh)).toBe(false);
     expect((await readLock()).skills.busabase.skillFolderHash).toBe(NEW_TREE);
-    // Nothing was rewritten, so there is nothing to tell the agent.
-    expect(formatSkillAutoUpdateNotices(result)).toEqual([]);
   });
 
   it("only manages busabase/skills installs on the default branch", async () => {
@@ -561,21 +709,21 @@ describe("autoUpdateBusabaseSkills", () => {
     });
     const gh = newRelease();
 
-    expect(await autoUpdateBusabaseSkills(env(gh))).toBeNull();
+    expect(await updateBusabaseSkills(env(gh))).toBeNull();
     expect(gh.calls).toEqual([]);
   });
 
   it("does nothing without an `npx skills` lock, or with a lock format it does not know", async () => {
     await writeTree(path.join(home, ".agents", "skills", "busabase"), OLD_FILES);
     const gh = newRelease();
-    expect(await autoUpdateBusabaseSkills(env(gh))).toBeNull();
+    expect(await updateBusabaseSkills(env(gh))).toBeNull();
 
     await mkdir(path.join(home, ".agents"), { recursive: true });
     await writeFile(
       path.join(home, ".agents", ".skill-lock.json"),
       JSON.stringify({ version: 4, skills: { busabase: lockEntry("busabase", OLD_TREE) } }),
     );
-    expect(await autoUpdateBusabaseSkills(env(gh))).toBeNull();
+    expect(await updateBusabaseSkills(env(gh))).toBeNull();
     expect(gh.calls).toEqual([]);
   });
 
@@ -586,44 +734,43 @@ describe("autoUpdateBusabaseSkills", () => {
     await mkdir(path.join(home, ".agents", "skills"), { recursive: true });
     await symlink(checkout, path.join(home, ".agents", "skills", "busabase"));
 
-    const result = await autoUpdateBusabaseSkills(env(newRelease()));
+    const result = await updateBusabaseSkills(env(newRelease()));
 
     expect(result?.outcomes[0]?.status).toBe("skipped");
     expect(await readTree(checkout)).toEqual(OLD_FILES);
   });
 
-  it("is off with BUSABASE_NO_SKILL_UPDATE, BUSABASE_NO_UPDATE_CHECK or CI=true", async () => {
+  it("waits for a background check holding the run slot, then updates", async () => {
     await installOldBusabase();
-    const gh = newRelease();
-    for (const [key, value] of [
-      ["BUSABASE_NO_SKILL_UPDATE", "1"],
-      ["BUSABASE_NO_UPDATE_CHECK", "1"],
-      ["CI", "true"],
-    ] as const) {
-      process.env[key] = value;
-      expect(await autoUpdateBusabaseSkills(env(gh))).toBeNull();
-      delete process.env[key];
+    const slot = path.join(home, ".cache", "busabase", "skill-update.lock");
+    await mkdir(path.dirname(slot), { recursive: true });
+    await writeFile(slot, "");
+    const freed = setTimeout(() => void rm(slot, { force: true }), 300);
+    try {
+      const result = await updateBusabaseSkills(env(newRelease()), { waitMs: 5000 });
+      expect(result?.outcomes[0]?.status).toBe("updated");
+    } finally {
+      clearTimeout(freed);
     }
-    expect(gh.calls).toEqual([]);
   });
 
-  it("lets only one of several concurrent CLI processes go to GitHub", async () => {
+  it("says so, and changes nothing, when the run slot stays taken", async () => {
     await installOldBusabase();
+    const slot = path.join(home, ".cache", "busabase", "skill-update.lock");
+    await mkdir(path.dirname(slot), { recursive: true });
+    await writeFile(slot, "");
     const gh = newRelease();
 
-    const results = await Promise.all([
-      autoUpdateBusabaseSkills(env(gh)),
-      autoUpdateBusabaseSkills(env(gh)),
-      autoUpdateBusabaseSkills(env(gh)),
-    ]);
+    const result = await updateBusabaseSkills(env(gh), { waitMs: 300 });
 
-    expect(results.filter((r) => r?.checked)).toHaveLength(1);
-    expect(gh.calls.filter((u) => u.endsWith("/commits/HEAD"))).toHaveLength(1);
-    expect(await readTree(path.join(home, ".agents", "skills", "busabase"))).toEqual(NEW_FILES);
-    // The run slot is released afterwards.
-    await expect(
-      stat(path.join(home, ".cache", "busabase", "skill-update.lock")),
-    ).rejects.toThrow();
+    expect(result?.outcomes[0]).toEqual(
+      expect.objectContaining({
+        status: "failed",
+        reason: expect.stringContaining("another busabase-cli process"),
+      }),
+    );
+    expect(gh.calls).toEqual([]);
+    expect(await readTree(path.join(home, ".agents", "skills", "busabase"))).toEqual(OLD_FILES);
   });
 });
 
@@ -640,7 +787,7 @@ describe("sharing the lock file with `npx skills`", () => {
       await rm(mutexPath(), { force: true });
     }, 400);
     try {
-      const result = await autoUpdateBusabaseSkills(env(newRelease()));
+      const result = await updateBusabaseSkills(env(newRelease()));
       expect(result?.outcomes[0]).toEqual(expect.objectContaining({ status: "updated" }));
     } finally {
       clearTimeout(watcher);
@@ -661,7 +808,7 @@ describe("sharing the lock file with `npx skills`", () => {
     const minuteAgo = new Date(Date.now() - 60_000);
     await utimes(mutexPath(), minuteAgo, minuteAgo);
 
-    const result = await autoUpdateBusabaseSkills(env(newRelease()));
+    const result = await updateBusabaseSkills(env(newRelease()));
 
     expect(result?.outcomes[0]).toEqual(expect.objectContaining({ status: "updated" }));
     expect((await readLock()).skills.busabase.skillFolderHash).toBe(NEW_TREE);
@@ -673,34 +820,77 @@ describe("sharing the lock file with `npx skills`", () => {
   });
 });
 
-describe("handing results from the background run to the next command", () => {
+describe("handing what the background check found to the next command", () => {
   it("is due when tracked and unchecked, and not again until tomorrow", async () => {
     await installOldBusabase();
     const gh = newRelease();
-    expect(await skillAutoUpdateDue(env(gh))).toBe(true);
-    await autoUpdateBusabaseSkills(env(gh));
-    expect(await skillAutoUpdateDue(env(gh))).toBe(false);
+    expect(await skillUpdateCheckDue(env(gh))).toBe(true);
+    await checkBusabaseSkillUpdates(env(gh));
+    expect(await skillUpdateCheckDue(env(gh))).toBe(false);
     clock += 25 * 60 * 60 * 1000;
-    expect(await skillAutoUpdateDue(env(gh))).toBe(true);
+    expect(await skillUpdateCheckDue(env(gh))).toBe(true);
   });
 
   it("is never due for an install it does not manage", async () => {
     await writeTree(path.join(home, ".agents", "skills", "busabase"), OLD_FILES);
-    expect(await skillAutoUpdateDue(env(newRelease()))).toBe(false);
+    expect(await skillUpdateCheckDue(env(newRelease()))).toBe(false);
   });
 
-  it("prints what the background run did exactly once", async () => {
+  it("asks an agent at most once a day — and again the next day if the user said no", async () => {
     await installOldBusabase();
-    await autoUpdateBusabaseSkills(env(newRelease()));
+    const gh = newRelease();
+    await checkBusabaseSkillUpdates(env(gh));
 
-    expect(await takeSkillAutoUpdateNotices(env(newRelease()))).toEqual([
-      expect.stringMatching(/^Updated the busabase agent skill/),
+    expect(await takeSkillUpdateNotices(env(gh), "agent")).toEqual([
+      expect.stringContaining("Ask the user once, in plain words, whether to update it now."),
     ]);
-    expect(await takeSkillAutoUpdateNotices(env(newRelease()))).toEqual([]);
+    // Every later command that day: silent, and the daily check does not run again.
+    expect(await takeSkillUpdateNotices(env(gh), "agent")).toEqual([]);
+    clock += 23 * 60 * 60 * 1000;
+    expect((await checkBusabaseSkillUpdates(env(gh)))?.checked).toBe(false);
+    expect(await takeSkillUpdateNotices(env(gh), "agent")).toEqual([]);
+
+    // The next day's check finds it still pending and asks once more.
+    clock += 2 * 60 * 60 * 1000;
+    expect((await checkBusabaseSkillUpdates(env(gh)))?.checked).toBe(true);
+    expect(await takeSkillUpdateNotices(env(gh), "agent")).toHaveLength(1);
+    expect(await takeSkillUpdateNotices(env(gh), "agent")).toEqual([]);
+  });
+
+  it("drops a notice the user already acted on (`npx skills update` ran in between)", async () => {
+    await installOldBusabase();
+    const gh = newRelease();
+    await checkBusabaseSkillUpdates(env(gh));
+    await writeLock({
+      busabase: lockEntry("busabase", NEW_TREE),
+      "busabase-app-creator": lockEntry("busabase-app-creator", APP_TREE),
+    });
+
+    expect(await takeSkillUpdateNotices(env(gh), "agent")).toEqual([]);
+  });
+
+  it("prints nothing when the daily check is off", async () => {
+    await installOldBusabase();
+    const gh = newRelease();
+    await checkBusabaseSkillUpdates(env(gh));
+    process.env.BUSABASE_NO_SKILL_UPDATE = "1";
+
+    expect(await takeSkillUpdateNotices(env(gh), "agent")).toEqual([]);
   });
 });
 
-describe("who the local-edits notice is written for", () => {
+describe("who the notices are written for", () => {
+  const available = (...names: string[]) => ({
+    checked: true,
+    outcomes: names.map((name) => ({
+      name,
+      status: "available" as const,
+      from: OLD_TREE,
+      to: NEW_TREE,
+      paths: [`/h/.agents/skills/${name}`],
+      keptEdited: [],
+    })),
+  });
   const kept = {
     checked: true,
     outcomes: [
@@ -708,49 +898,213 @@ describe("who the local-edits notice is written for", () => {
     ],
   };
 
-  it("tells an agent to ask before replacing — the user's edits would be lost", () => {
-    const [line] = formatSkillAutoUpdateNotices(kept, "agent");
-    expect(line).toContain(
-      "/h/.claude/skills/busabase has local edits, so it was not updated automatically.",
-    );
-    expect(line).toContain(
-      "Tell the user in plain words; only if they would rather have the latest version and drop those edits, run `npx skills update busabase -g -y` for them.",
+  it("asks an agent to put one yes/no question to the user, and to run the update only on a yes", () => {
+    expect(formatSkillUpdateNotices(available("busabase"), "agent")).toEqual([
+      "A new version of the busabase agent skill is available from github.com/busabase/skills; nothing has been changed. " +
+        "Ask the user once, in plain words, whether to update it now. If they agree, run `busabase-cli skill update` yourself; " +
+        "if they decline, do not ask again this session. A running agent keeps the copy it loaded; the update applies from its next session.",
+    ]);
+  });
+
+  it("gives a person at a terminal the command", () => {
+    const [line] = formatSkillUpdateNotices(available("busabase"), "person");
+    expect(line).toBe(
+      "A new version of the busabase agent skill is available from github.com/busabase/skills; nothing has been changed. Run `busabase-cli skill update` to update.",
     );
   });
 
-  it("gives a person at a terminal the command, saying what it drops", () => {
-    const [line] = formatSkillAutoUpdateNotices(kept, "person");
+  it("asks once about both skills", () => {
+    const lines = formatSkillUpdateNotices(available("busabase", "busabase-app-creator"), "agent");
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(
+      "A new version of the busabase and busabase-app-creator agent skills is available",
+    );
+    expect(lines[0]).toContain("whether to update them now");
+  });
+
+  it("tells an agent about an edited copy, and to replace it only if the user wants to drop the edits", () => {
+    const [line] = formatSkillUpdateNotices(kept, "agent");
     expect(line).toContain(
-      "To replace it with the latest version (dropping those edits): npx skills update busabase -g -y",
+      "the copy at /h/.claude/skills/busabase has local edits, so it is left as it is.",
+    );
+    expect(line).toContain(
+      "Tell the user in plain words; only if they would rather have the latest version and drop those edits, run `busabase-cli skill update --force` for them.",
+    );
+  });
+
+  it("gives a person the command for an edited copy, saying what it drops", () => {
+    const [line] = formatSkillUpdateNotices(kept, "person");
+    expect(line).toContain(
+      "To replace it with the latest version (dropping those edits): busabase-cli skill update --force",
     );
     expect(line).not.toContain("Tell the user");
   });
+
+  it("never claims anything was updated", () => {
+    for (const audience of ["agent", "person"] as const) {
+      for (const line of [
+        ...formatSkillUpdateNotices(available("busabase"), audience),
+        ...formatSkillUpdateNotices(kept, audience),
+      ]) {
+        expect(line).not.toMatch(/\bUpdated\b|was updated|were updated/);
+      }
+    }
+  });
 });
 
-describe("describeSkillAutoUpdate", () => {
+describe("describeSkillUpdates", () => {
   it("explains why an install is not tracked", async () => {
-    const status = await describeSkillAutoUpdate(env(newRelease()));
+    const status = await describeSkillUpdates(env(newRelease()));
     expect(status.state).toBe("n-a");
     expect(status.detail).toContain("npx skills add busabase/skills -g");
   });
 
-  it("reports local edits from the last run with the command that replaces them", async () => {
+  it("reports a newer version with the command that applies it", async () => {
+    await installOldBusabase();
+    await checkBusabaseSkillUpdates(env(newRelease()));
+
+    const status = await describeSkillUpdates(env(newRelease()));
+    expect(status).toEqual(
+      expect.objectContaining({ state: "warn", fix: "busabase-cli skill update" }),
+    );
+    expect(status.detail).toContain("nothing is updated until you ask");
+  });
+
+  it("reports local edits with the command that replaces them", async () => {
     await installOldBusabase();
     await writeFile(path.join(home, ".agents", "skills", "busabase", "SKILL.md"), "edited\n");
-    await autoUpdateBusabaseSkills(env(newRelease()));
+    await checkBusabaseSkillUpdates(env(newRelease()));
 
-    const status = await describeSkillAutoUpdate(env(newRelease()));
+    const status = await describeSkillUpdates(env(newRelease()));
     expect(status).toEqual(
-      expect.objectContaining({ state: "warn", fix: "npx skills update busabase -g -y" }),
+      expect.objectContaining({ state: "warn", fix: "busabase-cli skill update --force" }),
     );
   });
 
   it("reports a tracked, current install as ok", async () => {
     await installOldBusabase();
-    await autoUpdateBusabaseSkills(env(newRelease()));
+    await updateBusabaseSkills(env(newRelease()));
 
-    const status = await describeSkillAutoUpdate(env(newRelease()));
+    const status = await describeSkillUpdates(env(newRelease()));
     expect(status.state).toBe("ok");
-    expect(status.detail).toContain("kept current from busabase/skills");
+    expect(status.detail).toContain("up to date with busabase/skills");
+  });
+
+  it("says the check is off — and that `skill update` still works", async () => {
+    await installOldBusabase();
+    process.env.BUSABASE_NO_SKILL_UPDATE = "1";
+
+    const status = await describeSkillUpdates(env(newRelease()));
+    expect(status.state).toBe("n-a");
+    expect(status.detail).toContain("`busabase-cli skill update` still updates on request");
+  });
+});
+
+describe("`busabase-cli skill update`, through the real entry point", () => {
+  let stdout: string[];
+  let stderr: string[];
+
+  beforeEach(() => {
+    // The command resolves every path from HOME, exactly as a user's run would.
+    vi.stubEnv("HOME", home);
+    for (const key of [
+      "XDG_STATE_HOME",
+      "XDG_CONFIG_HOME",
+      "CLAUDE_CONFIG_DIR",
+      "VIBE_HOME",
+      "HERMES_HOME",
+      "GROK_HOME",
+      "AUTOHAND_HOME",
+      "REASONIX_HOME",
+      "BUSABASE_UPDATE_CACHE_DIR",
+      "BUSABASE_API_KEY",
+      "BUSABASE_BASE_URL",
+      "BUSABASE_SPACE_ID",
+    ]) {
+      vi.stubEnv(key, undefined);
+    }
+    stdout = [];
+    stderr = [];
+    vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => {
+      stdout.push(args.join(" "));
+    });
+    vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+      stderr.push(args.join(" "));
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    process.exitCode = undefined;
+  });
+
+  const github = (gh: FakeGithub) =>
+    vi.spyOn(globalThis, "fetch").mockImplementation(makeFetch(gh));
+
+  it("is listed in --help", () => {
+    expect(HELP).toMatch(/^ {2}skill update\b.*Update the Busabase skills/m);
+  });
+
+  it("updates the installed skill and says where", async () => {
+    await installOldBusabase();
+    github(newRelease());
+
+    expect(await runCli(["skill", "update"])).toBe(0);
+
+    expect(stdout.join("\n")).toContain(
+      `Updated busabase (1111111 → 2222222) at:\n  ${path.join(home, ".agents", "skills", "busabase")}`,
+    );
+    expect(stdout.join("\n")).toContain("busabase-app-creator is already up to date.");
+    expect(await readTree(path.join(home, ".agents", "skills", "busabase"))).toEqual(NEW_FILES);
+    expect((await readLock()).skills.busabase.skillFolderHash).toBe(NEW_TREE);
+  });
+
+  it("leaves an edited copy without --force and replaces it with --force", async () => {
+    await installOldBusabase();
+    const edited = path.join(home, ".agents", "skills", "busabase", "SKILL.md");
+    await writeFile(edited, "my own manual\n");
+    github(newRelease());
+
+    expect(await runCli(["skill", "update"])).toBe(0);
+    expect(stdout.join("\n")).toContain(
+      `Did not update busabase: ${path.join(home, ".agents", "skills", "busabase")} has local edits. \`busabase-cli skill update --force\` replaces it, dropping them.`,
+    );
+    expect(await readFile(edited, "utf8")).toBe("my own manual\n");
+
+    stdout = [];
+    expect(await runCli(["skill", "update", "--force"])).toBe(0);
+    expect(stdout.join("\n")).toContain("Updated busabase");
+    expect(await readFile(edited, "utf8")).toBe(NEW_FILES["SKILL.md"]);
+  });
+
+  it("prints the outcomes as JSON with --output json", async () => {
+    await installOldBusabase();
+    github(newRelease());
+
+    expect(await runCli(["--output", "json", "skill", "update"])).toBe(0);
+
+    expect(JSON.parse(stdout.join("\n")).outcomes.map((o: { status: string }) => o.status)).toEqual(
+      ["updated", "up-to-date"],
+    );
+  });
+
+  it("exits non-zero when GitHub cannot be reached, having changed nothing", async () => {
+    await installOldBusabase();
+    const gh = newRelease();
+    gh.down = true;
+    github(gh);
+
+    expect(await runCli(["skill", "update"])).toBe(1);
+    expect(stdout.join("\n")).toContain("Could not update busabase: fetch failed.");
+    expect(await readTree(path.join(home, ".agents", "skills", "busabase"))).toEqual(OLD_FILES);
+  });
+
+  it("says there is nothing to update when no skill came from `npx skills add busabase/skills`", async () => {
+    const fetchSpy = github(newRelease());
+
+    expect(await runCli(["skill", "update"])).toBe(4);
+    expect(stderr.join("\n")).toContain("nothing to update");
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

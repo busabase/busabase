@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { mkdir, open, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
-import { autoUpdateBusabaseSkills, skillAutoUpdateDue } from "./skill-auto-update.js";
+import { checkBusabaseSkillUpdates, skillUpdateCheckDue } from "./skill-auto-update.js";
 import {
   checkForUpdate,
   checkServerVersion,
@@ -12,8 +12,9 @@ import {
 } from "./update-check.js";
 
 /**
- * The network half of "keep busabase-cli and its skills current", run in a detached
- * process so it can never slow down the command that started it.
+ * The network half of "tell the user when busabase-cli or its skills are out of
+ * date", run in a detached process so it can never slow down the command that
+ * started it. It only looks: nothing here installs or replaces anything.
  *
  * Why not just await it with a timeout: a request can be abandoned, but the DNS
  * lookup underneath it runs on a libuv thread that cannot be, and Node joins that
@@ -45,7 +46,7 @@ export async function backgroundRefreshDue(input: RefreshInput): Promise<boolean
   const [cli, server, skills] = await Promise.all([
     updateCheckDue("busabase-cli"),
     input.baseUrl ? serverCheckDue(input.baseUrl) : Promise.resolve(false),
-    skillAutoUpdateDue(),
+    skillUpdateCheckDue(),
   ]);
   return cli || server || skills;
 }
@@ -117,8 +118,8 @@ export async function startBackgroundRefresh(
 /**
  * However the network behaves, the child is gone after this. Every request has its
  * own timeout well inside it; this only catches what they cannot, such as a body
- * that stalls mid-read. A new version is swapped in with renames, so stopping here
- * can at worst leave a staging directory behind, never a half-written skill.
+ * that stalls mid-read. Every step only reads and caches, so stopping here at worst
+ * leaves a check to be repeated.
  */
 const CHILD_DEADLINE_MS = 90_000;
 
@@ -135,7 +136,7 @@ export async function runBackgroundRefresh(args: string[], cliVersion: string): 
       baseUrl
         ? checkServerVersion(baseUrl, cliVersion, { interactiveOnly: false })
         : Promise.resolve(null),
-      autoUpdateBusabaseSkills(),
+      checkBusabaseSkillUpdates(),
     ]);
   } catch {
     // Every step already swallows its own failures; this is belt and braces.

@@ -185,6 +185,13 @@ const runningFromNpxCache = (scriptPath = process.argv[1] ?? "") =>
   /[\\/]_npx[\\/]/.test(scriptPath);
 
 /**
+ * How to spell a busabase-cli command in a notice so it runs the way this one did:
+ * an agent calling `npx --yes busabase-cli@latest` may have no global install at all.
+ */
+export const busabaseCliCommand = (scriptPath?: string): string =>
+  runningFromNpxCache(scriptPath) ? "npx --yes busabase-cli@latest" : "busabase-cli";
+
+/**
  * Who reads a notice on stderr. A person at a terminal runs the command themselves.
  * An agent's shell tool captures stderr, and the agent is the one that should act —
  * but updating a global install changes the user's machine, so the notice tells it

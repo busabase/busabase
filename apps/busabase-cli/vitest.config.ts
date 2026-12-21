@@ -24,6 +24,10 @@ export default defineConfig({
   },
   test: {
     environment: "node",
+    // Every CLI run deletes the space index skills older versions generated under
+    // $HOME. Tests that do not isolate HOME must never reach the real one; the suite
+    // that covers the cleanup unsets this.
+    env: { BUSABASE_NO_LEGACY_SKILL_CLEANUP: "1" },
     include: ["src/**/*.test.ts"],
     coverage: {
       provider: "v8",
