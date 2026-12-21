@@ -11,6 +11,10 @@ import { coreMessagesEn } from "../../../i18n/messages";
 import { FieldValueDiff } from "./operation-diff";
 import { RecordFieldInput } from "./record-views";
 
+vi.mock("./attachment-viewer", () => ({
+  AttachmentViewer: ({ file }: { file: { name: string } }) => <p>viewing {file.name}</p>,
+}));
+
 // The editor is exercised through `RecordFieldInput`, the record form's own
 // field switch, so these tests also pin that a `drive` column gets the folder
 // editor and not the flat attachment list.
@@ -113,6 +117,46 @@ const openMenu = (name: string) =>
 afterEach(cleanup);
 
 describe("drive field editor", () => {
+  it("previews a file with every file of the cell beside it, as the folder tree", () => {
+    renderEditor([
+      ref("a", "main.pdf", "contracts/main.pdf"),
+      ref("b", "offer.pdf", "contracts/offer.pdf"),
+      ref("c", "notes.pdf"),
+    ]);
+    fireEvent.click(screen.getByRole("treeitem", { name: "offer.pdf" }));
+    const dialog = screen.getByTestId("drive-file-preview-dialog");
+    expect(within(dialog).getByText("viewing offer.pdf")).toBeTruthy();
+    expect(within(dialog).getByText("2 / 3")).toBeTruthy();
+    const tree = within(within(dialog).getByTestId("attachment-preview-panel")).getByRole("tree");
+    expect(
+      within(tree)
+        .getAllByRole("treeitem")
+        .map((row) => row.textContent),
+    ).toEqual(["contracts", "main.pdf", "offer.pdf", "notes.pdf"]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Next" }));
+    expect(within(dialog).getByText("viewing notes.pdf")).toBeTruthy();
+    expect(within(tree).getByRole("treeitem", { name: "notes.pdf", selected: true })).toBeTruthy();
+  });
+
+  it("draws each file with its thumbnail: the image itself, or its type icon", () => {
+    renderEditor([
+      { ...ref("p", "photo.png", "photos/photo.png"), mimeType: "image/png" },
+      ref("d", "deck.pdf", "photos/deck.pdf"),
+    ]);
+    const thumbnail = (name: string) =>
+      screen.getByRole("treeitem", { name }).querySelector("[data-file-thumbnail]");
+    expect(thumbnail("photo.png")?.getAttribute("data-file-thumbnail")).toBe("image");
+    expect(thumbnail("photo.png")?.querySelector("img")?.getAttribute("src")).toBe(
+      "/api/assets/p/raw",
+    );
+    expect(thumbnail("deck.pdf")?.getAttribute("data-file-thumbnail")).toBe("icon");
+    // A picture that fails to load falls back to the type icon.
+    const image = thumbnail("photo.png")?.querySelector("img");
+    if (!image) throw new Error("Missing thumbnail image");
+    fireEvent.error(image);
+    expect(thumbnail("photo.png")?.getAttribute("data-file-thumbnail")).toBe("icon");
+  });
+
   it("uploads into the folder selected in the tree, keeping every existing path", async () => {
     const editor = renderEditor([
       ref("a", "main.pdf", "contracts/main.pdf"),

@@ -34,13 +34,13 @@ import {
   validateFileTreeName,
   validateFileTreePath,
 } from "../helpers/file-tree-files";
+import { driveFolderChain, useDriveTreeExpansion } from "../hooks/use-drive-tree-expansion";
 import { type FieldFileUploader, useFieldFileUpload } from "../hooks/use-field-file-upload";
 import {
   type DriveFieldEntry,
   DriveFilePreviewDialog,
   downloadDriveEntry,
-  driveFolderChain,
-  useDriveTreeExpansion,
+  useDriveEntryThumbnails,
 } from "./drive-field-tree";
 import { buildFileTree, DriveFileTree, renderFileTree } from "./file-tree-browser";
 import { DialogContent } from "./localized-dialog-content";
@@ -104,6 +104,7 @@ export function DriveFieldEditor({
   );
   const tree = useMemo(() => buildFileTree(entries, emptyFolders), [emptyFolders, entries]);
   const expansion = useDriveTreeExpansion(allFolders);
+  const thumbnails = useDriveEntryThumbnails(entries);
   const [targetFolder, setTargetFolder] = useState("");
   // A target whose folder has gone (removed, or moved away) falls back to the root.
   const target = targetFolder && allFolders.includes(targetFolder) ? targetFolder : "";
@@ -381,6 +382,7 @@ export function DriveFieldEditor({
             if (entryByPath.has(path)) setPreviewPath(path);
             else setTargetFolder(path);
           }}
+          renderFileIcon={thumbnails}
           selectedPath={target || undefined}
         >
           <button
@@ -437,8 +439,10 @@ export function DriveFieldEditor({
       />
 
       <DriveFilePreviewDialog
+        entries={entries}
         opener={previewOpener}
-        entry={previewPath ? (entryByPath.get(previewPath) ?? null) : null}
+        selectedPath={previewPath}
+        onSelect={setPreviewPath}
         onClose={() => setPreviewPath(null)}
       />
     </div>

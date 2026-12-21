@@ -3,9 +3,11 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createRouterClient } from "@orpc/server";
+import { expandGrepGroups } from "busabase-contract/contract/grep-schemas";
 import { storage } from "openlib/storage";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { docBodyKey } from "../src/domains/doc/handlers";
+import { LONG_LINE_GUARD_CHARS } from "../src/logic/text-scan-core";
 import { busabaseRouter } from "../src/router";
 
 /**
@@ -319,6 +321,66 @@ describe("Unified Grep — POST /grep (files + docs + records)", () => {
         }),
       ],
     });
+  });
+
+  it("groups the files of a mixed result and keeps the doc hits in matches", async () => {
+    const assetId = await seedFile({
+      fileName: "mixed.log",
+      hashByte: "f",
+      text: "start\nMIXEDNEEDLE one\nMIXEDNEEDLE two\nMIXEDNEEDLE three\nend",
+    });
+    const nodeId = await seedDoc({
+      slug: "mixed-grouping-doc",
+      name: "Mixed Grouping Doc",
+      body: "intro\nMIXEDNEEDLE in a doc\noutro",
+    });
+    const query = {
+      pattern: "MIXEDNEEDLE",
+      contextLines: 1,
+      sources: ["files", "nodes"] as ("files" | "nodes")[],
+      scope: { files: { assetIds: [assetId] }, nodes: { nodeIds: [nodeId] } },
+    };
+    const flat = await client.grep(query);
+    expect(flat.matches.map((match) => match.source).sort()).toEqual([
+      "files",
+      "files",
+      "files",
+      "nodes",
+    ]);
+
+    const grouped = await client.grep({ ...query, format: "grouped" });
+    expect(grouped.groups?.map((group) => group.assetId)).toEqual([assetId]);
+    expect(grouped.matches).toEqual(flat.matches.filter((match) => match.source === "nodes"));
+    expect(expandGrepGroups(JSON.parse(JSON.stringify(grouped)))).toEqual(flat.matches);
+  });
+
+  it("cuts a long context line the same way it cuts a long hit", async () => {
+    const long = `LONGCTX ${"z".repeat(LONG_LINE_GUARD_CHARS * 2)}`;
+    const shown = `${long.slice(0, LONG_LINE_GUARD_CHARS)}…`;
+    const assetId = await seedFile({
+      fileName: "long-context.log",
+      hashByte: "9",
+      text: `before\n${long}\nneighbour NEARBY\nafter`,
+    });
+    const query = {
+      pattern: "NEARBY|LONGCTX",
+      contextLines: 1,
+      sources: ["files"] as "files"[],
+      scope: { files: { assetIds: [assetId] } },
+    };
+    const flat = await client.grep(query);
+    expect(flat.matches.map((match) => [match.line, match.text.length])).toEqual([
+      [2, shown.length],
+      [3, "neighbour NEARBY".length],
+    ]);
+    expect(flat.matches[0].text).toBe(shown);
+    expect(flat.matches[1].before).toEqual([shown]);
+
+    // The same line now reads the same in both hits, so the file can be grouped.
+    const grouped = await client.grep({ ...query, format: "grouped" });
+    expect(grouped.groups).toHaveLength(1);
+    expect(grouped.groups?.[0].lines[2]).toBe(shown);
+    expect(expandGrepGroups(grouped)).toEqual(flat.matches);
   });
 
   it("files-only grep exposes file matches and the complete honest files coverage block", async () => {

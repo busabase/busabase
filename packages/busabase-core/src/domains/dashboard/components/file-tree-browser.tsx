@@ -620,6 +620,7 @@ interface DriveFileTreeContextType {
   onRenameFolder?: (path: string) => void;
   renameFileLabel?: string;
   renameFolderLabel?: string;
+  renderFileIcon?: (path: string) => ReactNode;
 }
 
 // oxlint-disable-next-line eslint(no-empty-function)
@@ -656,6 +657,11 @@ export interface DriveFileTreeProps {
    */
   renameFileLabel?: string;
   renameFolderLabel?: string;
+  /**
+   * A file row's picture in place of its type glyph — a `drive` column's tree
+   * passes each file's thumbnail. Return null to keep the glyph.
+   */
+  renderFileIcon?: (path: string) => ReactNode;
   onExpandedChange?: (expanded: Set<string>) => void;
   children?: ReactNode;
 }
@@ -678,6 +684,7 @@ export function DriveFileTree({
   onRenameFolder,
   renameFileLabel,
   renameFolderLabel,
+  renderFileIcon,
   onExpandedChange,
   className,
   children,
@@ -714,6 +721,7 @@ export function DriveFileTree({
       onToggleSelection,
       renameFileLabel,
       renameFolderLabel,
+      renderFileIcon,
       selectedKeys,
       selectedPath,
       selectionMode,
@@ -731,6 +739,7 @@ export function DriveFileTree({
       onToggleSelection,
       renameFileLabel,
       renameFolderLabel,
+      renderFileIcon,
       selectedKeys,
       selectedPath,
       selectionMode,
@@ -830,6 +839,8 @@ export function DriveFileTreeFolder({
             className="flex min-w-0 flex-1 items-center gap-1.5 rounded py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1"
             aria-level={depth + 1}
             aria-posinset={posInSet}
+            // Only a tree that tracks a selection says which row is selected.
+            aria-selected={selectedPath === undefined ? undefined : isSelected}
             aria-setsize={setSize}
             onClick={() => onSelect?.(path)}
             role="treeitem"
@@ -925,10 +936,17 @@ export function DriveFileTreeFile({
     onRemoveFile,
     onRenameFile,
     renameFileLabel,
+    renderFileIcon,
   } = useContext(DriveFileTreeContext);
   const isSelected = selectedPath === path;
   const isChecked = selectedKeys.has(fileTreeSelectionKey("file", path));
   const FileGlyph = guessFileTreeIcon(path);
+  const fileIcon = renderFileIcon?.(path) ?? (
+    <FileGlyph
+      aria-hidden
+      className={cn("size-4 shrink-0 text-muted-foreground", isSelected && "text-foreground")}
+    />
+  );
   const hasActions = Boolean(onDownloadFile || onRemoveFile || onRenameFile);
 
   return (
@@ -951,6 +969,7 @@ export function DriveFileTreeFile({
       <button
         aria-level={depth + 1}
         aria-posinset={posInSet}
+        aria-selected={selectedPath === undefined ? undefined : isSelected}
         aria-setsize={setSize}
         className="flex min-w-0 flex-1 items-center gap-1.5 rounded px-2 py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1"
         onClick={() => onSelect?.(path)}
@@ -961,10 +980,7 @@ export function DriveFileTreeFile({
             line up with sibling folder names; a folder-less Drive skips it and
             avoids indenting every file under a column that is not there. */}
         {alignWithFolders ? <span aria-hidden className="size-4 shrink-0" /> : null}
-        <FileGlyph
-          aria-hidden
-          className={cn("size-4 shrink-0 text-muted-foreground", isSelected && "text-foreground")}
-        />
+        {fileIcon}
         <span className={cn("truncate", isSelected && "font-medium text-foreground")}>{name}</span>
       </button>
       {hasActions ? (

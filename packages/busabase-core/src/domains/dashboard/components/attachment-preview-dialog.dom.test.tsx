@@ -99,6 +99,8 @@ describe("attachment preview file panel", () => {
     expect(panel.style.width).toBe(`${DEFAULT_SIDE_PANEL_WIDTH}px`);
     expect(panel.hidden).toBe(false);
     expect(within(panel).getAllByRole("button")).toHaveLength(3);
+    // Files without folder paths keep the flat list.
+    expect(within(panel).queryByRole("tree")).toBeNull();
     expect(panel.querySelector("[data-attachment-list-count]")?.textContent).toBe("3 items");
     expect(within(panel).getByRole("link", { name: "Download file: second.pdf" })).toBeTruthy();
     expect(screen.queryByRole("searchbox")).toBeNull();
@@ -181,6 +183,80 @@ describe("attachment preview file panel", () => {
     expect(screen.queryByTestId("attachment-preview-drawer")).toBeNull();
     expect(screen.getByRole("button", { name: "Open side panel" })).toBeTruthy();
     expect(state.mount).toHaveBeenCalledTimes(1);
+  });
+});
+
+// A drive cell's files: two in folders, one at the root by path, one stored
+// without a path (the root, under its file name). The tree lists folders first,
+// then files, each by name.
+const driveEntries: AttachmentPreviewEntry[] = [
+  { key: "client", path: "client/proposal.pdf" },
+  { key: "archive", path: "archive/proposal-v1.pdf" },
+  { key: "root", path: "summary.pdf" },
+  { key: "loose", fileName: "brief.pdf" },
+].map(({ key, path, fileName }) => {
+  const name = fileName ?? path?.split("/").at(-1) ?? key;
+  return {
+    key,
+    item: {
+      id: key,
+      fileName: name,
+      mimeType: "application/pdf",
+      size: 100,
+      url: `/${name}`,
+      ...(path ? { path } : {}),
+    },
+    url: `/${name}`,
+  };
+});
+
+describe("attachment preview folder tree", () => {
+  it("lists files with paths as their folder tree and steps through them in its order", () => {
+    const onSelect = vi.fn();
+    render(show({ entries: driveEntries, onSelect, selectedKey: "client" }));
+    const panel = screen.getByTestId("attachment-preview-panel");
+    const tree = within(panel).getByRole("tree");
+    expect(
+      within(tree)
+        .getAllByRole("treeitem")
+        .map((row) => row.textContent),
+    ).toEqual(["archive", "proposal-v1.pdf", "client", "proposal.pdf", "brief.pdf", "summary.pdf"]);
+    expect(panel.querySelector("[data-attachment-list-count]")?.textContent).toBe("4 items");
+    // The header names the open file and counts its place in the tree, not in the cell.
+    expect(screen.getByRole("heading", { name: "proposal.pdf" })).toBeTruthy();
+    expect(screen.getByText("2 / 4")).toBeTruthy();
+    expect(
+      within(tree).getByRole("treeitem", { name: "proposal.pdf", selected: true }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(onSelect).toHaveBeenLastCalledWith("loose");
+    fireEvent.click(screen.getByRole("button", { name: "Previous" }));
+    expect(onSelect).toHaveBeenLastCalledWith("archive");
+    fireEvent.click(within(tree).getByRole("treeitem", { name: "summary.pdf" }));
+    expect(onSelect).toHaveBeenLastCalledWith("root");
+  });
+
+  it("opens a folder the reader closed when the preview steps into it", () => {
+    const view = render(show({ entries: driveEntries, selectedKey: "client" }));
+    const panel = screen.getByTestId("attachment-preview-panel");
+    fireEvent.click(within(panel).getByRole("treeitem", { name: "archive" }));
+    expect(within(panel).queryByRole("treeitem", { name: "proposal-v1.pdf" })).toBeNull();
+    view.rerender(show({ entries: driveEntries, selectedKey: "archive" }));
+    expect(
+      within(panel).getByRole("treeitem", { name: "proposal-v1.pdf", selected: true }),
+    ).toBeTruthy();
+  });
+
+  it("draws the same tree in the narrow-screen drawer", () => {
+    state.mobile = true;
+    const onSelect = vi.fn();
+    render(show({ entries: driveEntries, onSelect, selectedKey: "root" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open side panel" }));
+    const drawer = screen.getByTestId("attachment-preview-drawer");
+    fireEvent.click(
+      within(within(drawer).getByRole("tree")).getByRole("treeitem", { name: "brief.pdf" }),
+    );
+    expect(onSelect).toHaveBeenCalledWith("loose");
   });
 });
 
