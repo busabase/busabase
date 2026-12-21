@@ -498,8 +498,9 @@ describe("registerOpenApiMcpTools", () => {
       }),
     );
     expect(operation).toHaveBeenCalledWith({ id: "thing_1" });
+    // Compact on purpose: indentation is paid for in tokens on every tool result.
     expect(result).toEqual({
-      content: [{ type: "text", text: JSON.stringify({ input: { id: "thing_1" } }, null, 2) }],
+      content: [{ type: "text", text: '{"input":{"id":"thing_1"}}' }],
     });
   });
 
@@ -570,7 +571,10 @@ describe("registerOpenApiMcpTools", () => {
         isError: true,
         content: [
           expect.objectContaining({
-            text: expect.stringContaining("Invalid task input for MCP tool records_list"),
+            // The field path tells the agent which argument to fix.
+            text: expect.stringContaining(
+              "Invalid task input for MCP tool records_list: limit: Too big",
+            ),
           }),
         ],
       }),
@@ -611,7 +615,9 @@ describe("registerOpenApiMcpTools", () => {
         isError: true,
         content: [
           expect.objectContaining({
-            text: expect.stringContaining("Invalid additional input for MCP tool records_get"),
+            text: expect.stringContaining(
+              "Invalid additional input for MCP tool records_get: targetSpaceId: ",
+            ),
           }),
         ],
       }),
@@ -848,6 +854,48 @@ describe("asMcpError", () => {
       asMcpError(upstreamError({ code: "BAD_REQUEST", data: { a: 1 } })).content[0]?.text,
     ).toBe("Bad Request");
     expect(asMcpError(upstreamError("<html>502</html>")).content[0]?.text).toBe("Bad Request");
+  });
+
+  it("keeps each validation issue's path and message so the agent can fix its input", () => {
+    // The body Busabase returns for `filters[0].operator: "eq"` on GET /records.
+    const body = {
+      error: "Input validation failed",
+      code: "BAD_REQUEST",
+      data: {
+        issues: [
+          {
+            code: "invalid_value",
+            values: ["contains", "equals"],
+            path: ["filters", 0, "operator"],
+            message: 'Invalid option: expected one of "contains"|"equals"',
+          },
+          { code: "unrecognized_keys", path: [], message: 'Unrecognized key: "x"' },
+          { code: "custom", path: ["limit"] },
+        ],
+      },
+    };
+    const issues =
+      'filters.0.operator: Invalid option: expected one of "contains"|"equals"; Unrecognized key: "x"';
+
+    expect(asMcpError(upstreamError(body)).content[0]?.text).toBe(
+      `Bad Request: Input validation failed: ${issues}`,
+    );
+    // When the message already is the body's sentence, the issues extend it instead of repeating it.
+    expect(
+      asMcpError(
+        new ORPCError("BAD_REQUEST", { message: "Input validation failed", data: { body } }),
+      ).content[0]?.text,
+    ).toBe(`Input validation failed: ${issues}`);
+    // Busabase Cloud's client decodes the envelope itself: message = body.error, data = body.data.
+    expect(
+      asMcpError(
+        new ORPCError("BAD_REQUEST", {
+          status: 400,
+          message: body.error,
+          data: body.data,
+        }),
+      ).content[0]?.text,
+    ).toBe(`Input validation failed: ${issues}`);
   });
 
   it("caps a very long server message", () => {

@@ -28,9 +28,26 @@
     "./attachments/utils": {
       "types": "./attachments/utils/file-size.ts",
       "default": "./attachments/utils/file-size.ts"
+    },
+    "./integrations/types/*": {
+      "types": "./integrations/types/*.ts",
+      "default": "./integrations/types/*.ts"
+    },
+    "./integrations/data/*": {
+      "types": "./integrations/data/*.ts",
+      "default": "./integrations/data/*.ts"
+    },
+    "./integrations/logic/*": {
+      "types": "./integrations/logic/*.ts",
+      "default": "./integrations/logic/*.ts"
+    },
+    "./integrations/utils/*": {
+      "types": "./integrations/utils/*.ts",
+      "default": "./integrations/utils/*.ts"
     }
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "1.26.0",
     "@orpc/contract": "^1.14.6",
     "@orpc/server": "^1.14.6",
     "drizzle-orm": "^0.45.1",
@@ -39,5 +56,9 @@
   },
   "peerDependencies": {
     "react": "*"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
   }
 }

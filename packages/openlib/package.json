@@ -105,6 +105,10 @@
       "types": "./auth/client-ip.ts",
       "default": "./auth/client-ip.ts"
     },
+    "./auth/placeholder-email": {
+      "types": "./auth/placeholder-email.ts",
+      "default": "./auth/placeholder-email.ts"
+    },
     "./storage": {
       "types": "./storage/index.ts",
       "default": "./storage/index.ts"

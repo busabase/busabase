@@ -785,7 +785,7 @@ const validateMcpInput = async (
   if (result.issues) {
     throw new Error(
       `Invalid ${source} input for MCP tool ${toolName}: ${result.issues
-        .map((issue) => issue.message)
+        .map((issue) => `${formatIssuePath(issue.path)}${issue.message}`)
         .join("; ")}`,
     );
   }
@@ -947,11 +947,15 @@ const getByPath = (root: unknown, keyPath: string[]) =>
     return (current as Record<string, unknown>)[key];
   }, root);
 
+/**
+ * A model reads tool results, so they are compact JSON. Two-space indentation
+ * cost about 30% more tokens on every result, measured on Busabase grep.
+ */
 export const asMcpJson = (value: unknown): CallToolResult => ({
   content: [
     {
       type: "text",
-      text: JSON.stringify(value, null, 2),
+      text: JSON.stringify(value),
     },
   ],
 });
@@ -959,20 +963,61 @@ export const asMcpJson = (value: unknown): CallToolResult => ({
 const MAX_UPSTREAM_ERROR_DETAIL_CHARS = 1_000;
 
 /**
+ * "filters.0.operator: " for a validation issue's path, or "" at the root. Standard Schema allows a
+ * segment to be `{ key }` as well as the key itself.
+ */
+const formatIssuePath = (path: unknown): string => {
+  if (!Array.isArray(path) || path.length === 0) return "";
+  const keys = path.map((segment) =>
+    segment && typeof segment === "object" && "key" in segment
+      ? String((segment as { key: unknown }).key)
+      : String(segment),
+  );
+  return `${keys.join(".")}: `;
+};
+
+/**
+ * "filters.0.operator: Invalid option: expected one of …" for each input validation issue in an
+ * error body's `data.issues`. Without it the agent only reads "Input validation failed" and guesses
+ * at the fix.
+ */
+const readValidationIssues = (bodyData: unknown): string | undefined => {
+  const issues =
+    bodyData && typeof bodyData === "object"
+      ? (bodyData as { issues?: unknown }).issues
+      : undefined;
+  if (!Array.isArray(issues)) return undefined;
+
+  const lines = issues.flatMap((issue) => {
+    if (!issue || typeof issue !== "object") return [];
+    const { path, message } = issue as { path?: unknown; message?: unknown };
+    if (typeof message !== "string" || message.trim() === "") return [];
+    return [`${formatIssuePath(path)}${message.trim()}`];
+  });
+  return lines.length > 0 ? lines.join("; ") : undefined;
+};
+
+/**
  * `@orpc/openapi-client` throws an `ORPCError` whose message is only the status text ("Bad
  * Request") when the server's JSON error body is not in oRPC's own error shape. The sentence that
- * tells the caller what to fix survives only inside `data.body`. Surface that text and nothing else
- * from `data`, which also carries the response headers.
+ * tells the caller what to fix survives only inside `data.body`. A client that decodes such a body
+ * itself (Busabase Cloud) puts the sentence in the message and the body's `data` in `data`.
+ * Surface the sentence and the validation issues, and nothing else from `data`, which can also
+ * carry the response headers.
  */
 const readUpstreamErrorDetail = (error: unknown): string | undefined => {
   const data = (error as { data?: unknown } | null)?.data;
-  const body = data && typeof data === "object" ? (data as { body?: unknown }).body : undefined;
-  if (!body || typeof body !== "object") return undefined;
+  const rawBody = data && typeof data === "object" ? (data as { body?: unknown }).body : undefined;
+  const body =
+    rawBody && typeof rawBody === "object"
+      ? (rawBody as { error?: unknown; message?: unknown; data?: unknown })
+      : undefined;
 
-  const { error: errorText, message } = body as { error?: unknown; message?: unknown };
-  const text = [errorText, message]
+  const summary = [body?.error, body?.message]
     .find((value): value is string => typeof value === "string" && value.trim() !== "")
     ?.trim();
+  const issues = readValidationIssues(body?.data) ?? readValidationIssues(data);
+  const text = [summary, issues].filter(Boolean).join(": ");
   if (!text) return undefined;
 
   return text.length > MAX_UPSTREAM_ERROR_DETAIL_CHARS
@@ -983,14 +1028,16 @@ const readUpstreamErrorDetail = (error: unknown): string | undefined => {
 export const asMcpError = (error: unknown): CallToolResult => {
   const message = error instanceof Error ? error.message : String(error);
   const detail = readUpstreamErrorDetail(error);
+  // The message is sometimes the body's own sentence already; then the detail extends it.
+  const text =
+    !detail || message.includes(detail)
+      ? message
+      : detail.startsWith(message)
+        ? detail
+        : `${message}: ${detail}`;
 
   return {
-    content: [
-      {
-        type: "text",
-        text: detail && !message.includes(detail) ? `${message}: ${detail}` : message,
-      },
-    ],
+    content: [{ type: "text", text }],
     isError: true,
   };
 };
