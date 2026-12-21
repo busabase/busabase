@@ -76,7 +76,7 @@ interface AuthVerify {
 
 const base64url = (buffer: Buffer): string => buffer.toString("base64url");
 
-const isInteractive = (): boolean => Boolean(process.stdin.isTTY && process.stdout.isTTY);
+export const isInteractive = (): boolean => Boolean(process.stdin.isTTY && process.stdout.isTTY);
 
 /** Progress/prompts go to stderr so `--output json` keeps stdout a clean result. */
 const say = (message: string): void => {
@@ -129,7 +129,7 @@ async function ask(question: string): Promise<string> {
 }
 
 /** Best-effort "open this URL in the default browser" across macOS / Windows / Linux. */
-function openBrowser(url: string): void {
+export function openBrowser(url: string): void {
   const platform = process.platform;
   const [command, args] =
     platform === "darwin"

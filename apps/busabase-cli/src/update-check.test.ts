@@ -2,7 +2,15 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { checkForUpdate } from "./update-check";
+import {
+  agentUpdateNoticeDue,
+  checkForUpdate,
+  checkServerVersion,
+  compareVersions,
+  markAgentUpdateNoticeShown,
+  noticeAudience,
+  updateCommandHint,
+} from "./update-check";
 
 /**
  * Real temp directory as the cache path (not a mocked fs) — only `fetch` is
@@ -195,5 +203,243 @@ describe("checkForUpdate", () => {
     const start = Date.now();
     await checkForUpdate("busabase-cli", "1.0.0");
     expect(Date.now() - start).toBeLessThan(200);
+  });
+});
+
+describe("checkForUpdate for an agent (interactiveOnly: false)", () => {
+  it("checks without a TTY — an agent's stale global install is the case this exists for", async () => {
+    Object.defineProperty(process.stdout, "isTTY", { value: false, configurable: true });
+    const fetchMock = mockRegistryVersion("2.0.0");
+
+    const notice = await checkForUpdate("busabase-cli", "1.0.0", { interactiveOnly: false });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(notice).toContain("1.0.0 → 2.0.0");
+    expect(notice).toContain("npx --yes busabase-cli@latest");
+  });
+
+  it("still honours BUSABASE_NO_UPDATE_CHECK and CI", async () => {
+    const fetchMock = mockRegistryVersion("2.0.0");
+    process.env.BUSABASE_NO_UPDATE_CHECK = "1";
+    expect(await checkForUpdate("busabase-cli", "1.0.0", { interactiveOnly: false })).toBeNull();
+    delete process.env.BUSABASE_NO_UPDATE_CHECK;
+    process.env.CI = "true";
+    expect(await checkForUpdate("busabase-cli", "1.0.0", { interactiveOnly: false })).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("never offers a downgrade to a build that is newer than npm's latest", async () => {
+    mockRegistryVersion("1.11.0");
+    expect(await checkForUpdate("busabase-cli", "1.12.0")).toBeNull();
+    expect(await checkForUpdate("busabase-cli", "1.11.0")).toBeNull();
+  });
+
+  it("after a failed check, does not pay the timeout again for an hour", async () => {
+    const failing = vi.fn(async () => {
+      throw new Error("offline");
+    });
+    global.fetch = failing as unknown as typeof fetch;
+    expect(await checkForUpdate("busabase-cli", "1.0.0")).toBeNull();
+    expect(await checkForUpdate("busabase-cli", "1.0.0")).toBeNull();
+    expect(failing).toHaveBeenCalledTimes(1);
+
+    // An hour later it tries again.
+    const cacheFile = path.join(cacheDir, "update-check.json");
+    const cache = JSON.parse(await readFile(cacheFile, "utf8"));
+    cache["busabase-cli"].failedAt = Date.now() - 61 * 60 * 1000;
+    await import("node:fs/promises").then((fs) => fs.writeFile(cacheFile, JSON.stringify(cache)));
+    const fetchMock = mockRegistryVersion("2.0.0");
+    expect(await checkForUpdate("busabase-cli", "1.0.0")).toContain("1.0.0 → 2.0.0");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("cacheOnly (the CLI's foreground)", () => {
+  it("never goes to the network, however stale the cache — and still answers from it", async () => {
+    const fetchMock = mockRegistryVersion("2.0.0");
+    expect(await checkForUpdate("busabase-cli", "1.0.0", { cacheOnly: true })).toBeNull();
+    expect(await checkServerVersion("http://x.example", "1.0.0", { cacheOnly: true })).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // What a background refresh wrote yesterday still produces today's notice.
+    await import("node:fs/promises").then((fs) =>
+      fs.writeFile(
+        path.join(cacheDir, "update-check.json"),
+        JSON.stringify({
+          "busabase-cli": { lastCheckedAt: Date.now() - 48 * 3600_000, latestVersion: "2.0.0" },
+          "server:http://x.example": { lastCheckedAt: 0, latestVersion: "3.0.0" },
+        }),
+      ),
+    );
+    expect(await checkForUpdate("busabase-cli", "1.0.0", { cacheOnly: true })).toContain(
+      "1.0.0 → 2.0.0",
+    );
+    expect(await checkServerVersion("http://x.example", "1.0.0", { cacheOnly: true })).toContain(
+      "runs 3.0.0",
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("compareVersions", () => {
+  it("orders by semver, prereleases before their release", () => {
+    expect(compareVersions("1.12.0", "1.11.9")).toBeGreaterThan(0);
+    expect(compareVersions("1.9.0", "1.10.0")).toBeLessThan(0);
+    expect(compareVersions("2.0.0", "2.0.0")).toBe(0);
+    expect(compareVersions("v2.0.0", "2.0.0")).toBe(0);
+    expect(compareVersions("1.12.0-rc.1", "1.12.0")).toBeLessThan(0);
+    expect(compareVersions("1.12.0", "1.12.0-rc.1")).toBeGreaterThan(0);
+  });
+
+  it("refuses to order things that are not versions", () => {
+    expect(compareVersions("unknown", "1.0.0")).toBeNull();
+    expect(compareVersions("1.0", "1.0.0")).toBeNull();
+  });
+});
+
+describe("checkServerVersion", () => {
+  const mockServer = (byUrl: Record<string, unknown>) => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (!(url in byUrl)) throw new Error(`unreachable: ${url}`);
+      return { ok: true, json: async () => byUrl[url] } as Response;
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    return fetchMock;
+  };
+
+  it("tells the agent to update when the server is newer than the CLI", async () => {
+    Object.defineProperty(process.stdout, "isTTY", { value: false, configurable: true });
+    mockServer({ "http://localhost:15419/api/health": { version: "1.12.0", edition: "local" } });
+
+    const notice = await checkServerVersion("http://localhost:15419/", "1.11.0", {
+      interactiveOnly: false,
+    });
+
+    expect(notice).toContain("The Busabase server at http://localhost:15419 runs 1.12.0");
+    expect(notice).toContain("newer than this busabase-cli 1.11.0");
+    expect(notice).toContain("npm i -g busabase-cli@latest");
+  });
+
+  it("stays quiet when the CLI is newer — Cloud's reported version is a release-note label that lags its code", async () => {
+    mockServer({ "https://busabase.com/api/health": { version: "1.7.0", edition: "cloud" } });
+    expect(await checkServerVersion("https://busabase.com", "1.11.0")).toBeNull();
+  });
+
+  it("stays quiet, and does not ask again for a day, when the server reports no version", async () => {
+    const fetchMock = mockServer({
+      "http://old.example/api/health": { service: "busabase", status: "ok" },
+    });
+    expect(await checkServerVersion("http://old.example", "1.11.0")).toBeNull();
+    expect(await checkServerVersion("http://old.example", "1.11.0")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers from the cache per server, so a second server is checked on its own", async () => {
+    const fetchMock = mockServer({
+      "http://a.example/api/health": { version: "2.0.0" },
+      "http://b.example/api/health": { version: "1.0.0" },
+    });
+    expect(await checkServerVersion("http://a.example", "1.5.0")).toContain("runs 2.0.0");
+    expect(await checkServerVersion("http://b.example", "1.5.0")).toBeNull();
+    expect(await checkServerVersion("http://a.example", "1.5.0")).toContain("runs 2.0.0");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the npm entry when both checks run at once (they share one cache file)", async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      const body = url.startsWith("https://registry.npmjs.org/")
+        ? { version: "3.0.0" }
+        : { version: "1.0.0" };
+      return { ok: true, json: async () => body } as Response;
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    await Promise.all([
+      checkForUpdate("busabase-cli", "1.0.0"),
+      checkServerVersion("http://c.example", "1.0.0"),
+    ]);
+
+    const cache = JSON.parse(await readFile(path.join(cacheDir, "update-check.json"), "utf8"));
+    expect(cache["busabase-cli"].latestVersion).toBe("3.0.0");
+    expect(cache["server:http://c.example"].latestVersion).toBe("1.0.0");
+  });
+});
+
+describe("who the notice is written for", () => {
+  let originalStderrTTY: PropertyDescriptor | undefined;
+  let originalArgv1: string | undefined;
+  beforeEach(() => {
+    originalStderrTTY = Object.getOwnPropertyDescriptor(process.stderr, "isTTY");
+    originalArgv1 = process.argv[1];
+    process.argv[1] = "/usr/local/lib/node_modules/busabase-cli/bin/busabase-cli.mjs";
+  });
+  afterEach(() => {
+    if (originalStderrTTY) Object.defineProperty(process.stderr, "isTTY", originalStderrTTY);
+    else Reflect.deleteProperty(process.stderr, "isTTY");
+    process.argv[1] = originalArgv1 as string;
+    vi.useRealTimers();
+  });
+  const stderrIsTerminal = (value: boolean) =>
+    Object.defineProperty(process.stderr, "isTTY", { value, configurable: true });
+
+  it("gives a person at a terminal the command to run", () => {
+    stderrIsTerminal(true);
+    expect(noticeAudience()).toBe("person");
+    const hint = updateCommandHint("busabase-cli");
+    expect(hint).toBe(
+      "Run `npm i -g busabase-cli@latest` to update (or call `npx --yes busabase-cli@latest`, which always runs the latest).",
+    );
+  });
+
+  it("tells an agent to ask the user, then run the update itself — not to hand the user a command", () => {
+    stderrIsTerminal(false);
+    expect(noticeAudience()).toBe("agent");
+    const hint = updateCommandHint("busabase-cli");
+    expect(hint).toContain("Ask the user once, in plain words, whether to update it now.");
+    expect(hint).toContain(
+      "run `npm i -g busabase-cli@latest` yourself instead of handing them the command",
+    );
+    expect(hint).toContain("if they decline, do not ask again this session");
+    expect(hint).toContain("`npx --yes busabase-cli@latest`");
+  });
+
+  it("lets an agent on an old npx-cache copy just switch to @latest — nothing on the machine changes, so nothing to ask", () => {
+    stderrIsTerminal(false);
+    process.argv[1] = "/home/u/.npm/_npx/0a1b2c/node_modules/busabase-cli/bin/busabase-cli.mjs";
+    const hint = updateCommandHint("busabase-cli");
+    expect(hint).toContain("Call it as `npx --yes busabase-cli@latest` from now on");
+    expect(hint).toContain("nothing to ask them");
+    expect(hint).not.toContain("Ask the user");
+  });
+
+  it("keeps the self-hosted server's boot banner a plain command (it is read by an operator)", () => {
+    stderrIsTerminal(false);
+    expect(updateCommandHint("busabase")).toBe("Run `npm i -g busabase@latest` to update.");
+  });
+
+  it("shows an agent the notice at most once a day, so the user is not asked over and over", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-21T09:00:00Z"));
+    expect(await agentUpdateNoticeDue()).toBe(true);
+
+    await markAgentUpdateNoticeShown();
+    expect(await agentUpdateNoticeDue()).toBe(false);
+
+    vi.setSystemTime(new Date("2026-12-22T08:59:00Z"));
+    expect(await agentUpdateNoticeDue()).toBe(false);
+    vi.setSystemTime(new Date("2026-12-22T09:00:00Z"));
+    expect(await agentUpdateNoticeDue()).toBe(true);
+  });
+
+  it("does not let the agent's once-a-day record disturb the version caches beside it", async () => {
+    mockRegistryVersion("2.0.0");
+    await checkForUpdate("busabase-cli", "1.0.0", { interactiveOnly: false });
+    await markAgentUpdateNoticeShown();
+
+    const notice = await checkForUpdate("busabase-cli", "1.0.0", {
+      interactiveOnly: false,
+      cacheOnly: true,
+    });
+    expect(notice).toContain("1.0.0 → 2.0.0");
   });
 });
