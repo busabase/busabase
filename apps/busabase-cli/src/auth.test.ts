@@ -251,21 +251,9 @@ describe("runAuthConfigSet", () => {
     expect(runAuthConfigSet("output", "json")).toMatchObject({ status: "saved", output: "json" });
   });
 
-  it("accepts space-index auto|ask|off and nothing else", () => {
-    expect(() => runAuthConfigSet("space-index", "always")).toThrow(/auto, ask, off/);
-    expect(runAuthConfigSet("space-index", "off")).toMatchObject({
-      status: "saved",
-      "space-index": "off",
-    });
-    expect(runAuthConfigList()["space-index"]).toBe("off");
-  });
-
-  it("lists space-index as auto by default, saying it is the default", () => {
-    expect(runAuthConfigList()["space-index"]).toBe("auto (default)");
-  });
-
-  it("lists an unrecognised space-index as ask, never auto", () => {
-    writeConfigFile({ "space-index": "automatic" });
-    expect(runAuthConfigList()["space-index"]).toBe('ask (unrecognised value "automatic")');
+  it("refuses the retired space-index setting, and no longer lists it", () => {
+    expect(() => runAuthConfigSet("space-index", "off")).toThrow(/retired/);
+    writeConfigFile({ "space-index": "auto" });
+    expect(runAuthConfigList()).not.toHaveProperty("space-index");
   });
 });

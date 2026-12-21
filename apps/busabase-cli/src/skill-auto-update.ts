@@ -18,6 +18,7 @@ import { basename, dirname, join, posix, resolve, sep } from "node:path";
 import { gunzipSync } from "node:zlib";
 import * as tar from "tar-stream";
 import {
+  busabaseCliCommand,
   type NoticeAudience,
   noticeAudience,
   updateCacheDir,
@@ -25,14 +26,24 @@ import {
 } from "./update-check.js";
 
 /**
- * Keep the Busabase agent skills that `npx skills add busabase/skills` installed
- * current, without anyone remembering to run `npx skills update`.
+ * Notice when the Busabase agent skills that `npx skills add busabase/skills`
+ * installed have a newer version, and update them when the user asks.
  *
  * Why the CLI does this: an installed skill is a copy taken on the day it was
  * installed. Nothing tells an agent it is old, so it keeps following a manual that
  * predates the commands, endpoints and rules it is meant to describe. The CLI is
  * the one Busabase program every agent already runs, so it is the natural place to
  * notice — once a day, after the command has printed its result.
+ *
+ * Two halves, and only the second one writes:
+ * - {@link checkBusabaseSkillUpdates} — the daily background check. It compares the
+ *   installed copies with GitHub and records what it found; it never touches a
+ *   skills directory or the lock. The next command turns that into a notice: a
+ *   person at a terminal gets the command, an agent is told to ask the user first.
+ *   Replacing the instructions an agent follows is the user's call, the same way
+ *   updating the global CLI is (see `updateCommandHint`).
+ * - {@link updateBusabaseSkills} — `busabase-cli skill update`, run on request. All
+ *   the safety machinery below lives on this path.
  *
  * Scope, deliberately narrow:
  * - Only `busabase` and `busabase-app-creator`, only the user-level copy that the
@@ -46,7 +57,8 @@ import {
  *   would, so the two tools never disagree about which version is installed.
  * - Local edits win. Every installed file is compared with the version the lock
  *   says was installed; anything that differs means someone edited it, and the
- *   copy is left alone with a one-line note saying how to replace it.
+ *   copy is left alone with a one-line note saying how to replace it — which
+ *   `skill update --force` does only because the user asked for exactly that.
  * - Atomic. The new version is fully downloaded, verified blob by blob against
  *   the tree, and written to a sibling directory before a rename swaps it in.
  *
@@ -55,7 +67,7 @@ import {
  */
 
 export const BUSABASE_SKILLS_REPO = "busabase/skills";
-export const AUTO_UPDATED_SKILLS = ["busabase", "busabase-app-creator"] as const;
+export const TRACKED_SKILLS = ["busabase", "busabase-app-creator"] as const;
 
 const GITHUB_API = "https://api.github.com";
 const GITHUB_RAW = "https://raw.githubusercontent.com";
@@ -94,6 +106,8 @@ const MAX_TARBALL_BYTES = 50 * 1024 * 1024;
 const DOWNLOAD_CONCURRENCY = 6;
 /** Another CLI process holding the run slot for longer than this has died. */
 const STALE_RUN_CLAIM_MS = 2 * 60 * 1000;
+/** `skill update` waits this long for a background check that holds the run slot. */
+const UPDATE_CLAIM_WAIT_MS = 30_000;
 /** Same mutex protocol, stale age and waits as `npx skills` (1.12) uses for its lock file. */
 const LOCK_MUTEX_STALE_MS = 5000;
 const LOCK_MUTEX_WAIT_MS = 10_000;
@@ -107,7 +121,7 @@ const EXCLUDED_DIRS = new Set([".git", "__pycache__", "__pypackages__"]);
 
 const SHA1 = /^[0-9a-f]{40}$/;
 
-export interface SkillAutoUpdateEnv {
+export interface SkillUpdateEnv {
   /** The `npx skills` global lock. */
   lockPath: string;
   /** Every user-level skills directory an agent loads from — where an installed copy may live. */
@@ -213,7 +227,7 @@ export function agentSkillDirs(home: string): string[] {
 }
 
 /** Same paths `npx skills` resolves: `$XDG_STATE_HOME/skills/` for the lock when set. */
-export function defaultSkillAutoUpdateEnv(): SkillAutoUpdateEnv {
+export function defaultSkillUpdateEnv(): SkillUpdateEnv {
   const home = homedir();
   const xdgState = process.env.XDG_STATE_HOME;
   return {
@@ -232,6 +246,18 @@ export type SkillUpdateOutcome =
   | { name: string; status: "up-to-date"; version: string }
   | {
       name: string;
+      /** The daily check found a newer version. Nothing was changed. */
+      status: "available";
+      from: string;
+      to: string;
+      /** Unedited copies `skill update` would replace. Empty when only the lock is behind. */
+      paths: string[];
+      /** Copies with local edits, which `skill update` leaves alone unless forced. */
+      keptEdited: string[];
+    }
+  | {
+      name: string;
+      /** `skill update` replaced the copies below. */
       status: "updated";
       from: string;
       to: string;
@@ -240,11 +266,19 @@ export type SkillUpdateOutcome =
       /** Other copies of the same skill with local edits, left as they were. */
       keptEdited: string[];
     }
-  | { name: string; status: "local-edits"; path: string }
+  | {
+      name: string;
+      /** A newer version exists, but every copy has local edits, so none is replaced. */
+      status: "local-edits";
+      path: string;
+      /** Absent in state written by busabase-cli 1.11. */
+      from?: string;
+      to?: string;
+    }
   | { name: string; status: "skipped"; reason: string }
   | { name: string; status: "failed"; reason: string };
 
-export interface SkillAutoUpdateResult {
+export interface SkillUpdateResult {
   /** `false` when this run did not go to GitHub (checked within the day, or another process is). */
   checked: boolean;
   outcomes: SkillUpdateOutcome[];
@@ -277,14 +311,20 @@ interface State {
   failedAt?: number;
   outcomes: SkillUpdateOutcome[];
   /**
-   * The run happens in a background process that cannot talk to anyone, so what it
-   * found waits here until the next foreground run prints it — once.
+   * The check happens in a background process that cannot talk to anyone, so what it
+   * found waits here until the next foreground run prints it — once per check, so at
+   * most once a day.
    */
   announced?: boolean;
 }
 
-export const skillAutoUpdateDisabled = (): boolean =>
+/** The daily check is off. `skill update` still works: running it is an explicit request. */
+export const skillUpdateCheckDisabled = (): boolean =>
   Boolean(process.env.BUSABASE_NO_SKILL_UPDATE) || updateChecksDisabled({ interactiveOnly: false });
+
+/** The command that applies an update, spelled the way this CLI was invoked. */
+export const skillUpdateCommand = (options: { force?: boolean } = {}): string =>
+  `${busabaseCliCommand()} skill update${options.force ? " --force" : ""}`;
 
 // ── The lock `npx skills` keeps ─────────────────────────────────────────────
 
@@ -304,7 +344,7 @@ async function readSkillLock(lockPath: string): Promise<SkillLock | null> {
 /** The skills this module may update: GitHub `busabase/skills`, default branch, a real tree hash. */
 export function trackedBusabaseSkills(lock: SkillLock): TrackedSkill[] {
   const tracked: TrackedSkill[] = [];
-  for (const name of AUTO_UPDATED_SKILLS) {
+  for (const name of TRACKED_SKILLS) {
     const entry = lock.skills?.[name];
     if (!entry || typeof entry !== "object") continue;
     if (entry.sourceType !== "github") continue;
@@ -528,7 +568,7 @@ interface TreeBlob {
 class GithubHttpError extends Error {}
 
 /** The response body of one API call. An HTTP error is final; a network failure is tried twice. */
-async function githubApi(env: SkillAutoUpdateEnv, path: string, accept: string): Promise<string> {
+async function githubApi(env: SkillUpdateEnv, path: string, accept: string): Promise<string> {
   const attempt = async () => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
@@ -555,7 +595,7 @@ async function githubApi(env: SkillAutoUpdateEnv, path: string, accept: string):
   }
 }
 
-async function latestCommit(env: SkillAutoUpdateEnv): Promise<string> {
+async function latestCommit(env: SkillUpdateEnv): Promise<string> {
   const sha = (
     await githubApi(
       env,
@@ -569,7 +609,7 @@ async function latestCommit(env: SkillAutoUpdateEnv): Promise<string> {
 
 /** Tree hash of every directory directly inside `parent` at `commit` — one request for both skills. */
 async function folderHashes(
-  env: SkillAutoUpdateEnv,
+  env: SkillUpdateEnv,
   parent: string,
   commit: string,
 ): Promise<Map<string, string>> {
@@ -594,7 +634,7 @@ async function folderHashes(
   return out;
 }
 
-async function fetchTree(env: SkillAutoUpdateEnv, treeSha: string): Promise<TreeBlob[]> {
+async function fetchTree(env: SkillUpdateEnv, treeSha: string): Promise<TreeBlob[]> {
   const res = await githubApi(
     env,
     `/repos/${BUSABASE_SKILLS_REPO}/git/trees/${treeSha}?recursive=1`,
@@ -646,7 +686,7 @@ interface DownloadedFile {
 
 /** GET `url` and read the whole body before `timeoutMs` (or `signal`) runs out. */
 async function fetchBuffer(
-  env: SkillAutoUpdateEnv,
+  env: SkillUpdateEnv,
   url: string,
   timeoutMs: number,
   signal?: AbortSignal,
@@ -676,7 +716,7 @@ function verified(blob: TreeBlob, content: Buffer): DownloadedFile {
 }
 
 async function downloadFiles(
-  env: SkillAutoUpdateEnv,
+  env: SkillUpdateEnv,
   blobs: TreeBlob[],
   commit: string,
   folder: string,
@@ -715,7 +755,7 @@ async function downloadFiles(
 
 /** The same files out of one tarball of the whole commit (`<repo>-<sha>/…`). */
 async function downloadTarball(
-  env: SkillAutoUpdateEnv,
+  env: SkillUpdateEnv,
   blobs: TreeBlob[],
   commit: string,
   folder: string,
@@ -767,7 +807,7 @@ async function downloadTarball(
 }
 
 async function downloadTree(
-  env: SkillAutoUpdateEnv,
+  env: SkillUpdateEnv,
   blobs: TreeBlob[],
   commit: string,
   folder: string,
@@ -879,9 +919,9 @@ async function replaceDirectory(target: string, files: DownloadedFile[]): Promis
 
 // ── Once a day ───────────────────────────────────────────────────────────────
 
-const stateFile = (env: SkillAutoUpdateEnv) => join(env.stateDir, "skill-update.json");
+const stateFile = (env: SkillUpdateEnv) => join(env.stateDir, "skill-update.json");
 
-async function readState(env: SkillAutoUpdateEnv): Promise<State | null> {
+async function readState(env: SkillUpdateEnv): Promise<State | null> {
   try {
     const parsed = JSON.parse(await readFile(stateFile(env), "utf8")) as State;
     return typeof parsed?.lastCheckedAt === "number" ? parsed : null;
@@ -890,7 +930,7 @@ async function readState(env: SkillAutoUpdateEnv): Promise<State | null> {
   }
 }
 
-async function writeState(env: SkillAutoUpdateEnv, state: State): Promise<void> {
+async function writeState(env: SkillUpdateEnv, state: State): Promise<void> {
   try {
     await mkdir(env.stateDir, { recursive: true });
     await writeFile(stateFile(env), JSON.stringify(state), "utf8");
@@ -905,8 +945,8 @@ const isDue = (state: State | null, now: number): boolean => {
   return now - state.lastCheckedAt >= CHECK_INTERVAL_MS;
 };
 
-/** Agents run several CLI processes at once; only one of them goes to GitHub. */
-async function claimRun(env: SkillAutoUpdateEnv): Promise<(() => Promise<void>) | null> {
+/** One attempt at the run slot; `null` when a live process holds it. */
+async function tryClaimRun(env: SkillUpdateEnv): Promise<(() => Promise<void>) | null> {
   const path = join(env.stateDir, "skill-update.lock");
   try {
     await mkdir(env.stateDir, { recursive: true });
@@ -929,12 +969,26 @@ async function claimRun(env: SkillAutoUpdateEnv): Promise<(() => Promise<void>) 
 }
 
 /**
+ * Agents run several CLI processes at once; only one of them goes to GitHub. The
+ * background check gives up at once when the slot is taken; `skill update`, which
+ * someone is waiting on, waits up to `waitMs` for it.
+ */
+async function claimRun(env: SkillUpdateEnv, waitMs = 0): Promise<(() => Promise<void>) | null> {
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    const release = await tryClaimRun(env);
+    if (release || Date.now() >= deadline) return release;
+    await sleep(200);
+  }
+}
+
+/**
  * Real directories holding `name` across the agents' skill directories, one per
  * physical copy. A symlink is skipped: either it points at a copy found here
  * anyway (`~/.claude/skills/busabase` → `~/.agents/skills/busabase`), or at
  * something this module did not install, such as someone's own checkout.
  */
-async function installedCopies(env: SkillAutoUpdateEnv, name: string): Promise<string[]> {
+async function installedCopies(env: SkillUpdateEnv, name: string): Promise<string[]> {
   const seen = new Set<string>();
   const copies: string[] = [];
   for (const dir of env.skillDirs) {
@@ -948,13 +1002,27 @@ async function installedCopies(env: SkillAutoUpdateEnv, name: string): Promise<s
   return copies;
 }
 
-async function updateOne(
-  env: SkillAutoUpdateEnv,
+/** What an update of one skill would do, worked out without changing anything. */
+interface UpdatePlan {
+  skill: TrackedSkill;
+  latestHash: string;
+  current: TreeBlob[];
+  /** Unedited copies still holding the installed version. */
+  behind: string[];
+  /** Copies with local edits. */
+  edited: string[];
+  /** Copies that already hold the latest version (the lock is what is behind). */
+  alreadyCurrent: number;
+}
+
+const isPlan = (value: UpdatePlan | SkillUpdateOutcome): value is UpdatePlan => "behind" in value;
+
+/** Read-only: compare every installed copy of `skill` with the published versions. */
+async function planOne(
+  env: SkillUpdateEnv,
   skill: TrackedSkill,
   latestHash: string | undefined,
-  commit: string,
-  now: number,
-): Promise<SkillUpdateOutcome> {
+): Promise<UpdatePlan | SkillUpdateOutcome> {
   const { name } = skill;
   if (!latestHash) {
     return { name, status: "skipped", reason: `no longer published in ${BUSABASE_SKILLS_REPO}` };
@@ -977,49 +1045,136 @@ async function updateOne(
     fetchTree(env, latestHash),
   ]);
 
-  const targets: string[] = [];
+  const behind: string[] = [];
   const edited: string[] = [];
   let alreadyCurrent = 0;
   for (const copy of copies) {
     const state = await classifyCopy(copy, previous, current);
-    if (state === "previous") targets.push(copy);
+    if (state === "previous") behind.push(copy);
     else if (state === "edited") edited.push(copy);
     else alreadyCurrent++;
   }
-  if (targets.length === 0 && alreadyCurrent === 0) {
-    return { name, status: "local-edits", path: edited[0] as string };
-  }
+  return { skill, latestHash, current, behind, edited, alreadyCurrent };
+}
 
-  if (targets.length > 0) {
-    const files = await downloadTree(env, current, commit, skill.folder);
-    for (const target of targets) await replaceDirectory(target, files);
+/** What the daily check reports for a plan: it never acts on one. */
+function availability(plan: UpdatePlan): SkillUpdateOutcome {
+  const { skill, latestHash, behind, edited, alreadyCurrent } = plan;
+  if (behind.length === 0 && alreadyCurrent === 0) {
+    return {
+      name: skill.name,
+      status: "local-edits",
+      path: edited[0] as string,
+      from: skill.installedHash,
+      to: latestHash,
+    };
   }
-  // Also when the files were already current: a run that swapped them in and then
-  // could not write the lock (busy, crashed) left exactly this state to repair.
-  await recordInLock(env.lockPath, name, skill.installedHash, latestHash, commit, now);
   return {
-    name,
-    status: "updated",
+    name: skill.name,
+    status: "available",
     from: skill.installedHash,
     to: latestHash,
-    paths: targets,
+    paths: behind,
     keptEdited: edited,
   };
 }
 
+/** Carry out a plan: download, verify, swap each copy in, record it in the lock. */
+async function applyPlan(
+  env: SkillUpdateEnv,
+  plan: UpdatePlan,
+  commit: string,
+  now: number,
+  force: boolean,
+): Promise<SkillUpdateOutcome> {
+  const { skill, latestHash } = plan;
+  // `--force` is the user saying "drop my edits": only then is an edited copy a target.
+  const targets = force ? [...plan.behind, ...plan.edited] : plan.behind;
+  const keptEdited = force ? [] : plan.edited;
+  if (targets.length === 0 && plan.alreadyCurrent === 0) {
+    return {
+      name: skill.name,
+      status: "local-edits",
+      path: keptEdited[0] as string,
+      from: skill.installedHash,
+      to: latestHash,
+    };
+  }
+
+  if (targets.length > 0) {
+    const files = await downloadTree(env, plan.current, commit, skill.folder);
+    for (const target of targets) await replaceDirectory(target, files);
+  }
+  // Also when the files were already current: a run that swapped them in and then
+  // could not write the lock (busy, crashed) left exactly this state to repair.
+  await recordInLock(env.lockPath, skill.name, skill.installedHash, latestHash, commit, now);
+  return {
+    name: skill.name,
+    status: "updated",
+    from: skill.installedHash,
+    to: latestHash,
+    paths: targets,
+    keptEdited,
+  };
+}
+
+async function trackedSkills(env: SkillUpdateEnv): Promise<TrackedSkill[]> {
+  const lock = await readSkillLock(env.lockPath);
+  return lock ? trackedBusabaseSkills(lock) : [];
+}
+
 /**
- * Bring the tracked Busabase skills up to date, at most once a day. Resolves to
- * `null` when there is nothing it may manage (disabled, no lock, not installed from
- * `busabase/skills`). Never throws: a failure is an outcome, retried within the hour.
+ * Resolve the latest published version of every tracked skill and run `each` on it.
+ * A failure is an outcome — for one skill, or for all when GitHub cannot be reached.
  */
-export async function autoUpdateBusabaseSkills(
-  env: SkillAutoUpdateEnv = defaultSkillAutoUpdateEnv(),
-  options: { force?: boolean } = {},
-): Promise<SkillAutoUpdateResult | null> {
+async function forEachTracked(
+  env: SkillUpdateEnv,
+  tracked: TrackedSkill[],
+  each: (
+    skill: TrackedSkill,
+    latestHash: string | undefined,
+    commit: string,
+  ) => Promise<SkillUpdateOutcome>,
+): Promise<SkillUpdateOutcome[]> {
   try {
-    if (skillAutoUpdateDisabled()) return null;
-    const lock = await readSkillLock(env.lockPath);
-    const tracked = lock ? trackedBusabaseSkills(lock) : [];
+    const commit = await latestCommit(env);
+    const parents = [...new Set(tracked.map((s) => posix.dirname(s.folder)))];
+    const hashes = new Map<string, Map<string, string>>();
+    for (const parent of parents) hashes.set(parent, await folderHashes(env, parent, commit));
+    const outcomes: SkillUpdateOutcome[] = [];
+    for (const skill of tracked) {
+      const latest = hashes.get(posix.dirname(skill.folder))?.get(posix.basename(skill.folder));
+      try {
+        outcomes.push(await each(skill, latest, commit));
+      } catch (error) {
+        outcomes.push({ name: skill.name, status: "failed", reason: (error as Error).message });
+      }
+    }
+    return outcomes;
+  } catch (error) {
+    return tracked.map((s) => ({
+      name: s.name,
+      status: "failed" as const,
+      reason: (error as Error).message,
+    }));
+  }
+}
+
+/**
+ * The daily check: is there a newer version of the tracked Busabase skills? At most
+ * once a day, and read-only — it never writes into a skills directory or the
+ * `npx skills` lock; what it finds is left for the next command to announce.
+ * Resolves to `null` when there is nothing it may look at (disabled, no lock, not
+ * installed from `busabase/skills`). Never throws: a failure is an outcome, retried
+ * within the hour.
+ */
+export async function checkBusabaseSkillUpdates(
+  env: SkillUpdateEnv = defaultSkillUpdateEnv(),
+  options: { force?: boolean } = {},
+): Promise<SkillUpdateResult | null> {
+  try {
+    if (skillUpdateCheckDisabled()) return null;
+    const tracked = await trackedSkills(env);
     if (tracked.length === 0) return null;
 
     const state = await readState(env);
@@ -1031,28 +1186,10 @@ export async function autoUpdateBusabaseSkills(
     if (!release) return { checked: false, outcomes: state?.outcomes ?? [] };
 
     try {
-      let outcomes: SkillUpdateOutcome[];
-      try {
-        const commit = await latestCommit(env);
-        const parents = [...new Set(tracked.map((s) => posix.dirname(s.folder)))];
-        const hashes = new Map<string, Map<string, string>>();
-        for (const parent of parents) hashes.set(parent, await folderHashes(env, parent, commit));
-        outcomes = [];
-        for (const skill of tracked) {
-          const latest = hashes.get(posix.dirname(skill.folder))?.get(posix.basename(skill.folder));
-          try {
-            outcomes.push(await updateOne(env, skill, latest, commit, now));
-          } catch (error) {
-            outcomes.push({ name: skill.name, status: "failed", reason: (error as Error).message });
-          }
-        }
-      } catch (error) {
-        outcomes = tracked.map((s) => ({
-          name: s.name,
-          status: "failed" as const,
-          reason: (error as Error).message,
-        }));
-      }
+      const outcomes = await forEachTracked(env, tracked, async (skill, latest) => {
+        const plan = await planOne(env, skill, latest);
+        return isPlan(plan) ? availability(plan) : plan;
+      });
       const failed = outcomes.some((o) => o.status === "failed");
       await writeState(env, {
         lastCheckedAt: failed ? (state?.lastCheckedAt ?? 0) : now,
@@ -1070,14 +1207,59 @@ export async function autoUpdateBusabaseSkills(
 }
 
 /**
+ * `busabase-cli skill update`: bring every installed copy of the tracked skills up to
+ * date now. Unedited copies are replaced; edited ones only with `force`, which the
+ * user asks for knowing it drops their edits. Runs even when the daily check is off —
+ * someone asked for it. Resolves to `null` when no skill is tracked.
+ */
+export async function updateBusabaseSkills(
+  env: SkillUpdateEnv = defaultSkillUpdateEnv(),
+  options: { force?: boolean; waitMs?: number } = {},
+): Promise<SkillUpdateResult | null> {
+  const tracked = await trackedSkills(env);
+  if (tracked.length === 0) return null;
+
+  const release = await claimRun(env, options.waitMs ?? UPDATE_CLAIM_WAIT_MS);
+  if (!release) {
+    return {
+      checked: false,
+      outcomes: tracked.map((s) => ({
+        name: s.name,
+        status: "failed" as const,
+        reason: "another busabase-cli process is checking for skill updates; try again in a minute",
+      })),
+    };
+  }
+  try {
+    const state = await readState(env);
+    const now = env.now();
+    const outcomes = await forEachTracked(env, tracked, async (skill, latest, commit) => {
+      const plan = await planOne(env, skill, latest);
+      return isPlan(plan) ? applyPlan(env, plan, commit, now, Boolean(options.force)) : plan;
+    });
+    const failed = outcomes.some((o) => o.status === "failed");
+    // This run is also the day's check; what it did was printed by the command itself.
+    await writeState(env, {
+      lastCheckedAt: failed ? (state?.lastCheckedAt ?? 0) : now,
+      ...(failed ? { failedAt: now } : {}),
+      outcomes,
+      announced: true,
+    });
+    return { checked: true, outcomes };
+  } finally {
+    await release();
+  }
+}
+
+/**
  * Whether a check is due — the background refresh is only started when one is, so
  * an ordinary command costs two small file reads and no process.
  */
-export async function skillAutoUpdateDue(
-  env: SkillAutoUpdateEnv = defaultSkillAutoUpdateEnv(),
+export async function skillUpdateCheckDue(
+  env: SkillUpdateEnv = defaultSkillUpdateEnv(),
 ): Promise<boolean> {
   try {
-    if (skillAutoUpdateDisabled()) return false;
+    if (skillUpdateCheckDisabled()) return false;
     const lock = await readSkillLock(env.lockPath);
     if (!lock || trackedBusabaseSkills(lock).length === 0) return false;
     return isDue(await readState(env), env.now());
@@ -1087,49 +1269,74 @@ export async function skillAutoUpdateDue(
 }
 
 /**
- * The notices from the last background run that nobody has seen yet, marked seen
+ * Drop what was found pending but has been dealt with since — the lock no longer
+ * names the version the check saw installed (`skill update` or `npx skills update`
+ * ran in between), so a "new version" notice would be stale.
+ */
+function stillPending(
+  outcomes: SkillUpdateOutcome[],
+  lock: SkillLock | null,
+): SkillUpdateOutcome[] {
+  return outcomes.filter((o) => {
+    if (o.status !== "available" && o.status !== "local-edits") return true;
+    if (o.from === undefined) return true;
+    return lock?.skills?.[o.name]?.skillFolderHash === o.from;
+  });
+}
+
+/**
+ * The notices from the last background check that nobody has seen yet, marked seen
  * as they are taken. Two commands finishing at the same moment may both print
  * them; that is harmless, and a lock for it would not be.
  */
-export async function takeSkillAutoUpdateNotices(
-  env: SkillAutoUpdateEnv = defaultSkillAutoUpdateEnv(),
+export async function takeSkillUpdateNotices(
+  env: SkillUpdateEnv = defaultSkillUpdateEnv(),
+  audience: NoticeAudience = noticeAudience(),
 ): Promise<string[]> {
   try {
-    if (skillAutoUpdateDisabled()) return [];
+    if (skillUpdateCheckDisabled()) return [];
     const state = await readState(env);
     if (!state || state.announced !== false) return [];
     await writeState(env, { ...state, announced: true });
-    return formatSkillAutoUpdateNotices({ checked: true, outcomes: state.outcomes });
+    const outcomes = stillPending(state.outcomes, await readSkillLock(env.lockPath));
+    return formatSkillUpdateNotices({ checked: true, outcomes }, audience);
   } catch {
     return [];
   }
 }
 
 /**
- * What the reader of stderr needs to know after a run — one line per fact, none when
- * quiet. Replacing an edited copy throws the edits away, so an agent is told to ask
- * the user and run the command only on a yes; a person gets the command itself.
+ * What the reader of stderr needs to know after a check — one line per fact, none
+ * when quiet. Nothing has changed on disk, and replacing the skill an agent follows
+ * is the user's decision: an agent is told to ask once and run the command only on
+ * a yes; a person at a terminal gets the command itself. An edited copy is worse
+ * still to replace (the edits are lost), so for it an agent only tells the user.
  */
-export function formatSkillAutoUpdateNotices(
-  result: SkillAutoUpdateResult | null,
+export function formatSkillUpdateNotices(
+  result: SkillUpdateResult | null,
   audience: NoticeAudience = noticeAudience(),
 ): string[] {
   if (!result?.checked) return [];
   const notices: string[] = [];
-  const updated = result.outcomes.filter((o) => o.status === "updated" && o.paths.length > 0);
-  if (updated.length > 0) {
-    const names = updated.map((o) => o.name).join(" and ");
+  const available = result.outcomes.filter((o) => o.status === "available" && o.paths.length > 0);
+  if (available.length > 0) {
+    const several = available.length > 1;
+    const names = available.map((o) => o.name).join(" and ");
+    const command = skillUpdateCommand();
     notices.push(
-      `Updated the ${names} agent skill${updated.length > 1 ? "s" : ""} to the latest version from github.com/${BUSABASE_SKILLS_REPO}. A running agent keeps the copy it loaded; the update applies from its next session.`,
+      `A new version of the ${names} agent skill${several ? "s is" : " is"} available from github.com/${BUSABASE_SKILLS_REPO}; nothing has been changed. ` +
+        (audience === "agent"
+          ? `Ask the user once, in plain words, whether to update ${several ? "them" : "it"} now. If they agree, run \`${command}\` yourself; if they decline, do not ask again this session. A running agent keeps the copy it loaded; the update applies from its next session.`
+          : `Run \`${command}\` to update.`),
     );
   }
   for (const o of result.outcomes) {
     const editedPaths =
-      o.status === "local-edits" ? [o.path] : o.status === "updated" ? o.keptEdited : [];
+      o.status === "local-edits" ? [o.path] : o.status === "available" ? o.keptEdited : [];
     for (const path of editedPaths) {
-      const command = `npx skills update ${o.name} -g -y`;
+      const command = skillUpdateCommand({ force: true });
       notices.push(
-        `The ${o.name} agent skill at ${path} has local edits, so it was not updated automatically. ` +
+        `A new version of the ${o.name} agent skill is available, but the copy at ${path} has local edits, so it is left as it is. ` +
           (audience === "agent"
             ? `Tell the user in plain words; only if they would rather have the latest version and drop those edits, run \`${command}\` for them.`
             : `To replace it with the latest version (dropping those edits): ${command}`),
@@ -1139,20 +1346,53 @@ export function formatSkillAutoUpdateNotices(
   return notices;
 }
 
-export interface SkillAutoUpdateStatus {
+/** One line per skill for `skill update`'s text output. */
+export function describeSkillUpdateOutcome(outcome: SkillUpdateOutcome): string {
+  const short = (hash: string) => hash.slice(0, 7);
+  switch (outcome.status) {
+    case "updated": {
+      const lines = [
+        outcome.paths.length > 0
+          ? `Updated ${outcome.name} (${short(outcome.from)} → ${short(outcome.to)}) at:\n${outcome.paths.map((p) => `  ${p}`).join("\n")}`
+          : `${outcome.name} was already current on disk; recorded ${short(outcome.to)} in the npx skills lock.`,
+      ];
+      for (const path of outcome.keptEdited) {
+        lines.push(
+          `Left ${path} as it is: it has local edits. \`${skillUpdateCommand({ force: true })}\` replaces it, dropping them.`,
+        );
+      }
+      lines.push(
+        "A running agent keeps the copy it loaded; the update applies from its next session.",
+      );
+      return lines.join("\n");
+    }
+    case "local-edits":
+      return `Did not update ${outcome.name}: ${outcome.path} has local edits. \`${skillUpdateCommand({ force: true })}\` replaces it, dropping them.`;
+    case "up-to-date":
+      return `${outcome.name} is already up to date.`;
+    case "available":
+      return `${outcome.name} has a newer version: run \`${skillUpdateCommand()}\`.`;
+    case "skipped":
+      return `Skipped ${outcome.name}: ${outcome.reason}.`;
+    case "failed":
+      return `Could not update ${outcome.name}: ${outcome.reason}. Nothing was changed for it.`;
+  }
+}
+
+export interface SkillUpdateStatus {
   state: "ok" | "warn" | "n-a";
   detail: string;
   fix?: string;
 }
 
-/** `doctor`'s view: what is tracked and what the last daily run found. Local reads only, no network. */
-export async function describeSkillAutoUpdate(
-  env: SkillAutoUpdateEnv = defaultSkillAutoUpdateEnv(),
-): Promise<SkillAutoUpdateStatus> {
-  if (skillAutoUpdateDisabled()) {
+/** `doctor`'s view: what is tracked and what the last check found. Local reads only, no network. */
+export async function describeSkillUpdates(
+  env: SkillUpdateEnv = defaultSkillUpdateEnv(),
+): Promise<SkillUpdateStatus> {
+  if (skillUpdateCheckDisabled()) {
     return {
       state: "n-a",
-      detail: "off (BUSABASE_NO_UPDATE_CHECK, BUSABASE_NO_SKILL_UPDATE or CI)",
+      detail: `daily check off (BUSABASE_NO_UPDATE_CHECK, BUSABASE_NO_SKILL_UPDATE or CI); \`${skillUpdateCommand()}\` still updates on request`,
     };
   }
   const lock = await readSkillLock(env.lockPath);
@@ -1160,33 +1400,44 @@ export async function describeSkillAutoUpdate(
   if (tracked.length === 0) {
     return {
       state: "n-a",
-      detail: `not tracked — only skills installed with \`npx skills add ${BUSABASE_SKILLS_REPO} -g\` are updated automatically`,
+      detail: `not tracked — only skills installed with \`npx skills add ${BUSABASE_SKILLS_REPO} -g\` are checked for updates`,
     };
   }
   const state = await readState(env);
   const names = tracked.map((s) => s.name).join(", ");
   if (!state) return { state: "ok", detail: `${names} — tracked; not checked yet` };
   const when = new Date(state.lastCheckedAt || state.failedAt || 0).toISOString();
-  const edited = state.outcomes.find(
-    (o) => o.status === "local-edits" || (o.status === "updated" && o.keptEdited.length > 0),
+  const outcomes = stillPending(state.outcomes, lock);
+  const available = outcomes.find((o) => o.status === "available" && o.paths.length > 0);
+  if (available) {
+    return {
+      state: "warn",
+      detail: `a newer version of ${available.name} is available (checked ${when}); nothing is updated until you ask`,
+      fix: skillUpdateCommand(),
+    };
+  }
+  const edited = outcomes.find(
+    (o) =>
+      o.status === "local-edits" ||
+      ((o.status === "available" || o.status === "updated") && o.keptEdited.length > 0),
   );
   if (edited) {
     return {
       state: "warn",
-      detail: `${edited.name} has local edits, so that copy is not updated automatically (checked ${when})`,
-      fix: `npx skills update ${edited.name} -g -y`,
+      detail: `${edited.name} has a newer version, but a copy has local edits and is left as it is (checked ${when})`,
+      fix: skillUpdateCommand({ force: true }),
     };
   }
-  const failure = state.outcomes.find((o) => o.status === "failed");
+  const failure = outcomes.find((o) => o.status === "failed");
   if (failure) {
     return {
       state: "warn",
       detail: `last check failed (${failure.reason}); retried within the hour`,
-      fix: `npx skills update ${AUTO_UPDATED_SKILLS.join(" ")} -g -y`,
+      fix: skillUpdateCommand(),
     };
   }
   return {
     state: "ok",
-    detail: `${names} — kept current from ${BUSABASE_SKILLS_REPO} (last checked ${when})`,
+    detail: `${names} — up to date with ${BUSABASE_SKILLS_REPO} (last checked ${when})`,
   };
 }

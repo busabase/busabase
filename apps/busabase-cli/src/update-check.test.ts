@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   agentUpdateNoticeDue,
+  busabaseCliCommand,
   checkForUpdate,
   checkServerVersion,
   compareVersions,
@@ -441,5 +442,22 @@ describe("who the notice is written for", () => {
       cacheOnly: true,
     });
     expect(notice).toContain("1.0.0 → 2.0.0");
+  });
+});
+
+describe("busabaseCliCommand", () => {
+  it("spells a follow-up command the way this CLI was invoked", () => {
+    expect(
+      busabaseCliCommand("/usr/local/lib/node_modules/busabase-cli/bin/busabase-cli.mjs"),
+    ).toBe("busabase-cli");
+    // An agent calling `npx --yes busabase-cli@latest` may have no global install at all.
+    expect(
+      busabaseCliCommand("/home/u/.npm/_npx/0a1b2c/node_modules/busabase-cli/bin/busabase-cli.mjs"),
+    ).toBe("npx --yes busabase-cli@latest");
+    expect(
+      busabaseCliCommand(
+        "C:\\Users\\u\\AppData\\Local\\npm-cache\\_npx\\0a1b\\node_modules\\busabase-cli\\bin\\busabase-cli.mjs",
+      ),
+    ).toBe("npx --yes busabase-cli@latest");
   });
 });

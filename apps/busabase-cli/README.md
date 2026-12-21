@@ -35,16 +35,30 @@ over and over. An agent running an old copy from the npx cache is simply told to
 call `npx --yes busabase-cli@latest`, which changes nothing on your machine.
 
 If you installed the Busabase agent skills with `npx skills add busabase/skills -g`,
-the CLI also keeps `busabase` and `busabase-app-creator` current: once a day it
-compares them with github.com/busabase/skills and swaps in a newer version, the
-same way `npx skills update` would. A copy you edited is never overwritten; the CLI
-says so, and an agent replaces it only if you ask it to. A running agent keeps the copy it
-already loaded, so an update applies from its next session.
+the CLI also checks `busabase` and `busabase-app-creator` once a day against
+github.com/busabase/skills. It only looks: nothing in your skills directories changes
+until you (or an agent you said yes to) run the update. When a newer version exists,
+the next command says so on stderr, at most once a day — at a terminal with the
+command to run, to an agent as a yes/no question to put to you first.
+
+```bash
+busabase-cli skill update          # bring every installed copy up to date now
+busabase-cli skill update --force  # also replace copies you edited (drops those edits)
+```
+
+`skill update` uses the same source and folder hash as `npx skills update`, checks
+every downloaded file against its git blob id, swaps each copy in with a single
+rename (rolled back on failure), updates every copy it finds (`~/.agents/skills`,
+a Claude-Code-only `~/.claude/skills`, …), and records the new version in the
+`npx skills` lock file under its own mutex. A copy you edited is left as it is unless
+you pass `--force`. A running agent keeps the copy it already loaded, so an update
+applies from its next session.
 
 All network checks run in a detached background process, so they never slow a
-command down; what they find is printed by the next command. Turn everything off
-with `BUSABASE_NO_UPDATE_CHECK=1`, or only the skill updates with
-`BUSABASE_NO_SKILL_UPDATE=1`. Nothing runs when `CI=true`.
+command down; what they find is printed by the next command. Turn the checks off
+with `BUSABASE_NO_UPDATE_CHECK=1`, or only the skill check with
+`BUSABASE_NO_SKILL_UPDATE=1`. No check runs when `CI=true`; `skill update` still
+works when you run it yourself.
 
 ## Configure
 
@@ -186,7 +200,6 @@ Settings that outlive an account switch live in `config.json`:
 
 ```bash
 busabase-cli auth config set output json   # stop typing --output json
-busabase-cli auth config set space-index ask    # keep `skill space` in sync: auto (default) | ask | off
 busabase-cli auth config list
 ```
 
@@ -327,26 +340,33 @@ busabase-cli skill              # the everyday manual, generated for your base U
 busabase-cli skill setup        # the one-time onboarding document
 busabase-cli skill install      # write it into your agent's skills directory
 busabase-cli skill link --node-id <id>  # point at a Skill node hosted in a workspace
-busabase-cli skill space        # write a per-space index skill naming your Bases
+busabase-cli skill space        # install the skill this space's admin published (/chayan …)
+busabase-cli space overview     # what that skill reads live: the space's rules, Bases, apps, skills
 ```
 
 Note the singular: `skill` is this CLI's own manual, while `skills` (plural) lists
 the Skill nodes stored inside your workspace. Different things.
 
-`skill space` exists because an agent picks a skill from its description alone, and
-the generic `busabase` skill cannot know your space has a "CRM" or a "Deal Flow".
-It writes `busabase-space-<slug>/SKILL.md` beside every installed `busabase` skill:
-a pointer holding names and node ids only (never records, doc bodies or skill
-bodies) that sends the work back to `busabase`. Re-running refreshes it, `--space`
-picks another space, `--remove` deletes it, and `--forget` deletes every space's
-index and turns the preference off. Whether it is kept in sync after `login`,
-`space use` and creating Bases, apps or skills is a preference:
-`busabase-cli auth config set space-index auto|ask|off`. The default, `auto`, keeps
-it current — but only in `~/.claude/skills`, `~/.agents/skills` or `~/.codex/skills`
-where `busabase` is installed (plus wherever an index already is), never in a
-project directory — and prints one line, the first time, for the agent to tell the
-user in plain words. `ask` prints a yes/no nudge instead. Names are cleaned, and a
-name that reads like an instruction rather than a label is left out and reported.
+`skill space` installs a space's own skill — but only when one of the space's admins
+has created it (Busabase Cloud: Settings → Agent access), with a name such as
+`chayan`, so "/chayan …" reaches that space. A space without one gets nothing. The
+installed `<name>/SKILL.md` is a pointer: the space id and the server, never the
+space's tables, records, docs or skills. When it is used, the agent reads the space
+live with its own sign-in through `busabase-cli space overview`, so the file never
+goes stale and never names a Base the reader cannot open. It is written beside every
+user-level `busabase` skill (`~/.claude/skills`, `~/.agents/skills`,
+`~/.codex/skills`) plus WorkBuddy's `~/.workbuddy/skills` and CodeBuddy's
+`~/.codebuddy/skills` when that agent is installed (the same folders under the user
+folder on Windows; `WORKBUDDY_CONFIG_DIR` / `CODEBUDDY_CONFIG_DIR` move them); `--dir` picks a folder, `--space` another
+space, `--remove` deletes it. Re-running refreshes it, follows a rename, and deletes
+it if the admin has since removed the skill.
+
+Older versions wrote a `busabase-space-<slug>` index skill for every space on every
+login, `space use`, create, archive and install. That is retired: each run now
+deletes the ones an older CLI generated in the user-level skills folders (only files
+carrying its marker — never a hand-written skill; `BUSABASE_NO_LEGACY_SKILL_CLEANUP=1`
+turns this off), `skill space --forget` also clears project folders, and the
+`space-index` setting is ignored.
 
 What each entry point does when conditions are less than perfect:
 

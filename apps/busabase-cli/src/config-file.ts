@@ -139,7 +139,7 @@ export interface CliConfigFile {
   currentProfile?: string;
   /** Default `--output` format, so `--output json` need not be typed every time. */
   output?: string;
-  /** `auto` | `ask` | `off` — whether the per-space index skill is kept in sync. See space-index.ts. */
+  /** Retired (`auto` | `ask` | `off` in older CLIs): read by nothing, left in place if present. */
   "space-index"?: string;
 }
 
