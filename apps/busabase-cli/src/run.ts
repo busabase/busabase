@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename } from "node:path";
+import { expandGrepGroups } from "busabase-contract/contract/grep-schemas";
 import { customAgentPromptsSchema } from "busabase-contract/contract/node-agent-prompt-schemas";
 import {
   BUSABASE_PLAYBOOK_HEADER,
@@ -531,6 +532,21 @@ async function rawRequest(
   return rawFetch(config, method, path, body);
 }
 
+/**
+ * Where to PUT the bytes of an upload URL the server handed back.
+ *
+ * Cloud storage answers with a presigned absolute URL. Storage on local disk —
+ * Busabase Desktop, `npx busabase server`, a self-hosted Docker image — answers
+ * with the server's own upload relay as a path, `/api/storage/upload?key=…`,
+ * which a browser resolves against the page. Resolve it against the server
+ * this CLI talks to. busabase-sdk has the same function (`resolveUploadUrl`);
+ * it is repeated here so this CLI keeps loading with an older SDK installed.
+ */
+const resolveUploadUrl = (config: ResolvedConfig, uploadUrl: string) =>
+  uploadUrl.startsWith("/") && !uploadUrl.startsWith("//")
+    ? new URL(uploadUrl, `${normalizeBaseUrl(config.baseUrl)}/`).toString()
+    : uploadUrl;
+
 async function uploadAsset(config: ResolvedConfig, opts: OptionValues) {
   const filePath = opts.file as string;
   const file = readFileSync(filePath);
@@ -565,13 +581,7 @@ async function uploadAsset(config: ResolvedConfig, opts: OptionValues) {
     };
   }
 
-  if (requested.uploadUrl.startsWith("/")) {
-    throw new Error(
-      `Server returned a browser-relative upload URL (${requested.uploadUrl}). Use the Busabase UI for local/dev uploads or a cloud host with a presigned absolute upload URL.`,
-    );
-  }
-
-  const uploadResponse = await fetch(requested.uploadUrl, {
+  const uploadResponse = await fetch(resolveUploadUrl(config, requested.uploadUrl), {
     body: new Uint8Array(file),
     headers: { "content-type": mimeType },
     method: "PUT",
@@ -610,7 +620,7 @@ const INLINE_TEXT_MAX_BYTES = 1024 * 1024;
  * Drive Grep Retrieval `putText` — one call for callers, picking inline vs
  * presigned by size (mirrors `Busabase.putText` in the SDK).
  */
-async function putTextCommand(client: BusabaseClient, opts: OptionValues) {
+async function putTextCommand(client: BusabaseClient, opts: OptionValues, config: ResolvedConfig) {
   const assetId = opts.assetId as string;
   const text = opts.file ? readFileSync(opts.file as string, "utf8") : (opts.text as string);
   if (opts.none) {
@@ -624,7 +634,7 @@ async function putTextCommand(client: BusabaseClient, opts: OptionValues) {
     return client.assets.putText({ assetId, text });
   }
   const upload = await client.assets.createTextUploadUrl({ assetId, sizeBytes });
-  const uploadResponse = await fetch(upload.uploadUrl, {
+  const uploadResponse = await fetch(resolveUploadUrl(config, upload.uploadUrl), {
     method: "PUT",
     headers: { "content-type": "text/plain; charset=utf-8" },
     body: text,
@@ -3218,11 +3228,18 @@ Examples:
       parsePositiveInt,
     )
     .option("--context-lines <n>", "lines of before/after context (default 0, cap 10)", parseNum)
+    .addOption(
+      new Option(
+        "--format <format>",
+        'JSON shape: "grouped" sends file hits once per file, with context lines shared between hits sent once; other sources stay in matches (default: matches). Text and table output always print one row per hit',
+      ).choices(["matches", "grouped"]),
+    )
     .addHelpText(
       "after",
       `
 Examples:
   busabase-cli grep --pattern "Weekly Report" --output json
+  busabase-cli grep --pattern "premium" --sources files --context-lines 2 --format grouped --output json
   busabase-cli grep --pattern "refund" --flags i --sources files --drive-path "policies/"
   busabase-cli grep --pattern "ACME" --sources records --base-slugs contracts
 
@@ -3233,7 +3250,7 @@ scope instead of raising --max-matches: pick --sources, then --base-slugs for
 records or --drive-path for files.`,
     )
     .action(
-      runAction(state, (client, opts) => {
+      runAction(state, async (client, opts, config) => {
         const filesScope =
           opts.assetIds || opts.drivePath || opts.mimeTypes
             ? {
@@ -3258,7 +3275,7 @@ records or --drive-path for files.`,
                 baseSlugs: opts.baseSlugs as string[] | undefined,
               }
             : undefined;
-        return client.grep({
+        const result = await client.grep({
           pattern: opts.pattern as string,
           flags: opts.flags as string | undefined,
           sources: opts.sources as ("files" | "nodes" | "records" | "prompts")[] | undefined,
@@ -3268,7 +3285,12 @@ records or --drive-path for files.`,
               : undefined,
           maxMatches: opts.maxMatches as number | undefined,
           contextLines: opts.contextLines as number | undefined,
+          format: opts.format as "matches" | "grouped" | undefined,
         });
+        // Groups only save bytes for a reader of JSON; text and table print a row per hit.
+        if (config.output === "json" || !result.groups) return result;
+        const { groups: _groups, ...flat } = result;
+        return { ...flat, matches: expandGrepGroups(result) };
       }),
     );
 
@@ -3390,7 +3412,7 @@ Examples:
   busabase-cli assets put-text --asset-id ast_123 --text "plain text"
   busabase-cli assets put-text --asset-id ast_123 --none`,
     )
-    .action(runAction(state, (client, opts) => putTextCommand(client, opts)));
+    .action(runAction(state, (client, opts, config) => putTextCommand(client, opts, config)));
 
   addGlobalFlags(assetsCommand.command("grep"))
     .description("Search every text-bearing asset in scope")

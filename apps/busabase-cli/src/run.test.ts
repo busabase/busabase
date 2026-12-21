@@ -1819,6 +1819,58 @@ describe("busabase-cli commands", () => {
     }
   });
 
+  it("uploads to a local server's own relay when upload-urls answers with a path", async () => {
+    // Busabase Desktop and `npx busabase server` keep files on local disk and
+    // hand out their upload relay as a path, not a presigned URL. The CLI used
+    // to refuse that, so no file could be uploaded to Desktop from a terminal.
+    const dir = await mkdtemp(join(tmpdir(), "busabase-cli-upload-"));
+    const file = join(dir, "cover.svg");
+    await writeFile(file, '<svg xmlns="http://www.w3.org/2000/svg"/>');
+    const calls: Array<[string, string]> = [];
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      calls.push([request.method, request.url]);
+      if (request.method === "PUT") return new Response(null, { status: 200 });
+      if (request.url.endsWith("/api/v1/assets/upload-urls")) {
+        return jsonResponse({
+          duplicate: false,
+          publicUrl: "/api/storage/attachments/cover.svg",
+          storageKey: "attachments/cover.svg",
+          uploadUrl: "/api/storage/upload?key=attachments%2Fcover.svg",
+        });
+      }
+      return jsonResponse({
+        assetId: "ast_1",
+        attachmentId: "att_1",
+        publicUrl: "/api/storage/attachments/cover.svg",
+        storageKey: "attachments/cover.svg",
+      });
+    }) as typeof fetch;
+
+    try {
+      const exitCode = await runCli([
+        "--base-url",
+        "http://localhost:15419",
+        "--output",
+        "json",
+        "assets",
+        "upload",
+        "--file",
+        file,
+      ]);
+
+      expect(exitCode).toBe(0);
+      expect(calls).toEqual([
+        ["POST", "http://localhost:15419/api/v1/assets/upload-urls"],
+        ["PUT", "http://localhost:15419/api/storage/upload?key=attachments%2Fcover.svg"],
+        ["POST", "http://localhost:15419/api/v1/assets/confirmations"],
+      ]);
+    } finally {
+      await rm(dir, { force: true, recursive: true });
+    }
+  });
+
   it("does not expose the old attachments upload command", async () => {
     global.fetch = vi.fn() as unknown as typeof fetch;
     const exitCode = await runCli(["attachments", "upload", "--file", "cover.svg"]);
@@ -2138,6 +2190,49 @@ describe("busabase-cli commands", () => {
           body: { text: "small string" },
         }),
       ]);
+    });
+
+    it("writes large text to a local server's own relay when the upload URL is a path", async () => {
+      const dir = await mkdtemp(join(tmpdir(), "busabase-cli-text-"));
+      const file = join(dir, "large.txt");
+      await writeFile(file, "b".repeat(1024 * 1024 + 100), "utf8");
+      const calls: Array<[string, string]> = [];
+      global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = input instanceof Request ? input : new Request(input, init);
+        calls.push([request.method, request.url]);
+        if (request.url.endsWith("/api/v1/assets/text/upload-urls")) {
+          return jsonResponse({
+            uploadUrl: "/api/storage/upload?key=asset-texts%2Fpending%2Flarge.txt",
+            storageKey: "asset-texts/pending/large.txt",
+            expiresIn: 3600,
+          });
+        }
+        if (request.url.includes("/api/storage/upload")) return new Response(null, { status: 200 });
+        return jsonResponse({ assetId: "ast_1", textStatus: "present" });
+      }) as typeof fetch;
+
+      try {
+        const exitCode = await runCli([
+          "--base-url",
+          "http://localhost:15419",
+          "--output",
+          "json",
+          "assets",
+          "put-text",
+          "--asset-id",
+          "ast_1",
+          "--file",
+          file,
+        ]);
+
+        expect(exitCode).toBe(0);
+        expect(calls[1]).toEqual([
+          "PUT",
+          "http://localhost:15419/api/storage/upload?key=asset-texts%2Fpending%2Flarge.txt",
+        ]);
+      } finally {
+        await rm(dir, { force: true, recursive: true });
+      }
     });
 
     it("writes text from a large --file via the presigned upload flow (createTextUploadUrl -> PUT -> putText)", async () => {

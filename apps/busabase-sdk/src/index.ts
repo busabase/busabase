@@ -4,12 +4,13 @@ import { type BusabaseAppUsersClient, createAppUsersClient } from "./app-users.j
 import { type BusabaseAssetsClient, grepAssets } from "./asset-grep.js";
 import {
   type BusabaseUploadedAsset,
+  resolveUploadUrl,
   type UploadAssetOptions,
   uploadAsset,
 } from "./asset-upload.js";
 
 export type { BusabaseUploadedAsset, UploadAssetOptions } from "./asset-upload.js";
-export { hashBytes, uploadAsset } from "./asset-upload.js";
+export { hashBytes, resolveUploadUrl, uploadAsset } from "./asset-upload.js";
 
 import {
   type BusabaseClient,
@@ -372,7 +373,7 @@ export class Busabase {
       sizeBytes: byteLength,
     });
     const doFetch = this.config.fetch ?? fetch;
-    const response = await doFetch(upload.uploadUrl, {
+    const response = await doFetch(resolveUploadUrl(upload.uploadUrl, this.config.baseUrl), {
       method: "PUT",
       headers: { "content-type": "text/plain; charset=utf-8" },
       body: text,
@@ -405,7 +406,13 @@ export class Busabase {
    * ```
    */
   uploadAsset(bytes: Uint8Array, options: UploadAssetOptions): Promise<BusabaseUploadedAsset> {
-    return uploadAsset(this.client, bytes, options, this.config.fetch ?? fetch);
+    return uploadAsset(
+      this.client,
+      bytes,
+      options,
+      this.config.fetch ?? fetch,
+      this.config.baseUrl,
+    );
   }
 
   /** Service health — reaches the server without requiring auth. */
