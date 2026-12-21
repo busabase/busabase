@@ -121,6 +121,7 @@ export interface LineHit {
   column: number;
   /** The matching line, truncated if it exceeds the long-line guard. */
   text: string;
+  /** Context lines, each truncated like `text`, so one line reads the same wherever it appears. */
   before: string[];
   after: string[];
 }
@@ -168,6 +169,11 @@ export const scanLines = async (
 
   for await (const rawLine of lines) {
     lineNumber++;
+    const withinGuard = rawLine.length > LONG_LINE_GUARD_CHARS;
+    const guardedLine = withinGuard ? rawLine.slice(0, LONG_LINE_GUARD_CHARS) : rawLine;
+    // What the response carries for this line, as a hit or as context. Untruncated context
+    // made one long line (a minified bundle, an NDJSON export) cost every neighbouring hit.
+    const shownLine = withinGuard ? `${guardedLine}…` : guardedLine;
     linesSinceCheck++;
     if (linesSinceCheck >= DEADLINE_CHECK_EVERY_LINES) {
       linesSinceCheck = 0;
@@ -179,7 +185,7 @@ export const scanLines = async (
 
     for (const item of pending) {
       if (item.afterNeeded > 0) {
-        item.hit.after.push(rawLine);
+        item.hit.after.push(shownLine);
         item.afterNeeded--;
       }
     }
@@ -190,14 +196,12 @@ export const scanLines = async (
     }
 
     if (hits.length + pending.length < opts.maxMatches) {
-      const withinGuard = rawLine.length > LONG_LINE_GUARD_CHARS;
-      const guardedLine = withinGuard ? rawLine.slice(0, LONG_LINE_GUARD_CHARS) : rawLine;
       const execResult = opts.regex.exec(guardedLine);
       if (execResult) {
         const hit: LineHit = {
           line: lineNumber,
           column: execResult.index + 1,
-          text: withinGuard ? `${guardedLine}…` : guardedLine,
+          text: shownLine,
           before: [...rollingBefore],
           after: [],
         };
@@ -210,7 +214,7 @@ export const scanLines = async (
     }
 
     if (opts.contextLines > 0) {
-      rollingBefore.push(rawLine);
+      rollingBefore.push(shownLine);
       if (rollingBefore.length > opts.contextLines) rollingBefore.shift();
     }
 

@@ -4,7 +4,7 @@
 // cell with it, and the record editor (`drive-field-editor.tsx`) reuses its
 // pieces. Rows are the Drive node's own (`DriveFileTree` + `renderFileTree`),
 // so a drive column's files look like a Drive's files; a file opens in the same
-// preview the attachment column uses.
+// preview the attachment column uses, whose side panel then shows this tree.
 
 import { FileText } from "lucide-react";
 import { type RefObject, useCallback, useMemo, useRef, useState } from "react";
@@ -15,7 +15,9 @@ import {
 import { buildAssetDownloadUrl } from "../../assets/utils/asset-content-url";
 import { getDriveFieldEntries, getSafeAttachmentUrl } from "../helpers/field";
 import { fileTreeFileName } from "../helpers/file-tree-files";
+import { useDriveTreeExpansion } from "../hooks/use-drive-tree-expansion";
 import { AttachmentPreviewDialog } from "./attachment-preview-dialog";
+import { fileTreeThumbnails } from "./attachment-thumbnail";
 import {
   buildFileTree,
   collectFolderPaths,
@@ -25,17 +27,34 @@ import {
 
 export type DriveFieldEntry = ReturnType<typeof getDriveFieldEntries>[number];
 
-/** `a/b/c` → [`a`, `a/b`, `a/b/c`]: a folder and every folder it sits in. */
-export const driveFolderChain = (folder: string): string[] => {
-  const segments = folder.split("/").filter(Boolean);
-  return segments.map((_, index) => segments.slice(0, index + 1).join("/"));
-};
+/** Where a drive file's bytes load from — the address its preview and thumbnail use. */
+function useDriveEntryUrl() {
+  const resolveAssetUrl = useAssetContentUrlResolver();
+  return useCallback(
+    (entry: DriveFieldEntry) =>
+      entry.assetId && resolveAssetUrl
+        ? resolveAssetUrl(entry.assetId)
+        : getSafeAttachmentUrl(entry),
+    [resolveAssetUrl],
+  );
+}
 
-/** A file as the tree shows it: named after the last part of its path. */
-const asShown = (entry: DriveFieldEntry): DriveFieldEntry => ({
-  ...entry,
-  fileName: fileTreeFileName(entry.path),
-});
+/** A drive cell's tree draws each file with its thumbnail, as an attachment cell does. */
+export function useDriveEntryThumbnails(entries: readonly DriveFieldEntry[]) {
+  const urlOf = useDriveEntryUrl();
+  return useMemo(
+    () =>
+      fileTreeThumbnails(
+        new Map(
+          entries.map((entry) => [
+            entry.path,
+            { fileName: entry.fileName, mimeType: entry.mimeType, url: urlOf(entry) },
+          ]),
+        ),
+      ),
+    [entries, urlOf],
+  );
+}
 
 /** Download one file of a drive cell under the name the tree shows for it. */
 export const downloadDriveEntry = (
@@ -53,63 +72,31 @@ export const downloadDriveEntry = (
 };
 
 /**
- * Every folder of a drive tree starts open and stays open unless the reader
- * closes it — so a folder that appears later (an upload, a move, a live
- * refresh) shows its files straight away instead of arriving collapsed.
+ * A drive cell's files in the preview the attachment column uses. It gets every
+ * file of the cell, so previous / next and the side panel work the same way;
+ * because the files carry their paths, that panel draws them as this folder tree.
  */
-export function useDriveTreeExpansion(folders: readonly string[]) {
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
-  const expanded = useMemo(
-    () => new Set(folders.filter((folder) => !collapsed.has(folder))),
-    [collapsed, folders],
-  );
-  const onExpandedChange = useCallback(
-    (next: Set<string>) => {
-      setCollapsed(new Set(folders.filter((folder) => !next.has(folder))));
-    },
-    [folders],
-  );
-  /** Open `folder` and every folder above it. */
-  const reveal = useCallback((folder: string) => {
-    setCollapsed((current) => {
-      const next = new Set(current);
-      for (const path of driveFolderChain(folder)) next.delete(path);
-      return next;
-    });
-  }, []);
-  return { expanded, onExpandedChange, reveal };
-}
-
-/** One file of a drive cell, previewed the way an attachment cell previews its files. */
 export function DriveFilePreviewDialog({
-  entry,
+  entries,
+  selectedPath,
+  onSelect,
   onClose,
   opener,
 }: {
-  entry: DriveFieldEntry | null;
+  entries: readonly DriveFieldEntry[];
+  /** The open file, or null while the preview is closed. */
+  selectedPath: string | null;
+  onSelect: (path: string) => void;
   onClose: () => void;
   opener?: RefObject<HTMLElement | null>;
 }) {
-  const resolveAssetUrl = useAssetContentUrlResolver();
-  const shown = entry ? asShown(entry) : null;
+  const urlOf = useDriveEntryUrl();
+  const open = selectedPath !== null && entries.some((entry) => entry.path === selectedPath);
   return (
     <AttachmentPreviewDialog
-      entries={
-        shown
-          ? [
-              {
-                key: shown.path,
-                item: shown,
-                url:
-                  shown.assetId && resolveAssetUrl
-                    ? resolveAssetUrl(shown.assetId)
-                    : getSafeAttachmentUrl(shown),
-              },
-            ]
-          : []
-      }
-      selectedKey={shown?.path ?? null}
-      onSelect={() => {}}
+      entries={entries.map((entry) => ({ key: entry.path, item: entry, url: urlOf(entry) }))}
+      selectedKey={selectedPath}
+      onSelect={onSelect}
       onCloseAutoFocus={
         opener
           ? (event) => {
@@ -121,10 +108,10 @@ export function DriveFilePreviewDialog({
           : undefined
       }
       testId="drive-file-preview-dialog"
-      onOpenChange={(open) => {
-        if (!open) onClose();
+      onOpenChange={(next) => {
+        if (!next) onClose();
       }}
-      open={shown !== null}
+      open={open}
     />
   );
 }
@@ -146,6 +133,7 @@ export function DriveFieldTree({ value }: { value: unknown }) {
   const [previewPath, setPreviewPath] = useState<string | null>(null);
   const previewOpener = useRef<HTMLElement | null>(null);
   const buildDownloadUrl = useAssetDownloadUrlBuilder();
+  const thumbnails = useDriveEntryThumbnails(entries);
 
   if (entries.length === 0) return <span className="text-muted-foreground">-</span>;
 
@@ -170,12 +158,15 @@ export function DriveFieldTree({ value }: { value: unknown }) {
         onSelect={(path) => {
           if (entryByPath.has(path)) setPreviewPath(path);
         }}
+        renderFileIcon={thumbnails}
       >
         {renderFileTree(tree)}
       </DriveFileTree>
       <DriveFilePreviewDialog
+        entries={entries}
         opener={previewOpener}
-        entry={previewPath ? (entryByPath.get(previewPath) ?? null) : null}
+        selectedPath={previewPath}
+        onSelect={setPreviewPath}
         onClose={() => setPreviewPath(null)}
       />
     </div>

@@ -532,6 +532,10 @@ ${authLine}  -H 'content-type: application/json' \\
 #     truncated }
 # matches are ordered files-first, then nodes, then records, then prompts. A prompts match's
 # \`locale\` is "default" for a single-language prompt; \`field\` is "label" or "body".
+# Many file hits with context? Add "format": "grouped": file hits then come back once per file,
+# each shared context line sent once — groups: [{ assetId, fileName, drivePath, owner?,
+# hits: [[index, line, column, beforeCount, afterCount]], lines: { "<line>": text } }] — and the
+# other sources' hits stay in matches, so read both. Any line over 8 KiB ends in "…".
 # Scope down to one source (and narrow further — assetIds/drivePath/mimeTypes for files,
 # nodeIds/types for nodes, baseIds/baseSlugs for records — baseIds/baseSlugs are a union:
 # either match puts a Base in scope) with "sources": ["nodes"] etc.:

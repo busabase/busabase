@@ -120,7 +120,7 @@ export const UnifiedGrepInputSchema = z.object({
     .enum(["matches", "grouped"])
     .optional()
     .describe(
-      "Request grouped file hits when smaller. Read groups when present, otherwise matches.",
+      "grouped: when shorter, file hits come back in groups, one per file, with context lines shared between hits sent once; hits from other sources stay in matches. Read both.",
     ),
 });
 /** Caller input before Zod applies grep defaults. */
@@ -276,7 +276,7 @@ const fileGroupSchema = UnifiedGrepFileMatchVOSchema.omit({
       ]),
     )
     .describe(
-      "[zero-based match index, one-based line, one-based column, before count, after count]",
+      "[zero-based index in the full match list, one-based line, one-based column, before count, after count]. Indexes no hit takes are the matches entries, in order.",
     ),
   lines: z
     .record(z.string(), z.string())
@@ -286,10 +286,46 @@ const fileGroupSchema = UnifiedGrepFileMatchVOSchema.omit({
 export const UnifiedGrepResultVOSchema = z.object({
   /** Deterministic order: every `files` match, then `nodes`, then `records`, then `prompts`. */
   matches: z.array(UnifiedGrepMatchVOSchema),
-  /** When present, contains all hits and matches is empty. */
+  /**
+   * Only with `format: "grouped"`, when shorter: every file hit, one entry per file. `matches` then
+   * keeps only the other sources' hits. `expandGrepGroups` rebuilds the full list.
+   */
   groups: z.array(fileGroupSchema).optional(),
   coverage: UnifiedGrepCoverageSchema,
   /** True when any source truncated, or any source has `notReached > 0`. */
   truncated: z.boolean(),
 });
 export type UnifiedGrepResultVO = z.infer<typeof UnifiedGrepResultVOSchema>;
+
+/**
+ * The flat match list a grouped grep result stands for, in the server's order. A hit's index is
+ * its position in the full list; the positions no hit takes are the `matches` entries, in order.
+ * A result without `groups` comes back as its `matches`.
+ */
+export const expandGrepGroups = (
+  result: Pick<UnifiedGrepResultVO, "matches" | "groups">,
+): UnifiedGrepMatchVO[] => {
+  if (!result.groups?.length) return result.matches;
+  const total = result.groups.reduce((n, group) => n + group.hits.length, result.matches.length);
+  const slots = new Map<number, UnifiedGrepMatchVO>();
+  for (const { hits, lines, ...file } of result.groups) {
+    const read = (n: number) => lines[String(n)] ?? "";
+    for (const [index, line, column, before, after] of hits) {
+      slots.set(index, {
+        ...file,
+        line,
+        column,
+        text: read(line),
+        before: Array.from({ length: before }, (_, i) => read(line - before + i)),
+        after: Array.from({ length: after }, (_, i) => read(line + 1 + i)),
+      });
+    }
+  }
+  const rest = result.matches[Symbol.iterator]();
+  const expanded: UnifiedGrepMatchVO[] = [];
+  for (let index = 0; index < total; index++) {
+    const match = slots.get(index) ?? rest.next().value;
+    if (match) expanded.push(match);
+  }
+  return expanded;
+};

@@ -5,13 +5,14 @@ import { Dialog, DialogClose, DialogTitle } from "kui/dialog";
 import { Sheet, SheetContent, SheetTitle } from "kui/sheet";
 import { ChevronLeft, ChevronRight, Download, ExternalLink, RotateCcw, X } from "lucide-react";
 import { FileFetchService } from "previewfile-core/client/file-fetch";
-import { type ComponentProps, useEffect, useId, useRef, useState } from "react";
+import { type ComponentProps, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useCoreI18n } from "../../../i18n";
 import { useAssetDownloadUrlBuilder } from "../../assets/hooks/asset-content-url-context";
 import type { getAttachmentRefs } from "../helpers/field";
 import { useSidePanelViewport } from "../hooks/use-side-panel-viewport";
 import { DEFAULT_SIDE_PANEL_WIDTH } from "../side-panel-layout";
 import { AttachmentFileList } from "./attachment-file-list";
+import { PreviewFolderTreePanel, previewFolderTree } from "./attachment-preview-folders";
 import { AttachmentViewer } from "./attachment-viewer";
 import { DialogContent } from "./localized-dialog-content";
 import { SidePanelVisibilityButton } from "./side-panel-visibility-button";
@@ -51,7 +52,10 @@ export const AttachmentPreviewDialog = ({
   const opener = useRef<HTMLElement | null>(null);
   const panelToggle = useRef<HTMLButtonElement>(null);
   const panelId = useId();
-  const hasMultiple = entries.length > 1;
+  // Files with folder paths (a drive cell's) list as their folder tree, in its order.
+  const folderTree = useMemo(() => previewFolderTree(entries), [entries]);
+  const files = folderTree?.files ?? entries;
+  const hasMultiple = files.length > 1;
   const listOpen = hasMultiple && (isMobile ? drawerOpen : panelOpen);
   useEffect(() => {
     if (!open) {
@@ -63,14 +67,34 @@ export const AttachmentPreviewDialog = ({
   useEffect(() => {
     if (!isMobile) setDrawerOpen(false);
   }, [isMobile]);
-  const selected = entries.find((entry) => entry.key === selectedKey) ?? entries[0];
-  const index = selected ? entries.indexOf(selected) : -1;
+  const selected = files.find((entry) => entry.key === selectedKey) ?? files[0];
+  const index = selected ? files.indexOf(selected) : -1;
   const item = selected?.item;
   const url = selected?.url;
   const choose = (key: string) => {
     onSelect(key);
     setDrawerOpen(false);
   };
+  // The side panel's list: the same panel, drawer and header either way; only
+  // the rows differ — flat for attachments, the folder tree for a drive's files.
+  const fileList = (active: boolean) =>
+    folderTree ? (
+      <PreviewFolderTreePanel
+        active={active}
+        onSelect={choose}
+        selectedKey={selected?.key}
+        tree={folderTree}
+      />
+    ) : (
+      <AttachmentFileList
+        active={active}
+        className="min-h-0 flex-1 overflow-y-auto p-2"
+        entries={entries}
+        onSelect={(entry) => choose(entry.key)}
+        selectedKey={selected?.key}
+        showActions
+      />
+    );
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -111,7 +135,7 @@ export const AttachmentPreviewDialog = ({
                   aria-label={messages.base.paginationPrevious}
                   title={messages.base.paginationPrevious}
                   disabled={index <= 0}
-                  onClick={() => entries[index - 1] && choose(entries[index - 1].key)}
+                  onClick={() => files[index - 1] && choose(files[index - 1].key)}
                   size="icon-sm"
                   variant="ghost"
                 >
@@ -122,13 +146,13 @@ export const AttachmentPreviewDialog = ({
                   data-attachment-position
                   className="px-2 text-sm tabular-nums"
                 >
-                  {index + 1} / {entries.length}
+                  {index + 1} / {files.length}
                 </span>
                 <Button
                   aria-label={messages.base.paginationNext}
                   title={messages.base.paginationNext}
-                  disabled={index >= entries.length - 1}
-                  onClick={() => entries[index + 1] && choose(entries[index + 1].key)}
+                  disabled={index >= files.length - 1}
+                  onClick={() => files[index + 1] && choose(files[index + 1].key)}
                   size="icon-sm"
                   variant="ghost"
                 >
@@ -219,17 +243,10 @@ export const AttachmentPreviewDialog = ({
               <div className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-3 text-sm">
                 <span className="font-medium">{messages.nodeDetail.files}</span>
                 <span className="text-muted-foreground tabular-nums" data-attachment-list-count>
-                  {entries.length} {messages.common.items}
+                  {files.length} {messages.common.items}
                 </span>
               </div>
-              <AttachmentFileList
-                active={open && panelOpen}
-                className="min-h-0 flex-1 overflow-y-auto p-2"
-                entries={entries}
-                onSelect={(entry) => choose(entry.key)}
-                selectedKey={selected?.key}
-                showActions
-              />
+              {fileList(open && panelOpen)}
             </aside>
           ) : null}
         </div>
@@ -259,18 +276,11 @@ export const AttachmentPreviewDialog = ({
                   className="text-muted-foreground text-sm tabular-nums"
                   data-attachment-list-count
                 >
-                  {entries.length} {messages.common.items}
+                  {files.length} {messages.common.items}
                 </span>
                 <SidePanelVisibilityButton onOpenChange={setDrawerOpen} open={drawerOpen} />
               </div>
-              <AttachmentFileList
-                active={open && drawerOpen}
-                className="min-h-0 flex-1 overflow-y-auto p-2"
-                entries={entries}
-                onSelect={(entry) => choose(entry.key)}
-                selectedKey={selected?.key}
-                showActions
-              />
+              {fileList(open && drawerOpen)}
             </SheetContent>
           </Sheet>
         ) : null}
