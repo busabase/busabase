@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { hashBytes, uploadAsset } from "./asset-upload.js";
+import { hashBytes, resolveUploadUrl, uploadAsset } from "./asset-upload.js";
 
 const BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -116,5 +116,33 @@ describe("uploadAsset", () => {
         contentHash: await hashBytes(BYTES),
       }),
     );
+  });
+});
+
+describe("resolveUploadUrl", () => {
+  it("leaves a presigned absolute URL alone", () => {
+    expect(resolveUploadUrl("https://r2.example/put?sig=1", "http://localhost:15419")).toBe(
+      "https://r2.example/put?sig=1",
+    );
+  });
+
+  it("resolves a local server's relay path against that server", () => {
+    const relay = "/api/storage/upload?key=attachments%2Fa.png";
+    expect(resolveUploadUrl(relay, "http://localhost:15419")).toBe(
+      "http://localhost:15419/api/storage/upload?key=attachments%2Fa.png",
+    );
+    expect(resolveUploadUrl(relay, "http://localhost:15419/")).toBe(
+      "http://localhost:15419/api/storage/upload?key=attachments%2Fa.png",
+    );
+  });
+
+  it("does not turn a protocol-relative URL into another host", () => {
+    expect(resolveUploadUrl("//other.example/put", "http://localhost:15419")).toBe(
+      "//other.example/put",
+    );
+  });
+
+  it("keeps a path as it is when there is no server to resolve it against", () => {
+    expect(resolveUploadUrl("/api/storage/upload?key=k")).toBe("/api/storage/upload?key=k");
   });
 });

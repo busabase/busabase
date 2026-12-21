@@ -384,6 +384,40 @@ describe("Busabase.putText", () => {
     expect(result.textStatus).toBe("present");
   });
 
+  it("puts large text to a local server's own relay when the upload URL is a path", async () => {
+    const largeText = "b".repeat(1024 * 1024 + 100);
+    const requests: Array<[string, string]> = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      requests.push([request.method, request.url]);
+      if (request.url.endsWith("/api/v1/assets/text/upload-urls")) {
+        return new Response(
+          JSON.stringify({
+            uploadUrl: "/api/storage/upload?key=asset-texts%2Fpending%2Flarge.txt",
+            storageKey: "asset-texts/pending/large.txt",
+            expiresIn: 3600,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (request.method === "PUT" && request.url.includes("/api/storage/upload")) {
+        return new Response(null, { status: 200 });
+      }
+      return new Response(JSON.stringify({ assetId: "ast_1", textStatus: "present" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }) as unknown as typeof fetch;
+    const bb = new Busabase({ baseUrl: "http://localhost:15419", fetch: fetchImpl });
+
+    await bb.putText("ast_1", largeText);
+
+    expect(requests[1]).toEqual([
+      "PUT",
+      "http://localhost:15419/api/storage/upload?key=asset-texts%2Fpending%2Flarge.txt",
+    ]);
+  });
+
   it("falls back to the global fetch for the presigned PUT when no config.fetch is given", async () => {
     // putText's presigned-upload PUT uses `this.config.fetch ?? fetch` — this test
     // exercises the `?? fetch` branch specifically (every other test here supplies

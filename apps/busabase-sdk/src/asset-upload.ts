@@ -40,6 +40,21 @@ export interface UploadAssetOptions {
 export type AssetUploadClient = Pick<BusabaseClient, "assets">;
 
 /**
+ * Where to PUT the bytes of an upload URL the server handed back.
+ *
+ * Cloud storage answers with a presigned absolute URL. Storage on local disk —
+ * Busabase Desktop, `npx busabase server`, a self-hosted Docker image — answers
+ * with the server's own upload relay as a path, `/api/storage/upload?key=…`. A
+ * browser resolves that path against the page; Node's `fetch` cannot resolve a
+ * path at all and throws, so every upload from a script against Desktop failed.
+ * Resolve the path against the server the request went to.
+ */
+export function resolveUploadUrl(uploadUrl: string, baseUrl?: string): string {
+  if (!baseUrl || !uploadUrl.startsWith("/") || uploadUrl.startsWith("//")) return uploadUrl;
+  return new URL(uploadUrl, `${baseUrl.replace(/\/+$/, "")}/`).toString();
+}
+
+/**
  * SHA-256 of the bytes, or `undefined` where WebCrypto is unavailable.
  *
  * Undefined is a real answer, not a failure: the hash only buys deduplication,
@@ -78,6 +93,8 @@ export async function uploadAsset(
   bytes: Uint8Array,
   options: UploadAssetOptions,
   fetchImpl: typeof fetch = fetch,
+  /** The Busabase server, to resolve a local-storage upload path against. */
+  baseUrl?: string,
 ): Promise<BusabaseUploadedAsset> {
   const { fileName, mimeType, context, spaceId } = options;
   if (!bytes.byteLength) {
@@ -110,7 +127,7 @@ export async function uploadAsset(
     };
   }
 
-  const response = await fetchImpl(upload.uploadUrl, {
+  const response = await fetchImpl(resolveUploadUrl(upload.uploadUrl, baseUrl), {
     method: "PUT",
     headers: { "content-type": mimeType },
     // Not `BodyInit`: that global only exists where the DOM lib is loaded, and

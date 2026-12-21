@@ -27,6 +27,7 @@ let baseUrl: string;
 /** Set per test to drive the server's answer for the next upload. */
 let duplicateNext = false;
 let failPutNext = false;
+let relativeUploadUrlNext = false;
 const puts: PutRecord[] = [];
 const paths: string[] = [];
 
@@ -44,6 +45,7 @@ function reset() {
   paths.length = 0;
   duplicateNext = false;
   failPutNext = false;
+  relativeUploadUrlNext = false;
 }
 
 beforeAll(async () => {
@@ -76,7 +78,9 @@ beforeAll(async () => {
         expiresIn: 3600,
         publicUrl: `${baseUrl}/cdn/journey.png`,
         storageKey: "assets/journey.png",
-        uploadUrl: `${baseUrl}/put/journey.png`,
+        // Local-disk storage (Desktop, `npx busabase server`) answers with its
+        // own upload relay as a path instead of a presigned absolute URL.
+        uploadUrl: relativeUploadUrlNext ? "/put/journey.png" : `${baseUrl}/put/journey.png`,
       });
       return;
     }
@@ -184,6 +188,28 @@ describe("uploadAsset over a real HTTP round-trip", () => {
     );
     // The confirm must not run after a failed upload.
     expect(paths).not.toContain("POST /api/v1/assets/confirmations");
+  });
+
+  it("uploads to a local server's own relay when the upload URL is a path", async () => {
+    reset();
+    relativeUploadUrlNext = true;
+    const bytes = new Uint8Array([0x00, 0x80, 0xff, 0x41]);
+
+    // No injected fetch: Node's own fetch cannot take a bare path, which is
+    // why every upload from a script against Busabase Desktop used to fail.
+    const bb = new Busabase({ baseUrl, apiKey: "sk_integration" });
+    const asset = await bb.uploadAsset(bytes, {
+      fileName: "user-journey.png",
+      mimeType: "image/png",
+    });
+
+    expect(paths).toEqual([
+      "POST /api/v1/assets/upload-urls",
+      "PUT /put/journey.png",
+      "POST /api/v1/assets/confirmations",
+    ]);
+    expect(Buffer.compare(puts[0]?.body ?? Buffer.alloc(0), Buffer.from(bytes))).toBe(0);
+    expect(asset.assetId).toBe("ast_real_1");
   });
 
   it("refuses an empty file without touching the network", async () => {
