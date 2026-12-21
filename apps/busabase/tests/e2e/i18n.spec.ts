@@ -112,15 +112,15 @@ test("Agents, Templates, and graph controls use Chinese UI labels", async ({ pag
   await page.addInitScript(() => window.localStorage.setItem("busabaseLocale", "zh-CN"));
 
   await page.goto("/dashboard/local/agents/new?demo=1&lang=zh-CN");
-  await expect(page.getByRole("heading", { name: "添加 Agent" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "添加智能体" })).toBeVisible();
   // An unavailable Agent shows the server's real reason in every locale:
   // the recovery instruction lives in that English sentence, and the
-  // old generic "此 Agent 暂不可用。" replaced it. So the Chinese UI carries the
+  // old generic "此智能体暂不可用。" replaced it. So the Chinese UI carries the
   // English demo reason on purpose, and the generic fallback must NOT stand in.
   await expect(
     page.getByText("Connecting to agents is disabled in the demo.").first(),
   ).toBeVisible();
-  await expect(page.getByText("此 Agent 暂不可用。")).toHaveCount(0);
+  await expect(page.getByText("此智能体暂不可用。")).toHaveCount(0);
 
   await page.goto("/dashboard/local/templates?demo=1&lang=zh-CN");
   await expect(page.getByRole("heading", { name: "模板", exact: true })).toBeVisible();
