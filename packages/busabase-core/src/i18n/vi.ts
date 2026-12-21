@@ -2666,9 +2666,18 @@ export const dashboardVi: CoreI18nMessages = {
     dismissAgentBubble: "Đóng gợi ý",
   },
   integration: {
-    title: "Tích hợp tác nhân AI",
+    title: "Kết nối agent",
     agentSkills: "Kỹ năng cho tác nhân AI",
     agentSkillsCueLabel: "Kết nối tác nhân AI — bước đầu tiên nên làm",
+    connectAgents: "Kết nối agent",
+    tabMyself: "Tôi",
+    tabInvite: "Mời đồng nghiệp",
+    spaceNameReady: "Cài xong, gõ /{name} trong agent để làm việc với không gian này.",
+    spaceNameMissing:
+      "Hãy nhờ quản trị viên đặt tên cho không gian này; sau đó dùng /tên trong agent.",
+    spaceNameMissingAdmin:
+      'Không gian này chưa có tên cho agent. Đặt tên ở "Mời đồng nghiệp", rồi gõ /tên trong bất kỳ agent nào.',
+    spaceNameGoName: "Đặt tên",
     plugin: "Plugin",
     pluginIntro: "Cài đặt plugin Busabase cho tác nhân lập trình mà bạn đang dùng.",
     worksWith: "Hoạt động với",

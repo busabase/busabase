@@ -2543,9 +2543,17 @@ export const dashboardZhCN: CoreI18nMessages = {
     dismissAgentBubble: "关闭提示",
   },
   integration: {
-    title: "智能体集成",
+    title: "接入 Agent",
     agentSkills: "智能体技能",
     agentSkillsCueLabel: "连接你的智能体——推荐的第一步",
+    connectAgents: "接入 Agent",
+    tabMyself: "我自己",
+    tabInvite: "邀请同事",
+    spaceNameReady: "装好后，在 Agent 里输入 /{name} 就能用。",
+    spaceNameMissing: "请管理员给空间站起个名字，之后在 Agent 里输入 /名字 就能用。",
+    spaceNameMissingAdmin:
+      "空间站还没有名字。到「邀请同事」起一个，之后在 Agent 里输入 /名字 就能用。",
+    spaceNameGoName: "去起名字",
     plugin: "插件",
     pluginIntro: "为你正在使用的编程智能体安装 Busabase 插件。",
     worksWith: "适用于",

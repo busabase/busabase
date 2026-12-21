@@ -2646,9 +2646,18 @@ export const dashboardKo: CoreI18nMessages = {
     dismissAgentBubble: "팁 닫기",
   },
   integration: {
-    title: "에이전트 연동",
+    title: "에이전트 연결",
     agentSkills: "에이전트 스킬",
     agentSkillsCueLabel: "에이전트 연결하기 — 추천하는 첫 단계",
+    connectAgents: "에이전트 연결",
+    tabMyself: "나",
+    tabInvite: "동료 초대",
+    spaceNameReady: "설정이 끝나면 에이전트에서 /{name} 을(를) 입력해 이 스페이스를 쓸 수 있어요.",
+    spaceNameMissing:
+      "관리자에게 이 스페이스의 이름을 정해 달라고 하세요. 그다음 에이전트에서 /이름 으로 쓸 수 있어요.",
+    spaceNameMissingAdmin:
+      '이 스페이스에는 아직 이름이 없어요. "동료 초대"에서 정하면 에이전트에서 /이름 으로 쓸 수 있어요.',
+    spaceNameGoName: "이름 정하기",
     plugin: "플러그인",
     pluginIntro: "이미 사용 중인 코딩 에이전트용 Busabase 플러그인을 설치하세요.",
     worksWith: "지원 도구",

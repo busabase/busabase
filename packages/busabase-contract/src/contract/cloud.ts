@@ -3,6 +3,7 @@ import { z } from "zod";
 import { cloudAppUsersRoutes } from "./app-users";
 import { busabaseContractRoutes } from "./busabase";
 import { cloudIntegrationsRoutes } from "./integrations";
+import { cloudSpaceSkillRoutes } from "./space-skill";
 
 /**
  * Cloud public REST contract — the OSS workbench surface plus the cloud-only
@@ -432,6 +433,9 @@ const cloudExtraRoutes = {
   // Cloud only: external tools a person or space connected once, which any
   // agent then uses through Busabase — see `./integrations.ts`.
   integrations: cloudIntegrationsRoutes,
+  // Cloud only: the named skill a space admin published (`./space-skill.ts`).
+  // Desktop and open source answer 404, which the CLI reads as "no space skill".
+  spaceSkill: cloudSpaceSkillRoutes,
 };
 
 export const cloudContract = oc.prefix("/api/v1").router({
