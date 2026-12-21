@@ -87,7 +87,7 @@ describe("EmptyAgentGuide connect-agent bubble", () => {
 
   it("localizes the bubble", () => {
     renderGuide({ onDismiss: vi.fn() }, "zh-CN");
-    expect(screen.getByRole("note").textContent).toContain("从这里开始 · 30 秒连上你的 Agent");
+    expect(screen.getByRole("note").textContent).toContain("从这里开始 · 30 秒连上你的智能体");
     expect(screen.getByRole("button", { name: "关闭提示" })).toBeTruthy();
   });
 });

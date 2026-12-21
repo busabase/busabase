@@ -61,7 +61,7 @@ describe("EmptyAgentGuide", () => {
 
     expect(markup).toContain("从模板开始");
     expect(markup).toContain("新建 Base 或文档");
-    expect(markup).toContain("连接你的 Agent");
+    expect(markup).toContain("连接你的智能体");
   });
 
   it("leads with connecting the agent, with the cue, when the host asks for it", () => {
@@ -97,7 +97,7 @@ describe("EmptyAgentGuide", () => {
 
   it("localizes the cue copy", () => {
     const markup = render(<EmptyAgentGuide agentCue={{ onDismiss: () => {} }} />, "zh-CN");
-    expect(markup).toContain("连接你的 Agent");
+    expect(markup).toContain("连接你的智能体");
     expect(markup).toContain("推荐的第一步");
     expect(markup).toContain("以后再说");
   });

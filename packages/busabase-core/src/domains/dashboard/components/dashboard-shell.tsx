@@ -9,6 +9,7 @@ import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-quer
 import { isEmbeddableNodeType } from "busabase-contract/contract/embed-link-schemas";
 import type { SharedNodeVO } from "busabase-contract/contract/schemas";
 import { hasCapability, publicAccessOf } from "busabase-contract/domains";
+import type { AgentConnectionVO } from "busabase-contract/domains/agents/types";
 import type { FolderFocusStateVO } from "busabase-contract/domains/folder-focus/types";
 import type { NodeVO } from "busabase-contract/types";
 import {
@@ -68,6 +69,7 @@ import {
 import { toast } from "sonner";
 import { useLocation, useSearch } from "wouter";
 import { CoreI18nProvider, useCoreMessages } from "../../../i18n";
+import { agentAvailabilityCopy } from "../../../i18n/agent-availability-copy";
 import { fillFolderModeCopy, folderModeMessages } from "../../../i18n/folder-mode";
 import { isCoreLocale } from "../../../i18n/locales";
 import { AirAppEngineAvailabilityProvider } from "../../airapp/components/engine-availability-context";
@@ -85,9 +87,11 @@ import { buildNavItems, type NavTreeOptions, nodeHref } from "../helpers/nav-tre
 import { nodeIconGlyph, resolveNodeIcon } from "../helpers/node-icons";
 import { renderNodeLocatorTarget } from "../helpers/node-prompt-target";
 import { isNotFoundError, retryUnlessNotFound } from "../helpers/query-state";
+import { buildAgentNavItems } from "../helpers/sidebar-agent-nav-items";
 import {
   DEFAULT_WORKSPACE_FILTER,
   DEFAULT_WORKSPACE_FILTER_CHOICE,
+  isSpaceOnlyWorkspaceFilter,
   nodeTypesForWorkspaceFilter,
   readStoredWorkspaceFilter,
   WORKSPACE_FILTERS,
@@ -194,6 +198,26 @@ const DISABLED_SHARED_LIST_QUERY = {
   queryFn: async () => [] as SharedNodeVO[],
   enabled: false,
 };
+
+/**
+ * Same always-disabled stand-in, for the sidebar's "Agents" filter
+ * (`orpc.agents.connections.list`). Swapped in outside that one mode, so the
+ * tree never polls the agent list behind it.
+ */
+const DISABLED_AGENT_CONNECTION_LIST_QUERY = {
+  queryKey: ["busabase-dashboard-shell", "agent-connection-list-disabled"],
+  queryFn: async () => [] as AgentConnectionVO[],
+  enabled: false,
+};
+
+/**
+ * How often the "Agents" rows refresh while they are on screen. Their markers
+ * (replying / needs input / last chat failed) are live state with no push
+ * channel to the sidebar, so this polls — but slower than the side panel's
+ * picker (4s), which is open for the length of a choice, where this list can
+ * stay up for a whole visit.
+ */
+const AGENT_SIDEBAR_REFETCH_MS = 10_000;
 
 /**
  * Does this error mean "you are not allowed", as opposed to "it broke"?
@@ -1569,6 +1593,30 @@ function DashboardShellInner({
     [activeWorkspaceFilter, nodeCacheSnapshot.visited, isInScope],
   );
 
+  // "Agents" rows: the agents connected to this space, read from the same
+  // `agents.connections.list({ scope: "space" })` the side panel's agent picker
+  // uses, so the two lists can never disagree about who is connected. Fetched
+  // only while the filter is on, like every other filter's list.
+  const agentConnectionsQuery = useQuery(
+    orpc && activeWorkspaceFilter === "agents"
+      ? {
+          ...orpc.agents.connections.list.queryOptions({ input: { scope: "space" } }),
+          refetchInterval: AGENT_SIDEBAR_REFETCH_MS,
+        }
+      : DISABLED_AGENT_CONNECTION_LIST_QUERY,
+  );
+  const agentNavItems = useMemo(
+    () =>
+      activeWorkspaceFilter === "agents"
+        ? buildAgentNavItems(
+            agentConnectionsQuery.data ?? [],
+            agentAvailabilityCopy(coreLocale),
+            coreLocale,
+          )
+        : [],
+    [activeWorkspaceFilter, agentConnectionsQuery.data, coreLocale],
+  );
+
   // Favorites nav group: a FLAT list of the actor's favorited nodes (already
   // fully resolved `NodeVO`s from `nodes.listFavorites`, not a tree to walk),
   // built via the same `buildNavItem` every Bases-tree row uses — see
@@ -1683,9 +1731,15 @@ function DashboardShellInner({
           ],
     },
   ];
-  // Inbox is already pinned in folder mode; never show it twice.
+  // Never show a destination twice. Inbox is already pinned in folder mode; and
+  // with the Agents filter on, the group below IS the agent list — an "Agents"
+  // row above it would repeat it, and light up together with the agent row
+  // whenever an agent's page is open.
   const visibleContextualNavItem =
-    focusSlug && lastContextualKey === "inbox" ? null : contextualNavItem;
+    (focusSlug && lastContextualKey === "inbox") ||
+    (activeWorkspaceFilter === "agents" && lastContextualKey === "agents")
+      ? null
+      : contextualNavItem;
 
   // Scrollable nav (everything below the pinned header): the contextual row (when
   // any) + Favorites (only when non-empty) + Workspace node tree.
@@ -1725,14 +1779,21 @@ function DashboardShellInner({
         shared: messages.sidebarFilter.shared,
         airapp: messages.sidebarFilter.airapp,
         skill: messages.sidebarFilter.skill,
+        agents: messages.sidebarFilter.agents,
       },
     }),
     [messages.sidebarFilter, focusSlug, folderCopy.thisFolder],
   );
   const availableFilters = useMemo(
     () =>
-      canUseSharedFilter ? WORKSPACE_FILTERS : WORKSPACE_FILTERS.filter((key) => key !== "shared"),
-    [canUseSharedFilter],
+      WORKSPACE_FILTERS.filter(
+        (key) =>
+          (key !== "shared" || canUseSharedFilter) &&
+          // Inside a folder every option lists that folder's contents; the
+          // space-wide ones (Agents) have nothing to narrow to there.
+          !(focusSlug && isSpaceOnlyWorkspaceFilter(key)),
+      ),
+    [canUseSharedFilter, focusSlug],
   );
   // A stored (or just-denied) "shared" must not strand someone on a section
   // with no rows and no entry in the menu to get back out of.
@@ -1758,7 +1819,9 @@ function DashboardShellInner({
         ? recentNavItems
         : activeWorkspaceFilter === "shared"
           ? sharedNavItems
-          : typeFilterNavItems;
+          : activeWorkspaceFilter === "agents"
+            ? agentNavItems
+            : typeFilterNavItems;
   // Show the existing row skeleton rather than an empty group in BOTH loading
   // cases — the host's initial tree fetch, and a type filter's own query —
   // so switching to "Apps" doesn't flash an empty section first.
@@ -1783,7 +1846,9 @@ function DashboardShellInner({
       ? scopeMembersLoading || (sharedListQuery.isPending && sharedListQuery.fetchStatus !== "idle")
       : activeWorkspaceFilter === "recent"
         ? scopeMembersLoading
-        : nodesLoading || focusFolderLoading;
+        : activeWorkspaceFilter === "agents"
+          ? agentConnectionsQuery.isPending && agentConnectionsQuery.fetchStatus !== "idle"
+          : nodesLoading || focusFolderLoading;
   // A filter that genuinely resolved to nothing. Kept distinct from "still
   // loading" above: "Nothing here yet" is an answer, and showing it while the
   // answer is still in flight would be a lie that corrects itself.
@@ -1798,6 +1863,25 @@ function DashboardShellInner({
     shared: folderCopy.emptyShared,
     airapp: folderCopy.emptyApps,
     skill: folderCopy.emptySkills,
+    // Never reached: Agents is not offered inside a folder (`availableFilters`).
+    agents: messages.sidebarFilter.agentsEmpty,
+  };
+  // "New" inside a folder creates in that folder, like any other folder's "+".
+  const createInScope = () =>
+    focusFolderNode
+      ? onCreateClick({ id: focusFolderNode.id, name: focusFolderNode.name })
+      : onCreateClick();
+  // The group's "+" adds what the group is showing. Under Agents that is a new
+  // agent connection, not a node: creating a Doc from a list of agents would
+  // land somewhere the person cannot see, with nothing on screen explaining it.
+  const headerActionTitle =
+    activeWorkspaceFilter === "agents" ? messages.sidebarFilter.connectAgent : nav.new;
+  const headerActionClick = () => {
+    if (activeWorkspaceFilter === "agents") {
+      navigate("/agents/new");
+      return;
+    }
+    createInScope();
   };
   const workspaceNavGroup: NavGroup = {
     // Still the plain string: it remains this group's React key AND the
@@ -1809,7 +1893,7 @@ function DashboardShellInner({
     labelSlot: workspaceFilterMenu,
     items: workspaceGroupItems,
     headerAction: Plus,
-    headerActionTitle: nav.new,
+    headerActionTitle,
     className: "group-data-[collapsible=icon]:hidden",
     // The canonical node tree, and the ONLY group whose rows may be dragged.
     // Favorites above renders the very same node ids (see `buildFavoriteItems`);
@@ -1826,14 +1910,9 @@ function DashboardShellInner({
   };
   const scrollNav: NavGroup[] = [...scrollNavBeforeWorkspace, workspaceNavGroup];
 
-  // "New" inside a folder creates in that folder, like any other folder's "+".
-  const createInScope = () =>
-    focusFolderNode
-      ? onCreateClick({ id: focusFolderNode.id, name: focusFolderNode.name })
-      : onCreateClick();
   const handleHeaderActionClick = (groupLabel: string) => {
     if (groupLabel === workspaceLabel) {
-      createInScope();
+      headerActionClick();
     }
   };
 
@@ -1974,9 +2053,13 @@ function DashboardShellInner({
                       {workspaceFilterMenu}
                     </SidebarGroupLabel>
                   </div>
-                  <SidebarGroupAction className="top-2" onClick={createInScope} title={nav.new}>
+                  <SidebarGroupAction
+                    className="top-2"
+                    onClick={headerActionClick}
+                    title={headerActionTitle}
+                  >
                     <Plus className="size-4" />
-                    <span className="sr-only">{nav.new}</span>
+                    <span className="sr-only">{headerActionTitle}</span>
                   </SidebarGroupAction>
                   <SidebarMenu aria-hidden="true" className="gap-1">
                     {WORKSPACE_SKELETON_ROWS.map((row) => (
@@ -2005,7 +2088,9 @@ function DashboardShellInner({
                     ? fillFolderModeCopy(folderEmptyCopy[activeWorkspaceFilter], {
                         name: focusFolderName,
                       })
-                    : messages.sidebarFilter.empty}
+                    : activeWorkspaceFilter === "agents"
+                      ? messages.sidebarFilter.agentsEmpty
+                      : messages.sidebarFilter.empty}
                 </div>
               ) : null}
             </div>

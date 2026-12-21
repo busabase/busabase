@@ -22,6 +22,7 @@ import type {
   translations as routerEnrollmentCopy_translations,
 } from "../router-enrollment-copy";
 import type { siteEnvironmentMessages as siteEnvironment_siteEnvironmentMessages } from "../site-environment";
+import type { viewRecordHintMessages as viewRecordHints_viewRecordHintMessages } from "../view-record-hints";
 
 export const localeCopyFr: {
   "site-environment:siteEnvironmentMessages": (typeof siteEnvironment_siteEnvironmentMessages)["en"];
@@ -42,29 +43,30 @@ export const localeCopyFr: {
   "agent-prompt-context-copy:copy": (typeof agentPromptContextCopy_copy)["en"];
   "relation-field:relationFieldMessages": (typeof relationField_relationFieldMessages)["en"];
   "detail-values:detailValuesMessages": (typeof detailValues_detailValuesMessages)["en"];
+  "view-record-hints:viewRecordHintMessages": (typeof viewRecordHints_viewRecordHintMessages)["en"];
 } = {
   "site-environment:siteEnvironmentMessages": {
     unboundTitle: "Enregistré, mais inutilisé par ce site",
     unboundDescription:
-      "Ces éléments sont enregistrés dans le Vault de ce site, mais ne seront pas déployés. Ajoutez un élément existant sans ressaisir sa valeur.",
+      "Ces éléments sont enregistrés dans le Coffre-fort de ce site, mais ne seront pas déployés. Ajoutez un élément existant sans ressaisir sa valeur.",
     adoptExisting: "Ajouter à la configuration du site",
-    directSource: "Vault du site",
-    spaceSource: "Vault du Space",
+    directSource: "Coffre-fort du site",
+    spaceSource: "Coffre-fort de l’espace",
     deploymentList: "Configuration du prochain déploiement",
     deploymentEmpty: "Le prochain déploiement ne contiendra aucune configuration personnalisée.",
     deploymentDraft: "Enregistrez les modifications avant de préparer un aperçu ou de publier.",
     directRemovalTitle: "Supprimer cet élément enregistré ?",
     directRemovalDescription:
-      "Après enregistrement, seuls les éléments sélectionnés seront supprimés du Vault du site et de son prochain déploiement. Les autres éléments enregistrés seront conservés. Les déploiements actuels changent uniquement après publication d’une mise à jour.",
+      "Après enregistrement, seuls les éléments sélectionnés seront supprimés du Coffre-fort du site et de son prochain déploiement. Les autres éléments enregistrés seront conservés. Les déploiements actuels changent uniquement après publication d’une mise à jour.",
     confirmRemove: "Supprimer l’élément",
     cancel: "Annuler",
     secretTypeLocked:
-      "Un Secret enregistré ne peut pas devenir une Variable. Créez une nouvelle Variable.",
+      "Un secret enregistré ne peut pas devenir une variable. Créez une nouvelle variable.",
     bindingRemovalDescription:
-      "Supprimer une liaison conserve l’élément d’origine du Vault du Space.",
+      "Supprimer une liaison conserve l’élément d’origine du Coffre-fort de l’espace.",
 
     manageRequired:
-      "Ce site utilise des éléments du Vault de l’espace. Un propriétaire ou administrateur doit préparer les aperçus, publier ou restaurer le site. Les clés API doivent aussi disposer d’un accès de gestion.",
+      "Ce site utilise des éléments du Coffre-fort de l’espace. Un propriétaire ou administrateur doit préparer les aperçus, publier ou restaurer le site. Les clés API doivent aussi disposer d’un accès de gestion.",
     forbidden:
       "Vous n’avez pas la permission de gérer ce site. Demandez l’accès à un propriétaire ou administrateur de l’espace.",
     unauthorized: "Reconnectez-vous pour gérer ce site.",
@@ -84,28 +86,28 @@ export const localeCopyFr: {
     directMissing:
       "Cette valeur a été supprimée. Saisissez une nouvelle valeur ou supprimez l’élément.",
     directRuntimeDisabled:
-      "L’accès à l’exécution est désactivé. Activez-le dans Vault ou supprimez l’élément.",
-    openVault: "Ouvrir Vault",
-    openApiKeyVault: "Ouvrir le Vault de la clé API",
+      "L’accès à l’exécution est désactivé. Activez-le dans le Coffre-fort ou supprimez l’élément.",
+    openVault: "Ouvrir le Coffre-fort",
+    openApiKeyVault: "Ouvrir le Coffre-fort de la clé API",
 
-    title: "Secrets et Variables",
+    title: "secrets et variables",
     description:
-      "Les noms, types et valeurs du site sont synchronisés avec son Vault. Les liaisons choisissent les éléments du Vault du Space. Enregistrez la sélection pour le prochain déploiement.",
-    loading: "Chargement des Secrets et Variables…",
-    loadFailed: "Impossible de charger les Secrets et Variables.",
+      "Les noms, types et valeurs du site sont synchronisés avec son Coffre-fort. Les liaisons choisissent les éléments du Coffre-fort de l’espace. Enregistrez la sélection pour le prochain déploiement.",
+    loading: "Chargement des secrets et variables…",
+    loadFailed: "Impossible de charger les secrets et variables.",
     retry: "Réessayer",
     empty: "Aucune association au coffre pour le moment.",
-    noSources: "Aucun élément du Vault de cet espace n’est disponible à l’exécution.",
+    noSources: "Aucun élément du Coffre-fort de cet espace n’est disponible à l’exécution.",
     add: "Ajouter une association",
     remove: "Supprimer l’association",
     name: "Nom",
     source: "Source du coffre",
     chooseSource: "Choisir un élément du coffre",
-    secret: "Secret",
-    variable: "Variable",
+    secret: "secret",
+    variable: "variable",
     save: "Enregistrer",
     saving: "Enregistrement…",
-    saved: "Secrets et Variables enregistrés. Déployez le site pour les appliquer.",
+    saved: "secrets et variables enregistrés. Déployez le site pour les appliquer.",
     saveFailed: "Échec de l’enregistrement. Vos modifications sont conservées ; réessayez.",
     unsaved: "Modifications non enregistrées",
     pendingPreview:
@@ -478,4 +480,14 @@ export const localeCopyFr: {
   },
   "relation-field:relationFieldMessages": { title: "Lier des enregistrements de « {name} »" },
   "detail-values:detailValuesMessages": { count: "{count} valeurs" },
+  "view-record-hints:viewRecordHintMessages": {
+    prefilled: "Prérempli d’après les filtres de la vue « {view} » : {fields}",
+    fieldSeparator: ", ",
+    notInView:
+      "Cet enregistrement n’est pas dans la vue « {view} » : il ne correspond pas à ses filtres, vous ne le verrez donc pas là-bas.",
+    outsideOne: "1 enregistrement correspondant de cette table n’apparaît pas dans cette vue :",
+    outsideMany:
+      "{count} enregistrements correspondants de cette table n’apparaissent pas dans cette vue :",
+    outsideMore: "et {count} de plus",
+  },
 };

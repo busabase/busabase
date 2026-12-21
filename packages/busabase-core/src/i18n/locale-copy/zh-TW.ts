@@ -22,6 +22,7 @@ import type {
   translations as routerEnrollmentCopy_translations,
 } from "../router-enrollment-copy";
 import type { siteEnvironmentMessages as siteEnvironment_siteEnvironmentMessages } from "../site-environment";
+import type { viewRecordHintMessages as viewRecordHints_viewRecordHintMessages } from "../view-record-hints";
 
 export const localeCopyZhTW: {
   "site-environment:siteEnvironmentMessages": (typeof siteEnvironment_siteEnvironmentMessages)["en"];
@@ -42,6 +43,7 @@ export const localeCopyZhTW: {
   "agent-prompt-context-copy:copy": (typeof agentPromptContextCopy_copy)["en"];
   "relation-field:relationFieldMessages": (typeof relationField_relationFieldMessages)["en"];
   "detail-values:detailValuesMessages": (typeof detailValues_detailValuesMessages)["en"];
+  "view-record-hints:viewRecordHintMessages": (typeof viewRecordHints_viewRecordHintMessages)["en"];
 } = {
   "site-environment:siteEnvironmentMessages": {
     unboundTitle: "已儲存，但未用於此網站",
@@ -49,7 +51,7 @@ export const localeCopyZhTW: {
       "這些項目已儲存在本站保險庫，尚未加入部署清單。加入現有項目時無須重新填寫值。",
     adoptExisting: "加入網站設定",
     directSource: "本站保險庫",
-    spaceSource: "Space 保險庫",
+    spaceSource: "空間保險庫",
     deploymentList: "下次部署的設定清單",
     deploymentEmpty: "下次部署不包含自訂設定。",
     deploymentDraft: "請先儲存這些修改，再建立預覽或發佈。",
@@ -59,10 +61,10 @@ export const localeCopyZhTW: {
     confirmRemove: "刪除項目",
     cancel: "取消",
     secretTypeLocked: "已儲存的密鑰無法轉換為變數，請新增變數。",
-    bindingRemovalDescription: "移除綁定會保留 Space 保險庫中的原項目。",
+    bindingRemovalDescription: "移除綁定會保留 空間保險庫中的原項目。",
 
     manageRequired:
-      "此網站使用了空間保險庫項目，預覽、發佈或回復版本須由空間擁有者或管理員執行；使用 API Key 時還須具備管理權限。",
+      "此網站使用了空間保險庫項目，預覽、發佈或回復版本須由空間擁有者或管理員執行；使用 API 金鑰 時還須具備管理權限。",
     forbidden: "你沒有管理此網站的權限，請聯絡空間擁有者或管理員。",
     unauthorized: "請重新登入後管理此網站。",
 
@@ -80,11 +82,11 @@ export const localeCopyZhTW: {
     directMissing: "此值已被刪除，請輸入替代值或移除此項目。",
     directRuntimeDisabled: "此值不允許執行階段使用，請在保險庫中啟用，或移除此項目。",
     openVault: "開啟保險庫",
-    openApiKeyVault: "開啟 API Key 保險庫",
+    openApiKeyVault: "開啟 API 金鑰 保險庫",
 
     title: "密鑰與變數",
     description:
-      "本站項目的名稱、類型與值會與本站保險庫同步。綁定僅從 Space 保險庫選擇。儲存後，選取的項目會在下次部署時生效。",
+      "本站項目的名稱、類型與值會與本站保險庫同步。綁定僅從 空間保險庫選擇。儲存後，選取的項目會在下次部署時生效。",
     loading: "正在載入密鑰與變數…",
     loadFailed: "密鑰與變數載入失敗。",
     retry: "重試",
@@ -443,4 +445,12 @@ export const localeCopyZhTW: {
   },
   "relation-field:relationFieldMessages": { title: "關聯表「{name}」的記錄" },
   "detail-values:detailValuesMessages": { count: "{count} 筆內容" },
+  "view-record-hints:viewRecordHintMessages": {
+    prefilled: "已依檢視「{view}」的篩選條件預填：{fields}",
+    fieldSeparator: "、",
+    notInView: "這筆記錄不在檢視「{view}」中：它不符合該檢視的篩選條件，所以回到該檢視時看不到它。",
+    outsideOne: "整張表中有 1 筆符合的記錄沒有顯示在這個檢視中：",
+    outsideMany: "整張表中有 {count} 筆符合的記錄沒有顯示在這個檢視中：",
+    outsideMore: "還有 {count} 筆",
+  },
 };

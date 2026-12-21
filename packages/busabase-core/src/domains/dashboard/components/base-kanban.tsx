@@ -47,6 +47,7 @@ import { CoverVideo } from "./cover-video";
 import { FieldBadgeList, FieldValuePreview, LookupFieldValue } from "./field-preview";
 import { MemberChips } from "./member-field";
 import { RecordCollectionFeedback } from "./record-collection-feedback";
+import { recordFindOutsideScope } from "./record-find-outside-matches";
 import { useWorkspacePermissionLevel } from "./split-submit-button";
 
 /**
@@ -789,7 +790,11 @@ export function BusaBaseKanban({
       />
       {recordFind?.hasQuery && !recordFind.isPending && !status.isFetching && status.total === 0 ? (
         <div className="px-2 py-4">
-          <RecordCollectionFeedback empty find={recordFind} />
+          <RecordCollectionFeedback
+            empty
+            find={recordFind}
+            findOutside={recordFindOutsideScope(client, base, activeView)}
+          />
         </div>
       ) : null}
       <div className="flex gap-3 overflow-x-auto pb-5">

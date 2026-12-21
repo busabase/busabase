@@ -384,7 +384,7 @@ export const datasetZhCnScenario: SeedScenario = {
             choices: [
               { id: "dashboard", name: "仪表板", color: "slate" },
               { id: "human-review", name: "人工审核", color: "emerald" },
-              { id: "agent-output", name: "Agent输出", color: "violet" },
+              { id: "agent-output", name: "智能体输出", color: "violet" },
             ],
           },
         },
@@ -1019,8 +1019,8 @@ export const datasetZhCnScenario: SeedScenario = {
       baseId: DEMO_NEWSLETTER_BASE_ID,
       commitId: NEWSLETTER_STACK_CMT,
       fields: {
-        title: "创作者技术栈备忘：Agent 需要可审批的记忆",
-        body: "<article><h2>创作者技术栈备忘</h2><p>AI行业博主正在开始像小型研究机构一样运作。工具栈不再只是笔记加排期工具，它需要一个可审批的知识库来区分变更请求和规范记录。</p><table><thead><tr><th>层级</th><th>应存储的内容</th></tr></thead><tbody><tr><td>收件箱</td><td>Agent提案和批量编辑</td></tr><tr><td>数据表</td><td>已审批的可复用洞察</td></tr><tr><td>动态流</td><td>提交和审核时间线</td></tr></tbody></table></article>",
+        title: "创作者技术栈备忘：智能体需要可审批的记忆",
+        body: "<article><h2>创作者技术栈备忘</h2><p>AI行业博主正在开始像小型研究机构一样运作。工具栈不再只是笔记加排期工具，它需要一个可审批的知识库来区分变更请求和规范记录。</p><table><thead><tr><th>层级</th><th>应存储的内容</th></tr></thead><tbody><tr><td>收件箱</td><td>智能体提案和批量编辑</td></tr><tr><td>数据表</td><td>已审批的可复用洞察</td></tr><tr><td>动态流</td><td>提交和审核时间线</td></tr></tbody></table></article>",
         audience: "个人AI创作者",
         source_posts: [BLOG_APPROVAL_REC],
       },
@@ -1056,9 +1056,9 @@ export const datasetZhCnScenario: SeedScenario = {
         detected_objects: ["dashboard", "human-review", "agent-output"],
         review_status: "approved",
         scene_description:
-          "审核员打开 Busabase 收件箱，检查 Agent 提案，并在变更进入规范数据表前确认通过。",
+          "审核员打开 Busabase 收件箱，检查智能体提案，并在变更进入规范数据表前确认通过。",
         transcript:
-          "00:00 审核员打开收件箱。\n00:08 Agent 提案呈现字段级差异对比。\n00:16 人工确认通过可信记录。",
+          "00:00 审核员打开收件箱。\n00:08 智能体提案呈现字段级差异对比。\n00:16 人工确认通过可信记录。",
         usage_rights: "approved",
       },
       message: "种子数据：含附件的多媒体素材",
@@ -1098,7 +1098,7 @@ export const datasetZhCnScenario: SeedScenario = {
         email: "qa@busabase.local",
         html: "<section><strong>HTML预览</strong><p>安全渲染在字段预览中。</p></section>",
         longtext: "本多行文本字段用于验证大段文字记录的换行、扫描和差异对比行为。",
-        markdown: "## Markdown示例\n\n- 涵盖 Markdown 渲染\n- 保持 Agent 输出可审批",
+        markdown: "## Markdown示例\n\n- 涵盖 Markdown 渲染\n- 保持智能体输出可审批",
         multiselect: ["text", "media", "review"],
         number: 42.5,
         phone: "+86-13800-138888",
@@ -1381,8 +1381,8 @@ export const datasetZhCnScenario: SeedScenario = {
           commitId: "cmt_seed",
           operation: "record_create",
           fields: {
-            title: "AI浏览器或成为下一个 Agent 控制界面",
-            body: "有趣的产品问题是：浏览器是否会成为 Agent 读取上下文、执行轻量级操作并将风险决策交还给人类的场所。对AI博主而言，这意味着研究、摘录、总结和来源核查可以整合进一个可审批的工作流中。",
+            title: "AI浏览器或成为下一个智能体控制界面",
+            body: "有趣的产品问题是：浏览器是否会成为智能体读取上下文、执行轻量级操作并将风险决策交还给人类的场所。对AI博主而言，这意味着研究、摘录、总结和来源核查可以整合进一个可审批的工作流中。",
             channel: "blog",
           },
           message: "根据AI行业研究创建变更请求",
@@ -1508,7 +1508,7 @@ export const datasetZhCnScenario: SeedScenario = {
           sourceCommitId: NEWSLETTER_CMT,
           fields: {
             title: "每周AI简报：变化了什么，为什么重要",
-            body: "<article><h2>本周变化速览</h2><p>面向订阅用户的精简版：智能体正在转变为工作流，视频生成正在成为创作者运营层，AI团队在发布自信结论前需要更好的溯源机制。</p><table><thead><tr><th>信号</th><th>重要性</th></tr></thead><tbody><tr><td>Agent工作流</td><td>审核胜过盲目自主。</td></tr><tr><td>AI视频运营</td><td>创作与分发正在融合。</td></tr></tbody></table></article>",
+            body: "<article><h2>本周变化速览</h2><p>面向订阅用户的精简版：智能体正在转变为工作流，视频生成正在成为创作者运营层，AI团队在发布自信结论前需要更好的溯源机制。</p><table><thead><tr><th>信号</th><th>重要性</th></tr></thead><tbody><tr><td>智能体工作流</td><td>审核胜过盲目自主。</td></tr><tr><td>AI视频运营</td><td>创作与分发正在融合。</td></tr></tbody></table></article>",
             audience: "AI创始人与企业运营者",
           },
           message: "创建精简版已审批简报变体",
@@ -1535,7 +1535,7 @@ export const datasetZhCnScenario: SeedScenario = {
             detected_objects: ["dashboard", "human-review", "agent-output"],
             review_status: "approved",
             scene_description:
-              "审核员打开 Busabase 收件箱，检查 Agent 提案，并在变更进入规范数据表前确认通过。",
+              "审核员打开 Busabase 收件箱，检查智能体提案，并在变更进入规范数据表前确认通过。",
             title: "仪表板演示视频：审批收件箱",
             usage_rights: "approved",
           },
@@ -1561,10 +1561,10 @@ export const datasetZhCnScenario: SeedScenario = {
             detected_objects: ["dashboard", "human-review", "agent-output"],
             review_status: "approved",
             scene_description:
-              "审核员打开 Busabase 收件箱，检查 Agent 提案，核实附件文字稿，并在变更进入规范数据表前确认通过。",
+              "审核员打开 Busabase 收件箱，检查智能体提案，核实附件文字稿，并在变更进入规范数据表前确认通过。",
             title: "仪表板演示视频：审批收件箱",
             transcript:
-              "00:00 审核员打开收件箱。\n00:08 Agent 提案呈现字段级差异对比。\n00:16 人工确认通过可信记录。",
+              "00:00 审核员打开收件箱。\n00:08 智能体提案呈现字段级差异对比。\n00:16 人工确认通过可信记录。",
             usage_rights: "approved",
           },
           message: "核实多媒体元数据和附件文字稿",

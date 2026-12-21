@@ -151,6 +151,7 @@ export const busabaseBaseFields = pgTable(
     deletedAt: timestamp("deleted_at", { mode: "date" }),
   },
   (base) => [
+    index("busabase_fields_base_type_idx").on(base.baseId, base.type),
     uniqueIndex("busabase_fields_base_slug_uniq")
       .on(base.baseId, base.slug)
       .where(sql`${base.deletedAt} IS NULL`),

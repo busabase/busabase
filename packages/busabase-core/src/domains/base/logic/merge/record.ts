@@ -1,7 +1,7 @@
 import "server-only";
 
 import { ORPCError } from "@orpc/server";
-import { and, eq, isNull, max } from "drizzle-orm";
+import { and, eq, inArray, isNull, max, sql } from "drizzle-orm";
 import { getContextSpaceId, resolveActorId } from "../../../../context";
 import type { BaseFieldPO, CommitPO, OperationPO } from "../../../../db/schema";
 import {
@@ -12,11 +12,11 @@ import {
   busabaseRecordLinks,
   busabaseRecords,
 } from "../../../../db/schema";
-import { insertCommit } from "../../../../logic/commits";
+import { type InsertCommitValues, insertCommits } from "../../../../logic/commits";
 import type { MergeCtx } from "../../../../logic/cr-lifecycle";
-import { projectCommitFields } from "../../../../logic/field-values";
+import { projectBatchFields, projectCommitFields } from "../../../../logic/field-values";
 import { CURRENT_USER_ID, id, requireBaseId } from "../../../../logic/kernel";
-import { syncRecordAssetUsages } from "../../../assets/handlers";
+import { syncBatchRecordAssetUsages } from "../../../assets/handlers";
 import { computeSystemFieldValues, validateRecordFields } from "../../field-rules";
 import { isReadOnlyFieldDef } from "../../field-types";
 import { recalculateFormulaRecords } from "../formula-recalculation";
@@ -186,7 +186,12 @@ export const mergeRecordCreate = async (ctx: MergeCtx, item: OperationPO, headCo
     fieldDefs: await loadBaseFieldDefsCached(ctx, baseId),
     isNewRecord: true,
   });
-  await syncRecordAssetUsages(baseId, recordId, headCommit.payload, db);
+  await syncBatchRecordAssetUsages(
+    db,
+    baseId,
+    [{ recordId, fields: headCommit.payload }],
+    ctx.assetFieldsByBaseId,
+  );
   await db
     .update(busabaseOperations)
     .set({ status: "merged", mergedRecordId: recordId, updatedAt: timestamp })
@@ -194,86 +199,111 @@ export const mergeRecordCreate = async (ctx: MergeCtx, item: OperationPO, headCo
   ctx.mergedRecordIds.push(recordId);
 };
 
-export const mergeRecordUpdate = async (ctx: MergeCtx, item: OperationPO, headCommit: CommitPO) => {
+export const mergeRecordUpdates = async (ctx: MergeCtx, items: readonly OperationPO[]) => {
   const { db, timestamp } = ctx;
-  const baseId = requireBaseId(item.baseId, item.operation);
-  const targetRecord = item.targetRecordId
-    ? ctx.targetRecordsById.get(item.targetRecordId)
-    : undefined;
-  if (!targetRecord) {
-    throw targetRecordNotFound(item.targetRecordId);
-  }
-
-  const resolvedFields = ctx.resolvedRecordFields.get(item.id);
-
-  const [currentCommit] = await db
-    .select({ fields: busabaseCommits.payload })
-    .from(busabaseCommits)
-    .where(eq(busabaseCommits.id, targetRecord.headCommitId))
-    .limit(1);
-  // When no concurrent edit was detected, `resolvedFields` is unset — the 3-way
-  // merge branch in cr-lifecycle.ts only runs when the record moved since this
-  // operation's base commit. But `headCommit.payload` here is just THIS
-  // operation's submitted delta: createUpdateChangeRequest / reviseOperation
-  // store only whatever fields the caller actually sent, so an omitted key
-  // means "leave it alone", not "clear it" (an explicit `null` still clears —
-  // both are own keys on the delta object, `undefined` never is). Carry the
-  // record's current full field set forward and let the delta's keys override
-  // on top of it, mirroring exactly what threeWayMergeFields already does when
-  // it DOES run. Without this, projectCommitFields' full REPLACE of the
-  // record's field-value rows (below) used only the delta, silently deleting
-  // every field the caller didn't resubmit.
-  const fields = await applyComputedRecordFields(ctx, {
-    baseId,
-    mode: "update",
-    fields: resolvedFields ?? { ...(currentCommit?.fields ?? {}), ...headCommit.payload },
-    existing: currentCommit?.fields ?? undefined,
-    recordId: targetRecord.id,
-    recordCreatedAtIso: targetRecord.createdAt.toISOString(),
+  const baseId = requireBaseId(items[0].baseId, "record_update");
+  const targets = items.map((item) => {
+    const targetRecord = item.targetRecordId
+      ? ctx.targetRecordsById.get(item.targetRecordId)
+      : undefined;
+    if (!targetRecord || targetRecord.baseId !== baseId || item.baseId !== baseId)
+      throw targetRecordNotFound(item.targetRecordId);
+    const headCommit = ctx.headCommitsById.get(item.headCommitId);
+    if (!headCommit) throw new Error(`Operation head commit not found: ${item.headCommitId}`);
+    return { item, targetRecord, headCommit };
   });
-  await assertMergedFieldsValid(ctx, baseId, fields);
-
-  let headCommitId = item.headCommitId;
-  if (resolvedFields) {
-    headCommitId = id("cmt");
-    await insertCommit(db, {
-      id: headCommitId,
+  const currentCommits = await db
+    .select({ id: busabaseCommits.id, fields: busabaseCommits.payload })
+    .from(busabaseCommits)
+    .where(
+      inArray(
+        busabaseCommits.id,
+        targets.map(({ targetRecord }) => targetRecord.headCommitId),
+      ),
+    );
+  const currentById = new Map(currentCommits.map((commit) => [commit.id, commit]));
+  const mergedCommits: InsertCommitValues[] = [];
+  const updates = [];
+  const payloads = [];
+  for (const { item, targetRecord, headCommit } of targets) {
+    const resolvedFields = ctx.resolvedRecordFields.get(item.id);
+    const currentCommit = currentById.get(targetRecord.headCommitId);
+    if (!currentCommit) throw targetRecordNotFound(targetRecord.id);
+    // When no concurrent edit was detected, `resolvedFields` is unset — the 3-way
+    // merge branch in cr-lifecycle.ts only runs when the record moved since this
+    // operation's base commit. But `headCommit.payload` here is just THIS
+    // operation's submitted delta: createUpdateChangeRequest / reviseOperation
+    // store only whatever fields the caller actually sent, so an omitted key
+    // means "leave it alone", not "clear it" (an explicit `null` still clears —
+    // both are own keys on the delta object, `undefined` never is). Carry the
+    // record's current full field set forward and let the delta's keys override
+    // on top of it, mirroring exactly what threeWayMergeFields already does when
+    // it DOES run. Without this, projectCommitFields' full REPLACE of the
+    // record's field-value rows (below) used only the delta, silently deleting
+    // every field the caller didn't resubmit.
+    const fields = await applyComputedRecordFields(ctx, {
       baseId,
-      targetType: "base",
-      nodeId: null,
-      operationId: item.id,
-      parentCommitId: targetRecord.headCommitId,
-      payload: fields,
-      operation: "record_update",
-      message: `${headCommit.message} (auto-merged)`,
-      author: headCommit.author,
-      createdAt: timestamp,
+      mode: "update",
+      fields: resolvedFields ?? { ...currentCommit.fields, ...headCommit.payload },
+      existing: currentCommit.fields,
+      recordId: targetRecord.id,
+      recordCreatedAtIso: targetRecord.createdAt.toISOString(),
     });
-  } else {
-    await db
-      .update(busabaseCommits)
-      .set({ payload: fields })
-      .where(eq(busabaseCommits.id, headCommitId));
-  }
+    await assertMergedFieldsValid(ctx, baseId, fields);
 
+    let headCommitId = item.headCommitId;
+    if (resolvedFields) {
+      headCommitId = id("cmt");
+      mergedCommits.push({
+        id: headCommitId,
+        baseId,
+        targetType: "base",
+        nodeId: null,
+        operationId: item.id,
+        parentCommitId: targetRecord.headCommitId,
+        payload: fields,
+        operation: "record_update",
+        message: `${headCommit.message} (auto-merged)`,
+        author: headCommit.author,
+        createdAt: timestamp,
+      });
+    } else {
+      payloads.push(sql`(${headCommitId}::text, ${JSON.stringify(fields)}::text::jsonb)`);
+    }
+    updates.push({
+      baseId,
+      commitId: headCommitId,
+      recordId: targetRecord.id,
+      fields,
+      // Files the record already held are tolerated if missing; see
+      // `syncBatchRecordAssetUsages`.
+      previousFields: currentCommit.fields,
+      opId: item.id,
+    });
+  }
+  await insertCommits(db, mergedCommits);
+  if (payloads.length) {
+    await db.execute(sql`update ${busabaseCommits} as commits set payload = batch.payload
+      from (values ${sql.join(payloads, sql`, `)}) as batch(id, payload)
+      where commits.id = batch.id and commits.base_id = ${baseId}`);
+  }
+  const batch = sql`(values ${sql.join(
+    updates.map((row) => sql`(${row.recordId}::text, ${row.commitId}::text, ${row.opId}::text)`),
+    sql`, `,
+  )}) as batch(record_id, commit_id, operation_id)`;
   await db
     .update(busabaseRecords)
-    .set({ headCommitId, updatedAt: timestamp })
-    .where(eq(busabaseRecords.id, targetRecord.id));
-  await projectCommitFields({
-    baseId,
-    commitId: headCommitId,
-    recordId: targetRecord.id,
-    fields,
-    tx: db,
-    fieldDefs: await loadBaseFieldDefsCached(ctx, baseId),
-  });
-  await syncRecordAssetUsages(baseId, targetRecord.id, fields, db);
+    .set({ headCommitId: sql`batch.commit_id`, updatedAt: timestamp })
+    .from(batch)
+    .where(and(eq(busabaseRecords.id, sql`batch.record_id`), eq(busabaseRecords.baseId, baseId)));
+  await projectBatchFields(db, await loadBaseFieldDefsCached(ctx, baseId), updates);
+  await syncBatchRecordAssetUsages(db, baseId, updates, ctx.assetFieldsByBaseId);
   await db
     .update(busabaseOperations)
-    .set({ status: "merged", mergedRecordId: targetRecord.id, updatedAt: timestamp })
-    .where(eq(busabaseOperations.id, item.id));
-  ctx.mergedRecordIds.push(targetRecord.id);
+    .set({ status: "merged", mergedRecordId: sql`batch.record_id`, updatedAt: timestamp })
+    .from(batch)
+    .where(eq(busabaseOperations.id, sql`batch.operation_id`));
+  ctx.mergedRecordIds.push(...updates.map((row) => row.recordId));
 };
 
 export const mergeRecordDelete = async (

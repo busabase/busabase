@@ -1496,6 +1496,9 @@ export const dashboardFr: CoreI18nMessages = {
     shared: "Partages publics",
     airapp: "Applications",
     skill: "Compétences",
+    agents: "Agents",
+    agentsEmpty: "Aucun agent connecté pour le moment",
+    connectAgent: "Connecter un agent",
     empty: "Rien ici pour le moment",
   },
   shell: {

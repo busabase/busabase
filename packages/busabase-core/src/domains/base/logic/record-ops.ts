@@ -25,7 +25,7 @@ import {
   busabaseRecords,
 } from "../../../db/schema";
 import { insertAuditEvent } from "../../../logic/audit";
-import { insertCommit } from "../../../logic/commits";
+import { insertCommit, insertCommits } from "../../../logic/commits";
 import {
   finalizeChangeRequest,
   getChangeRequest,
@@ -35,7 +35,7 @@ import {
   recordPendingNodeCreate,
   reviewChangeRequest,
 } from "../../../logic/cr-lifecycle";
-import { projectCommitFields } from "../../../logic/field-values";
+import { projectBatchFields, projectCommitFields } from "../../../logic/field-values";
 import { CURRENT_USER_ID, id, now, rootNodeIdForSpace } from "../../../logic/kernel";
 import {
   broadcastChangeRequestPendingReview,
@@ -1118,18 +1118,16 @@ export const createBulkUpdateChangeRequest = async (
     update.fields = await resolveFieldKeys(update.fields, `updates[${index}]`);
   }
 
-  if (parsed.idempotencyKey) {
-    const existingId = await findChangeRequestByIdempotencyKey(
-      db,
-      base.id,
-      submittedBy,
-      parsed.idempotencyKey,
-    );
-    if (existingId) {
-      const existing = await getChangeRequest(existingId);
-      if (existing) return existing;
-    }
-  }
+  const findExisting = async (key: string) => {
+    const existingId = await findChangeRequestByIdempotencyKey(db, base.id, submittedBy, key);
+    return existingId ? getChangeRequest(existingId) : null;
+  };
+  const canResume = async (request: ChangeRequestVO) =>
+    request.status === "approved" &&
+    request.sourceMeta.autoApproved === true &&
+    shouldAutoMerge(parsed.autoMerge, await hasNodePermission(base.nodeId, "write", submittedBy));
+  const existing = parsed.idempotencyKey ? await findExisting(parsed.idempotencyKey) : null;
+  if (existing && !(await canResume(existing))) return existing;
 
   const recordIds = parsed.updates.map((update) => update.recordId);
   const recordRows = await db
@@ -1167,6 +1165,22 @@ export const createBulkUpdateChangeRequest = async (
   );
   if (reverseWrites.length > 0) {
     await assertReverseRelationWritePermission(reverseWrites, submittedBy);
+  }
+  const finish = async (result: ChangeRequestVO) => {
+    await applyReverseRelationWrites(reverseWrites, {
+      submittedBy,
+      autoMerge: parsed.autoMerge,
+      idempotencyKey: parsed.idempotencyKey,
+      sourceBaseSlug: base.slug,
+    });
+    return result;
+  };
+  const resume = async (request: ChangeRequestVO) => {
+    const merged = await mergeChangeRequest(request.id, { automatic: true });
+    return finish(merged.changeRequest);
+  };
+  if (existing) return resume(existing);
+  if (reverseWrites.length > 0) {
     // Updates left empty once their reverse keys were redirected would be no-op
     // operations; drop them. If nothing is left, the forward change request is
     // the whole write — return it (this endpoint always returns a CR).
@@ -1312,26 +1326,33 @@ export const createBulkUpdateChangeRequest = async (
         updatedAt: timestamp,
       });
 
-      for (const [position, update] of parsed.updates.entries()) {
-        const record = getValidatedRecord(update.recordId);
-        const operationId = id("opr");
-        const commitId = id("cmt");
-        await insertCommit(writer, {
+      const batch = parsed.updates.map((update, position) => ({
+        update,
+        position,
+        record: getValidatedRecord(update.recordId),
+        operationId: id("opr"),
+        commitId: id("cmt"),
+      }));
+      await insertCommits(
+        writer,
+        batch.map(({ update, record, operationId, commitId }) => ({
           id: commitId,
           baseId: base.id,
-          operationId: null,
+          operationId,
           parentCommitId: record.headCommitId,
           payload: update.fields,
-          operation: "record_update",
+          operation: "record_update" as const,
           message: update.message ?? parsed.message,
           author: submittedBy,
           createdAt: timestamp,
-        });
-        await writer.insert(busabaseOperations).values({
+        })),
+      );
+      await writer.insert(busabaseOperations).values(
+        batch.map(({ update, record, operationId, commitId, position }) => ({
           id: operationId,
           changeRequestId,
           baseId: base.id,
-          operation: "record_update",
+          operation: "record_update" as const,
           status: "pending",
           targetRecordId: record.id,
           targetViewId: null,
@@ -1345,34 +1366,24 @@ export const createBulkUpdateChangeRequest = async (
           position,
           createdAt: timestamp,
           updatedAt: timestamp,
-        });
-        await writer
-          .update(busabaseCommits)
-          .set({ operationId })
-          .where(eq(busabaseCommits.id, commitId));
-        await projectCommitFields({
+        })),
+      );
+      await projectBatchFields(
+        writer,
+        fieldDefs,
+        batch.map(({ update, commitId, operationId }) => ({
           baseId: base.id,
           commitId,
           changeRequestId,
           operationId,
           fields: update.fields,
-          tx: writer,
-          fieldDefs,
-        });
-      }
+        })),
+      );
     });
   } catch (error) {
     if (parsed.idempotencyKey && isUniqueViolation(error)) {
-      const existingId = await findChangeRequestByIdempotencyKey(
-        db,
-        base.id,
-        submittedBy,
-        parsed.idempotencyKey,
-      );
-      if (existingId) {
-        const existing = await getChangeRequest(existingId);
-        if (existing) return existing;
-      }
+      const winner = await findExisting(parsed.idempotencyKey);
+      if (winner) return (await canResume(winner)) ? resume(winner) : winner;
     }
     throw error;
   }
@@ -1402,14 +1413,7 @@ export const createBulkUpdateChangeRequest = async (
     label: "bulk record update",
     kind: "content",
   });
-  // Forward side of any reverse-column edits, as its own change request(s).
-  await applyReverseRelationWrites(reverseWrites, {
-    submittedBy,
-    autoMerge: parsed.autoMerge,
-    idempotencyKey: parsed.idempotencyKey,
-    sourceBaseSlug: base.slug,
-  });
-  return finalized;
+  return finish(finalized);
 };
 
 export const createDeleteChangeRequest = async (

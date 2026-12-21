@@ -2,6 +2,7 @@ import { oc } from "@orpc/contract";
 import { z } from "zod";
 import { cloudAppUsersRoutes } from "./app-users";
 import { busabaseContractRoutes } from "./busabase";
+import { cloudIntegrationsRoutes } from "./integrations";
 
 /**
  * Cloud public REST contract — the OSS workbench surface plus the cloud-only
@@ -428,6 +429,9 @@ const cloudExtraRoutes = {
   // Cloud only: an app's end users (shop buyers, member-page members) — see
   // `./app-users.ts`. Desktop and open source answer 404.
   appUsers: cloudAppUsersRoutes,
+  // Cloud only: external tools a person or space connected once, which any
+  // agent then uses through Busabase — see `./integrations.ts`.
+  integrations: cloudIntegrationsRoutes,
 };
 
 export const cloudContract = oc.prefix("/api/v1").router({

@@ -69,7 +69,7 @@ describe("shared dashboard translations", () => {
     const ja = coreMessagesByLocale.ja.agents;
 
     expect(zh.statusIdle).toBe("空闲");
-    expect(zh.backToAgents).toBe("Agent 列表");
+    expect(zh.backToAgents).toBe("智能体列表");
     expect(zh.newSession).toBe("新建会话");
     expect(fmt(zh.composerDefaultPlaceholder, { name: "Caedman" })).toBe("给 Caedman 发消息…");
     expect(ja.statusWaitingPermission).toBe("あなたの判断を待っています");

@@ -1556,6 +1556,13 @@ function BusabaseDashboardContent({
   // record was opened from. A slug that is no longer an active view falls
   // back to the bare Base, which opens on its leftmost view.
   const carriedViewSlug = baseViewsSettled ? resolveCarriedViewSlug(search, baseViews) : null;
+  // The same view, for the new-record form's prefill and the record page's
+  // "not in this view" notice.
+  const carriedView = useMemo(
+    () =>
+      carriedViewSlug ? (baseViews.find((view) => view.slug === carriedViewSlug) ?? null) : null,
+    [baseViews, carriedViewSlug],
+  );
   const unscopedBreadcrumbItems = useMemo<BusabaseBreadcrumbItem[]>(() => {
     const withFolders = (items: BusabaseBreadcrumbItem[]): BusabaseBreadcrumbItem[] =>
       withAncestorFolders(items, breadcrumbAncestors);
@@ -3595,6 +3602,7 @@ function BusabaseDashboardContent({
           onUploadAttachment={uploadAttachment}
           records={records}
           record={null}
+          sourceView={carriedView}
         />
       );
     }
@@ -3649,6 +3657,7 @@ function BusabaseDashboardContent({
           onReverted={refresh}
           records={records}
           record={activeRecord}
+          sourceView={carriedView}
         />
       );
     }
@@ -3744,6 +3753,7 @@ function BusabaseDashboardContent({
     approveChangeRequest,
     closeChangeRequest,
     auditEvents,
+    carriedView,
     archivedBasesQuery.isPending,
     archivedNodesQuery.isPending,
     activeBaseQuery.isFetching,
@@ -3909,6 +3919,11 @@ function BusabaseDashboardContent({
             record={fallbackRecordQuery.error ? null : activeRecord}
             records={records}
             returnFocusTo={recordPreview?.trigger ?? null}
+            // The view behind the preview: an edit here that moves the record
+            // out of it says so, instead of the row just vanishing.
+            sourceView={
+              selectedBaseView && activeRecord?.base.id === activeBase?.id ? selectedBaseView : null
+            }
           />
         </SourceViewProvider>
       ) : null}

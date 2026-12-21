@@ -268,7 +268,7 @@ const BUDA_CLOUD_SETUP: Record<CoreLocale, string[]> = {
     "Choose an agent → Busabase → Connect",
     "Approve the Busabase permission grant",
   ],
-  "zh-CN": ["Buda → 设置 → 集成", "选择 Agent → Busabase → 连接", "批准 Busabase 权限授权"],
+  "zh-CN": ["Buda → 设置 → 集成", "选择智能体 → Busabase → 连接", "批准 Busabase 权限授权"],
   "zh-TW": ["Buda → 設定 → 整合", "選擇智能體 → Busabase → 連線", "核准 Busabase 權限授權"],
   ja: ["Buda → 設定 → 連携", "エージェントを選択 → Busabase → 接続", "Busabase の権限付与を承認"],
   ko: ["Buda → 설정 → 연동", "에이전트 선택 → Busabase → 연결", "Busabase 권한 부여 승인"],
@@ -306,7 +306,7 @@ const BUDA_LOCAL_SETUP: Record<CoreLocale, string[]> = {
   ],
   "zh-CN": [
     "Buda 内置集成连接的是 Busabase Cloud。",
-    "要连接这个本地工作区，请使用 Agent Skills 或上方其他 MCP 客户端。",
+    "要连接这个本地工作区，请使用智能体技能或上方其他 MCP 客户端。",
   ],
   "zh-TW": [
     "Buda 內建整合連線的是 Busabase Cloud。",
@@ -362,7 +362,7 @@ const LOCAL_CONNECTION_COPY: Record<CoreLocale, Record<McpAgentId, string>> = {
     openclaw: "运行上方的检测命令；本地连接通常不需要 OAuth 登录。",
     hermes: "重启 Hermes 或运行 /reload-mcp，加载本地服务器。",
     workbuddy: "打开设置 → MCP，添加配置并测试连接。",
-    "buda-agent": "请选择 Agent Skills 或上方支持本地连接的 MCP 客户端。",
+    "buda-agent": "请选择智能体技能或上方支持本地连接的 MCP 客户端。",
   },
   "zh-TW": {
     codex: "開啟 /mcp，確認 Busabase 已啟用。本機 Busabase 通常不需要登入。",
@@ -638,7 +638,7 @@ const cloudVerificationWithSpace = (lang: CoreLocale, id: string): string =>
   (
     ({
       en: `Ask the agent to run auth_verify, confirm ${id}, then run bases_list with targetSpaceId: "${id}".`,
-      "zh-CN": `让 Agent 运行 auth_verify，确认空间 ${id}，再用 targetSpaceId: "${id}" 运行 bases_list。`,
+      "zh-CN": `让智能体运行 auth_verify，确认空间 ${id}，再用 targetSpaceId: "${id}" 运行 bases_list。`,
       "zh-TW": `請智能體執行 auth_verify，確認空間 ${id}，再用 targetSpaceId: "${id}" 執行 bases_list。`,
       ja: `auth_verify で ${id} を確認し、targetSpaceId: "${id}" を指定して bases_list を実行します。`,
       ko: `에이전트에게 auth_verify를 실행하게 해 스페이스 ${id}을(를) 확인한 다음, targetSpaceId: "${id}"로 bases_list를 실행하게 하세요.`,
@@ -653,7 +653,7 @@ const cloudVerificationWithSpace = (lang: CoreLocale, id: string): string =>
 const CLOUD_VERIFICATION_COPY: Record<CoreLocale, string> = {
   en: "Ask the agent to run auth_verify. If it returns multiple spaces, ask which space to use, then run bases_list with that targetSpaceId.",
   "zh-CN":
-    "让 Agent 运行 auth_verify；如果返回多个空间，先询问要使用哪个空间，再用该 targetSpaceId 运行 bases_list。",
+    "让智能体运行 auth_verify；如果返回多个空间，先询问要使用哪个空间，再用该 targetSpaceId 运行 bases_list。",
   "zh-TW":
     "請智能體執行 auth_verify；如果回傳多個空間，先詢問要使用哪個空間，再用該 targetSpaceId 執行 bases_list。",
   ja: "auth_verify を実行し、複数スペースが返った場合は使用するスペースを確認して、その targetSpaceId で bases_list を実行します。",

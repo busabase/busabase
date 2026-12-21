@@ -82,9 +82,9 @@ const COPY: Record<DemoLocale, DemoCopy> = {
     ],
   },
   "zh-CN": {
-    name: "演示 Agent（脚本）",
+    name: "演示智能体（脚本）",
     description:
-      "只在本演示里运行的脚本 Agent。它只会重放一段固定对话——没有模型、没有真实机器，也不会保存任何东西。",
+      "只在本演示里运行的脚本智能体。它只会重放一段固定对话——没有模型、没有真实机器，也不会保存任何东西。",
     thought: ["正在读取你指定的节点", "，并确认我被允许改动哪些内容…"],
     opening: [
       "我已经读完这个节点了。",
@@ -250,7 +250,7 @@ export const createDemoAgentSession = (slug: string): AgentSessionVO => {
       sessionUpdate: "note",
       text:
         locale === "zh-CN"
-          ? "这是演示 Agent：回复是写死的脚本，不连任何模型，也不会改动工作区。"
+          ? "这是演示智能体：回复是写死的脚本，不连任何模型，也不会改动工作区。"
           : "This is the demo agent: its replies are a fixed script. No model runs, and nothing in the workspace changes.",
     },
   });

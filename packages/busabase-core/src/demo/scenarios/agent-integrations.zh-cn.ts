@@ -15,7 +15,7 @@ const MARKETING_FOLDER_NODE_ID = "nod_content";
 
 // 字段 slug / 选项 id 与英文版保持一致,仅展示名称为中文。
 const agentIntegrationFields: SeedFieldDef[] = [
-  { id: "bsf_ai_agent", slug: "agent", name: "Agent", type: "text", required: true, options: {} },
+  { id: "bsf_ai_agent", slug: "agent", name: "智能体", type: "text", required: true, options: {} },
   { id: "bsf_ai_slug", slug: "slug", name: "Slug", type: "text", required: true, options: {} },
   {
     id: "bsf_ai_logo",
@@ -35,11 +35,11 @@ const agentIntegrationFields: SeedFieldDef[] = [
     required: false,
     options: {
       choices: [
-        { id: "coding-agent", name: "编码 Agent", color: "violet" },
+        { id: "coding-agent", name: "编码智能体", color: "violet" },
         { id: "ai-ide", name: "AI 编辑器", color: "cyan" },
-        { id: "autonomous", name: "自主 Agent", color: "amber" },
-        { id: "web-agent", name: "网页 Agent", color: "emerald" },
-        { id: "business-agent", name: "业务 Agent", color: "rose" },
+        { id: "autonomous", name: "自主智能体", color: "amber" },
+        { id: "web-agent", name: "网页智能体", color: "emerald" },
+        { id: "business-agent", name: "业务智能体", color: "rose" },
       ],
     },
   },
@@ -109,9 +109,9 @@ const agentIntegrationBases: SeedBaseDef[] = [
     id: DEMO_AGENT_INTEGRATIONS_BASE_ID,
     nodeId: DEMO_AGENT_INTEGRATIONS_BASE_NODE_ID,
     slug: "agent-integrations",
-    name: "Agent 集成",
+    name: "智能体集成",
     description:
-      "每个可接入 Busabase 的 AI Agent 的落地页文章——Codex、Cursor、Claude Code、Hermes Agent、OpenClaw、Buda AI Agent。每一行就是一篇「<Agent> × Busabase」落地页,讲清楚它能做什么。",
+      "每个可接入 Busabase 的 AI 智能体的落地页文章——Codex、Cursor、Claude Code、Hermes Agent、OpenClaw、Buda AI 智能体。每一行就是一篇「<智能体> × Busabase」落地页,讲清楚它能做什么。",
     folderNodeId: MARKETING_FOLDER_NODE_ID,
     useCases: ["agent-integrations"],
     fields: agentIntegrationFields,
@@ -152,7 +152,7 @@ const rows: IntegrationRow[] = [
 ## 如何接入
 1. **创建一个 Busabase base**,配置好 Codex 要读写的表。
 2. **签发带权限范围的 API 密钥**,把 Codex 接到 REST API(\`/api/v1\`)。
-3. **让 Agent 跑起来** — 每次变更都在 Busabase 中留痕、可审计。
+3. **让智能体跑起来** — 每次变更都在 Busabase 中留痕、可审计。
 
 ## 示例场景
 - 基于现有 Busabase base 一键生成后台管理界面。
@@ -170,7 +170,7 @@ const rows: IntegrationRow[] = [
     published: "2026-06-21",
     body: `# Cursor × Busabase
 
-在 Cursor 中把 Busabase 接为工具源,让它的 Agent 在你写代码时直接查看表、执行查询、修改记录。
+在 Cursor 中把 Busabase 接为工具源,让它的智能体在你写代码时直接查看表、执行查询、修改记录。
 
 ## 你可以做什么
 - **感知 schema 的补全** — Cursor 读取你的 Busabase 字段定义,补全结果与真实列和类型一致。
@@ -180,7 +180,7 @@ const rows: IntegrationRow[] = [
 ## 如何接入
 1. **创建一个 Busabase base**,放好 Cursor 要访问的数据。
 2. **签发带权限范围的 API 密钥**,把 Cursor 接到 REST API(\`/api/v1\`)。
-3. **让 Agent 跑起来** — 读写都带权限范围且可审计。
+3. **让智能体跑起来** — 读写都带权限范围且可审计。
 
 ## 示例场景
 - 重构时顺手摸清陌生的数据集。
@@ -194,7 +194,7 @@ const rows: IntegrationRow[] = [
     slug: "claude-code",
     category: "coding-agent",
     connectVia: "mcp",
-    tagline: "你的终端 Agent,背后有结构化数据撑腰",
+    tagline: "你的终端智能体,背后有结构化数据撑腰",
     published: "2026-06-22",
     body: `# Claude Code × Busabase
 
@@ -208,12 +208,12 @@ const rows: IntegrationRow[] = [
 ## 如何接入
 1. **创建一个 Busabase base**,存放任务相关的记录。
 2. **签发带权限范围的 API 密钥**,把 Busabase MCP 端点加入 Claude Code。
-3. **让 Agent 跑起来** — 进度被持久化,每次变更都留痕。
+3. **让智能体跑起来** — 进度被持久化,每次变更都留痕。
 
 ## 示例场景
 - 整夜对一批积压记录做分诊和打标。
 - 从命令行持续同步一个知识库。
-- 把可重复的数据迁移作为 Agent 任务执行。`,
+- 把可重复的数据迁移作为智能体任务执行。`,
   },
   {
     key: "hermes-agent",
@@ -236,7 +236,7 @@ const rows: IntegrationRow[] = [
 ## 如何接入
 1. **创建一个 Busabase base**,承载工作流的记录。
 2. **签发带权限范围的 API 密钥**,把 Hermes Agent 接到 REST API(\`/api/v1\`)。
-3. **让 Agent 跑起来** — 响应与产出均可版本化、可审计。
+3. **让智能体跑起来** — 响应与产出均可版本化、可审计。
 
 ## 示例场景
 - 线索一旦创建即刻自动补全信息。
@@ -264,7 +264,7 @@ const rows: IntegrationRow[] = [
 ## 如何接入
 1. **创建一个 Busabase base**,让列与你的抽取 schema 对齐。
 2. **签发带权限范围的 API 密钥**,把 OpenClaw 接到 REST API(\`/api/v1\`)。
-3. **让 Agent 跑起来** — 抓取结果 upsert 为强类型、可审计的记录。
+3. **让智能体跑起来** — 抓取结果 upsert 为强类型、可审计的记录。
 
 ## 示例场景
 - 搭建一张自动刷新的竞品价格表。
@@ -274,25 +274,25 @@ const rows: IntegrationRow[] = [
   {
     key: "buda-ai-agent",
     minutesAgo: 360,
-    agent: "Buda AI Agent",
+    agent: "Buda AI 智能体",
     slug: "buda-ai-agent",
     category: "business-agent",
     connectVia: "rest-api",
     tagline: "让业务工作流跑在 Busabase 数据上",
     published: "2026-06-25",
-    body: `# Buda AI Agent × Busabase
+    body: `# Buda AI 智能体 × Busabase
 
-Buda 的业务 Agent 以 Busabase 作为运营数据存储——CRM、项目、市场记录都存在 base 中,Agent 直接读取、推理并更新。
+Buda 的业务智能体以 Busabase 作为运营数据存储——CRM、项目、市场记录都存在 base 中,智能体直接读取、推理并更新。
 
 ## 你可以做什么
 - **运营数据存储** — Buda Agent 把 Busabase base 当作客户、商机、任务的记录系统。
-- **跨域关联** — 关联表让 Agent 在一处跨 CRM、项目、市场进行推理。
+- **跨域关联** — 关联表让智能体在一处跨 CRM、项目、市场进行推理。
 - **闭环动作** — 决策写回 Busabase,下一次运行即可看到更新后的状态。
 
 ## 如何接入
 1. **创建一个 Busabase base**,承载业务域(CRM、项目、市场)。
-2. **签发带权限范围的 API 密钥**,把 Buda AI Agent 接到 REST API(\`/api/v1\`)。
-3. **让 Agent 跑起来** — 决策写回且完全可审计。
+2. **签发带权限范围的 API 密钥**,把 Buda AI 智能体接到 REST API(\`/api/v1\`)。
+3. **让智能体跑起来** — 决策写回且完全可审计。
 
 ## 示例场景
 - 基于 CRM base 自动完成线索到商机的交接。
@@ -338,7 +338,7 @@ const agentIntegrationViews: SeedViewDef[] = [
     baseId: DEMO_AGENT_INTEGRATIONS_BASE_ID,
     slug: "published",
     name: "已发布",
-    description: "所有上线的 Agent 落地页,按时间倒序。",
+    description: "所有上线的智能体落地页,按时间倒序。",
     config: {
       filters: [{ fieldSlug: "status", operator: "equals", value: "published" }],
       sorts: [{ fieldSlug: "published", direction: "desc" }],
@@ -351,7 +351,7 @@ const agentIntegrationViews: SeedViewDef[] = [
     baseId: DEMO_AGENT_INTEGRATIONS_BASE_ID,
     slug: "by-category",
     name: "按类型",
-    description: "按集成类型分组的 Agent。",
+    description: "按集成类型分组的智能体。",
     config: { filters: [], sorts: [{ fieldSlug: "category", direction: "asc" }] },
     minutesAgo: 59,
     useCases: ["agent-integrations"],
@@ -361,7 +361,7 @@ const agentIntegrationViews: SeedViewDef[] = [
     baseId: DEMO_AGENT_INTEGRATIONS_BASE_ID,
     slug: "mcp-native",
     name: "MCP 原生",
-    description: "通过 Model Context Protocol 接入的 Agent。",
+    description: "通过 Model Context Protocol 接入的智能体。",
     config: {
       filters: [{ fieldSlug: "connect_via", operator: "equals", value: "mcp" }],
       sorts: [{ fieldSlug: "agent", direction: "asc" }],
@@ -374,7 +374,7 @@ const agentIntegrationViews: SeedViewDef[] = [
     baseId: DEMO_AGENT_INTEGRATIONS_BASE_ID,
     slug: "gallery",
     name: "图库视图",
-    description: "以卡片墙展示各 Agent 的 Logo。",
+    description: "以卡片墙展示各智能体的 Logo。",
     type: "gallery",
     config: { filters: [], sorts: [], coverFieldSlug: "logo" },
     minutesAgo: 57,
@@ -385,7 +385,7 @@ const agentIntegrationViews: SeedViewDef[] = [
     baseId: DEMO_AGENT_INTEGRATIONS_BASE_ID,
     slug: "board",
     name: "分类看板",
-    description: "Agent 按类型分栏——拖动卡片可重新分类。",
+    description: "智能体按类型分栏——拖动卡片可重新分类。",
     type: "kanban",
     config: { filters: [], sorts: [], stackByFieldSlug: "category" },
     minutesAgo: 56,

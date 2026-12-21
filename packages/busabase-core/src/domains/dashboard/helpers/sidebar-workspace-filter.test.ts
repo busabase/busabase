@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  isSpaceOnlyWorkspaceFilter,
   isWorkspaceFilterKey,
   nodeTypesForWorkspaceFilter,
   readStoredWorkspaceFilter,
@@ -50,14 +51,33 @@ describe("nodeTypesForWorkspaceFilter", () => {
     expect(nodeTypesForWorkspaceFilter("workspace")).toBeNull();
     expect(nodeTypesForWorkspaceFilter("recent")).toBeNull();
     expect(nodeTypesForWorkspaceFilter("shared")).toBeNull();
+    // Agents are not nodes at all; their list is `agents.connections.list`.
+    expect(nodeTypesForWorkspaceFilter("agents")).toBeNull();
   });
 });
 
 describe("WORKSPACE_FILTERS", () => {
   // The order IS the menu. `workspace` first (default + way back), then the
-  // two "which slice of my stuff" options, then the two object classes.
+  // two "which slice of my stuff" options, then the two object classes, then
+  // the agents that work on all of it.
   it("lists the menu in its rendered order", () => {
-    expect(WORKSPACE_FILTERS).toEqual(["workspace", "recent", "shared", "airapp", "skill"]);
+    expect(WORKSPACE_FILTERS).toEqual([
+      "workspace",
+      "recent",
+      "shared",
+      "airapp",
+      "skill",
+      "agents",
+    ]);
+  });
+});
+
+describe("isSpaceOnlyWorkspaceFilter", () => {
+  it("marks Agents as space-wide and every node filter as folder-scopable", () => {
+    expect(isSpaceOnlyWorkspaceFilter("agents")).toBe(true);
+    for (const key of WORKSPACE_FILTERS.filter((filter) => filter !== "agents")) {
+      expect(isSpaceOnlyWorkspaceFilter(key)).toBe(false);
+    }
   });
 });
 
@@ -91,6 +111,14 @@ describe("sidebar workspace filter persistence", () => {
     writeStoredWorkspaceFilter(wholeSpace("skill"));
 
     expect(readStoredWorkspaceFilter()).toEqual(wholeSpace("skill"));
+  });
+
+  it("round-trips the agents filter in the whole space", () => {
+    stubSessionStorage(inMemorySessionStorage());
+
+    writeStoredWorkspaceFilter(wholeSpace("agents"));
+
+    expect(readStoredWorkspaceFilter()).toEqual(wholeSpace("agents"));
   });
 
   it("round-trips the shared filter too", () => {
@@ -179,6 +207,18 @@ describe("workspaceFilterForScope", () => {
   it("starts every folder on its tree, whatever the whole space shows", () => {
     expect(workspaceFilterForScope(wholeSpace("recent"), null)).toBe("recent");
     expect(workspaceFilterForScope(wholeSpace("recent"), "sales-kit")).toBe("workspace");
+    expect(workspaceFilterForScope(wholeSpace("agents"), "sales-kit")).toBe("workspace");
+  });
+
+  // The menu never offers Agents inside a folder; a stored value that says
+  // otherwise must not put the whole space's agents under a folder's name.
+  it("shows a folder's tree, not the space-wide agent list, for a stored folder Agents choice", () => {
+    const choice = {
+      space: "workspace",
+      folder: { scope: "sales-kit", filter: "agents" },
+    } as const;
+
+    expect(workspaceFilterForScope(choice, "sales-kit")).toBe("workspace");
   });
 });
 

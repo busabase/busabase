@@ -22,6 +22,7 @@ import type {
   translations as routerEnrollmentCopy_translations,
 } from "../router-enrollment-copy";
 import type { siteEnvironmentMessages as siteEnvironment_siteEnvironmentMessages } from "../site-environment";
+import type { viewRecordHintMessages as viewRecordHints_viewRecordHintMessages } from "../view-record-hints";
 
 export const localeCopyJa: {
   "site-environment:siteEnvironmentMessages": (typeof siteEnvironment_siteEnvironmentMessages)["en"];
@@ -42,33 +43,34 @@ export const localeCopyJa: {
   "agent-prompt-context-copy:copy": (typeof agentPromptContextCopy_copy)["en"];
   "relation-field:relationFieldMessages": (typeof relationField_relationFieldMessages)["en"];
   "detail-values:detailValuesMessages": (typeof detailValues_detailValuesMessages)["en"];
+  "view-record-hints:viewRecordHintMessages": (typeof viewRecordHints_viewRecordHintMessages)["en"];
 } = {
   "site-environment:siteEnvironmentMessages": {
     unboundTitle: "保存済み・このサイトでは未使用",
     unboundDescription:
-      "このサイトの Vault に保存されていますが、デプロイには含まれません。値を再入力せずに既存の項目を追加できます。",
+      "このサイトの保管庫に保存されていますが、デプロイには含まれません。値を再入力せずに既存の項目を追加できます。",
     adoptExisting: "サイト設定に追加",
-    directSource: "サイトの Vault",
-    spaceSource: "Space の Vault",
+    directSource: "サイトの保管庫",
+    spaceSource: "スペースの保管庫",
     deploymentList: "次のデプロイに含まれる設定",
     deploymentEmpty: "次のデプロイにカスタム設定は含まれません。",
     deploymentDraft: "プレビュー作成または公開の前に変更を保存してください。",
     directRemovalTitle: "保存済みの項目を削除しますか？",
     directRemovalDescription:
-      "保存すると、選択した項目だけがサイトの Vault と次のデプロイから削除されます。他の保存済み項目は保持されます。既存のデプロイは更新を公開するまで変わりません。",
+      "保存すると、選択した項目だけがサイトの保管庫と次のデプロイから削除されます。他の保存済み項目は保持されます。既存のデプロイは更新を公開するまで変わりません。",
     confirmRemove: "項目を削除",
     cancel: "キャンセル",
     secretTypeLocked:
-      "保存済みの Secret は Variable に変換できません。新しい Variable を作成してください。",
-    bindingRemovalDescription: "バインドを解除しても Space の Vault の元の項目は保持されます。",
+      "保存済みのシークレットは変数に変換できません。新しい変数を作成してください。",
+    bindingRemovalDescription: "バインドを解除してもスペースの保管庫の元の項目は保持されます。",
 
     manageRequired:
-      "このウェブサイトは Space の Vault 項目を使用しています。プレビュー、公開、ロールバックはワークスペースの所有者または管理者が行う必要があります。API キーにも管理権限が必要です。",
+      "このウェブサイトはスペースの保管庫項目を使用しています。プレビュー、公開、ロールバックはワークスペースの所有者または管理者が行う必要があります。API キーにも管理権限が必要です。",
     forbidden:
       "このウェブサイトを管理する権限がありません。ワークスペースの所有者または管理者にお問い合わせください。",
     unauthorized: "このウェブサイトを管理するには、再度ログインしてください。",
 
-    addVariable: "Secret または Variable を追加",
+    addVariable: "シークレットまたは変数を追加",
     removeVariable: "項目を削除",
     value: "値",
     kind: "種類",
@@ -82,28 +84,28 @@ export const localeCopyJa: {
       "大文字、数字、アンダースコアで一意の名前を指定してください。数字で始まる名前やプラットフォームの予約名は使用できません。",
     directMissing: "この値は削除されました。新しい値を入力するか、項目を削除してください。",
     directRuntimeDisabled:
-      "この値は実行時に使用できません。Vault で有効にするか、項目を削除してください。",
-    openVault: "Vault を開く",
-    openApiKeyVault: "API キーの Vault を開く",
+      "この値は実行時に使用できません。保管庫で有効にするか、項目を削除してください。",
+    openVault: "保管庫を開く",
+    openApiKeyVault: "API キーの保管庫を開く",
 
-    title: "Secrets & Variables",
+    title: "シークレットと変数",
     description:
-      "サイトの項目の名前・種類・値はサイトの Vault と同期します。バインド元は Space の Vault のみです。保存すると選択した項目が次のデプロイに含まれます。",
-    loading: "Secrets & Variables を読み込み中…",
-    loadFailed: "Secrets & Variables を読み込めませんでした。",
+      "サイトの項目の名前・種類・値はサイトの保管庫と同期します。バインド元はスペースの保管庫のみです。保存すると選択した項目が次のデプロイに含まれます。",
+    loading: "シークレットと変数を読み込み中…",
+    loadFailed: "シークレットと変数を読み込めませんでした。",
     retry: "再試行",
     empty: "保管庫の紐付けはまだありません。",
-    noSources: "この Space の Vault に実行時に使用できる項目がありません。",
+    noSources: "このスペースの保管庫に実行時に使用できる項目がありません。",
     add: "紐付けを追加",
     remove: "紐付けを削除",
     name: "名前",
     source: "保管庫の参照元",
     chooseSource: "保管庫の項目を選択",
-    secret: "Secret",
-    variable: "Variable",
+    secret: "シークレット",
+    variable: "変数",
     save: "保存",
     saving: "保存中…",
-    saved: "Secrets & Variables を保存しました。ウェブサイトをデプロイすると反映されます。",
+    saved: "シークレットと変数を保存しました。ウェブサイトをデプロイすると反映されます。",
     saveFailed: "保存できませんでした。変更は保持されています。再試行してください。",
     unsaved: "未保存の変更",
     pendingPreview:
@@ -466,4 +468,14 @@ export const localeCopyJa: {
   },
   "relation-field:relationFieldMessages": { title: "「{name}」のレコードをリンク" },
   "detail-values:detailValuesMessages": { count: "{count} 件の値" },
+  "view-record-hints:viewRecordHintMessages": {
+    prefilled: "ビュー「{view}」のフィルター条件から入力済み：{fields}",
+    fieldSeparator: "、",
+    notInView:
+      "このレコードはビュー「{view}」に含まれていません。ビューのフィルター条件に一致しないため、そのビューには表示されません。",
+    outsideOne: "このテーブルには、このビューに表示されていない一致レコードが 1 件あります：",
+    outsideMany:
+      "このテーブルには、このビューに表示されていない一致レコードが {count} 件あります：",
+    outsideMore: "ほか {count} 件",
+  },
 };

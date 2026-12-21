@@ -95,7 +95,7 @@ export const DEMO_NODE_AGENT_PROMPTS: Readonly<Record<string, CustomAgentPrompts
       body: {
         en: "Record the decision we just made: what we decided, why, who decided, and the date. Link the discussion or document it came from so the next agent can check the source.",
         "zh-CN":
-          "把刚才定下的事记下来：决定了什么、为什么、谁拍板、日期。附上讨论或文档的链接，让下一个 Agent 能查到出处。",
+          "把刚才定下的事记下来：决定了什么、为什么、谁拍板、日期。附上讨论或文档的链接，让下一个智能体能查到出处。",
       },
     },
   ],

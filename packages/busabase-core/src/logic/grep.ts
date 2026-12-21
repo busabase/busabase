@@ -75,6 +75,7 @@ import { grepAssets, grepTimeoutMs } from "../domains/assets/logic/asset-grep-lo
 import { busabaseBaseFields, busabaseBases, busabaseRecords } from "../domains/base/schema";
 import { hasCustomPromptsSql } from "../domains/playbooks/logic/playbooks";
 import { deriveRecordPrefilter, type RecordPrefilter } from "./grep-record-prefilter";
+import { groupFileMatches } from "./group-file-matches";
 import { buildNodeVisibilityCondition, buildNodeVisibilityExists } from "./node-acl";
 import {
   isSearchableNodeType,
@@ -963,7 +964,7 @@ export const grepUnified = async (input: UnifiedGrepInput): Promise<UnifiedGrepR
     truncated ||= sourceRun.truncated || sourceRun.matches.length > share;
   }
 
-  return {
+  const result = {
     matches,
     coverage: {
       files: runs.files?.coverage ?? EMPTY_FILES_COVERAGE,
@@ -973,4 +974,5 @@ export const grepUnified = async (input: UnifiedGrepInput): Promise<UnifiedGrepR
     },
     truncated,
   };
+  return input.format === "grouped" ? groupFileMatches(result) : result;
 };

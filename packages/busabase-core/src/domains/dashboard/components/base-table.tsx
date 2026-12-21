@@ -194,6 +194,7 @@ import { DialogContent } from "./localized-dialog-content";
 import { NodeAgentPromptsDialog } from "./node-agent-prompts-dialog";
 import { ConfirmActionDialog } from "./primitives";
 import { RecordFind } from "./record-find-control";
+import { RecordFindOutsideMatches, recordFindOutsideScope } from "./record-find-outside-matches";
 import { RelationFieldAddButton } from "./relation-field";
 import { SplitSubmitButton, useWorkspacePermissionLevel } from "./split-submit-button";
 import {
@@ -1049,6 +1050,8 @@ function BusaBaseTableContent({
           : recordFind.isFetching,
       }
     : undefined;
+  // An empty find in this view also looks across the whole Base (table and gallery here).
+  const findOutside = recordFindOutsideScope(client, base, activeView);
   const recordsPending = Boolean(
     pagination?.isLoading ||
       recordFind?.isPending ||
@@ -2198,6 +2201,7 @@ function BusaBaseTableContent({
           records={records}
           pagination={pagination}
           recordFind={recordFind}
+          findOutside={findOutside}
           showArchivedRecords={showArchivedRecords}
         />
       ) : activeView?.type === "kanban" ? (
@@ -2525,19 +2529,24 @@ function BusaBaseTableContent({
                       tabIndex={-1}
                     >
                       {recordFind?.hasQuery && (grouping || !pagination?.error) ? (
-                        <span
-                          className="flex items-center gap-2"
-                          data-testid="base-record-find-empty"
-                        >
-                          {findMessages.empty}
-                          <button
-                            className="underline underline-offset-2 hover:text-foreground"
-                            onClick={recordFind.clear}
-                            type="button"
+                        <div className="min-w-0 py-2">
+                          <span
+                            className="flex items-center gap-2"
+                            data-testid="base-record-find-empty"
                           >
-                            {findMessages.clear}
-                          </button>
-                        </span>
+                            {findMessages.empty}
+                            <button
+                              className="underline underline-offset-2 hover:text-foreground"
+                              onClick={recordFind.clear}
+                              type="button"
+                            >
+                              {findMessages.clear}
+                            </button>
+                          </span>
+                          {findOutside ? (
+                            <RecordFindOutsideMatches find={recordFind} scope={findOutside} />
+                          ) : null}
+                        </div>
                       ) : pagination?.error && !grouping ? null : (
                         messages.base.emptyRecords
                       )}

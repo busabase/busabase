@@ -22,6 +22,7 @@ import type {
   translations as routerEnrollmentCopy_translations,
 } from "../router-enrollment-copy";
 import type { siteEnvironmentMessages as siteEnvironment_siteEnvironmentMessages } from "../site-environment";
+import type { viewRecordHintMessages as viewRecordHints_viewRecordHintMessages } from "../view-record-hints";
 
 export const localeCopyDe: {
   "site-environment:siteEnvironmentMessages": (typeof siteEnvironment_siteEnvironmentMessages)["en"];
@@ -42,35 +43,36 @@ export const localeCopyDe: {
   "agent-prompt-context-copy:copy": (typeof agentPromptContextCopy_copy)["en"];
   "relation-field:relationFieldMessages": (typeof relationField_relationFieldMessages)["en"];
   "detail-values:detailValuesMessages": (typeof detailValues_detailValuesMessages)["en"];
+  "view-record-hints:viewRecordHintMessages": (typeof viewRecordHints_viewRecordHintMessages)["en"];
 } = {
   "site-environment:siteEnvironmentMessages": {
     unboundTitle: "Gespeichert, aber auf dieser Website ungenutzt",
     unboundDescription:
-      "Diese Einträge sind im Vault dieser Website gespeichert, werden aber nicht bereitgestellt. Füge einen vorhandenen Eintrag hinzu, ohne seinen Wert erneut einzugeben.",
+      "Diese Einträge sind im Tresor dieser Website gespeichert, werden aber nicht bereitgestellt. Füge einen vorhandenen Eintrag hinzu, ohne seinen Wert erneut einzugeben.",
     adoptExisting: "Zur Website-Konfiguration hinzufügen",
-    directSource: "Website-Vault",
-    spaceSource: "Space-Vault",
+    directSource: "Website-Tresor",
+    spaceSource: "Space-Tresor",
     deploymentList: "Konfiguration der nächsten Bereitstellung",
     deploymentEmpty: "Die nächste Bereitstellung enthält keine benutzerdefinierte Konfiguration.",
     deploymentDraft:
       "Speichere die Änderungen vor dem Erstellen einer Vorschau oder der Veröffentlichung.",
     directRemovalTitle: "Diesen gespeicherten Eintrag löschen?",
     directRemovalDescription:
-      "Beim Speichern werden nur die ausgewählten Einträge aus dem Website-Vault und der nächsten Bereitstellung entfernt. Andere gespeicherte Einträge bleiben erhalten. Bestehende Bereitstellungen ändern sich erst nach Veröffentlichung eines Updates.",
+      "Beim Speichern werden nur die ausgewählten Einträge aus dem Website-Tresor und der nächsten Bereitstellung entfernt. Andere gespeicherte Einträge bleiben erhalten. Bestehende Bereitstellungen ändern sich erst nach Veröffentlichung eines Updates.",
     confirmRemove: "Eintrag löschen",
     cancel: "Abbrechen",
     secretTypeLocked:
-      "Ein gespeichertes Secret kann nicht in eine Variable umgewandelt werden. Erstelle eine neue Variable.",
+      "Ein gespeichertes Geheimnis kann nicht in eine Variable umgewandelt werden. Erstelle eine neue Variable.",
     bindingRemovalDescription:
-      "Beim Entfernen einer Bindung bleibt der ursprüngliche Eintrag im Space-Vault erhalten.",
+      "Beim Entfernen einer Bindung bleibt der ursprüngliche Eintrag im Space-Tresor erhalten.",
 
     manageRequired:
-      "Diese Website verwendet Einträge aus dem Space-Vault. Vorschauen, Veröffentlichung und Wiederherstellung erfordern einen Workspace-Inhaber oder Administrator. API-Schlüssel benötigen zusätzlich Verwaltungszugriff.",
+      "Diese Website verwendet Einträge aus dem Space-Tresor. Vorschauen, Veröffentlichung und Wiederherstellung erfordern einen Workspace-Inhaber oder Administrator. API-Schlüssel benötigen zusätzlich Verwaltungszugriff.",
     forbidden:
       "Du darfst diese Website nicht verwalten. Bitte einen Workspace-Inhaber oder Administrator um Zugriff.",
     unauthorized: "Melde dich erneut an, um diese Website zu verwalten.",
 
-    addVariable: "Secret oder Variable hinzufügen",
+    addVariable: "Geheimnis oder Variable hinzufügen",
     removeVariable: "Eintrag entfernen",
     value: "Wert",
     kind: "Typ",
@@ -84,39 +86,39 @@ export const localeCopyDe: {
       "Verwende einen eindeutigen Namen aus Großbuchstaben, Ziffern und Unterstrichen. Er darf nicht mit einer Ziffer beginnen oder von der Plattform reserviert sein.",
     directMissing: "Dieser Wert wurde entfernt. Gib einen Ersatz ein oder entferne den Eintrag.",
     directRuntimeDisabled:
-      "Der Laufzeitzugriff ist deaktiviert. Aktiviere ihn im Vault oder entferne den Eintrag.",
-    openVault: "Vault öffnen",
-    openApiKeyVault: "API-Schlüssel-Vault öffnen",
+      "Der Laufzeitzugriff ist deaktiviert. Aktiviere ihn im Tresor oder entferne den Eintrag.",
+    openVault: "Tresor öffnen",
+    openApiKeyVault: "API-Schlüssel-Tresor öffnen",
 
-    title: "Secrets & Variablen",
+    title: "Geheimnisse & Variablen",
     description:
-      "Namen, Typen und Werte der Website-Einträge bleiben mit dem Website-Vault synchron. Bindungen wählen Einträge aus dem Space-Vault. Speichere die Auswahl für die nächste Bereitstellung.",
-    loading: "Secrets & Variablen werden geladen…",
-    loadFailed: "Secrets & Variablen konnten nicht geladen werden.",
+      "Namen, Typen und Werte der Website-Einträge bleiben mit dem Website-Tresor synchron. Bindungen wählen Einträge aus dem Space-Tresor. Speichere die Auswahl für die nächste Bereitstellung.",
+    loading: "Geheimnisse & Variablen werden geladen…",
+    loadFailed: "Geheimnisse & Variablen konnten nicht geladen werden.",
     retry: "Erneut versuchen",
-    empty: "Noch keine Vault-Verknüpfungen.",
-    noSources: "Es sind keine zur Laufzeit nutzbaren Einträge im Space-Vault verfügbar.",
+    empty: "Noch keine Tresor-Verknüpfungen.",
+    noSources: "Es sind keine zur Laufzeit nutzbaren Einträge im Space-Tresor verfügbar.",
     add: "Verknüpfung hinzufügen",
     remove: "Verknüpfung entfernen",
     name: "Name",
-    source: "Vault-Quelle",
-    chooseSource: "Vault-Eintrag auswählen",
-    secret: "Secret",
+    source: "Tresor-Quelle",
+    chooseSource: "Tresor-Eintrag auswählen",
+    secret: "Geheimnis",
     variable: "Variable",
     save: "Speichern",
     saving: "Wird gespeichert…",
-    saved: "Secrets & Variablen gespeichert. Stelle die Website bereit, um sie anzuwenden.",
+    saved: "Geheimnisse & Variablen gespeichert. Stelle die Website bereit, um sie anzuwenden.",
     saveFailed:
       "Speichern fehlgeschlagen. Ihre Änderungen bleiben erhalten. Versuchen Sie es erneut.",
     unsaved: "Ungespeicherte Änderungen",
     pendingPreview:
-      "Die Vorschau verwendet frühere Vault-Einstellungen. Erstellen Sie eine neue Website-Vorschau, um die neuesten Einstellungen anzuwenden.",
+      "Die Vorschau verwendet frühere Tresor-Einstellungen. Erstellen Sie eine neue Website-Vorschau, um die neuesten Einstellungen anzuwenden.",
     pendingLive:
-      "Die öffentliche Website verwendet frühere Vault-Einstellungen. Veröffentlichen Sie ein Update, um die neuesten Einstellungen anzuwenden.",
+      "Die öffentliche Website verwendet frühere Tresor-Einstellungen. Veröffentlichen Sie ein Update, um die neuesten Einstellungen anzuwenden.",
     latestOnPublish:
-      "Beim Veröffentlichen werden die neuesten Vault-Werte verwendet, auch wenn sie sich nach der Vorschau geändert haben.",
+      "Beim Veröffentlichen werden die neuesten Tresor-Werte verwendet, auch wenn sie sich nach der Vorschau geändert haben.",
     missing:
-      "Dieser Vault-Eintrag wurde entfernt. Wählen Sie einen anderen oder entfernen Sie die Verknüpfung.",
+      "Dieser Tresor-Eintrag wurde entfernt. Wählen Sie einen anderen oder entfernen Sie die Verknüpfung.",
     runtimeDisabled:
       "Der Laufzeitzugriff ist für diesen Eintrag deaktiviert. Wählen Sie einen anderen oder entfernen Sie die Verknüpfung.",
     invalid:
@@ -484,4 +486,14 @@ export const localeCopyDe: {
   },
   "relation-field:relationFieldMessages": { title: "Datensätze aus „{name}“ verknüpfen" },
   "detail-values:detailValuesMessages": { count: "{count} Werte" },
+  "view-record-hints:viewRecordHintMessages": {
+    prefilled: "Aus den Filtern der Ansicht „{view}“ vorausgefüllt: {fields}",
+    fieldSeparator: ", ",
+    notInView:
+      "Dieser Datensatz ist nicht in der Ansicht „{view}“: Er erfüllt deren Filter nicht, daher sehen Sie ihn dort nicht.",
+    outsideOne: "1 passender Datensatz in dieser Tabelle wird in dieser Ansicht nicht angezeigt:",
+    outsideMany:
+      "{count} passende Datensätze in dieser Tabelle werden in dieser Ansicht nicht angezeigt:",
+    outsideMore: "und {count} weitere",
+  },
 };

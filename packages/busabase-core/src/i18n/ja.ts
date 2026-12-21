@@ -1465,6 +1465,9 @@ export const dashboardJa: CoreI18nMessages = {
     shared: "公開共有",
     airapp: "アプリ",
     skill: "スキル",
+    agents: "エージェント",
+    agentsEmpty: "まだエージェントが接続されていません",
+    connectAgent: "エージェントを接続",
     empty: "まだ何もありません",
   },
   shell: {

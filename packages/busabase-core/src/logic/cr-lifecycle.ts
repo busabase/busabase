@@ -71,6 +71,7 @@ import {
   busabaseViews,
 } from "../db/schema";
 import { unpublishSitesOfArchivedNodes } from "../domains/airapp/logic/site-lifecycle";
+import type { RecordAssetFields } from "../domains/assets/handlers";
 import { deleteNodeIconByUrl } from "../domains/attachments/logic/attachments-logic";
 import { collectPeopleFieldIds } from "../domains/base/field-types";
 import {
@@ -85,7 +86,7 @@ import {
   mergeRecordCreate as mergeRecordCreateBase,
   mergeRecordDelete as mergeRecordDeleteBase,
   mergeRecordRestore,
-  mergeRecordUpdate as mergeRecordUpdateBase,
+  mergeRecordUpdates,
   mergeViewCreate as mergeViewCreateBase,
   mergeViewDelete as mergeViewDeleteBase,
   mergeViewRestore as mergeViewRestoreBase,
@@ -96,6 +97,13 @@ import {
   type LookupReference,
   lockLookupMergeTargets,
 } from "../domains/base/logic/lookup-merge-targets";
+import {
+  type ApplyBaseMerge,
+  lockRecordMergeBase,
+  runBaseMergeTransaction,
+  serializeBulkWrites,
+  targetsExistingRecord,
+} from "../domains/base/logic/merge/transaction";
 import {
   relatedFieldApprovalsSatisfied,
   relatedFieldRequiredApprovals,
@@ -353,6 +361,7 @@ export interface MergeCtx {
   // change a field and write records in one unit, and those records have to see
   // the new schema.
   fieldDefsByBaseId: Map<string, BaseFieldPO[]>;
+  assetFieldsByBaseId?: Map<string, RecordAssetFields>;
   // Restores that had to move a node to a new slug because its old one was
   // taken while it sat in the Trash. Written to `mergeSummary.slugChanges` so
   // the change request's history, the API response, and the restore toast all
@@ -385,6 +394,8 @@ const recordsMergedSinceAnalyze = new Map<string, number>();
 
 /** Drop the memoised field definitions for a base after a schema operation. */
 export const invalidateBaseFieldDefs = (ctx: MergeCtx, baseId: string | null | undefined) => {
+  if (baseId) ctx.assetFieldsByBaseId?.delete(baseId);
+  else ctx.assetFieldsByBaseId?.clear();
   if (baseId) ctx.fieldDefsByBaseId.delete(baseId);
   else ctx.fieldDefsByBaseId.clear();
 };
@@ -410,15 +421,43 @@ const claimChangeRequestForMerge = async (
     .set({ status: "merged", mergedAt: timestamp, updatedAt: timestamp })
     .where(
       and(
-        eq(busabaseChangeRequests.id, changeRequestId),
+        eq(
+          busabaseChangeRequests.id,
+          tx
+            .select({ id: busabaseChangeRequests.id })
+            .from(busabaseChangeRequests)
+            .where(
+              and(
+                eq(busabaseChangeRequests.id, changeRequestId),
+                eq(busabaseChangeRequests.spaceId, getContextSpaceId()),
+              ),
+            )
+            .for("no key update", { skipLocked: true }),
+        ),
         eq(busabaseChangeRequests.status, "approved"),
       ),
     )
     .returning();
   if (!claimed) {
-    throw changeRequestConflict(
-      "This change request is already being merged or was already processed.",
-    );
+    const [current] = await tx
+      .select({ status: busabaseChangeRequests.status })
+      .from(busabaseChangeRequests)
+      .where(
+        and(
+          eq(busabaseChangeRequests.id, changeRequestId),
+          eq(busabaseChangeRequests.spaceId, getContextSpaceId()),
+        ),
+      );
+    if (current?.status === "approved") {
+      throw changeRequestConflict("This change request is busy. Retry merging it.", {
+        reason: "claim_busy",
+        retryable: true,
+        changeRequestId,
+      });
+    }
+    throw changeRequestConflict("This change request was already processed.", {
+      status: current?.status,
+    });
   }
 };
 
@@ -3256,6 +3295,12 @@ export const reviewChangeRequest = async (
           : "changes_requested",
       rejectedReason: null,
       reviewedAt: timestamp,
+      ...(options.automatic &&
+      changeRequest.idempotencyKey &&
+      changeRequest.sourceMeta.operation === "record_update" &&
+      changeRequest.sourceMeta.bulk === true
+        ? { sourceMeta: { ...changeRequest.sourceMeta, autoApproved: true } }
+        : {}),
       updatedAt: timestamp,
     })
     .where(eq(busabaseChangeRequests.id, changeRequest.id));
@@ -4511,12 +4556,7 @@ const _mergeChangeRequest = async (
   }
 
   const targetRecordIds = operationKinds
-    .filter(
-      (item) =>
-        item.operation === "record_update" ||
-        item.operation === "record_delete" ||
-        item.operation === "record_restore",
-    )
+    .filter(targetsExistingRecord)
     .map((item) => item.targetRecordId)
     .filter((targetRecordId): targetRecordId is string => Boolean(targetRecordId));
   // Scope target records to the CR's own base so a crafted CR cannot reach a
@@ -4551,6 +4591,27 @@ const _mergeChangeRequest = async (
       : [];
   const targetViewsById = new Map(targetViewRows.map((view) => [view.id, view]));
   const resolvedRecordFields = new Map<string, Record<string, unknown>>();
+  const divergentIds = new Set<string>();
+  for (const item of operationKinds) {
+    if (item.operation !== "record_update" || !item.baseCommitId || !item.targetRecordId) continue;
+    const current = targetRecordsById.get(item.targetRecordId);
+    if (current && current.headCommitId !== item.baseCommitId) {
+      divergentIds.add(item.baseCommitId);
+      divergentIds.add(current.headCommitId);
+    }
+  }
+  const divergentCommits = divergentIds.size
+    ? await db
+        .select({ id: busabaseCommits.id, payload: busabaseCommits.payload })
+        .from(busabaseCommits)
+        .where(
+          and(
+            inArray(busabaseCommits.id, [...divergentIds]),
+            eq(busabaseCommits.spaceId, getContextSpaceId()),
+          ),
+        )
+    : [];
+  const divergentPayloads = new Map(divergentCommits.map((commit) => [commit.id, commit.payload]));
 
   for (const item of operationKinds) {
     if (!headCommitsById.has(item.headCommitId)) {
@@ -4617,19 +4678,9 @@ const _mergeChangeRequest = async (
       if (!proposed) {
         throw new Error(`Operation head commit not found: ${item.headCommitId}`);
       }
-      const [baseCommit] = await db
-        .select()
-        .from(busabaseCommits)
-        .where(eq(busabaseCommits.id, item.baseCommitId))
-        .limit(1);
-      const [oursCommit] = await db
-        .select()
-        .from(busabaseCommits)
-        .where(eq(busabaseCommits.id, targetRecord.headCommitId))
-        .limit(1);
       const { merged, conflicts } = threeWayMergeFields(
-        baseCommit?.payload ?? {},
-        oursCommit?.payload ?? {},
+        divergentPayloads.get(item.baseCommitId) ?? {},
+        divergentPayloads.get(targetRecord.headCommitId) ?? {},
         proposed.payload,
       );
       if (conflicts.length > 0) {
@@ -4663,10 +4714,12 @@ const _mergeChangeRequest = async (
   // without also firing it for record_delete/record_restore, which touch
   // ctx.mergedRecordIds too but are not an "updated fields" event.
   const updatedRecordIds: string[] = [];
-  await db.transaction(async (tx) => {
-    await claimChangeRequestForMerge(tx as unknown as MergeCtx["db"], changeRequest.id, timestamp);
+  const applyBaseMerge: ApplyBaseMerge = async (tx, recordsOnly, locksAcquired) => {
+    await claimChangeRequestForMerge(tx, changeRequest.id, timestamp);
+    if (recordsOnly && changeRequest.baseId)
+      await serializeBulkWrites(tx, changeRequest.baseId, operationKinds.length);
 
-    if (!(await relatedFieldApprovalsSatisfied(tx as unknown as MergeCtx["db"], changeRequest))) {
+    if (!(await relatedFieldApprovalsSatisfied(tx, changeRequest))) {
       throw changeRequestBadRequest(
         "This paired relation has not received the required approvals for its current fields.",
       );
@@ -4678,12 +4731,10 @@ const _mergeChangeRequest = async (
     const affectedBaseIds = [
       ...new Set(operationKinds.flatMap((item) => (item.baseId ? [item.baseId] : []))),
     ].sort();
-    const lookupSourceBaseIds = await lockLookupMergeTargets(
-      tx as unknown as MergeCtx["db"],
-      operationKinds,
-      headCommitsById,
-      affectedBaseIds,
-    );
+    const lookupSourceBaseIds =
+      recordsOnly && changeRequest.baseId
+        ? await lockRecordMergeBase(tx, changeRequest.baseId, operationKinds)
+        : await lockLookupMergeTargets(tx, operationKinds, headCommitsById, affectedBaseIds);
     if (affectedBaseIds.length > 0) {
       if (changeRequest.sourceMeta?.relatedFieldCreation === true) {
         const active = await tx
@@ -4708,7 +4759,20 @@ const _mergeChangeRequest = async (
       const latest = await tx
         .select()
         .from(busabaseRecords)
-        .where(inArray(busabaseRecords.id, targetRecordIds));
+        .where(
+          and(
+            inArray(busabaseRecords.id, targetRecordIds),
+            eq(busabaseRecords.spaceId, getContextSpaceId()),
+          ),
+        )
+        .orderBy(asc(busabaseRecords.id))
+        .for(
+          operationKinds.some(
+            (item) => item.operation === "record_delete" || item.operation === "record_restore",
+          )
+            ? "update"
+            : "no key update",
+        );
       const latestById = new Map(latest.map((record) => [record.id, record]));
       for (const recordId of targetRecordIds) {
         const before = targetRecordsById.get(recordId);
@@ -4727,8 +4791,9 @@ const _mergeChangeRequest = async (
       }
     }
 
+    locksAcquired();
     const ctx: MergeCtx = {
-      db: tx as unknown as MergeCtx["db"],
+      db: tx,
       timestamp,
       actorId: changeRequest.submittedBy,
       headCommitsById,
@@ -4742,91 +4807,101 @@ const _mergeChangeRequest = async (
       nodeRefs: new Map(),
       resolvedRecordFields,
       fieldDefsByBaseId: new Map(),
+      assetFieldsByBaseId: new Map(),
       slugChanges: [],
     };
-    for (const item of operationKinds) {
-      const headCommit = headCommitsById.get(item.headCommitId);
-      if (!headCommit) {
-        throw new Error(`Operation head commit not found: ${item.headCommitId}`);
-      }
-
-      switch (item.operation) {
-        case "record_create":
-        case "record_variant": {
-          const beforeCount = ctx.mergedRecordIds.length;
-          await mergeRecordCreateBase(ctx, item, headCommit);
-          newlyCreatedRecordIds.push(...ctx.mergedRecordIds.slice(beforeCount));
-          break;
+    const batchUpdates =
+      recordsOnly &&
+      operationKinds.every((item) => item.operation === "record_update") &&
+      new Set(targetRecordIds).size === operationKinds.length;
+    if (batchUpdates) {
+      await mergeRecordUpdates(ctx, operationKinds);
+      updatedRecordIds.push(...ctx.mergedRecordIds);
+    } else {
+      for (const item of operationKinds) {
+        const headCommit = headCommitsById.get(item.headCommitId);
+        if (!headCommit) {
+          throw new Error(`Operation head commit not found: ${item.headCommitId}`);
         }
-        case "view_create":
-          await mergeViewCreateBase(ctx, item, headCommit);
-          break;
-        case "view_update":
-          await mergeViewUpdateBase(ctx, item, headCommit);
-          break;
-        case "view_delete":
-          await mergeViewDeleteBase(ctx, item, headCommit);
-          break;
-        case "view_restore":
-          await mergeViewRestoreBase(ctx, item, headCommit);
-          break;
-        case "record_update": {
-          const beforeCount = ctx.mergedRecordIds.length;
-          await mergeRecordUpdateBase(ctx, item, headCommit);
-          updatedRecordIds.push(...ctx.mergedRecordIds.slice(beforeCount));
-          break;
-        }
-        case "record_delete":
-          await mergeRecordDeleteBase(ctx, item, headCommit);
-          break;
-        case "base_add_field":
-          await mergeBaseAddField(ctx, item, headCommit);
-          break;
-        case "base_delete_field":
-          await mergeBaseDeleteField(ctx, item, headCommit);
-          break;
-        case "base_update_field":
-          await mergeBaseUpdateField(ctx, item, headCommit);
-          break;
-        case "base_convert_field":
-          await mergeBaseConvertField(ctx, item, headCommit);
-          break;
-        case "base_reorder_fields":
-          await mergeBaseReorderFields(ctx, item, headCommit);
-          break;
-        case "base_restore_field":
-          await mergeBaseRestoreField(ctx, item, headCommit);
-          break;
-        case "base_archive":
-          await mergeBaseArchive(ctx, item, headCommit);
-          break;
-        case "base_restore":
-          await mergeBaseRestore(ctx, item, headCommit);
-          break;
-        case "record_restore":
-          await mergeRecordRestore(ctx, item, headCommit);
-          break;
-        default:
-          // Was `break`, i.e. a silent no-op: an operation kind with no case
-          // here got marked `merged` having done nothing at all, so the
-          // ChangeRequest reported success and the change never happened. The
-          // node-targeted branch above has always thrown for its unknown kinds;
-          // this side is now consistent with it.
-          //
-          // Reachable only by a base-targeted operation kind that was added to
-          // the enum without a case — which `COMMIT_PAYLOAD_SCHEMAS`'s
-          // exhaustiveness gate makes hard, but "hard to reach" is not a reason
-          // to silently succeed on the path that applies approved changes.
-          throw new Error(`Unsupported base operation: ${item.operation} (${item.id})`);
-      }
 
-      // Every `base_*` operation can change the Base's field set, so drop the
-      // memoised definitions here rather than inside each handler — a CR is
-      // allowed to add a field and then write records to it in one unit, and
-      // centralising the invalidation means a future operation kind cannot
-      // silently inherit a stale cache.
-      if (item.operation.startsWith("base_")) {
-        invalidateBaseFieldDefs(ctx, item.baseId);
+        switch (item.operation) {
+          case "record_create":
+          case "record_variant": {
+            const beforeCount = ctx.mergedRecordIds.length;
+            await mergeRecordCreateBase(ctx, item, headCommit);
+            newlyCreatedRecordIds.push(...ctx.mergedRecordIds.slice(beforeCount));
+            break;
+          }
+          case "view_create":
+            await mergeViewCreateBase(ctx, item, headCommit);
+            break;
+          case "view_update":
+            await mergeViewUpdateBase(ctx, item, headCommit);
+            break;
+          case "view_delete":
+            await mergeViewDeleteBase(ctx, item, headCommit);
+            break;
+          case "view_restore":
+            await mergeViewRestoreBase(ctx, item, headCommit);
+            break;
+          case "record_update": {
+            const beforeCount = ctx.mergedRecordIds.length;
+            await mergeRecordUpdates(ctx, [item]);
+            updatedRecordIds.push(...ctx.mergedRecordIds.slice(beforeCount));
+            break;
+          }
+          case "record_delete":
+            await mergeRecordDeleteBase(ctx, item, headCommit);
+            break;
+          case "base_add_field":
+            await mergeBaseAddField(ctx, item, headCommit);
+            break;
+          case "base_delete_field":
+            await mergeBaseDeleteField(ctx, item, headCommit);
+            break;
+          case "base_update_field":
+            await mergeBaseUpdateField(ctx, item, headCommit);
+            break;
+          case "base_convert_field":
+            await mergeBaseConvertField(ctx, item, headCommit);
+            break;
+          case "base_reorder_fields":
+            await mergeBaseReorderFields(ctx, item, headCommit);
+            break;
+          case "base_restore_field":
+            await mergeBaseRestoreField(ctx, item, headCommit);
+            break;
+          case "base_archive":
+            await mergeBaseArchive(ctx, item, headCommit);
+            break;
+          case "base_restore":
+            await mergeBaseRestore(ctx, item, headCommit);
+            break;
+          case "record_restore":
+            await mergeRecordRestore(ctx, item, headCommit);
+            break;
+          default:
+            // Was `break`, i.e. a silent no-op: an operation kind with no case
+            // here got marked `merged` having done nothing at all, so the
+            // ChangeRequest reported success and the change never happened. The
+            // node-targeted branch above has always thrown for its unknown kinds;
+            // this side is now consistent with it.
+            //
+            // Reachable only by a base-targeted operation kind that was added to
+            // the enum without a case — which `COMMIT_PAYLOAD_SCHEMAS`'s
+            // exhaustiveness gate makes hard, but "hard to reach" is not a reason
+            // to silently succeed on the path that applies approved changes.
+            throw new Error(`Unsupported base operation: ${item.operation} (${item.id})`);
+        }
+
+        // Every `base_*` operation can change the Base's field set, so drop the
+        // memoised definitions here rather than inside each handler — a CR is
+        // allowed to add a field and then write records to it in one unit, and
+        // centralising the invalidation means a future operation kind cannot
+        // silently inherit a stale cache.
+        if (item.operation.startsWith("base_")) {
+          invalidateBaseFieldDefs(ctx, item.baseId);
+        }
       }
     }
 
@@ -4854,7 +4929,8 @@ const _mergeChangeRequest = async (
     mergedRecordIds.push(...ctx.mergedRecordIds);
     mergedViewIds.push(...ctx.mergedViewIds);
     slugChanges.push(...ctx.slugChanges);
-  });
+  };
+  await runBaseMergeTransaction(db, changeRequest, operationKinds, applyBaseMerge);
 
   // An import changes the shape of these tables enough that the planner's old
   // statistics stop describing them — and the very next thing a user does after
@@ -4862,9 +4938,10 @@ const _mergeChangeRequest = async (
   // refreshRecordQueryStatistics for the measured cliff this avoids. Counted
   // cumulatively so a drip-feed import (100 rows at a time) reaches the same
   // threshold a single bulk merge does; a one-record edit still costs nothing.
-  if (mergedRecordIds.length > 0) {
+  if (newlyCreatedRecordIds.length > 0) {
     const analyzeSpaceId = getContextSpaceId();
-    const pending = (recordsMergedSinceAnalyze.get(analyzeSpaceId) ?? 0) + mergedRecordIds.length;
+    const pending =
+      (recordsMergedSinceAnalyze.get(analyzeSpaceId) ?? 0) + newlyCreatedRecordIds.length;
     if (pending >= BULK_MERGE_ANALYZE_THRESHOLD) {
       recordsMergedSinceAnalyze.set(analyzeSpaceId, 0);
       await refreshRecordQueryStatistics(db);

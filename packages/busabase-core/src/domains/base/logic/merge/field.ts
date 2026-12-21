@@ -591,7 +591,8 @@ export const mergeBaseConvertField = async (
         .set({ payload: nextFields })
         .where(eq(busabaseCommits.id, headCommitId));
       if (syncRecordAssetUsages && fieldRow) {
-        await syncRecordAssetUsages(fieldRow.baseId, recordId, nextFields, db);
+        // Same files, re-indexed: one already missing must not fail the conversion.
+        await syncRecordAssetUsages(fieldRow.baseId, recordId, nextFields, db, fields);
       }
     }
   };

@@ -72,6 +72,7 @@ export const busabaseAssetUsages = pgTable(
   (usage) => [
     index("busabase_asset_usages_asset_idx").on(usage.assetId),
     index("busabase_asset_usages_node_idx").on(usage.nodeId),
+    index("busabase_asset_usages_record_space_idx").on(usage.recordId, usage.spaceId),
     index("busabase_asset_usages_node_path_idx").on(usage.nodeId, usage.path),
     uniqueIndex("busabase_asset_usages_uniq").on(
       usage.ownerType,

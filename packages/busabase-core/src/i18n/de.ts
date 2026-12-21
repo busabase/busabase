@@ -844,7 +844,7 @@ export const dashboardDe: CoreI18nMessages = {
       logs: {
         contentHiddenTitle: "Loginhalte ausgeblendet",
         contentHiddenDescription:
-          "Die bei einigen Logs verwendeten Secret-Einstellungen lassen sich nicht bestätigen. Betroffene Meldungen und Anfragepfade bleiben zum Schutz vertraulicher Daten verborgen. Zeiten, Methoden und Statuscodes sind weiterhin sichtbar.",
+          "Die bei einigen Logs verwendeten Geheimnis-Einstellungen lassen sich nicht bestätigen. Betroffene Meldungen und Anfragepfade bleiben zum Schutz vertraulicher Daten verborgen. Zeiten, Methoden und Statuscodes sind weiterhin sichtbar.",
 
         button: "Logs",
         versionButton: "Logs für {version} anzeigen",
@@ -1507,6 +1507,9 @@ export const dashboardDe: CoreI18nMessages = {
     shared: "Öffentliche Freigaben",
     airapp: "Apps",
     skill: "Skills",
+    agents: "Agents",
+    agentsEmpty: "Noch keine Agents verbunden",
+    connectAgent: "Agent verbinden",
     empty: "Noch nichts vorhanden",
   },
   shell: {

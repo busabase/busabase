@@ -1311,7 +1311,7 @@ describe("publishing a running AirApp alongside its browser preview", () => {
       planGate: { lockedEngines: ["site"], planLabel: "Plus", onUpgrade: vi.fn() },
     });
     openPublish("zh-CN");
-    await screen.findByRole("button", { name: "复制 Agent 提示词" });
+    await screen.findByRole("button", { name: "复制智能体提示词" });
     expect(screen.getByText("Plus 及以上套餐支持公开发布网站。")).toBeTruthy();
   });
 });

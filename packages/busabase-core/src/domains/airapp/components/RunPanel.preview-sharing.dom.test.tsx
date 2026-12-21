@@ -524,7 +524,11 @@ describe("Site destinations on both workbench surfaces", () => {
       const live = liveFrame() as HTMLIFrameElement;
       const reloadLive = vi.spyOn(live, "src", "set");
       const refresh = screen.getByRole("button", { name: "Refresh page" });
-      expect(refresh.nextElementSibling).toBe(screen.getByRole("button", { name: "More actions" }));
+      const enterFullscreen = screen.getByRole("button", { name: "Enter fullscreen" });
+      expect(refresh.nextElementSibling).toBe(enterFullscreen);
+      expect(enterFullscreen.nextElementSibling).toBe(
+        screen.getByRole("button", { name: "More actions" }),
+      );
       fireEvent.click(refresh);
       expect(reloadLive).toHaveBeenCalledExactlyOnceWith(deployedUrl);
       expect(reloadDraft).not.toHaveBeenCalled();
@@ -549,6 +553,13 @@ describe("Site destinations on both workbench surfaces", () => {
         screen.getByRole("radio", { name: "Deployed Site" }).getAttribute("aria-checked"),
       ).toBe("true");
       expect(liveFrame()).toBe(live);
+      fireEvent.click(screen.getByRole("button", { name: "Exit fullscreen" }));
+      fireEvent.click(screen.getByRole("button", { name: "Enter fullscreen" }));
+      expect(
+        screen.getByRole("radio", { name: "Deployed Site" }).getAttribute("aria-checked"),
+      ).toBe("true");
+      expect(liveFrame()).toBe(live);
+      expect(screen.queryByRole("button", { name: "Enter fullscreen" })).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "Exit fullscreen" }));
       selectMode("Preview");
       fireEvent.click(screen.getByRole("button", { name: "Refresh page" }));

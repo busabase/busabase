@@ -90,7 +90,7 @@ function openEditor({
 describe("new-record practice guidance", () => {
   it.each([
     ["en", /Need an example/, "Agent prompts", "Create a practice record", "Fictional demo"],
-    ["zh-CN", /不知道怎么填/, "Agent 提示词", "创建一条练习记录", "虚构演示"],
+    ["zh-CN", /不知道怎么填/, "智能体提示词", "创建一条练习记录", "虚构演示"],
   ] as const)(
     "lets a learner hand an explicitly fictional, table-scoped request to their agent in %s",
     async (locale, help, button, scenario, fictionLabel) => {

@@ -271,7 +271,7 @@ export const dashboardZhTW: CoreI18nMessages = {
       invalid_configuration: "PreviewFile 設定無效。",
       file_too_large: "此檔案超過遠端預覽的大小限制。",
       unsupported: "PreviewFile 暫不支援此檔案。",
-      authentication_failed: "PreviewFile 拒絕了目前的 API Key。",
+      authentication_failed: "PreviewFile 拒絕了目前的 API 金鑰。",
       rate_limited: "PreviewFile 請求過於頻繁，請稍後重試。",
       timeout: "PreviewFile 回應逾時。",
       service_unavailable: "PreviewFile 服務暫時無法使用。",
@@ -1385,6 +1385,9 @@ export const dashboardZhTW: CoreI18nMessages = {
     shared: "公開分享",
     airapp: "應用程式",
     skill: "技能",
+    agents: "智能體",
+    agentsEmpty: "還沒有連線任何智能體",
+    connectAgent: "連線智能體",
     empty: "目前沒有內容",
   },
   shell: {

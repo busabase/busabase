@@ -661,7 +661,7 @@ const DOC_READ_PROMPT: PromptDef = {
   },
   outcome: {
     en: "The agent reads the whole doc and is ready for your next request.",
-    "zh-CN": "Agent 读完整篇文档，准备好接你的下一个要求。",
+    "zh-CN": "智能体读完整篇文档，准备好接你的下一个要求。",
     "zh-TW": "Agent 讀完整篇文件，準備好接你的下一個要求。",
     ja: "Agent が文書全体を読み、次の依頼に備えます。",
     ko: "Agent가 문서 전체를 읽고 다음 요청을 기다립니다.",
@@ -1010,7 +1010,7 @@ const SKILL_SCENARIOS: PromptDef[] = [
     key: "skill-run",
     label: {
       en: "Use this skill",
-      "zh-CN": "调用这个 Skill",
+      "zh-CN": "调用这个技能",
       "zh-TW": "呼叫這個 Skill",
       ja: "この Skill を実行",
       ko: "이 스킬 사용하기",
@@ -1022,7 +1022,7 @@ const SKILL_SCENARIOS: PromptDef[] = [
     },
     outcome: {
       en: "Your task done the way this Skill says, or a note on what it can't do here.",
-      "zh-CN": "按这个 Skill 的流程完成你的任务，做不到的会说明。",
+      "zh-CN": "按这个技能的流程完成你的任务，做不到的会说明。",
       "zh-TW": "按這個 Skill 的流程完成你的任務，做不到的會說明。",
       ja: "この Skill の手順どおりにタスクを実行。できない点は伝えます。",
       ko: "이 스킬의 방식대로 작업을 해내고, 여기서 안 되는 부분은 알려 줍니다.",
@@ -1060,7 +1060,7 @@ const SKILL_SCENARIOS: PromptDef[] = [
     intent: "read-only",
     label: {
       en: "What can this do for me?",
-      "zh-CN": "这个 Skill 能帮我做什么？",
+      "zh-CN": "这个技能能帮我做什么？",
       "zh-TW": "這個 Skill 能幫我做什麼？",
       ja: "これで何ができる？",
       ko: "이걸로 무엇을 할 수 있나요?",
@@ -1109,7 +1109,7 @@ const SKILL_SCENARIOS: PromptDef[] = [
     key: "skill-improve",
     label: {
       en: "Improve this skill",
-      "zh-CN": "改进这个 Skill",
+      "zh-CN": "改进这个技能",
       "zh-TW": "改進這個 Skill",
       ja: "この Skill を改善",
       ko: "이 스킬 개선하기",

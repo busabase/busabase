@@ -32,6 +32,7 @@ import type { RecordFindControl } from "../hooks/use-record-find";
 import { useDashboardOrpc } from "../orpc-context";
 import { useIsAnonymousVisitor } from "../visitor-context";
 import { DragReviewNotice } from "./base-kanban";
+import { RecordFindOutsideMatches, recordFindOutsideScope } from "./record-find-outside-matches";
 import { useWorkspacePermissionLevel } from "./split-submit-button";
 
 const DAY_MS = 86_400_000;
@@ -368,6 +369,10 @@ export function BusaBaseGantt({
         ? records.length
         : lastPage?.total;
   const collectionTotalCapped = lastPage?.totalCapped;
+  // An empty whole-view find also looks across the Base. Not a period find:
+  // its misses may sit in this view's other periods, which "not shown in this
+  // view" would misdescribe.
+  const findOutside = periodMode ? undefined : recordFindOutsideScope(client, base, activeView);
   useEffect(() => {
     onCollectionStatusChange?.({
       scope,
@@ -730,6 +735,11 @@ export function BusaBaseGantt({
           >
             {findMessages.clear}
           </button>
+        </div>
+      ) : null}
+      {!isLoading && !readError && recordFind?.hasQuery && collectionTotal === 0 && findOutside ? (
+        <div className="sticky left-0 mb-3">
+          <RecordFindOutsideMatches find={recordFind} scope={findOutside} />
         </div>
       ) : null}
       {!isLoading && !readError && records.length > rows.length && recordFind?.hasQuery ? (

@@ -22,6 +22,7 @@ import type {
   translations as routerEnrollmentCopy_translations,
 } from "../router-enrollment-copy";
 import type { siteEnvironmentMessages as siteEnvironment_siteEnvironmentMessages } from "../site-environment";
+import type { viewRecordHintMessages as viewRecordHints_viewRecordHintMessages } from "../view-record-hints";
 
 export const localeCopyZhCN: {
   "site-environment:siteEnvironmentMessages": (typeof siteEnvironment_siteEnvironmentMessages)["en"];
@@ -42,6 +43,7 @@ export const localeCopyZhCN: {
   "agent-prompt-context-copy:copy": (typeof agentPromptContextCopy_copy)["en"];
   "relation-field:relationFieldMessages": (typeof relationField_relationFieldMessages)["en"];
   "detail-values:detailValuesMessages": (typeof detailValues_detailValuesMessages)["en"];
+  "view-record-hints:viewRecordHintMessages": (typeof viewRecordHints_viewRecordHintMessages)["en"];
 } = {
   "site-environment:siteEnvironmentMessages": {
     unboundTitle: "已保存，但未用于此网站",
@@ -49,7 +51,7 @@ export const localeCopyZhCN: {
       "这些条目已保存在本站保险库，尚未加入部署清单。接入已有项时无需重新填写值。",
     adoptExisting: "加入网站配置",
     directSource: "本站保险库",
-    spaceSource: "Space 保险库",
+    spaceSource: "空间保险库",
     deploymentList: "下次部署的配置清单",
     deploymentEmpty: "下次部署不包含自定义配置。",
     deploymentDraft: "请先保存这些修改，再创建预览或发布。",
@@ -59,10 +61,10 @@ export const localeCopyZhCN: {
     confirmRemove: "删除条目",
     cancel: "取消",
     secretTypeLocked: "已保存的密钥不能转换为变量，请新建变量。",
-    bindingRemovalDescription: "移除绑定会保留 Space 保险库中的原条目。",
+    bindingRemovalDescription: "移除绑定会保留 空间保险库中的原条目。",
 
     manageRequired:
-      "此网站使用了空间保险库条目，预览、发布或回滚须由空间所有者或管理员执行；使用 API Key 时还须具备管理权限。",
+      "此网站使用了空间保险库条目，预览、发布或回滚须由空间所有者或管理员执行；使用 API 密钥 时还须具备管理权限。",
     forbidden: "你没有管理此网站的权限，请联系空间所有者或管理员。",
     unauthorized: "请重新登录后管理此网站。",
 
@@ -80,11 +82,11 @@ export const localeCopyZhCN: {
     directMissing: "此值已被删除，请输入替代值或移除此条目。",
     directRuntimeDisabled: "此值不允许运行时使用，请在保险库中启用，或移除此条目。",
     openVault: "打开保险库",
-    openApiKeyVault: "打开 API Key 保险库",
+    openApiKeyVault: "打开 API 密钥 保险库",
 
     title: "密钥与变量",
     description:
-      "本站条目的名称、类型与值与本站保险库同步。绑定仅从 Space 保险库选择。保存后，选中的条目在下次部署时生效。",
+      "本站条目的名称、类型与值与本站保险库同步。绑定仅从 空间保险库选择。保存后，选中的条目在下次部署时生效。",
     loading: "正在加载密钥与变量…",
     loadFailed: "密钥与变量加载失败。",
     retry: "重试",
@@ -237,36 +239,36 @@ export const localeCopyZhCN: {
     emptyShared: "「{name}」里没有公开分享的内容。",
     emptyApps: "「{name}」里没有应用。",
     emptySkills: "「{name}」里没有技能。",
-    agentContextHint: "智能体会在「{name}」里干活：新建的内容放在这里，也会先在这里找 playbook。",
+    agentContextHint: "智能体会在「{name}」里干活：新建的内容放在这里，也会先在这里找 做事手册。",
   },
   "router-enrollment-copy:translations": [
     "Router 授权未完成，请重试。",
     "此步骤未完成。请检查权限和网络后重试，配对进度已保留。",
     "请允许弹出窗口后重新授权。",
     "通过 ACPRouter 连接",
-    "先授权 Router 工作空间，再配对你电脑上运行的 Agent。",
+    "先授权 Router 工作空间，再配对你电脑上运行的智能体。",
     "正在加载授权…",
     "重新加载授权",
     "授权 Router 工作空间",
     "Router 工作空间已授权。",
     "Router 工作空间",
-    "此电脑上的 Agent",
+    "此电脑上的智能体",
     "生成配对命令",
-    "请在自己的电脑终端运行此命令，并确保已安装 Node.js 和 Agent 且已登录。",
+    "请在自己的电脑终端运行此命令，并确保已安装 Node.js 和智能体且已登录。",
     "命令有效期剩余",
     "命令含有密钥。运行时，令牌会短暂出现在本地 Shell 历史和进程列表中，请勿分享。",
     "已复制",
     "复制命令",
     "命令已过期，请重新生成以配对。",
     "配对进度已恢复。请查看下方状态，或取消后重新生成命令。",
-    "Agent 已上线，请完成配对。",
-    "已配对，正在等待 Agent 连接…",
+    "智能体已上线，请完成配对。",
+    "已配对，正在等待智能体连接…",
     "配对失败，请取消并重新生成命令。",
     "正在等待本地配对…",
     "重试状态检查",
     "完成配对",
     "取消配对 / 重新生成",
-    "Agent 已就绪，可以开始对话。",
+    "智能体已就绪，可以开始对话。",
     "开始对话",
     "配对其他设备",
     "正在处理…",
@@ -411,9 +413,9 @@ export const localeCopyZhCN: {
     action: "通过 ACP 连接",
     options: "更多 Buda 连接方式",
     oauth: "登录 Buda（OAuth）",
-    hint: "输入 Buda 的 ACP 地址、Agent ID 和 API token。",
+    hint: "输入 Buda 的 ACP 地址、智能体 ID 和 API token。",
     endpoint: "ACP WebSocket 地址",
-    agentId: "Agent ID",
+    agentId: "智能体 ID",
     token: "API token",
     submit: "连接",
     connecting: "正在连接…",
@@ -439,8 +441,16 @@ export const localeCopyZhCN: {
   },
   "agent-prompt-context-copy:copy": {
     inspect: "查看提示词上下文",
-    fallback: "此 Agent 不支持嵌入上下文，已将完整提示词上下文作为文本发送。",
+    fallback: "此智能体不支持嵌入上下文，已将完整提示词上下文作为文本发送。",
   },
   "relation-field:relationFieldMessages": { title: "关联表「{name}」的记录" },
   "detail-values:detailValuesMessages": { count: "{count} 条内容" },
+  "view-record-hints:viewRecordHintMessages": {
+    prefilled: "已按视图「{view}」的筛选条件预填：{fields}",
+    fieldSeparator: "、",
+    notInView: "这条记录不在视图「{view}」里：它不符合该视图的筛选条件，所以回到该视图时看不到它。",
+    outsideOne: "整张表里有 1 条匹配的记录没有显示在这个视图中：",
+    outsideMany: "整张表里有 {count} 条匹配的记录没有显示在这个视图中：",
+    outsideMore: "还有 {count} 条",
+  },
 };

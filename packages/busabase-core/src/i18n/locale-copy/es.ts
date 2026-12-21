@@ -22,6 +22,7 @@ import type {
   translations as routerEnrollmentCopy_translations,
 } from "../router-enrollment-copy";
 import type { siteEnvironmentMessages as siteEnvironment_siteEnvironmentMessages } from "../site-environment";
+import type { viewRecordHintMessages as viewRecordHints_viewRecordHintMessages } from "../view-record-hints";
 
 export const localeCopyEs: {
   "site-environment:siteEnvironmentMessages": (typeof siteEnvironment_siteEnvironmentMessages)["en"];
@@ -42,29 +43,30 @@ export const localeCopyEs: {
   "agent-prompt-context-copy:copy": (typeof agentPromptContextCopy_copy)["en"];
   "relation-field:relationFieldMessages": (typeof relationField_relationFieldMessages)["en"];
   "detail-values:detailValuesMessages": (typeof detailValues_detailValuesMessages)["en"];
+  "view-record-hints:viewRecordHintMessages": (typeof viewRecordHints_viewRecordHintMessages)["en"];
 } = {
   "site-environment:siteEnvironmentMessages": {
     unboundTitle: "Guardado, sin usar en este sitio",
     unboundDescription:
-      "Estos elementos están guardados en el Vault de este sitio, pero no se desplegarán. Añade un elemento existente sin volver a introducir su valor.",
+      "Estos elementos están guardados en la Bóveda de este sitio, pero no se desplegarán. Añade un elemento existente sin volver a introducir su valor.",
     adoptExisting: "Añadir a la configuración del sitio",
-    directSource: "Vault del sitio",
-    spaceSource: "Vault del Space",
+    directSource: "Bóveda del sitio",
+    spaceSource: "Bóveda del espacio",
     deploymentList: "Configuración del próximo despliegue",
     deploymentEmpty: "El próximo despliegue no incluirá configuración personalizada.",
     deploymentDraft: "Guarda los cambios antes de preparar una vista previa o publicar.",
     directRemovalTitle: "¿Eliminar este elemento guardado?",
     directRemovalDescription:
-      "Al guardar, solo se eliminarán los elementos seleccionados del Vault del sitio y de su próximo despliegue. Los demás elementos guardados se conservarán. Los despliegues actuales cambiarán al publicar una actualización.",
+      "Al guardar, solo se eliminarán los elementos seleccionados de la Bóveda del sitio y de su próximo despliegue. Los demás elementos guardados se conservarán. Los despliegues actuales cambiarán al publicar una actualización.",
     confirmRemove: "Eliminar elemento",
     cancel: "Cancelar",
     secretTypeLocked:
-      "Un Secret guardado no puede convertirse en Variable. Crea una Variable nueva.",
+      "Un secreto guardado no puede convertirse en variable. Crea una variable nueva.",
     bindingRemovalDescription:
-      "Eliminar un vínculo conserva el elemento original del Vault del Space.",
+      "Eliminar un vínculo conserva el elemento original de la Bóveda del espacio.",
 
     manageRequired:
-      "Este sitio usa elementos del Vault del Space. Solo un propietario o administrador puede preparar vistas previas, publicar o restaurar. Las claves API también necesitan acceso de gestión.",
+      "Este sitio usa elementos de la Bóveda del espacio. Solo un propietario o administrador puede preparar vistas previas, publicar o restaurar. Las claves API también necesitan acceso de gestión.",
     forbidden:
       "No tienes permiso para gestionar este sitio. Solicita acceso al propietario o administrador del espacio.",
     unauthorized: "Inicia sesión de nuevo para gestionar este sitio.",
@@ -83,37 +85,37 @@ export const localeCopyEs: {
       "Usa un nombre único con mayúsculas, números y guiones bajos. No puede empezar con un número ni estar reservado por la plataforma.",
     directMissing: "Este valor se eliminó. Introduce otro o quita el elemento.",
     directRuntimeDisabled:
-      "El acceso en ejecución está desactivado. Actívalo en Vault o quita el elemento.",
-    openVault: "Abrir Vault",
-    openApiKeyVault: "Abrir Vault de la clave API",
+      "El acceso en ejecución está desactivado. Actívalo en la Bóveda o quita el elemento.",
+    openVault: "Abrir la Bóveda",
+    openApiKeyVault: "Abrir la Bóveda de la clave API",
 
-    title: "Secretos y Variables",
+    title: "secretos y variables",
     description:
-      "Los nombres, tipos y valores del sitio se sincronizan con su Vault. Los vínculos seleccionan elementos del Vault del Space. Guarda la selección para incluirla en el próximo despliegue.",
-    loading: "Cargando Secretos y Variables…",
-    loadFailed: "No se pudieron cargar los Secretos y Variables.",
+      "Los nombres, tipos y valores del sitio se sincronizan con su Bóveda. Los vínculos seleccionan elementos de la Bóveda del espacio. Guarda la selección para incluirla en el próximo despliegue.",
+    loading: "Cargando secretos y variables…",
+    loadFailed: "No se pudieron cargar los secretos y variables.",
     retry: "Reintentar",
-    empty: "Todavía no hay vínculos al Vault.",
-    noSources: "No hay elementos de Vault del Space disponibles para la ejecución.",
+    empty: "Todavía no hay vínculos a la Bóveda.",
+    noSources: "No hay elementos de la Bóveda del espacio disponibles para la ejecución.",
     add: "Añadir vínculo",
     remove: "Eliminar vínculo",
     name: "Nombre",
-    source: "Origen del Vault",
-    chooseSource: "Elegir un elemento del Vault",
-    secret: "Secreto",
-    variable: "Variable",
+    source: "Origen de la Bóveda",
+    chooseSource: "Elegir un elemento de la Bóveda",
+    secret: "secreto",
+    variable: "variable",
     save: "Guardar",
     saving: "Guardando…",
-    saved: "Secretos y Variables guardados. Despliega el sitio para aplicarlos.",
+    saved: "secretos y variables guardados. Despliega el sitio para aplicarlos.",
     saveFailed: "No se pudo guardar. Tus cambios se conservan; inténtalo de nuevo.",
     unsaved: "Cambios sin guardar",
     pendingPreview:
-      "La vista previa usa una configuración anterior del Vault. Prepara una nueva vista previa del sitio para aplicar la última configuración.",
+      "La vista previa usa una configuración anterior de la Bóveda. Prepara una nueva vista previa del sitio para aplicar la última configuración.",
     pendingLive:
-      "El sitio publicado usa una configuración anterior del Vault. Publica una actualización para aplicar la última configuración.",
+      "El sitio publicado usa una configuración anterior de la Bóveda. Publica una actualización para aplicar la última configuración.",
     latestOnPublish:
-      "Al publicar se usan los últimos valores del Vault, aunque hayan cambiado después de la vista previa.",
-    missing: "Este elemento del Vault se eliminó. Elige otro o elimina el vínculo.",
+      "Al publicar se usan los últimos valores de la Bóveda, aunque hayan cambiado después de la vista previa.",
+    missing: "Este elemento de la Bóveda se eliminó. Elige otro o elimina el vínculo.",
     runtimeDisabled:
       "Este elemento no permite acceso en ejecución. Elige otro o elimina el vínculo.",
     invalid:
@@ -473,4 +475,13 @@ export const localeCopyEs: {
   },
   "relation-field:relationFieldMessages": { title: "Vincular registros de «{name}»" },
   "detail-values:detailValuesMessages": { count: "{count} valores" },
+  "view-record-hints:viewRecordHintMessages": {
+    prefilled: "Rellenado con los filtros de la vista “{view}”: {fields}",
+    fieldSeparator: ", ",
+    notInView:
+      "Este registro no está en la vista “{view}”: no cumple sus filtros, así que no lo verás allí.",
+    outsideOne: "1 registro coincidente de esta tabla no se muestra en esta vista:",
+    outsideMany: "{count} registros coincidentes de esta tabla no se muestran en esta vista:",
+    outsideMore: "y {count} más",
+  },
 };
