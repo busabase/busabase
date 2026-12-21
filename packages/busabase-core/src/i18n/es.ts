@@ -2716,9 +2716,19 @@ export const dashboardEs: CoreI18nMessages = {
     dismissAgentBubble: "Cerrar consejo",
   },
   integration: {
-    title: "Integración de agentes",
+    title: "Conectar agentes",
     agentSkills: "Skills de agente",
     agentSkillsCueLabel: "Conecta tu agente: primer paso recomendado",
+    connectAgents: "Conectar agentes",
+    tabMyself: "Yo",
+    tabInvite: "Invitar compañeros",
+    spaceNameReady:
+      "Cuando esté listo, escribe /{name} en tu agente para trabajar en este espacio.",
+    spaceNameMissing:
+      "Pide a un administrador que le ponga nombre a este espacio; luego podrás usarlo con /nombre.",
+    spaceNameMissingAdmin:
+      "Este espacio aún no tiene nombre para los agentes. Pónselo en «Invitar compañeros» y cualquier agente lo usará con /nombre.",
+    spaceNameGoName: "Ponerle nombre",
     plugin: "Plugin",
     pluginIntro: "Instala el plugin de Busabase para el agente de programación que ya usas.",
     worksWith: "Compatible con",

@@ -5,7 +5,7 @@ import { Dialog, DialogHeader, DialogTitle } from "kui/dialog";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "kui/sidebar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "kui/tabs";
 import { Check, Copy, ExternalLink, Sparkles } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import {
   type CoreI18nMessages,
   type CoreLocale,
@@ -62,6 +62,23 @@ interface BusabaseAgentSkillButtonProps {
   attention?: boolean;
   /** Fired when the dialog is opened from this button. */
   onOpen?: () => void;
+}
+
+/**
+ * What a host with members (Cloud) adds to the dialog. Desktop and the open-source
+ * build have no members or invitations, so they pass nothing and the dialog stays the
+ * single "connect my own agent" view it always was.
+ */
+export interface AgentConnectSpaceProps {
+  /**
+   * The name agents reach this space by (`chayan` → `/chayan`). `null`: the host knows
+   * the space has none yet; `undefined`: the host has no such concept (no notice shown).
+   */
+  spaceAgentName?: string | null;
+  /** The viewer may name the space (owner/admin): the "no name yet" notice links to the invite tab. */
+  canNameSpace?: boolean;
+  /** Content of the "Invite teammates" tab. Omit and the dialog has no tabs. */
+  inviteTeammates?: ReactNode;
 }
 
 export interface AgentIntegrationPluginItem {
@@ -138,10 +155,12 @@ export interface AgentIntegrationContentProps {
   onCreateNode?: () => void;
 }
 
-interface AgentIntegrationDialogProps extends AgentIntegrationContentProps {
+interface AgentIntegrationDialogProps extends AgentIntegrationContentProps, AgentConnectSpaceProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
+
+type AgentConnectTab = "myself" | "invite";
 
 /** An explicit `lang` prop wins; otherwise the surrounding `CoreI18nProvider`'s locale. */
 const useLangMessages = (lang: string | undefined): CoreI18nMessages => {
@@ -655,9 +674,31 @@ export function AgentIntegrationContent({
 export function AgentIntegrationDialog({
   open,
   onOpenChange,
+  spaceAgentName,
+  canNameSpace = false,
+  inviteTeammates,
   ...contentProps
 }: AgentIntegrationDialogProps) {
   const messages = useLangMessages(contentProps.lang);
+  const [tab, setTab] = useState<AgentConnectTab>("myself");
+  // Each opening starts on "Me", not wherever it was left.
+  const [openedWith, setOpenedWith] = useState(open);
+  if (openedWith !== open) {
+    setOpenedWith(open);
+    if (open) setTab("myself");
+  }
+
+  const myself = (
+    <>
+      <SpaceAgentNameNotice
+        canNameSpace={canNameSpace && Boolean(inviteTeammates)}
+        messages={messages}
+        name={spaceAgentName}
+        onGoName={() => setTab("invite")}
+      />
+      <AgentIntegrationContent {...contentProps} />
+    </>
+  );
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -665,9 +706,77 @@ export function AgentIntegrationDialog({
         <DialogHeader>
           <DialogTitle>{messages.integration.title}</DialogTitle>
         </DialogHeader>
-        <AgentIntegrationContent {...contentProps} />
+        {inviteTeammates ? (
+          <Tabs
+            className="flex min-h-0 flex-1 flex-col gap-3"
+            onValueChange={(value) => setTab(value as AgentConnectTab)}
+            value={tab}
+          >
+            <TabsList className="grid w-full shrink-0 grid-cols-2">
+              <TabsTrigger data-testid="agent-connect-tab-myself" value="myself">
+                {messages.integration.tabMyself}
+              </TabsTrigger>
+              <TabsTrigger data-testid="agent-connect-tab-invite" value="invite">
+                {messages.integration.tabInvite}
+              </TabsTrigger>
+            </TabsList>
+            <TabsContent
+              className="mt-0 flex min-h-0 flex-1 flex-col gap-3 data-[state=inactive]:hidden"
+              value="myself"
+            >
+              {myself}
+            </TabsContent>
+            <TabsContent className="mt-0 min-h-0 overflow-y-auto pr-1" value="invite">
+              {inviteTeammates}
+            </TabsContent>
+          </Tabs>
+        ) : (
+          myself
+        )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** "Type /chayan" once the space has a name; who can give it one while it has none. */
+function SpaceAgentNameNotice({
+  name,
+  canNameSpace,
+  messages,
+  onGoName,
+}: {
+  name: string | null | undefined;
+  canNameSpace: boolean;
+  messages: CoreI18nMessages;
+  onGoName: () => void;
+}) {
+  if (name === undefined) return null;
+  if (name) {
+    return (
+      <p
+        className="shrink-0 rounded-md border bg-muted/40 px-3 py-2 text-sm"
+        data-testid="agent-connect-space-name"
+      >
+        {fmt(messages.integration.spaceNameReady, { name })}
+      </p>
+    );
+  }
+  return (
+    <div
+      className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-md border border-dashed px-3 py-2 text-muted-foreground text-sm"
+      data-testid="agent-connect-space-name-missing"
+    >
+      <span>
+        {canNameSpace
+          ? messages.integration.spaceNameMissingAdmin
+          : messages.integration.spaceNameMissing}
+      </span>
+      {canNameSpace ? (
+        <Button onClick={onGoName} size="sm" type="button" variant="outline">
+          {messages.integration.spaceNameGoName}
+        </Button>
+      ) : null}
+    </div>
   );
 }
 
@@ -684,12 +793,15 @@ export function BusabaseAgentSkillButton({
   pluginItems,
   attention = false,
   onOpen,
-}: BusabaseAgentSkillButtonProps = {}) {
+  spaceAgentName,
+  canNameSpace,
+  inviteTeammates,
+}: BusabaseAgentSkillButtonProps & AgentConnectSpaceProps = {}) {
   const messages = useLangMessages(lang);
   const [open, setOpen] = useState(false);
   const label = attention
     ? messages.integration.agentSkillsCueLabel
-    : messages.integration.agentSkills;
+    : messages.integration.connectAgents;
 
   return (
     <>
@@ -718,7 +830,7 @@ export function BusabaseAgentSkillButton({
                 </span>
               ) : null}
             </span>
-            <span>{messages.integration.agentSkills}</span>
+            <span>{messages.integration.connectAgents}</span>
           </SidebarMenuButton>
         </SidebarMenuItem>
       </SidebarMenu>
@@ -732,6 +844,9 @@ export function BusabaseAgentSkillButton({
         lang={lang}
         targetSpaceId={targetSpaceId}
         pluginItems={pluginItems}
+        spaceAgentName={spaceAgentName}
+        canNameSpace={canNameSpace}
+        inviteTeammates={inviteTeammates}
       />
     </>
   );

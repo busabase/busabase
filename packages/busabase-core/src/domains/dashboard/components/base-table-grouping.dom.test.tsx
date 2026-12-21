@@ -235,6 +235,11 @@ const rowIds = () =>
     row.getAttribute("data-record-id"),
   );
 
+// A failed group read retries three times (`retryRecordRead`) before the footer
+// offers Retry. Under coverage instrumentation on a CI runner that takes longer
+// than findBy's 1s default, so these waits allow more.
+const retryFooterWait = { timeout: 5000 };
+
 describe("grouped table", () => {
   it("loads a group's rows when its header enters view", async () => {
     const observers = new Map<Element, IntersectionObserverCallback>();
@@ -504,7 +509,7 @@ describe("grouped table", () => {
     renderTable();
     await waitFor(() => expect(rowIds()).toContain("lead-49"));
     fireEvent.click(screen.getByTestId("grid-group-load-more"));
-    const retry = await screen.findByRole("button", { name: "Retry" });
+    const retry = await screen.findByRole("button", { name: "Retry" }, retryFooterWait);
     expect(rowIds().filter((id) => id?.startsWith("lead-"))).toHaveLength(50);
     expect(rowIds()).toContain("won-1");
     expect(rowIds()).not.toContain("lead-50");
@@ -533,7 +538,7 @@ describe("grouped table", () => {
 
     failSecondPage = true;
     await queryClient.invalidateQueries({ queryKey: ["busabase"] });
-    const retry = await screen.findByRole("button", { name: "Retry" });
+    const retry = await screen.findByRole("button", { name: "Retry" }, retryFooterWait);
     expect(rowIds().filter((id) => id?.startsWith("lead-"))).toHaveLength(60);
     failSecondPage = false;
     fireEvent.click(retry);
@@ -559,7 +564,7 @@ describe("grouped table", () => {
       .getAllByTestId("grid-group-footer")
       .find((footer) => footer.getAttribute("data-group-id") === "c_lead");
     if (!lead) throw new Error("Expected the Lead group's retry footer");
-    const retry = await within(lead).findByRole("button", { name: "Retry" });
+    const retry = await within(lead).findByRole("button", { name: "Retry" }, retryFooterWait);
     expect(rowIds().filter((id) => id?.startsWith("lead-"))).toHaveLength(50);
     expect(rowIds()).toContain("won-1");
 

@@ -2552,9 +2552,17 @@ export const dashboardZhTW: CoreI18nMessages = {
     dismissAgentBubble: "關閉提示",
   },
   integration: {
-    title: "智能體整合",
+    title: "接入 Agent",
     agentSkills: "Agent 技能",
     agentSkillsCueLabel: "連接你的 Agent——建議的第一步",
+    connectAgents: "接入 Agent",
+    tabMyself: "我自己",
+    tabInvite: "邀請同事",
+    spaceNameReady: "裝好後，在 Agent 裡輸入 /{name} 就能用。",
+    spaceNameMissing: "請管理員給空間站取個名字，之後在 Agent 裡輸入 /名字 就能用。",
+    spaceNameMissingAdmin:
+      "空間站還沒有名字。到「邀請同事」取一個，之後在 Agent 裡輸入 /名字 就能用。",
+    spaceNameGoName: "去取名字",
     plugin: "外掛",
     pluginIntro: "為你正在使用的程式設計智能體安裝 Busabase 外掛。",
     worksWith: "適用於",

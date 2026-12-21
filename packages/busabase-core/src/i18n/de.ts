@@ -2736,9 +2736,18 @@ export const dashboardDe: CoreI18nMessages = {
     dismissAgentBubble: "Hinweis schließen",
   },
   integration: {
-    title: "Agent-Integration",
+    title: "Agents verbinden",
     agentSkills: "Agent-Skills",
     agentSkillsCueLabel: "Agent verbinden — empfohlener erster Schritt",
+    connectAgents: "Agents verbinden",
+    tabMyself: "Ich",
+    tabInvite: "Kollegen einladen",
+    spaceNameReady: "Danach tippst du /{name} in deinem Agent, um in diesem Space zu arbeiten.",
+    spaceNameMissing:
+      "Bitte eine Admin-Person, diesem Space einen Namen zu geben – dann erreichst du ihn mit /Name.",
+    spaceNameMissingAdmin:
+      "Dieser Space hat noch keinen Namen für Agents. Vergib einen unter „Kollegen einladen“, dann erreicht ihn jeder Agent mit /Name.",
+    spaceNameGoName: "Namen vergeben",
     plugin: "Plugin",
     pluginIntro:
       "Installieren Sie das Busabase-Plugin für den Coding-Agent, den Sie bereits verwenden.",

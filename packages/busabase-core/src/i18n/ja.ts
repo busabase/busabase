@@ -2666,9 +2666,18 @@ export const dashboardJa: CoreI18nMessages = {
     dismissAgentBubble: "ヒントを閉じる",
   },
   integration: {
-    title: "エージェント連携",
+    title: "エージェントを接続",
     agentSkills: "Agent Skills",
     agentSkillsCueLabel: "エージェントを接続 — おすすめの最初の一歩",
+    connectAgents: "エージェントを接続",
+    tabMyself: "自分",
+    tabInvite: "同僚を招待",
+    spaceNameReady: "設定後、エージェントで /{name} と入力すればこのスペースを使えます。",
+    spaceNameMissing:
+      "管理者にこのスペースの名前を付けてもらってください。付けたあとはエージェントで /名前 と入力すれば使えます。",
+    spaceNameMissingAdmin:
+      "このスペースにはまだ名前がありません。「同僚を招待」で付けると、エージェントで /名前 と入力して使えます。",
+    spaceNameGoName: "名前を付ける",
     plugin: "プラグイン",
     pluginIntro: "現在使用しているコーディングエージェントに Busabase プラグインを導入します。",
     worksWith: "対応",

@@ -276,6 +276,7 @@ describe("generated Cloud onboarding", () => {
     expect(cloudCliLines).toEqual([
       "npx --yes busabase-cli@latest login --no-wait --output json --base-url https://busabase.com",
       "npx --yes busabase-cli@latest login --resume-code <resume_code> --output json --base-url https://busabase.com --space-id spc_x",
+      "npx --yes busabase-cli@latest skill space --space spc_x",
     ]);
     expect(desktopCliLines).toEqual([
       'npx --yes busabase-cli@latest login --base-url "http://localhost:15419"',

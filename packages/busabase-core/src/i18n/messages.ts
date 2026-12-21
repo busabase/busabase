@@ -2809,9 +2809,17 @@ export const coreMessagesEn = {
     dismissAgentBubble: "Dismiss tip",
   },
   integration: {
-    title: "Agent Integration",
+    title: "Connect agents",
     agentSkills: "Agent Skills",
     agentSkillsCueLabel: "Connect your agent — recommended first step",
+    connectAgents: "Connect agents",
+    tabMyself: "Me",
+    tabInvite: "Invite teammates",
+    spaceNameReady: "Once it is set up, type /{name} in your agent to work in this space.",
+    spaceNameMissing: "Ask an admin to give this space a name, so agents can reach it with /name.",
+    spaceNameMissingAdmin:
+      'This space has no name for agents yet. Give it one under "Invite teammates", then type /name in any agent to reach it.',
+    spaceNameGoName: "Name it",
     plugin: "Plugin",
     pluginIntro: "Install the Busabase plugin for the coding agent you already use.",
     worksWith: "Works with",
