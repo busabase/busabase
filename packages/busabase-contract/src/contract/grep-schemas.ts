@@ -115,6 +115,13 @@ export const UnifiedGrepInputSchema = z.object({
     .max(GREP_MAX_CONTEXT_LINES)
     .optional()
     .default(GREP_DEFAULT_CONTEXT_LINES),
+  // Append optional fields to preserve positional arguments in the generated Python SDK.
+  format: z
+    .enum(["matches", "grouped"])
+    .optional()
+    .describe(
+      "Request grouped file hits when smaller. Read groups when present, otherwise matches.",
+    ),
 });
 /** Caller input before Zod applies grep defaults. */
 export type UnifiedGrepInputDTO = z.input<typeof UnifiedGrepInputSchema>;
@@ -251,9 +258,36 @@ export const UnifiedGrepCoverageSchema = z.object({
 });
 export type UnifiedGrepCoverage = z.infer<typeof UnifiedGrepCoverageSchema>;
 
+const fileGroupSchema = UnifiedGrepFileMatchVOSchema.omit({
+  line: true,
+  column: true,
+  text: true,
+  before: true,
+  after: true,
+}).extend({
+  hits: z
+    .array(
+      z.tuple([
+        z.number().int().nonnegative(),
+        grepHitFields.line,
+        grepHitFields.column,
+        z.number().int().nonnegative(),
+        z.number().int().nonnegative(),
+      ]),
+    )
+    .describe(
+      "[zero-based match index, one-based line, one-based column, before count, after count]",
+    ),
+  lines: z
+    .record(z.string(), z.string())
+    .describe("Text keyed by one-based line number, including context."),
+});
+
 export const UnifiedGrepResultVOSchema = z.object({
   /** Deterministic order: every `files` match, then `nodes`, then `records`, then `prompts`. */
   matches: z.array(UnifiedGrepMatchVOSchema),
+  /** When present, contains all hits and matches is empty. */
+  groups: z.array(fileGroupSchema).optional(),
   coverage: UnifiedGrepCoverageSchema,
   /** True when any source truncated, or any source has `notReached > 0`. */
   truncated: z.boolean(),

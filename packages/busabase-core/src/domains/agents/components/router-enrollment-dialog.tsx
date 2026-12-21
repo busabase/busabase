@@ -268,7 +268,7 @@ export function RouterEnrollmentDialog({ orpc, spaceId, onConnected }: Props) {
           <DialogDescription className="leading-6">
             {t(
               "Authorize a Router workspace, then pair an agent running on your own machine.",
-              "先授权 Router 工作空间，再配对你电脑上运行的 Agent。",
+              "先授权 Router 工作空间，再配对你电脑上运行的智能体。",
             )}
           </DialogDescription>
         </DialogHeader>
@@ -323,7 +323,7 @@ export function RouterEnrollmentDialog({ orpc, spaceId, onConnected }: Props) {
                     </select>
                   </label>
                   <label className="flex min-w-0 flex-col gap-2 text-xs font-medium text-muted-foreground">
-                    {t("Agent on this machine", "此电脑上的 Agent")}
+                    {t("Agent on this machine", "此电脑上的智能体")}
                     <select
                       className="min-h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 py-2 text-sm font-normal text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                       value={agentSlug}
@@ -364,7 +364,7 @@ export function RouterEnrollmentDialog({ orpc, spaceId, onConnected }: Props) {
               <p>
                 {t(
                   "Run this command in a terminal on your own machine with Node.js and your agent installed and signed in.",
-                  "请在自己的电脑终端运行此命令，并确保已安装 Node.js 和 Agent 且已登录。",
+                  "请在自己的电脑终端运行此命令，并确保已安装 Node.js 和智能体且已登录。",
                 )}
               </p>
               {remaining > 0 && pairing.command ? (
@@ -428,10 +428,10 @@ export function RouterEnrollmentDialog({ orpc, spaceId, onConnected }: Props) {
                     {status.data?.state === "online"
                       ? t(
                           "Agent online. Finish pairing to make it ready.",
-                          "Agent 已上线，请完成配对。",
+                          "智能体已上线，请完成配对。",
                         )
                       : status.data?.state === "redeemed_offline"
-                        ? t("Paired. Waiting for the agent bridge…", "已配对，正在等待 Agent 连接…")
+                        ? t("Paired. Waiting for the agent bridge…", "已配对，正在等待智能体连接…")
                         : status.data?.state === "failed"
                           ? t(
                               "Pairing failed. Cancel and generate a new command.",
@@ -495,7 +495,7 @@ export function RouterEnrollmentDialog({ orpc, spaceId, onConnected }: Props) {
               <p className="flex items-start gap-2 leading-5" role="status">
                 <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
                 <span>
-                  {t("Agent ready. You can start a conversation.", "Agent 已就绪，可以开始对话。")}
+                  {t("Agent ready. You can start a conversation.", "智能体已就绪，可以开始对话。")}
                 </span>
               </p>
               <div className="flex flex-col gap-2 border-t border-border/40 pt-4 sm:flex-row sm:justify-end">

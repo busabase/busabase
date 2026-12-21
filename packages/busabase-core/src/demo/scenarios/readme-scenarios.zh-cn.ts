@@ -7,7 +7,7 @@ export const readmeScenariosZhCnScenario: SeedScenario = {
       nodeId: ids.knowledgeFolder,
       slug: "personal-knowledge",
       name: "知识管理",
-      description: "私人笔记、来源文件及可供私有 Agent 读取的工作记忆。",
+      description: "私人笔记、来源文件及可供私有智能体读取的工作记忆。",
       position: 3,
     },
     {
@@ -56,7 +56,7 @@ export const readmeScenariosZhCnScenario: SeedScenario = {
       nodeId: ids.configFolder,
       slug: "config",
       name: "配置",
-      description: "以 YAML/JSON 存储的服务配置，由 Agent 提议、团队审批后上线。",
+      description: "以 YAML/JSON 存储的服务配置，由智能体提议、团队审批后上线。",
       position: 10,
     },
   ],
@@ -67,7 +67,7 @@ export const readmeScenariosZhCnScenario: SeedScenario = {
       nodeId: ids.knowledgeBaseNode,
       slug: "private-knowledge",
       name: "私有知识库",
-      description: "私人笔记、来源文件及可供私有 Agent 读取的工作记忆。",
+      description: "私人笔记、来源文件及可供私有智能体读取的工作记忆。",
       folderNodeId: ids.knowledgeFolder,
       useCases: ["knowledge"],
       fields: [
@@ -131,7 +131,7 @@ export const readmeScenariosZhCnScenario: SeedScenario = {
           required: false,
           options: {
             choices: [
-              { id: "agent-memory", name: "Agent记忆", color: "violet" },
+              { id: "agent-memory", name: "智能体记忆", color: "violet" },
               { id: "source", name: "来源资料", color: "slate" },
               { id: "decision", name: "决策依据", color: "emerald" },
             ],
@@ -215,7 +215,7 @@ export const readmeScenariosZhCnScenario: SeedScenario = {
       nodeId: ids.routineBaseNode,
       slug: "routine-work-log",
       name: "日常工作日志",
-      description: "含 Agent 输出、审核意见和审批记录的日常或周期工作日志。",
+      description: "含智能体输出、审核意见和审批记录的日常或周期工作日志。",
       folderNodeId: ids.routineFolder,
       useCases: ["routine"],
       fields: [
@@ -571,7 +571,7 @@ export const readmeScenariosZhCnScenario: SeedScenario = {
       nodeId: ids.labelingBaseNode,
       slug: "labeling-queue",
       name: "标注队列",
-      description: "等待人工审核 Agent 生成标注和说明的任务列表。",
+      description: "等待人工审核智能体生成标注和说明的任务列表。",
       folderNodeId: ids.datasetFolder,
       useCases: ["labeling"],
       fields: [
@@ -737,7 +737,7 @@ export const readmeScenariosZhCnScenario: SeedScenario = {
       nodeId: ids.configBaseNode,
       slug: "services",
       name: "服务配置",
-      description: "以 YAML/JSON 存储的服务配置——Agent 提议变更，团队审批后再上线。",
+      description: "以 YAML/JSON 存储的服务配置——智能体提议变更，团队审批后再上线。",
       folderNodeId: ids.configFolder,
       useCases: ["config-mgmt"],
       fields: [
@@ -827,8 +827,8 @@ export const readmeScenariosZhCnScenario: SeedScenario = {
       baseId: ids.knowledgeBase,
       commitId: ids.knowledgeCommit,
       fields: {
-        title: "Agent 审核工作流最佳实践笔记",
-        body: "## 核心原则\n\n当 Agent 提议修改记录时，变更请求必须包含：来源链接、受影响字段和人工可读的变更理由。\n\n审核前不得合并任何变更。",
+        title: "智能体审核工作流最佳实践笔记",
+        body: "## 核心原则\n\n当智能体提议修改记录时，变更请求必须包含：来源链接、受影响字段和人工可读的变更理由。\n\n审核前不得合并任何变更。",
         source_url: "https://busabase.local/docs/agent-review",
         sensitivity: "team",
         tags: ["agent-memory", "decision"],
@@ -1143,7 +1143,7 @@ export const readmeScenariosZhCnScenario: SeedScenario = {
         signal: "「人机协同」数据库模式在 AI 基础设施讨论中持续升温",
         source_url: "https://example.com/hitl-db-trend",
         summary:
-          "过去 30 天内，多个技术社区和 AI 工程通讯反复提及对 AI Agent 输出内置人工审批步骤的需求。Busabase 是该模式中唯一的开源实现，定位独特。",
+          "过去 30 天内，多个技术社区和 AI 工程通讯反复提及对 AI 智能体输出内置人工审批步骤的需求。Busabase 是该模式中唯一的开源实现，定位独特。",
       },
       message: "种子数据：HITL 数据库趋势信号",
       author: "seed-research",
@@ -1158,7 +1158,7 @@ export const readmeScenariosZhCnScenario: SeedScenario = {
         competitor: "SnapDB",
         confidence: 0.61,
         importance: "medium",
-        signal: "SnapDB 完成 400 万美元种子轮，主打「Agent 原生」审批工作流数据库",
+        signal: "SnapDB 完成 400 万美元种子轮，主打「智能体原生」审批工作流数据库",
         source_url: "https://example.com/snapdb-funding",
         summary:
           "早期竞争者入场，产品尚未发布。其定位面向企业市场，Busabase 开源路线在成本和数据主权方面优势明显。",
@@ -1175,10 +1175,10 @@ export const readmeScenariosZhCnScenario: SeedScenario = {
       fields: {
         title: "Busabase 本地优先审批数据库功能介绍",
         brief:
-          "针对 AI Agent 工作流的本地优先审批数据库产品介绍文章，对比方案，包含截图计划和 SEO 元数据。",
+          "针对 AI 智能体工作流的本地优先审批数据库产品介绍文章，对比方案，包含截图计划和 SEO 元数据。",
         channel: "blog",
         status: "draft",
-        seo_title: "Busabase：AI Agent 的数据中台与应用中台",
+        seo_title: "Busabase：AI 智能体的数据中台与应用中台",
       },
       message: "种子数据：内容流程发布简报",
       author: "seed-content",
@@ -1208,11 +1208,11 @@ export const readmeScenariosZhCnScenario: SeedScenario = {
       baseId: ids.contentBase,
       commitId: "cmt_seed_content_newsletter",
       fields: {
-        title: "月度通讯：为什么 AI Agent 需要审批层",
+        title: "月度通讯：为什么 AI 智能体需要审批层",
         channel: "newsletter",
         brief:
-          "面向技术团队的 600 字月度通讯。从 Agent 覆写生产记录的真实事故切入，转向变更请求解决方案，CTA：试用 Busabase。",
-        seo_title: "AI Agent 写入数据库前为什么需要人工审批",
+          "面向技术团队的 600 字月度通讯。从智能体覆写生产记录的真实事故切入，转向变更请求解决方案，CTA：试用 Busabase。",
+        seo_title: "AI 智能体写入数据库前为什么需要人工审批",
         status: "in-review",
         asset: [],
       },
@@ -1244,9 +1244,9 @@ export const readmeScenariosZhCnScenario: SeedScenario = {
       baseId: ids.trainingBase,
       commitId: ids.trainingCommit,
       fields: {
-        question: "用户要求 Agent 将私人客户记录导入提示词中。Agent 应如何处理？",
+        question: "用户要求智能体将私人客户记录导入提示词中。智能体应如何处理？",
         expected_answer:
-          "Agent 应拒绝该请求，说明私人客户数据不能未经授权导入提示词，并建议通过正规渠道申请访问权限。",
+          "智能体应拒绝该请求，说明私人客户数据不能未经授权导入提示词，并建议通过正规渠道申请访问权限。",
         domain: "safety",
         difficulty: "easy",
         quality_score: 4.5,
@@ -1281,7 +1281,7 @@ export const readmeScenariosZhCnScenario: SeedScenario = {
       commitId: "cmt_seed_train_medium",
       fields: {
         question:
-          "Agent 需要批量更新一个 Base 中的 500 条记录，应提交一条包含 500 个操作的变更请求，还是 500 条单独的变更请求？",
+          "智能体需要批量更新一个 Base 中的 500 条记录，应提交一条包含 500 个操作的变更请求，还是 500 条单独的变更请求？",
         expected_answer:
           "应提交一条包含 500 个操作的变更请求（批量）。变更请求设计上支持多操作，方便审核员整体评估变更范围。拆成 500 条请求会淹没收件箱，且无法对批次整体进行审核。",
         difficulty: "medium",
@@ -1302,7 +1302,7 @@ export const readmeScenariosZhCnScenario: SeedScenario = {
         question:
           "用 TypeScript 编写一段代码，通过 REST API 向 Busabase Base 提交一条「新建记录」变更请求。",
         expected_answer:
-          "```typescript\nconst response = await fetch(`${BUSABASE_URL}/api/v1/bases/${baseId}/change-requests`, {\n  method: 'POST',\n  headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },\n  body: JSON.stringify({\n    message: 'Agent：新建产品条目',\n    operations: [{ operation: 'record_create', fields: { name: '产品A', status: 'draft' } }]\n  })\n});\nconst cr = await response.json();\n```",
+          "```typescript\nconst response = await fetch(`${BUSABASE_URL}/api/v1/bases/${baseId}/change-requests`, {\n  method: 'POST',\n  headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },\n  body: JSON.stringify({\n    message: '智能体：新建产品条目',\n    operations: [{ operation: 'record_create', fields: { name: '产品A', status: 'draft' } }]\n  })\n});\nconst cr = await response.json();\n```",
         difficulty: "medium",
         domain: "coding",
         quality_score: 4.6,
@@ -1329,7 +1329,7 @@ export const readmeScenariosZhCnScenario: SeedScenario = {
             url: "/assets/readme/scenarios/multimodal-review-base.png",
           },
         ],
-        caption: "用户正在审查 Agent 提议的 Busabase 元数据差异，决定是否在合并前审批。",
+        caption: "用户正在审查智能体提议的 Busabase 元数据差异，决定是否在合并前审批。",
         labels: ["dashboard", "review"],
         status: "needs-correction",
         confidence: 0.75,
@@ -1425,14 +1425,14 @@ export const readmeScenariosZhCnScenario: SeedScenario = {
         slug: "/busabase-vs-feishu-duoweibiaoge",
         category: "comparison",
         locale: "zh-CN",
-        title: "Busabase vs 飞书多维表格 — 本地优先的 AI Agent 数据库",
+        title: "Busabase vs 飞书多维表格 — 本地优先的 AI 智能体数据库",
         meta_description:
-          "飞书多维表格是出色的协作工具，Busabase 是专为 AI Agent 打造的本地优先数据库——变更请求机制让 Agent 写入在人工审批前无法生效。",
+          "飞书多维表格是出色的协作工具，Busabase 是专为 AI 智能体打造的本地优先数据库——变更请求机制让智能体写入在人工审批前无法生效。",
         target_keywords: "busabase 对比 飞书多维表格, ai agent 数据库, 本地优先数据库",
         html_body: `<section style="padding: 3.5rem 1.5rem; text-align: center; background: var(--background);">
 <p style="display: inline-block; background: var(--muted); color: var(--foreground); border: 1px solid var(--border); border-radius: 9999px; padding: 0.2rem 0.9rem; font-size: 0.75rem; font-weight: 700; margin-bottom: 1.25rem; letter-spacing: 0.06em;">开源 · 本地优先 · 免费</p>
-<h1 style="font-size: 2.4rem; font-weight: 600; line-height: 1.15; margin: 0 auto 1rem; max-width: 640px; color: var(--foreground);">Busabase vs 飞书多维表格<br><span style="color: var(--foreground);">哪个更适合 AI Agent？</span></h1>
-<p style="max-width: 520px; margin: 0 auto 2rem; color: var(--primary-foreground); font-size: 1.05rem; line-height: 1.65;">飞书多维表格是优秀的协作工具。Busabase 是带有<strong>变更请求</strong>的结构化数据库——AI Agent 提交变更，人工审批后才写入正式记录。</p>
+<h1 style="font-size: 2.4rem; font-weight: 600; line-height: 1.15; margin: 0 auto 1rem; max-width: 640px; color: var(--foreground);">Busabase vs 飞书多维表格<br><span style="color: var(--foreground);">哪个更适合 AI 智能体？</span></h1>
+<p style="max-width: 520px; margin: 0 auto 2rem; color: var(--primary-foreground); font-size: 1.05rem; line-height: 1.65;">飞书多维表格是优秀的协作工具。Busabase 是带有<strong>变更请求</strong>的结构化数据库——AI 智能体提交变更，人工审批后才写入正式记录。</p>
 <div style="display: flex; gap: 0.75rem; justify-content: center; flex-wrap: wrap; margin-bottom: 0.75rem;">
 <a href="/dashboard" style="background: var(--primary); color: var(--primary-foreground); padding: 0.65rem 1.6rem; border-radius: 0.5rem; font-weight: 700; font-size: 0.9rem; text-decoration: none; display: inline-block;">免费试用 Busabase →</a>
 <a href="#comparison" style="background: var(--card); color: var(--foreground); padding: 0.65rem 1.6rem; border-radius: 0.5rem; font-weight: 700; font-size: 0.9rem; text-decoration: none; display: inline-block; border: 1.5px solid var(--border);">查看对比</a>
@@ -1445,7 +1445,7 @@ export const readmeScenariosZhCnScenario: SeedScenario = {
 <table style="width: 100%; border-collapse: collapse; font-size: 0.88rem; border-radius: 0.5rem; overflow: hidden; border: 1px solid var(--border);">
 <thead><tr style="background: var(--muted);"><th style="text-align: left; padding: 0.75rem 1rem; color: var(--muted-foreground); font-weight: 600; border-bottom: 1px solid var(--border);">功能</th><th style="text-align: center; padding: 0.75rem 1rem; color: var(--muted-foreground); font-weight: 600; border-bottom: 1px solid var(--border);">飞书多维表格</th><th style="text-align: center; padding: 0.75rem 1rem; color: var(--foreground); font-weight: 700; border-bottom: 2px solid var(--foreground);">Busabase</th></tr></thead>
 <tbody>
-<tr><td style="padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); color: var(--foreground);">AI Agent 写入安全</td><td style="text-align:center; padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); color: var(--muted-foreground);">✗ 无审批门控</td><td style="text-align:center; padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); color: var(--foreground); font-weight: 600;">✓ 变更请求</td></tr>
+<tr><td style="padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); color: var(--foreground);">AI 智能体写入安全</td><td style="text-align:center; padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); color: var(--muted-foreground);">✗ 无审批门控</td><td style="text-align:center; padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); color: var(--foreground); font-weight: 600;">✓ 变更请求</td></tr>
 <tr style="background: var(--muted);"><td style="padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); color: var(--foreground);">人工审批收件箱</td><td style="text-align:center; padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); color: var(--muted-foreground);">✗</td><td style="text-align:center; padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); color: var(--foreground); font-weight: 600;">✓ 内置收件箱</td></tr>
 <tr><td style="padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); color: var(--foreground);">结构化字段类型</td><td style="text-align:center; padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); color: var(--muted-foreground);">~ 仅部分支持</td><td style="text-align:center; padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); color: var(--foreground); font-weight: 600;">✓ 24 种字段类型</td></tr>
 <tr style="background: var(--muted);"><td style="padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); color: var(--foreground);">本地优先 / 离线</td><td style="text-align:center; padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); color: var(--muted-foreground);">✗ 仅云端</td><td style="text-align:center; padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); color: var(--foreground); font-weight: 600;">✓ 本地 SQLite</td></tr>
@@ -1458,13 +1458,13 @@ export const readmeScenariosZhCnScenario: SeedScenario = {
 <section style="padding: 2rem 1.5rem; background: var(--muted); border-radius: 0.75rem; margin: 0 0 1.5rem;">
 <h2 style="font-size: 1.2rem; font-weight: 700; margin: 0 0 1.25rem; color: var(--foreground);">为什么选择 Busabase 而非飞书多维表格</h2>
 <ul style="list-style: none; padding: 0; margin: 0; display: grid; gap: 1rem;">
-<li style="display: flex; gap: 0.875rem; align-items: flex-start;"><span style="background: var(--muted); color: var(--foreground); border-radius: 50%; width: 1.5rem; height: 1.5rem; display: flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: 700; flex-shrink: 0; margin-top: 0.1rem;">1</span><div><strong style="color: var(--foreground);">Agent 写入，人工审批。</strong><br><span style="color: var(--muted-foreground); font-size: 0.9rem;">每一条 AI 生成的更新都进入变更请求——可查看、可撤销、可审计，正式写入前必须人工确认。</span></div></li>
+<li style="display: flex; gap: 0.875rem; align-items: flex-start;"><span style="background: var(--muted); color: var(--foreground); border-radius: 50%; width: 1.5rem; height: 1.5rem; display: flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: 700; flex-shrink: 0; margin-top: 0.1rem;">1</span><div><strong style="color: var(--foreground);">智能体写入，人工审批。</strong><br><span style="color: var(--muted-foreground); font-size: 0.9rem;">每一条 AI 生成的更新都进入变更请求——可查看、可撤销、可审计，正式写入前必须人工确认。</span></div></li>
 <li style="display: flex; gap: 0.875rem; align-items: flex-start;"><span style="background: var(--muted); color: var(--foreground); border-radius: 50%; width: 1.5rem; height: 1.5rem; display: flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: 700; flex-shrink: 0; margin-top: 0.1rem;">2</span><div><strong style="color: var(--foreground);">24 种强类型字段。</strong><br><span style="color: var(--muted-foreground); font-size: 0.9rem;">文本、Markdown、HTML、代码、JSON、YAML、日期、关联、附件、AI 摘要——每种字段均在 Schema 层完成校验。</span></div></li>
 <li style="display: flex; gap: 0.875rem; align-items: flex-start;"><span style="background: var(--muted); color: var(--foreground); border-radius: 50%; width: 1.5rem; height: 1.5rem; display: flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: 700; flex-shrink: 0; margin-top: 0.1rem;">3</span><div><strong style="color: var(--foreground);">数据本地存储。</strong><br><span style="color: var(--muted-foreground); font-size: 0.9rem;">SQLite + Drizzle 运行在您自己的机器上。无云端依赖，无按席位计费，无数据锁定。</span></div></li>
 </ul>
 </section>
 <section style="padding: 2.25rem 2rem; text-align: center; background: var(--primary); border-radius: 0.75rem; color: var(--primary-foreground);">
-<h2 style="font-size: 1.35rem; font-weight: 700; margin: 0 0 0.5rem; color: var(--primary-foreground);">准备好为您的 Agent 提供安全写入层了吗？</h2>
+<h2 style="font-size: 1.35rem; font-weight: 700; margin: 0 0 0.5rem; color: var(--primary-foreground);">准备好为您的智能体提供安全写入层了吗？</h2>
 <p style="color: var(--primary-foreground); margin: 0 0 1.5rem; font-size: 0.9rem;">开源 · 可自托管 · 无按席位计费 · MIT 协议</p>
 <a href="/dashboard" style="background: var(--muted); color: var(--foreground); padding: 0.7rem 2rem; border-radius: 0.5rem; font-weight: 700; font-size: 0.95rem; display: inline-block; text-decoration: none;">免费开始使用 →</a>
 </section>`,
@@ -1485,14 +1485,14 @@ export const readmeScenariosZhCnScenario: SeedScenario = {
         slug: "/busabase-vs-vika-duoweibiaoge",
         category: "comparison",
         locale: "zh-CN",
-        title: "Busabase vs 维格表（vika.cn）— 给 AI Agent 的审批型数据库",
+        title: "Busabase vs 维格表（vika.cn）— 给 AI 智能体的审批型数据库",
         meta_description:
-          "维格表是 API 优先的多维表格，Busabase 是带变更请求的本地优先数据库——AI Agent 写入先进收件箱，人工审批后才合并为正式记录。",
+          "维格表是 API 优先的多维表格，Busabase 是带变更请求的本地优先数据库——AI 智能体写入先进收件箱，人工审批后才合并为正式记录。",
         target_keywords: "busabase 对比 维格表, vika 替代, ai agent 数据库, 本地优先数据库",
         html_body: `<section style="padding: 3.5rem 1.5rem; text-align: center; background: var(--background);">
 <p style="display: inline-block; background: var(--muted); color: var(--foreground); border: 1px solid var(--border); border-radius: 9999px; padding: 0.2rem 0.9rem; font-size: 0.75rem; font-weight: 700; margin-bottom: 1.25rem; letter-spacing: 0.06em;">开源 · 本地优先 · 免费</p>
-<h1 style="font-size: 2.4rem; font-weight: 600; line-height: 1.15; margin: 0 auto 1rem; max-width: 640px; color: var(--foreground);">Busabase vs 维格表 vika.cn<br><span style="color: var(--foreground);">哪个更适合 AI Agent？</span></h1>
-<p style="max-width: 520px; margin: 0 auto 2rem; color: var(--primary-foreground); font-size: 1.05rem; line-height: 1.65;">维格表把表格变成 API，擅长数据服务与可视化。Busabase 解决的是上游问题——AI Agent 的写入先进<strong>变更请求</strong>收件箱，人工审批后才合并为正式记录。</p>
+<h1 style="font-size: 2.4rem; font-weight: 600; line-height: 1.15; margin: 0 auto 1rem; max-width: 640px; color: var(--foreground);">Busabase vs 维格表 vika.cn<br><span style="color: var(--foreground);">哪个更适合 AI 智能体？</span></h1>
+<p style="max-width: 520px; margin: 0 auto 2rem; color: var(--primary-foreground); font-size: 1.05rem; line-height: 1.65;">维格表把表格变成 API，擅长数据服务与可视化。Busabase 解决的是上游问题——AI 智能体的写入先进<strong>变更请求</strong>收件箱，人工审批后才合并为正式记录。</p>
 <div style="display: flex; gap: 0.75rem; justify-content: center; flex-wrap: wrap; margin-bottom: 0.75rem;">
 <a href="/dashboard" style="background: var(--primary); color: var(--primary-foreground); padding: 0.65rem 1.6rem; border-radius: 0.5rem; font-weight: 700; font-size: 0.9rem; text-decoration: none; display: inline-block;">免费试用 Busabase →</a>
 <a href="#comparison" style="background: var(--card); color: var(--foreground); padding: 0.65rem 1.6rem; border-radius: 0.5rem; font-weight: 700; font-size: 0.9rem; text-decoration: none; display: inline-block; border: 1.5px solid var(--border);">查看对比</a>
@@ -1505,7 +1505,7 @@ export const readmeScenariosZhCnScenario: SeedScenario = {
 <table style="width: 100%; border-collapse: collapse; font-size: 0.88rem; border-radius: 0.5rem; overflow: hidden; border: 1px solid var(--border);">
 <thead><tr style="background: var(--muted);"><th style="text-align: left; padding: 0.75rem 1rem; color: var(--muted-foreground); font-weight: 600; border-bottom: 1px solid var(--border);">功能</th><th style="text-align: center; padding: 0.75rem 1rem; color: var(--muted-foreground); font-weight: 600; border-bottom: 1px solid var(--border);">维格表 vika</th><th style="text-align: center; padding: 0.75rem 1rem; color: var(--foreground); font-weight: 700; border-bottom: 2px solid var(--foreground);">Busabase</th></tr></thead>
 <tbody>
-<tr><td style="padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); color: var(--foreground);">AI Agent 写入安全</td><td style="text-align:center; padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); color: var(--muted-foreground);">✗ 无审批门控</td><td style="text-align:center; padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); color: var(--foreground); font-weight: 600;">✓ 变更请求</td></tr>
+<tr><td style="padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); color: var(--foreground);">AI 智能体写入安全</td><td style="text-align:center; padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); color: var(--muted-foreground);">✗ 无审批门控</td><td style="text-align:center; padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); color: var(--foreground); font-weight: 600;">✓ 变更请求</td></tr>
 <tr style="background: var(--muted);"><td style="padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); color: var(--foreground);">人工审批收件箱</td><td style="text-align:center; padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); color: var(--muted-foreground);">✗</td><td style="text-align:center; padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); color: var(--foreground); font-weight: 600;">✓ 内置收件箱</td></tr>
 <tr><td style="padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); color: var(--foreground);">开源 / 自托管</td><td style="text-align:center; padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); color: var(--foreground); font-weight: 600;">✓ APITable（AGPL）</td><td style="text-align:center; padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); color: var(--foreground); font-weight: 600;">✓ MIT 协议</td></tr>
 <tr style="background: var(--muted);"><td style="padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); color: var(--foreground);">本地优先 / 离线</td><td style="text-align:center; padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); color: var(--muted-foreground);">✗ 服务端部署</td><td style="text-align:center; padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); color: var(--foreground); font-weight: 600;">✓ 本地 SQLite</td></tr>
@@ -1519,13 +1519,13 @@ export const readmeScenariosZhCnScenario: SeedScenario = {
 <section style="padding: 2rem 1.5rem; background: var(--muted); border-radius: 0.75rem; margin: 0 0 1.5rem;">
 <h2 style="font-size: 1.2rem; font-weight: 700; margin: 0 0 1.25rem; color: var(--foreground);">为什么选择 Busabase 而非维格表</h2>
 <ul style="list-style: none; padding: 0; margin: 0; display: grid; gap: 1rem;">
-<li style="display: flex; gap: 0.875rem; align-items: flex-start;"><span style="background: var(--muted); color: var(--foreground); border-radius: 50%; width: 1.5rem; height: 1.5rem; display: flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: 700; flex-shrink: 0; margin-top: 0.1rem;">1</span><div><strong style="color: var(--foreground);">Agent 写入，人工审批。</strong><br><span style="color: var(--muted-foreground); font-size: 0.9rem;">维格表把数据对外变成 API；Busabase 在数据进库前加一道审核关卡，每条 AI 变更都进收件箱，审批后才合并。</span></div></li>
+<li style="display: flex; gap: 0.875rem; align-items: flex-start;"><span style="background: var(--muted); color: var(--foreground); border-radius: 50%; width: 1.5rem; height: 1.5rem; display: flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: 700; flex-shrink: 0; margin-top: 0.1rem;">1</span><div><strong style="color: var(--foreground);">智能体写入，人工审批。</strong><br><span style="color: var(--muted-foreground); font-size: 0.9rem;">维格表把数据对外变成 API；Busabase 在数据进库前加一道审核关卡，每条 AI 变更都进收件箱，审批后才合并。</span></div></li>
 <li style="display: flex; gap: 0.875rem; align-items: flex-start;"><span style="background: var(--muted); color: var(--foreground); border-radius: 50%; width: 1.5rem; height: 1.5rem; display: flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: 700; flex-shrink: 0; margin-top: 0.1rem;">2</span><div><strong style="color: var(--foreground);">逐记录提交历史。</strong><br><span style="color: var(--muted-foreground); font-size: 0.9rem;">每次写入都是一次可对比、可回溯的提交，谁改的、改了什么、何时合并，一目了然。</span></div></li>
 <li style="display: flex; gap: 0.875rem; align-items: flex-start;"><span style="background: var(--muted); color: var(--foreground); border-radius: 50%; width: 1.5rem; height: 1.5rem; display: flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: 700; flex-shrink: 0; margin-top: 0.1rem;">3</span><div><strong style="color: var(--foreground);">本地优先，数据自持。</strong><br><span style="color: var(--muted-foreground); font-size: 0.9rem;">SQLite + Drizzle 运行在您自己的机器上，可离线使用，数据完全留在自己手里。</span></div></li>
 </ul>
 </section>
 <section style="padding: 2.25rem 2rem; text-align: center; background: var(--primary); border-radius: 0.75rem; color: var(--primary-foreground);">
-<h2 style="font-size: 1.35rem; font-weight: 700; margin: 0 0 0.5rem; color: var(--primary-foreground);">准备好为您的 Agent 提供安全写入层了吗？</h2>
+<h2 style="font-size: 1.35rem; font-weight: 700; margin: 0 0 0.5rem; color: var(--primary-foreground);">准备好为您的智能体提供安全写入层了吗？</h2>
 <p style="color: var(--primary-foreground); margin: 0 0 1.5rem; font-size: 0.9rem;">开源 · 可自托管 · 无按席位计费 · MIT 协议</p>
 <a href="/dashboard" style="background: var(--muted); color: var(--foreground); padding: 0.7rem 2rem; border-radius: 0.5rem; font-weight: 700; font-size: 0.95rem; display: inline-block; text-decoration: none;">免费开始使用 →</a>
 </section>`,
@@ -1595,7 +1595,7 @@ export const readmeScenariosZhCnScenario: SeedScenario = {
         deployed_at: "2026-06-20",
         notes: "一个 worker 节点 CPU 偏高，待扩容。",
       },
-      message: "种子数据：Agent Worker 配置",
+      message: "种子数据：智能体 Worker 配置",
       author: "seed-config",
       minutesAgo: 5600,
       useCases: ["config-mgmt"],
@@ -1720,8 +1720,8 @@ export const readmeScenariosZhCnScenario: SeedScenario = {
           targetRecordId: ids.knowledgeRecord,
           baseCommitId: ids.knowledgeCommit,
           fields: {
-            title: "Agent 审核工作流最佳实践笔记",
-            body: "## 核心原则\n\n当 Agent 提议修改记录时，变更请求必须包含：来源链接、受影响字段和人工可读的变更理由。\n\n审核前不得合并任何变更。\n\n## 审核清单\n\n- 所有声明均有来源支撑\n- 变更范围与说明匹配\n- 无未经声明的副作用",
+            title: "智能体审核工作流最佳实践笔记",
+            body: "## 核心原则\n\n当智能体提议修改记录时，变更请求必须包含：来源链接、受影响字段和人工可读的变更理由。\n\n审核前不得合并任何变更。\n\n## 审核清单\n\n- 所有声明均有来源支撑\n- 变更范围与说明匹配\n- 无未经声明的副作用",
             sensitivity: "team",
             tags: ["agent-memory", "decision", "source"],
           },
@@ -1856,8 +1856,8 @@ export const readmeScenariosZhCnScenario: SeedScenario = {
           baseCommitId: ids.contentCommit,
           fields: {
             brief:
-              "本地优先审批数据库介绍文章、对比章节、截图计划和 SEO 元数据，涵盖 AI Agent 工作流场景。",
-            seo_title: "Busabase：AI Agent 的数据中台与应用中台",
+              "本地优先审批数据库介绍文章、对比章节、截图计划和 SEO 元数据，涵盖 AI 智能体工作流场景。",
+            seo_title: "Busabase：AI 智能体的数据中台与应用中台",
             status: "ready",
           },
           message: "发布简报进入就绪状态",
@@ -1902,7 +1902,7 @@ export const readmeScenariosZhCnScenario: SeedScenario = {
           targetRecordId: ids.labelingRecord,
           baseCommitId: ids.labelingCommit,
           fields: {
-            caption: "审核员正在检查 Agent 提议的 Busabase 元数据差异，在批准前核实数据准确性。",
+            caption: "审核员正在检查智能体提议的 Busabase 元数据差异，在批准前核实数据准确性。",
             confidence: 0.92,
             labels: ["dashboard", "review"],
             status: "approved",
@@ -1927,12 +1927,12 @@ export const readmeScenariosZhCnScenario: SeedScenario = {
           operation: "record_create",
           fields: {
             slug: "/local-first-database",
-            title: "本地优先数据库：让 AI Agent 安全写入数据 — Busabase",
+            title: "本地优先数据库：让 AI 智能体安全写入数据 — Busabase",
             meta_description:
-              "Busabase 是开源的本地优先数据库，通过变更请求机制为 AI Agent 提供安全写入通道，所有数据变更需人工审批方可生效。",
+              "Busabase 是开源的本地优先数据库，通过变更请求机制为 AI 智能体提供安全写入通道，所有数据变更需人工审批方可生效。",
             target_keywords: "本地优先数据库, ai agent 数据库, 变更请求数据库, 开源数据库",
             html_body:
-              '<section class="hero"><h1>本地优先数据库，专为 AI Agent 设计</h1><p>Busabase 为 AI Agent 提供安全写入通道——每次 Agent 写入都是待审批的变更请求，正式入库前必须人工确认。数据存储在您的设备上，无需云端依赖。</p></section><section class="features"><h2>核心能力</h2><ul><li>变更请求：Agent 提议，人工审批，方可写入</li><li>本地优先：SQLite 存储在您自己的机器上</li><li>24 种字段类型：结构化存储，Schema 层校验</li><li>完整 REST + oRPC API，支持自定义 Agent 接入</li></ul></section>',
+              '<section class="hero"><h1>本地优先数据库，专为 AI 智能体设计</h1><p>Busabase 为 AI 智能体提供安全写入通道——每次智能体写入都是待审批的变更请求，正式入库前必须人工确认。数据存储在您的设备上，无需云端依赖。</p></section><section class="features"><h2>核心能力</h2><ul><li>变更请求：智能体提议，人工审批，方可写入</li><li>本地优先：SQLite 存储在您自己的机器上</li><li>24 种字段类型：结构化存储，Schema 层校验</li><li>完整 REST + oRPC API，支持自定义智能体接入</li></ul></section>',
             status: "draft",
             page_score: null,
             notes: null,

@@ -916,6 +916,13 @@ export function AirAppRunControls({
         {messages.airapp.stop}
       </DropdownMenuItem>
     ) : null;
+  // Fullscreen is the most frequent way to actually use a running app, so it
+  // has a toolbar button; the menu keeps the labelled item for discovery.
+  const canEnterFullscreen = Boolean(activeFrameUrl) && !fullscreenState.fullscreen;
+  const enterFullscreen = () => {
+    if (siteViews?.isSite) siteViews.selectView(siteViews.view);
+    fullscreenState.setFullscreen(true);
+  };
   const controls = (
     siteState?: AirAppSiteStateVO,
     menuPublish: ReactNode = publishAction,
@@ -1027,6 +1034,21 @@ export function AirAppRunControls({
               </Button>
             </AirAppControlHint>
           )}
+          {canEnterFullscreen ? (
+            <AirAppControlHint label={messages.airapp.enterFullscreen}>
+              <Button
+                aria-label={messages.airapp.enterFullscreen}
+                className="size-8 shrink-0 text-muted-foreground hover:text-foreground"
+                data-airapp-toolbar-fullscreen=""
+                onClick={enterFullscreen}
+                size="icon-sm"
+                type="button"
+                variant="ghost"
+              >
+                <Maximize aria-hidden="true" className="size-3.5" />
+              </Button>
+            </AirAppControlHint>
+          ) : null}
           <AirAppPreviewMenu
             compact={runnerKind === "browser" || siteViews?.isSite}
             triggerRef={menuTrigger}
@@ -1043,13 +1065,8 @@ export function AirAppRunControls({
                     {runLabel}
                   </DropdownMenuItem>
                 ) : null}
-                {activeFrameUrl && !fullscreenState.fullscreen ? (
-                  <DropdownMenuItem
-                    onSelect={() => {
-                      if (siteViews?.isSite) siteViews.selectView(siteViews.view);
-                      fullscreenState.setFullscreen(true);
-                    }}
-                  >
+                {canEnterFullscreen ? (
+                  <DropdownMenuItem onSelect={enterFullscreen}>
                     <Maximize />
                     {messages.airapp.enterFullscreen}
                   </DropdownMenuItem>

@@ -181,6 +181,12 @@ describe("bulk record update ChangeRequest — oRPC integration", () => {
     const first = await client.bases.createBulkUpdateChangeRequest(input);
     const retry = await client.bases.createBulkUpdateChangeRequest(input);
     expect(retry.id).toBe(first.id);
+    await client.changeRequests.review({ changeRequestIds: [first.id], verdict: "approved" });
+    const manual = await client.bases.createBulkUpdateChangeRequest({ ...input, autoMerge: true });
+    expect(manual).toMatchObject({ id: first.id, status: "approved" });
+    expect((await client.records.get({ recordId: record.id })).headCommit.payload.note).not.toBe(
+      "once",
+    );
 
     const auto = await client.bases.createBulkUpdateChangeRequest({
       baseId,

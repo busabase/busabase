@@ -145,6 +145,8 @@ const APP_OUT = nodeVO({
 });
 
 const listCalls: unknown[] = [];
+const agentListCalls: unknown[] = [];
+let agentConnections: unknown[] = [];
 
 const stubOrpc = () =>
   ({
@@ -193,6 +195,19 @@ const stubOrpc = () =>
         confirm: { mutationOptions: () => ({ mutationFn: async () => ({}) }) },
       },
     },
+    agents: {
+      connections: {
+        list: {
+          queryOptions: ({ input }: { input: { scope: string } }) => {
+            agentListCalls.push(input);
+            return {
+              queryKey: ["agents", "connections", "list", input],
+              queryFn: async () => agentConnections,
+            };
+          },
+        },
+      },
+    },
     folderFocus: {
       get: {
         queryOptions: () => ({
@@ -219,8 +234,12 @@ const stubOrpc = () =>
     },
   }) as unknown as BusabaseQueryUtils;
 
-function renderShell(location: string, locale: CoreLocale = "en") {
-  const useLocation = (): [string, (path: string) => void] => [location, () => undefined];
+function renderShell(
+  location: string,
+  locale: CoreLocale = "en",
+  navigate: (path: string) => void = () => undefined,
+) {
+  const useLocation = (): [string, (path: string) => void] => [location, navigate];
   render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
@@ -288,6 +307,8 @@ const visit = (node: NodeVO, at: string) =>
 
 beforeEach(() => {
   listCalls.length = 0;
+  agentListCalls.length = 0;
+  agentConnections = [];
 });
 
 afterEach(() => {
@@ -410,7 +431,7 @@ describe("Workspace filter in the whole space (unchanged)", () => {
       within(menu)
         .getAllByRole("menuitem")
         .map((item) => item.textContent),
-    ).toEqual(["Workspace", "Recent", "Public shares", "Apps", "Skills"]);
+    ).toEqual(["Workspace", "Recent", "Public shares", "Apps", "Skills", "Agents"]);
   });
 
   it("lists recent visits and apps from the whole space", async () => {
@@ -424,5 +445,99 @@ describe("Workspace filter in the whole space (unchanged)", () => {
     await pickFilter(TRIGGER, "Apps");
     expect(await within(sidebarNav()).findByText("Budget App")).toBeTruthy();
     expect(listCalls).toContainEqual({ types: ["airapp"] });
+  });
+});
+
+describe("Agents filter", () => {
+  const agent = (slug: string, agentName: string, connected = true) => ({
+    slug,
+    agentName,
+    transport: "remote-websocket",
+    sessionCount: connected ? 0 : 1,
+    latest: null,
+    connected,
+    ownedByCurrentUser: true,
+  });
+
+  it("lists the agents connected to the space, each opening its page in the main area", async () => {
+    agentConnections = [
+      agent("buda:old", "Old Helper", false),
+      agent("codex-acp", "Codex"),
+      agent("claude-acp", "Claude Code"),
+    ];
+    renderShell("/");
+    await pickFilter(TRIGGER, "Agents");
+
+    const claude = await within(sidebarNav()).findByText("Claude Code");
+    expect(claude.closest("a")?.getAttribute("href")).toBe("/agents/claude-acp");
+    expect(within(sidebarNav()).getByText("Codex").closest("a")?.getAttribute("href")).toBe(
+      "/agents/codex-acp",
+    );
+    // The same list the side panel's picker reads, so the two never disagree.
+    expect(agentListCalls).toContainEqual({ scope: "space" });
+    // Connected first; the disconnected one is still there, marked.
+    const titles = [...sidebarNav().querySelectorAll("a[href^='/agents/']")].map(
+      (link) => link.textContent,
+    );
+    expect(titles.map((text) => text?.replace("Disconnected", "").trim())).toEqual([
+      "Claude Code",
+      "Codex",
+      "Old Helper",
+    ]);
+    const old = within(sidebarNav()).getByText("Old Helper").closest("a");
+    expect(old?.parentElement?.textContent).toContain("Disconnected");
+  });
+
+  // On an agent's page the group already lists (and highlights) the agent; the
+  // lingering "Agents" row above it would be the same destination twice.
+  it("drops the lingering Agents row while the group itself lists the agents", async () => {
+    agentConnections = [agent("claude-acp", "Claude Code")];
+    renderShell("/agents/claude-acp");
+    const agentsRow = () =>
+      [...sidebarNav().querySelectorAll("a")].find(
+        (link) => link.getAttribute("href") === "/agents",
+      );
+    await waitFor(() => expect(agentsRow()).toBeTruthy());
+
+    await pickFilter(TRIGGER, "Agents");
+    await within(sidebarNav()).findByText("Claude Code");
+
+    expect(agentsRow()).toBeUndefined();
+  });
+
+  it("does not fetch the agent list while the tree is showing", async () => {
+    renderShell("/");
+    await within(sidebarNav()).findByText("Sales Kit");
+
+    expect(agentListCalls).toEqual([]);
+  });
+
+  it("turns the group's + into connecting an agent", async () => {
+    const navigate = vi.fn();
+    renderShell("/", "en", navigate);
+    await pickFilter(TRIGGER, "Agents");
+    await within(sidebarNav()).findByText("No agents connected yet");
+
+    fireEvent.click(screen.getByRole("button", { name: "Connect an agent" }));
+
+    // Router passes its own options argument along; only the path matters.
+    expect(navigate.mock.calls.map(([path]) => path)).toContain("/agents/new");
+  });
+
+  it("says so when no agent is connected", async () => {
+    renderShell("/", "zh-CN");
+    await pickFilter("筛选工作区内容", "智能体");
+
+    expect(await within(sidebarNav()).findByText("还没有连接任何智能体")).toBeTruthy();
+  });
+
+  it("is not offered inside a folder, and the space's choice does not follow you in", async () => {
+    window.sessionStorage.setItem("busabase.dashboard.sidebarWorkspaceFilter.v1", "agents");
+    renderShell("/f/sales-kit");
+
+    await waitFor(() => expect(filterTrigger(TRIGGER).textContent).toBe("This folder"));
+    const menu = await openFilterMenu(TRIGGER);
+    expect(within(menu).queryByRole("menuitem", { name: "Agents" })).toBeNull();
+    expect(agentListCalls).toEqual([]);
   });
 });

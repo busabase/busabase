@@ -294,6 +294,33 @@ describe("Unified Grep — POST /grep (files + docs + records)", () => {
     }
   });
 
+  it("groups overlapping file context only on request", async () => {
+    const assetId = await seedFile({
+      fileName: "group.log",
+      hashByte: "e",
+      text: "start\nhit one\nhit two\nend",
+    });
+    const query = { pattern: "hit", contextLines: 1, scope: { files: { assetIds: [assetId] } } };
+    const flat = await client.grep({ ...query, sources: ["files"] });
+    expect(flat.groups).toBeUndefined();
+    expect(flat.matches).toHaveLength(2);
+    const grouped = await client.grep({ ...query, sources: ["files"], format: "grouped" });
+    expect(grouped).toEqual({
+      ...flat,
+      matches: [],
+      groups: [
+        expect.objectContaining({
+          assetId,
+          hits: [
+            [0, 2, 1, 1, 1],
+            [1, 3, 1, 1, 1],
+          ],
+          lines: { 1: "start", 2: "hit one", 3: "hit two", 4: "end" },
+        }),
+      ],
+    });
+  });
+
   it("files-only grep exposes file matches and the complete honest files coverage block", async () => {
     const assetId = await seedFile({
       fileName: "parity.log",

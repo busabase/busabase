@@ -1450,6 +1450,9 @@ export const dashboardKo: CoreI18nMessages = {
     shared: "공개 공유",
     airapp: "앱",
     skill: "스킬",
+    agents: "에이전트",
+    agentsEmpty: "아직 연결된 에이전트가 없습니다",
+    connectAgent: "에이전트 연결",
     empty: "아직 항목이 없습니다",
   },
   shell: {

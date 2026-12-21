@@ -22,6 +22,7 @@ import type {
   translations as routerEnrollmentCopy_translations,
 } from "../router-enrollment-copy";
 import type { siteEnvironmentMessages as siteEnvironment_siteEnvironmentMessages } from "../site-environment";
+import type { viewRecordHintMessages as viewRecordHints_viewRecordHintMessages } from "../view-record-hints";
 
 export const localeCopyKo: {
   "site-environment:siteEnvironmentMessages": (typeof siteEnvironment_siteEnvironmentMessages)["en"];
@@ -42,27 +43,28 @@ export const localeCopyKo: {
   "agent-prompt-context-copy:copy": (typeof agentPromptContextCopy_copy)["en"];
   "relation-field:relationFieldMessages": (typeof relationField_relationFieldMessages)["en"];
   "detail-values:detailValuesMessages": (typeof detailValues_detailValuesMessages)["en"];
+  "view-record-hints:viewRecordHintMessages": (typeof viewRecordHints_viewRecordHintMessages)["en"];
 } = {
   "site-environment:siteEnvironmentMessages": {
     unboundTitle: "저장되었지만 이 웹사이트에서 사용하지 않음",
     unboundDescription:
-      "이 웹사이트의 Vault에 저장되었지만 배포에는 포함되지 않습니다. 값을 다시 입력하지 않고 기존 항목을 추가하세요.",
+      "이 웹사이트의 볼트에 저장되었지만 배포에는 포함되지 않습니다. 값을 다시 입력하지 않고 기존 항목을 추가하세요.",
     adoptExisting: "웹사이트 설정에 추가",
-    directSource: "웹사이트 Vault",
-    spaceSource: "Space Vault",
+    directSource: "웹사이트 볼트",
+    spaceSource: "스페이스 볼트",
     deploymentList: "다음 배포에 포함될 설정",
     deploymentEmpty: "다음 배포에는 사용자 지정 설정이 포함되지 않습니다.",
     deploymentDraft: "미리보기를 만들거나 게시하기 전에 변경 사항을 저장하세요.",
     directRemovalTitle: "저장된 항목을 삭제할까요?",
     directRemovalDescription:
-      "저장하면 선택한 항목만 웹사이트 Vault와 다음 배포에서 삭제됩니다. 다른 저장된 항목은 유지됩니다. 기존 배포는 업데이트를 게시한 후에만 변경됩니다.",
+      "저장하면 선택한 항목만 웹사이트 볼트와 다음 배포에서 삭제됩니다. 다른 저장된 항목은 유지됩니다. 기존 배포는 업데이트를 게시한 후에만 변경됩니다.",
     confirmRemove: "항목 삭제",
     cancel: "취소",
-    secretTypeLocked: "저장된 Secret은 Variable로 변환할 수 없습니다. 새 Variable을 만드세요.",
-    bindingRemovalDescription: "바인딩을 제거해도 Space Vault의 원본 항목은 유지됩니다.",
+    secretTypeLocked: "저장된 시크릿은 변수로 변환할 수 없습니다. 새 변수를 만드세요.",
+    bindingRemovalDescription: "바인딩을 제거해도 스페이스 볼트의 원본 항목은 유지됩니다.",
 
     manageRequired:
-      "이 웹사이트는 스페이스 Vault 항목을 사용합니다. 미리보기 준비, 게시 또는 롤백은 워크스페이스 소유자나 관리자가 실행해야 합니다. API 키에도 관리 권한이 필요합니다.",
+      "이 웹사이트는 스페이스 볼트 항목을 사용합니다. 미리보기 준비, 게시 또는 롤백은 워크스페이스 소유자나 관리자가 실행해야 합니다. API 키에도 관리 권한이 필요합니다.",
     forbidden:
       "이 웹사이트를 관리할 권한이 없습니다. 워크스페이스 소유자나 관리자에게 접근 권한을 요청하세요.",
     unauthorized: "이 웹사이트를 관리하려면 다시 로그인하세요.",
@@ -81,23 +83,23 @@ export const localeCopyKo: {
       "대문자, 숫자, 밑줄로 고유한 이름을 만드세요. 숫자로 시작하거나 플랫폼 예약 이름을 사용할 수 없습니다.",
     directMissing: "이 값이 삭제되었습니다. 새 값을 입력하거나 항목을 삭제하세요.",
     directRuntimeDisabled:
-      "런타임 접근이 비활성화되어 있습니다. Vault에서 활성화하거나 항목을 삭제하세요.",
-    openVault: "Vault 열기",
-    openApiKeyVault: "API 키 Vault 열기",
+      "런타임 접근이 비활성화되어 있습니다. 볼트에서 활성화하거나 항목을 삭제하세요.",
+    openVault: "볼트 열기",
+    openApiKeyVault: "API 키 볼트 열기",
 
     title: "시크릿 및 변수",
     description:
-      "웹사이트 항목의 이름, 유형, 값은 웹사이트 Vault와 동기화됩니다. 바인딩은 Space Vault 항목만 선택합니다. 저장하면 선택한 항목이 다음 배포에 포함됩니다.",
+      "웹사이트 항목의 이름, 유형, 값은 웹사이트 볼트와 동기화됩니다. 바인딩은 스페이스 볼트 항목만 선택합니다. 저장하면 선택한 항목이 다음 배포에 포함됩니다.",
     loading: "시크릿 및 변수를 불러오는 중…",
     loadFailed: "시크릿 및 변수를 불러오지 못했습니다.",
     retry: "다시 시도",
-    empty: "아직 Vault 연결이 없습니다.",
-    noSources: "이 스페이스 Vault에 런타임에서 사용할 수 있는 항목이 없습니다.",
+    empty: "아직 볼트 연결이 없습니다.",
+    noSources: "이 스페이스 볼트에 런타임에서 사용할 수 있는 항목이 없습니다.",
     add: "연결 추가",
     remove: "연결 삭제",
     name: "이름",
-    source: "Vault 원본",
-    chooseSource: "Vault 항목 선택",
+    source: "볼트 원본",
+    chooseSource: "볼트 항목 선택",
     secret: "시크릿",
     variable: "변수",
     save: "저장",
@@ -106,11 +108,11 @@ export const localeCopyKo: {
     saveFailed: "저장하지 못했습니다. 변경 내용은 유지됩니다. 다시 시도하세요.",
     unsaved: "저장하지 않은 변경 사항",
     pendingPreview:
-      "미리보기에서 이전 Vault 설정을 사용하고 있습니다. 새로운 웹사이트 미리보기를 준비하여 최신 설정을 적용하세요.",
+      "미리보기에서 이전 볼트 설정을 사용하고 있습니다. 새로운 웹사이트 미리보기를 준비하여 최신 설정을 적용하세요.",
     pendingLive:
-      "게시된 웹사이트에서 이전 Vault 설정을 사용하고 있습니다. 업데이트를 게시하여 최신 설정을 적용하세요.",
-    latestOnPublish: "게시할 때는 미리보기 이후에 변경되었더라도 최신 Vault 값을 사용합니다.",
-    missing: "이 Vault 항목이 삭제되었습니다. 다른 항목을 선택하거나 연결을 삭제하세요.",
+      "게시된 웹사이트에서 이전 볼트 설정을 사용하고 있습니다. 업데이트를 게시하여 최신 설정을 적용하세요.",
+    latestOnPublish: "게시할 때는 미리보기 이후에 변경되었더라도 최신 볼트 값을 사용합니다.",
+    missing: "이 볼트 항목이 삭제되었습니다. 다른 항목을 선택하거나 연결을 삭제하세요.",
     runtimeDisabled:
       "이 항목의 런타임 사용이 허용되지 않습니다. 다른 항목을 선택하거나 연결을 삭제하세요.",
     invalid:
@@ -462,4 +464,13 @@ export const localeCopyKo: {
   },
   "relation-field:relationFieldMessages": { title: '"{name}"의 레코드 연결' },
   "detail-values:detailValuesMessages": { count: "값 {count}개" },
+  "view-record-hints:viewRecordHintMessages": {
+    prefilled: "보기 “{view}”의 필터 조건으로 미리 채움: {fields}",
+    fieldSeparator: ", ",
+    notInView:
+      "이 레코드는 보기 “{view}”에 없습니다. 보기의 필터 조건과 맞지 않아 그 보기에서는 보이지 않습니다.",
+    outsideOne: "이 테이블에서 일치하는 레코드 1개가 현재 보기에 표시되지 않습니다:",
+    outsideMany: "이 테이블에서 일치하는 레코드 {count}개가 현재 보기에 표시되지 않습니다:",
+    outsideMore: "외 {count}개",
+  },
 };

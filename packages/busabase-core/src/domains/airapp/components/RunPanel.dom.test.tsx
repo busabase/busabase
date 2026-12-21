@@ -168,7 +168,9 @@ describe("preview viewport continuity", () => {
       expect(frame.dataset.inPageState).toBe("unsaved input");
       const navigate = vi.spyOn(frame, "src", "set");
       const refresh = screen.getByRole("button", { name: "Refresh website preview" });
-      expect(refresh.nextElementSibling).toBe(
+      const enterFullscreen = screen.getByRole("button", { name: "Enter fullscreen" });
+      expect(refresh.nextElementSibling).toBe(enterFullscreen);
+      expect(enterFullscreen.nextElementSibling).toBe(
         screen.getByRole("button", { name: "Preview & publish" }),
       );
       fireEvent.click(refresh);
@@ -330,7 +332,7 @@ describe("ready-state refresh and preview actions", () => {
     isLive: true,
   });
 
-  it("places browser restart directly before More and keeps only stop and fullscreen in the menu", () => {
+  it("places restart and fullscreen directly before More and keeps stop and fullscreen in the menu", () => {
     const runner = readyRunner();
     const fullscreen = { fullscreen: false, setFullscreen: vi.fn() };
     render(
@@ -338,20 +340,41 @@ describe("ready-state refresh and preview actions", () => {
         <AirAppRunControls airapp={null} fullscreenState={fullscreen} runner={runner} />
       </CoreI18nProvider>,
     );
-    expect(screen.getAllByRole("button")).toHaveLength(2);
+    expect(screen.getAllByRole("button")).toHaveLength(3);
     const restart = screen.getByRole("button", { name: "Restart" });
-    expect(restart.nextElementSibling).toBe(screen.getByRole("button", { name: "More actions" }));
+    const enterFullscreen = screen.getByRole("button", { name: "Enter fullscreen" });
+    expect(restart.nextElementSibling).toBe(enterFullscreen);
+    expect(enterFullscreen.nextElementSibling).toBe(
+      screen.getByRole("button", { name: "More actions" }),
+    );
     expect(screen.queryByRole("button", { name: "Refresh website preview" })).toBeNull();
     fireEvent.click(restart);
+    expect(runner.run).toHaveBeenCalledOnce();
+    fireEvent.click(enterFullscreen);
+    expect(fullscreen.setFullscreen).toHaveBeenCalledExactlyOnceWith(true);
     openPreviewMenu();
     expect(screen.queryByRole("menuitem", { name: "Restart" })).toBeNull();
     expect(screen.queryByRole("menuitem", { name: "Refresh website preview" })).toBeNull();
-    expect(runner.run).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole("menuitem", { name: "Enter fullscreen" }));
-    expect(fullscreen.setFullscreen).toHaveBeenCalledExactlyOnceWith(true);
+    expect(fullscreen.setFullscreen).toHaveBeenCalledTimes(2);
+    expect(fullscreen.setFullscreen).toHaveBeenLastCalledWith(true);
     openPreviewMenu();
     fireEvent.click(screen.getByRole("menuitem", { name: "Stop" }));
     expect(runner.stop).toHaveBeenCalledOnce();
+  });
+
+  it("hides the toolbar fullscreen button while already fullscreen", () => {
+    render(
+      <CoreI18nProvider locale="en">
+        <AirAppRunControls
+          airapp={null}
+          fullscreenState={{ fullscreen: true, setFullscreen: vi.fn() }}
+          runner={readyRunner()}
+        />
+      </CoreI18nProvider>,
+    );
+    expect(screen.getByRole("button", { name: "Restart" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Enter fullscreen" })).toBeNull();
   });
 
   it("retains the useful primary run or retry action while the app is not ready", () => {

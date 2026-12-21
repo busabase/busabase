@@ -20,14 +20,22 @@ import type { NodeType } from "busabase-contract/domains";
  * (`NodeVO.shared`), never the inherited `effectivePublicScope`. A Doc inside
  * a shared folder is reachable, but nobody published the Doc, and there is no
  * grant on it to revoke.
+ *
+ * `agents` is not a node at all: the agents connected to this space
+ * (`agents.connections.list`, scope `space` — the same list the side panel's
+ * agent picker reads). They sit here because they are the other thing people
+ * reach for by name while working, and a row opens the agent's own page in the
+ * main area, the way a node row opens the node. Space-wide by nature, so it is
+ * not offered inside a folder (see `isSpaceOnlyWorkspaceFilter`).
  */
-export type WorkspaceFilterKey = "workspace" | "recent" | "shared" | "airapp" | "skill";
+export type WorkspaceFilterKey = "workspace" | "recent" | "shared" | "airapp" | "skill" | "agents";
 
 /**
  * Menu order. `workspace` leads because it is the default and the way back.
  * `recent` and `shared` sit together above the two object-class options: both
  * answer "which slice of MY stuff", where `airapp`/`skill` answer "which kind
- * of thing".
+ * of thing". `agents` comes last: it is not workspace content but who works on
+ * it.
  */
 export const WORKSPACE_FILTERS: readonly WorkspaceFilterKey[] = [
   "workspace",
@@ -35,13 +43,22 @@ export const WORKSPACE_FILTERS: readonly WorkspaceFilterKey[] = [
   "shared",
   "airapp",
   "skill",
+  "agents",
 ];
+
+/**
+ * Filters that list the whole space no matter where you are, so they have no
+ * meaning inside a folder: there every option lists only that folder's
+ * contents, and an agent is not inside any folder.
+ */
+export const isSpaceOnlyWorkspaceFilter = (key: WorkspaceFilterKey): boolean => key === "agents";
 
 /**
  * The `nodes.list({ types })` argument for a filter, or `null` when the filter
  * is not a `nodes.list` type query at all (`workspace` reads the already-loaded
- * tree, `recent` reads the client-side known-node cache, and `shared` has its
- * own endpoint, `nodes.share.list`). `null` means "do not fetch THIS way", not
+ * tree, `recent` reads the client-side known-node cache, `shared` has its
+ * own endpoint, `nodes.share.list`, and `agents` reads
+ * `agents.connections.list`). `null` means "do not fetch THIS way", not
  * "fetch everything" — a caller that treats it as the latter would fire a full
  * untyped `nodes.list` on every tree render, and a caller that treats it as
  * "nothing to fetch at all" would leave `shared` permanently empty.
@@ -62,7 +79,8 @@ export const isWorkspaceFilterKey = (value: unknown): value is WorkspaceFilterKe
   value === "recent" ||
   value === "shared" ||
   value === "airapp" ||
-  value === "skill";
+  value === "skill" ||
+  value === "agents";
 
 /**
  * Where the active filter survives a reload. `sessionStorage`, NOT
@@ -109,7 +127,12 @@ export const workspaceFilterForScope = (
   scope: string | null,
 ): WorkspaceFilterKey => {
   if (scope === null) return choice.space;
-  return choice.folder?.scope === scope ? choice.folder.filter : DEFAULT_WORKSPACE_FILTER;
+  // A space-only filter is never offered inside a folder; one found here (a
+  // hand-edited or future-format stored value) falls back to the tree rather
+  // than showing the whole space under a folder's name.
+  return choice.folder?.scope === scope && !isSpaceOnlyWorkspaceFilter(choice.folder.filter)
+    ? choice.folder.filter
+    : DEFAULT_WORKSPACE_FILTER;
 };
 
 /** `choice` with `filter` picked in `scope`; the other scope's choice is kept. */

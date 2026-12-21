@@ -22,6 +22,7 @@ import type {
   translations as routerEnrollmentCopy_translations,
 } from "../router-enrollment-copy";
 import type { siteEnvironmentMessages as siteEnvironment_siteEnvironmentMessages } from "../site-environment";
+import type { viewRecordHintMessages as viewRecordHints_viewRecordHintMessages } from "../view-record-hints";
 
 export const localeCopyPt: {
   "site-environment:siteEnvironmentMessages": (typeof siteEnvironment_siteEnvironmentMessages)["en"];
@@ -42,28 +43,29 @@ export const localeCopyPt: {
   "agent-prompt-context-copy:copy": (typeof agentPromptContextCopy_copy)["en"];
   "relation-field:relationFieldMessages": (typeof relationField_relationFieldMessages)["en"];
   "detail-values:detailValuesMessages": (typeof detailValues_detailValuesMessages)["en"];
+  "view-record-hints:viewRecordHintMessages": (typeof viewRecordHints_viewRecordHintMessages)["en"];
 } = {
   "site-environment:siteEnvironmentMessages": {
     unboundTitle: "Guardado, mas não utilizado neste site",
     unboundDescription:
-      "Estes itens estão guardados no Vault deste site, mas não serão incluídos na implantação. Adicione um item existente sem introduzir novamente o valor.",
+      "Estes itens estão guardados no Cofre deste site, mas não serão incluídos na implantação. Adicione um item existente sem introduzir novamente o valor.",
     adoptExisting: "Adicionar à configuração do site",
-    directSource: "Vault do site",
-    spaceSource: "Vault do Space",
+    directSource: "Cofre do site",
+    spaceSource: "Cofre do espaço",
     deploymentList: "Configuração da próxima implantação",
     deploymentEmpty: "A próxima implantação não incluirá configuração personalizada.",
     deploymentDraft: "Guarde as alterações antes de preparar uma prévia ou publicar.",
     directRemovalTitle: "Eliminar este item guardado?",
     directRemovalDescription:
-      "Ao guardar, apenas os itens selecionados serão eliminados do Vault do site e da próxima implantação. Os restantes itens guardados serão mantidos. As implantações atuais só mudam após publicar uma atualização.",
+      "Ao guardar, apenas os itens selecionados serão eliminados do Cofre do site e da próxima implantação. Os restantes itens guardados serão mantidos. As implantações atuais só mudam após publicar uma atualização.",
     confirmRemove: "Eliminar item",
     cancel: "Cancelar",
     secretTypeLocked:
-      "Um Secret guardado não pode ser convertido em Variable. Crie uma nova Variable.",
-    bindingRemovalDescription: "Remover uma associação mantém o item original no Vault do Space.",
+      "Um segredo guardado não pode ser convertido em variável. Crie uma nova variável.",
+    bindingRemovalDescription: "Remover uma associação mantém o item original no Cofre do espaço.",
 
     manageRequired:
-      "Este site usa itens do Vault do espaço. As pré-visualizações, a publicação e a restauração exigem um proprietário ou administrador. As chaves API também precisam de acesso de gestão.",
+      "Este site usa itens do Cofre do espaço. As pré-visualizações, a publicação e a restauração exigem um proprietário ou administrador. As chaves API também precisam de acesso de gestão.",
     forbidden:
       "Não tem permissão para gerir este site. Peça acesso ao proprietário ou administrador do espaço.",
     unauthorized: "Inicie sessão novamente para gerir este site.",
@@ -82,23 +84,23 @@ export const localeCopyPt: {
       "Use um nome único com maiúsculas, números e sublinhados. Não pode começar por um número nem ser reservado pela plataforma.",
     directMissing: "Este valor foi removido. Digite outro ou remova o item.",
     directRuntimeDisabled:
-      "O acesso em execução está desativado. Ative-o no Vault ou remova o item.",
-    openVault: "Abrir Vault",
-    openApiKeyVault: "Abrir Vault da chave API",
+      "O acesso em execução está desativado. Ative-o no Cofre ou remova o item.",
+    openVault: "Abrir o Cofre",
+    openApiKeyVault: "Abrir o Cofre da chave API",
 
     title: "Segredos e Variáveis",
     description:
-      "Os nomes, tipos e valores do site são sincronizados com o seu Vault. As associações selecionam itens do Vault do Space. Guarde a seleção para a próxima implantação.",
+      "Os nomes, tipos e valores do site são sincronizados com o seu Cofre. As associações selecionam itens do Cofre do espaço. Guarde a seleção para a próxima implantação.",
     loading: "Carregando Segredos e Variáveis…",
     loadFailed: "Não foi possível carregar Segredos e Variáveis.",
     retry: "Tentar novamente",
-    empty: "Ainda não há vínculos ao Vault.",
-    noSources: "Não há itens do Vault deste espaço disponíveis em execução.",
+    empty: "Ainda não há vínculos ao Cofre.",
+    noSources: "Não há itens do Cofre deste espaço disponíveis em execução.",
     add: "Adicionar vínculo",
     remove: "Remover vínculo",
     name: "Nome",
-    source: "Origem do Vault",
-    chooseSource: "Escolher um item do Vault",
+    source: "Origem do Cofre",
+    chooseSource: "Escolher um item do Cofre",
     secret: "Segredo",
     variable: "Variável",
     save: "Salvar",
@@ -107,12 +109,12 @@ export const localeCopyPt: {
     saveFailed: "Não foi possível salvar. Suas alterações foram mantidas; tente novamente.",
     unsaved: "Alterações não salvas",
     pendingPreview:
-      "A prévia usa configurações anteriores do Vault. Prepare uma nova prévia do site para aplicar as configurações mais recentes.",
+      "A prévia usa configurações anteriores do Cofre. Prepare uma nova prévia do site para aplicar as configurações mais recentes.",
     pendingLive:
-      "O site publicado usa configurações anteriores do Vault. Publique uma atualização para aplicar as configurações mais recentes.",
+      "O site publicado usa configurações anteriores do Cofre. Publique uma atualização para aplicar as configurações mais recentes.",
     latestOnPublish:
-      "A publicação usa os valores mais recentes do Vault, mesmo que tenham mudado após a prévia.",
-    missing: "Este item do Vault foi removido. Escolha outro ou remova o vínculo.",
+      "A publicação usa os valores mais recentes do Cofre, mesmo que tenham mudado após a prévia.",
+    missing: "Este item do Cofre foi removido. Escolha outro ou remova o vínculo.",
     runtimeDisabled:
       "O acesso em execução está desativado para este item. Escolha outro ou remova o vínculo.",
     invalid:
@@ -472,4 +474,13 @@ export const localeCopyPt: {
   },
   "relation-field:relationFieldMessages": { title: 'Vincular registros de "{name}"' },
   "detail-values:detailValuesMessages": { count: "{count} valores" },
+  "view-record-hints:viewRecordHintMessages": {
+    prefilled: "Preenchido com os filtros da visualização “{view}”: {fields}",
+    fieldSeparator: ", ",
+    notInView:
+      "Este registro não está na visualização “{view}”: ele não atende aos filtros dela, então você não o verá lá.",
+    outsideOne: "1 registro correspondente desta tabela não aparece nesta visualização:",
+    outsideMany: "{count} registros correspondentes desta tabela não aparecem nesta visualização:",
+    outsideMore: "e mais {count}",
+  },
 };

@@ -147,7 +147,7 @@ export const LOCATOR_EXAMPLES: Record<LocatorExampleKind, Record<CoreLocale, [st
   },
   skill: {
     en: ["What can this skill do for me?", "Run this skill on my latest data"],
-    "zh-CN": ["这个 Skill 能帮我做什么？", "用这个 Skill 处理我最新的数据"],
+    "zh-CN": ["这个技能能帮我做什么？", "用这个技能处理我最新的数据"],
     "zh-TW": ["這個 Skill 能幫我做什麼？", "用這個 Skill 處理我最新的資料"],
     ja: ["この Skill で何ができる？", "最新のデータでこの Skill を実行して"],
     ko: ["이 스킬로 뭘 할 수 있어?", "내 최신 데이터로 이 스킬을 실행해 줘"],

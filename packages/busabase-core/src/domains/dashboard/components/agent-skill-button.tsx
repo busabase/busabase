@@ -780,7 +780,7 @@ const PROMPT_COPY: Record<CoreLocale, { intro: string; body: string }> = {
     body: "Follow its onboarding to set me up. Don't choose a merge policy yourself unless I ask for one — submit the change and let Busabase apply my permissions to decide whether it merges now or waits for review. Reply to me in English.",
   },
   "zh-CN": {
-    intro: "阅读并遵循 Busabase Agent Skill——它是唯一事实来源：",
+    intro: "阅读并遵循 Busabase 智能体技能——它是唯一事实来源：",
     body: "按它的引导帮我把工作区设置好。除非我明确要求，否则不要自己指定合并策略——提交后让 Busabase 按我的权限决定是直接合并还是排队待审。请用简体中文回复我。",
   },
   "zh-TW": {

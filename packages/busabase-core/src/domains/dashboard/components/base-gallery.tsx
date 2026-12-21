@@ -29,6 +29,7 @@ import {
 import { CoverVideo } from "./cover-video";
 import { FieldValuePreview, LookupFieldValue } from "./field-preview";
 import { RecordCollectionFeedback } from "./record-collection-feedback";
+import type { RecordFindOutsideScope } from "./record-find-outside-matches";
 
 // Card min-width per size preset — column count is left to CSS `auto-fill`
 // (responsive reflow), matching Airtable/Notion which don't let you drag a
@@ -233,6 +234,7 @@ export function BusaBaseGallery({
   onRestoreRecord,
   pagination,
   recordFind,
+  findOutside,
 }: {
   activeView: ViewVO | null;
   base: BaseVO | null;
@@ -245,6 +247,8 @@ export function BusaBaseGallery({
   onRestoreRecord?: (record: RecordVO) => Promise<void>;
   pagination?: RecordsPagination;
   recordFind?: RecordFindControl;
+  /** Where an empty find looks again without the view. */
+  findOutside?: RecordFindOutsideScope;
 }) {
   const config = activeView?.config;
   const coverField = resolveCoverField(base, fields, config?.coverFieldSlug);
@@ -270,6 +274,7 @@ export function BusaBaseGallery({
           empty={records.length === 0}
           error={recordFind?.isPending ? null : pagination?.error}
           find={recordFind}
+          findOutside={findOutside}
           onRetry={pagination?.onRetry}
           pending={pending}
         />

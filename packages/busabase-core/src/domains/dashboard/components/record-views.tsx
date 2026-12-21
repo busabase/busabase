@@ -16,6 +16,7 @@ import type {
   NodeVO,
   RecordVO,
   UserRefVO,
+  ViewVO,
 } from "busabase-contract/types";
 import { Button } from "kui/button";
 import { Dialog, DialogDescription, DialogHeader, DialogTitle } from "kui/dialog";
@@ -26,6 +27,8 @@ import {
   ChevronRight,
   Copy,
   Eye,
+  EyeOff,
+  Filter,
   GitMerge,
   History,
   MoreHorizontal,
@@ -44,6 +47,7 @@ import { useLocation, useSearch } from "wouter";
 import { fmt, useCoreI18n, useCoreLocale, useIString } from "../../../i18n";
 import { localizeCoreErrorMessage, presentCoreError } from "../../../i18n/localize-error";
 import { recordRevertMessages } from "../../../i18n/record-revert";
+import { viewRecordHintMessages } from "../../../i18n/view-record-hints";
 import { validateRecordFields } from "../../base/field-rules";
 import {
   fieldDisplayKind,
@@ -57,7 +61,13 @@ import {
 import { buildFieldGraph } from "../../base/formula/dependency";
 import { applyRollup, isRollupCompatible } from "../../base/lookup/rollup";
 import { getDateFieldOptions } from "../../base/utils/date-value";
+import { isListPayloadOmitted } from "../../base/utils/list-payload-preview";
 import { isRecordCreation } from "../../base/utils/record-revert-plan";
+import {
+  deriveViewFilterPrefill,
+  type ViewFilterPrefill,
+} from "../../base/utils/view-filter-prefill";
+import { filterRecordsByViewFilters } from "../../base/utils/view-records";
 import { parseWhiteboardFieldValue } from "../../base/utils/whiteboard-value";
 import {
   getChangeRequestTitle,
@@ -319,6 +329,21 @@ function RecordSidePanelPreview({ orpc, payload }: SidePanelTabProps) {
 }
 registerSidePanelTab("record-preview", RecordSidePanelPreview);
 
+/**
+ * Whether a record fails the filters of the view it was opened from, judged by
+ * the same matcher the view applies. A compact list copy (oversized values left
+ * out) is not judged: a value that was not sent is not a mismatch.
+ */
+const isRecordOutsideViewFilters = (
+  record: RecordVO,
+  view: Pick<ViewVO, "baseId" | "config">,
+): boolean =>
+  view.baseId === record.baseId &&
+  view.config.filters.length > 0 &&
+  !Object.values(record.headCommit.payload).some(isListPayloadOmitted) &&
+  filterRecordsByViewFilters([record], view.config.filters, view.config.filterConjunction)
+    .length === 0;
+
 function findNodeById(nodes: NodeVO[], nodeId: string): NodeVO | undefined {
   for (const node of nodes) {
     if (node.id === nodeId) return node;
@@ -337,6 +362,7 @@ export function RecordDetailView({
   onReverted,
   records,
   record,
+  sourceView,
 }: {
   /**
    * The viewer's effective level on the owning Base (`bases.get` →
@@ -360,9 +386,16 @@ export function RecordDetailView({
   onReverted?: () => Promise<void>;
   records: RecordVO[];
   record: RecordVO | null;
+  /**
+   * The view this record was opened from (`?fromView=`). When the record does
+   * not pass that view's filters, the page says so — otherwise it would just be
+   * missing when the person goes back to the view.
+   */
+  sourceView?: Pick<ViewVO, "baseId" | "name" | "config"> | null;
 }) {
   const messages = useCoreI18n();
   const locale = useCoreLocale();
+  const hintMessages = viewRecordHintMessages[locale];
   const currentSearch = useSearch();
   const sourceViewSlug = useSourceViewSlug();
   const workspacePermissionLevel = useWorkspacePermissionLevel();
@@ -438,6 +471,10 @@ export function RecordDetailView({
     basePermissionLevel ?? record.base.viewerPermissionLevel ?? workspacePermissionLevel,
     "write",
   );
+  // Derived from the record and the view alone, so it also covers an edit that
+  // just moved this record out of the view it was opened from.
+  const missingFromSourceView =
+    sourceView && isRecordOutsideViewFilters(record, sourceView) ? sourceView : null;
   const recordUrl =
     typeof window === "undefined"
       ? null
@@ -575,6 +612,18 @@ export function RecordDetailView({
         <main
           className={isAnon ? "min-w-0 w-full" : "min-w-0 w-full max-w-[860px] justify-self-center"}
         >
+          {missingFromSourceView ? (
+            <div
+              className="mb-3 flex items-start gap-2 rounded-md border border-border/60 bg-muted/40 px-3 py-2 text-muted-foreground text-sm"
+              data-testid="record-not-in-source-view"
+              role="status"
+            >
+              <EyeOff aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+              <span className="min-w-0">
+                {fmt(hintMessages.notInView, { view: missingFromSourceView.name })}
+              </span>
+            </div>
+          ) : null}
           <RecordHero
             canMerge={canMerge}
             record={record}
@@ -810,6 +859,7 @@ export function RecordEditorView({
   onUploadAttachment,
   records,
   record,
+  sourceView,
 }: {
   base: BaseVO | null;
   client: BusabaseDashboardApiClient;
@@ -831,20 +881,28 @@ export function RecordEditorView({
   ) => Promise<AssetAttachmentRef>;
   records: RecordVO[];
   record: RecordVO | null;
+  /**
+   * The view the new-record form was opened from (`?fromView=`). A new record
+   * starts with the values that view's filters point to, so it is not born
+   * outside the view it was created in.
+   */
+  sourceView?: Pick<ViewVO, "name" | "config"> | null;
 }) {
   const messages = useCoreI18n();
+  const hintMessages = viewRecordHintMessages[useCoreLocale()];
   const resolveIString = useIString();
   const currentSearch = useSearch();
   const isAnonymous = useIsAnonymousVisitor();
+  const baseFields = (base ?? record?.base)?.fields;
+  const prefill = useMemo(
+    () =>
+      mode === "new" && sourceView
+        ? deriveViewFilterPrefill(sourceView.config, baseFields ?? [])
+        : NO_PREFILL,
+    [baseFields, mode, sourceView],
+  );
   const [fields, setFields] = useState<Record<string, unknown>>(() =>
-    Object.fromEntries(
-      (base?.fields ?? record?.base.fields ?? []).map((field) => [
-        field.slug,
-        mode === "edit" && record
-          ? getEditorFieldValue(field, record.headCommit.payload[field.slug])
-          : defaultNewFieldValue(field.type),
-      ]),
-    ),
+    initialEditorFields(baseFields ?? [], mode, record, prefill),
   );
   const [saveAction, setSaveAction] = useState<"change_request" | "merge" | null>(null);
   const dirty = useRef(false);
@@ -862,17 +920,10 @@ export function RecordEditorView({
     draftRecord.current = record;
     dirty.current = false;
     changedFields.current.clear();
-    setFields(
-      Object.fromEntries(
-        (editorBase?.fields ?? []).map((field) => [
-          field.slug,
-          mode === "edit" && record
-            ? getEditorFieldValue(field, record.headCommit.payload[field.slug])
-            : defaultNewFieldValue(field.type),
-        ]),
-      ),
-    );
-  }, [editorBase, editorIdentity, mode, record]);
+    // Also re-applies the prefill once the source view loads after the form
+    // opened — unless the person has already started typing.
+    setFields(initialEditorFields(editorBase?.fields ?? [], mode, record, prefill));
+  }, [editorBase, editorIdentity, mode, prefill, record]);
 
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
@@ -1003,6 +1054,23 @@ export function RecordEditorView({
           </div>
         ) : null}
 
+        {sourceView && prefill.length > 0 ? (
+          <p
+            className="mt-3 flex items-start gap-1.5 text-muted-foreground text-xs"
+            data-testid="record-prefill-hint"
+          >
+            <Filter aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+            <span className="min-w-0">
+              {fmt(hintMessages.prefilled, {
+                view: sourceView.name,
+                fields: prefill
+                  .map((entry) => resolveIString(entry.field.name))
+                  .join(hintMessages.fieldSeparator),
+              })}
+            </span>
+          </p>
+        ) : null}
+
         <div className="mt-5">
           <div className="border-border/50 border-t">
             {editorBase.fields
@@ -1090,6 +1158,31 @@ export function RecordEditorView({
     </div>
   );
 }
+
+const NO_PREFILL: ViewFilterPrefill[] = [];
+
+/**
+ * The editor's starting values: the record's own in edit mode; for a new
+ * record, what its source view's filters point to, else each type's blank.
+ */
+const initialEditorFields = (
+  fields: readonly BaseFieldVO[],
+  mode: "new" | "edit",
+  record: RecordVO | null,
+  prefill: readonly ViewFilterPrefill[],
+): Record<string, unknown> => {
+  const prefilled = new Map(prefill.map((entry) => [entry.field.id, entry.value]));
+  return Object.fromEntries(
+    fields.map((field) => [
+      field.slug,
+      mode === "edit" && record
+        ? getEditorFieldValue(field, record.headCommit.payload[field.slug])
+        : prefilled.has(field.id)
+          ? getEditorFieldValue(field, prefilled.get(field.id))
+          : defaultNewFieldValue(field.type),
+    ]),
+  );
+};
 
 const lookupDraftClients = new WeakMap<BusabaseDashboardApiClient, number>();
 let nextLookupDraftClient = 0;

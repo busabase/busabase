@@ -1482,6 +1482,9 @@ export const dashboardPt: CoreI18nMessages = {
     shared: "Compartilhamentos públicos",
     airapp: "Apps",
     skill: "Skills",
+    agents: "Agentes",
+    agentsEmpty: "Nenhum agente conectado ainda",
+    connectAgent: "Conectar um agente",
     empty: "Nada aqui ainda",
   },
   shell: {

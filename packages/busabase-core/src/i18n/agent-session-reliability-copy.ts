@@ -74,7 +74,7 @@ const zhCN: ReliabilityCopy = {
   pending: "已接收，等待开始",
   notSent: "未发送",
   cancelledBeforeSending: "发送前已取消",
-  savedUnsentHint: "已保存的消息仍保留在这里，尚未发送给 Agent。",
+  savedUnsentHint: "已保存的消息仍保留在这里，尚未发送给智能体。",
   confirming: "已接收，正在确认执行状态",
   notAccepted: "消息未被接收，草稿已保留。请检查状态后重试。",
   acceptanceUnconfirmed: "暂时无法确认消息是否已接收，草稿已保留。请先检查状态再重试。",
@@ -82,7 +82,7 @@ const zhCN: ReliabilityCopy = {
   context: "上下文",
   inspectHistory: "查看恢复的历史",
   recoveredHistory: "恢复的对话",
-  recoveredHistoryHint: "这里仅供查看从 Agent 恢复的历史记录，不会替换当前会话。",
+  recoveredHistoryHint: "这里仅供查看从智能体恢复的历史记录，不会替换当前会话。",
   partialHistory: "目前仅有部分历史记录，历史缺口尚未解决。",
   noRecoveredMessages: "这份快照中没有可显示的对话消息。",
 };

@@ -22,6 +22,7 @@ import type {
   translations as routerEnrollmentCopy_translations,
 } from "../router-enrollment-copy";
 import type { siteEnvironmentMessages as siteEnvironment_siteEnvironmentMessages } from "../site-environment";
+import type { viewRecordHintMessages as viewRecordHints_viewRecordHintMessages } from "../view-record-hints";
 
 export const localeCopyVi: {
   "site-environment:siteEnvironmentMessages": (typeof siteEnvironment_siteEnvironmentMessages)["en"];
@@ -42,27 +43,28 @@ export const localeCopyVi: {
   "agent-prompt-context-copy:copy": (typeof agentPromptContextCopy_copy)["en"];
   "relation-field:relationFieldMessages": (typeof relationField_relationFieldMessages)["en"];
   "detail-values:detailValuesMessages": (typeof detailValues_detailValuesMessages)["en"];
+  "view-record-hints:viewRecordHintMessages": (typeof viewRecordHints_viewRecordHintMessages)["en"];
 } = {
   "site-environment:siteEnvironmentMessages": {
     unboundTitle: "Đã lưu nhưng chưa dùng cho website này",
     unboundDescription:
-      "Các mục này đã được lưu trong Vault của website nhưng chưa được triển khai. Thêm mục có sẵn mà không cần nhập lại giá trị.",
+      "Các mục này đã được lưu trong Kho lưu trữ của website nhưng chưa được triển khai. Thêm mục có sẵn mà không cần nhập lại giá trị.",
     adoptExisting: "Thêm vào cấu hình website",
-    directSource: "Vault của website",
-    spaceSource: "Vault của Space",
+    directSource: "Kho lưu trữ của website",
+    spaceSource: "Kho lưu trữ của không gian",
     deploymentList: "Cấu hình cho lần triển khai tiếp theo",
     deploymentEmpty: "Lần triển khai tiếp theo không có cấu hình tùy chỉnh.",
     deploymentDraft: "Lưu thay đổi trước khi tạo bản xem trước hoặc xuất bản.",
     directRemovalTitle: "Xóa mục đã lưu này?",
     directRemovalDescription:
-      "Khi lưu, chỉ các mục đã chọn bị xóa khỏi Vault của website và lần triển khai tiếp theo. Các mục đã lưu khác được giữ lại. Bản triển khai hiện tại chỉ thay đổi sau khi xuất bản bản cập nhật.",
+      "Khi lưu, chỉ các mục đã chọn bị xóa khỏi Kho lưu trữ của website và lần triển khai tiếp theo. Các mục đã lưu khác được giữ lại. Bản triển khai hiện tại chỉ thay đổi sau khi xuất bản bản cập nhật.",
     confirmRemove: "Xóa mục",
     cancel: "Hủy",
-    secretTypeLocked: "Không thể chuyển Secret đã lưu thành Variable. Hãy tạo Variable mới.",
-    bindingRemovalDescription: "Gỡ liên kết vẫn giữ mục gốc trong Vault của Space.",
+    secretTypeLocked: "Không thể chuyển bí mật đã lưu thành biến. Hãy tạo biến mới.",
+    bindingRemovalDescription: "Gỡ liên kết vẫn giữ mục gốc trong Kho lưu trữ của không gian.",
 
     manageRequired:
-      "Trang web này dùng mục Vault của Space. Chủ sở hữu hoặc quản trị viên không gian làm việc phải chuẩn bị bản xem trước, xuất bản hoặc khôi phục. Khóa API cũng cần quyền quản lý.",
+      "Trang web này dùng mục Kho lưu trữ của không gian. Chủ sở hữu hoặc quản trị viên không gian làm việc phải chuẩn bị bản xem trước, xuất bản hoặc khôi phục. Khóa API cũng cần quyền quản lý.",
     forbidden:
       "Bạn không có quyền quản lý trang web này. Hãy liên hệ chủ sở hữu hoặc quản trị viên không gian làm việc.",
     unauthorized: "Đăng nhập lại để quản lý trang web này.",
@@ -80,23 +82,23 @@ export const localeCopyVi: {
     directInvalid:
       "Dùng tên duy nhất gồm chữ hoa, chữ số và dấu gạch dưới. Không bắt đầu bằng chữ số hoặc dùng tên dành riêng của nền tảng.",
     directMissing: "Giá trị này đã bị xóa. Nhập giá trị thay thế hoặc xóa mục.",
-    directRuntimeDisabled: "Quyền truy cập khi chạy đã tắt. Bật trong Vault hoặc xóa mục.",
-    openVault: "Mở Vault",
-    openApiKeyVault: "Mở Vault của khóa API",
+    directRuntimeDisabled: "Quyền truy cập khi chạy đã tắt. Bật trong Kho lưu trữ hoặc xóa mục.",
+    openVault: "Mở Kho lưu trữ",
+    openApiKeyVault: "Mở Kho lưu trữ của khóa API",
 
     title: "Bí mật và Biến",
     description:
-      "Tên, loại và giá trị của website được đồng bộ với Vault của website. Liên kết chỉ chọn mục trong Vault của Space. Lưu lựa chọn để áp dụng cho lần triển khai tiếp theo.",
+      "Tên, loại và giá trị của website được đồng bộ với Kho lưu trữ của website. Liên kết chỉ chọn mục trong Kho lưu trữ của không gian. Lưu lựa chọn để áp dụng cho lần triển khai tiếp theo.",
     loading: "Đang tải Bí mật và Biến…",
     loadFailed: "Không thể tải Bí mật và Biến.",
     retry: "Thử lại",
-    empty: "Chưa có liên kết Vault.",
-    noSources: "Không có mục Vault nào của Space có thể dùng khi chạy.",
+    empty: "Chưa có liên kết Kho lưu trữ.",
+    noSources: "Không có mục Kho lưu trữ nào của không gian có thể dùng khi chạy.",
     add: "Thêm liên kết",
     remove: "Xóa liên kết",
     name: "Tên",
-    source: "Nguồn Vault",
-    chooseSource: "Chọn mục Vault",
+    source: "Nguồn Kho lưu trữ",
+    chooseSource: "Chọn mục Kho lưu trữ",
     secret: "Bí mật",
     variable: "Biến",
     save: "Lưu",
@@ -105,12 +107,12 @@ export const localeCopyVi: {
     saveFailed: "Không thể lưu. Thay đổi của bạn vẫn được giữ lại; hãy thử lại.",
     unsaved: "Thay đổi chưa lưu",
     pendingPreview:
-      "Bản xem trước đang dùng cài đặt Vault cũ. Chuẩn bị bản xem trước trang web mới để áp dụng cài đặt mới nhất.",
+      "Bản xem trước đang dùng cài đặt Kho lưu trữ cũ. Chuẩn bị bản xem trước trang web mới để áp dụng cài đặt mới nhất.",
     pendingLive:
-      "Trang web đã xuất bản đang dùng cài đặt Vault cũ. Xuất bản bản cập nhật để áp dụng cài đặt mới nhất.",
+      "Trang web đã xuất bản đang dùng cài đặt Kho lưu trữ cũ. Xuất bản bản cập nhật để áp dụng cài đặt mới nhất.",
     latestOnPublish:
-      "Khi xuất bản sẽ dùng giá trị Vault mới nhất, kể cả khi chúng đã thay đổi sau lần xem trước.",
-    missing: "Mục Vault này đã bị xóa. Chọn mục khác hoặc xóa liên kết.",
+      "Khi xuất bản sẽ dùng giá trị Kho lưu trữ mới nhất, kể cả khi chúng đã thay đổi sau lần xem trước.",
+    missing: "Mục Kho lưu trữ này đã bị xóa. Chọn mục khác hoặc xóa liên kết.",
     runtimeDisabled: "Mục này không cho phép sử dụng khi chạy. Chọn mục khác hoặc xóa liên kết.",
     invalid:
       "Dùng tên duy nhất gồm chữ cái, chữ số và dấu gạch dưới. Không bắt đầu bằng chữ số hoặc dùng tên dành riêng cho nền tảng.",
@@ -465,4 +467,13 @@ export const localeCopyVi: {
   },
   "relation-field:relationFieldMessages": { title: 'Liên kết bản ghi từ "{name}"' },
   "detail-values:detailValuesMessages": { count: "{count} giá trị" },
+  "view-record-hints:viewRecordHintMessages": {
+    prefilled: "Đã điền sẵn theo bộ lọc của chế độ xem “{view}”: {fields}",
+    fieldSeparator: ", ",
+    notInView:
+      "Bản ghi này không nằm trong chế độ xem “{view}”: nó không khớp với bộ lọc của chế độ xem đó, nên bạn sẽ không thấy nó ở đó.",
+    outsideOne: "Có 1 bản ghi phù hợp trong bảng này không hiển thị trong chế độ xem này:",
+    outsideMany: "Có {count} bản ghi phù hợp trong bảng này không hiển thị trong chế độ xem này:",
+    outsideMore: "và {count} bản ghi khác",
+  },
 };

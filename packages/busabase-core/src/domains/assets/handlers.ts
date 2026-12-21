@@ -926,12 +926,13 @@ const lockAssetUsageTargets = async (
   db: Awaited<ReturnType<typeof getDb>>,
   nodeId: string,
   assetIds: string[],
+  nodeLock: "update" | "share" = "update",
 ): Promise<void> => {
   const [node] = await db
     .select({ deletedAt: busabaseNodes.deletedAt })
     .from(busabaseNodes)
     .where(and(eq(busabaseNodes.id, nodeId), eq(busabaseNodes.spaceId, getContextSpaceId())))
-    .for("update")
+    .for(nodeLock)
     .limit(1);
   if (!node || node.deletedAt)
     throw new ORPCError("NOT_FOUND", { message: "Content no longer exists" });
@@ -1067,6 +1068,44 @@ const resolveAssetRef = async (
   return ref.attachmentId ? ensureAsset(ref.attachmentId, ref.fileName, tx) : null;
 };
 
+/** Attachment ids the record's file cells already held before this write. */
+const carriedAttachmentIds = (
+  previousFields: Record<string, unknown> | undefined,
+  fileSlugs: ReadonlySet<string>,
+): Set<string> => {
+  const ids = new Set<string>();
+  if (!previousFields) return ids;
+  for (const [fieldSlug, value] of Object.entries(previousFields)) {
+    if (!fileSlugs.has(fieldSlug)) continue;
+    for (const ref of extractAttachmentRefs(value)) {
+      if (ref.attachmentId) ids.add(ref.attachmentId);
+    }
+  }
+  return ids;
+};
+
+/**
+ * `resolveAssetRef`, except that a file the record already held before this
+ * write, whose attachment is gone (purged, or never registered: demo seeds,
+ * imported records), resolves to `null` instead of failing the write. Editing
+ * a record's other fields must not be blocked by a file nobody touched; that
+ * file simply gets no where-used row, which it could not have anyway. A file the
+ * write itself introduces stays strict: that is a broken upload to fix.
+ */
+const resolveRecordFileRef = async (
+  ref: ExtractedAttachmentRef,
+  tx: Awaited<ReturnType<typeof getDb>>,
+  carried: ReadonlySet<string>,
+): Promise<string | null> => {
+  try {
+    return await resolveAssetRef(ref, tx);
+  } catch (error) {
+    const missing = error instanceof ORPCError && error.code === "NOT_FOUND";
+    if (missing && ref.attachmentId && carried.has(ref.attachmentId)) return null;
+    throw error;
+  }
+};
+
 /**
  * Reconcile the where-used index for one merged Base record: for every
  * file-holding field (`attachment`, `drive`), ensure each referenced file has a
@@ -1074,18 +1113,44 @@ const resolveAssetRef = async (
  * cell under the file's path in that cell, the way a Drive node records it. Replace semantics — stale rows for
  * this record are cleared first, so removing a file from a record drops its usage.
  * Called from the Base record merge handlers (canonical state only, never CR previews).
+ * `previousFields` is the record's state before this write; files it already
+ * held are tolerated when missing (see `resolveRecordFileRef`).
  */
 export const syncRecordAssetUsages = async (
   baseId: string,
   recordId: string,
   fields: Record<string, unknown>,
   tx?: Awaited<ReturnType<typeof getDb>>,
+  previousFields?: Record<string, unknown>,
 ): Promise<void> => {
   const db = tx ?? (await getDb());
   if (!tx)
     return db.transaction((transaction) =>
-      syncRecordAssetUsages(baseId, recordId, fields, transaction as unknown as typeof db),
+      syncRecordAssetUsages(
+        baseId,
+        recordId,
+        fields,
+        transaction as unknown as typeof db,
+        previousFields,
+      ),
     );
+  await syncBatchRecordAssetUsages(db, baseId, [{ recordId, fields, previousFields }]);
+};
+
+export type RecordAssetFields = { attachmentSlugs: Set<string>; driveSlugs: Set<string> };
+
+export const syncBatchRecordAssetUsages = async (
+  db: Awaited<ReturnType<typeof getDb>>,
+  baseId: string,
+  records: ReadonlyArray<{
+    recordId: string;
+    fields: Record<string, unknown>;
+    /** The record before this write; omitted for a new record (every file is new). */
+    previousFields?: Record<string, unknown>;
+  }>,
+  cache?: Map<string, RecordAssetFields>,
+) => {
+  if (!records.length) return;
 
   // A Base with no attachment field — live OR soft-deleted — can never own an
   // asset-usage row, so there is nothing to add and nothing stale to clear.
@@ -1094,14 +1159,23 @@ export const syncRecordAssetUsages = async (
   // a large share of the write cost. Deleted fields are deliberately still
   // counted here (no `deletedAt IS NULL` filter, as before): a since-deleted
   // attachment field's usage rows must still get cleared by the DELETE below.
-  const fieldRows = await db
-    .select({ slug: busabaseBaseFields.slug, type: busabaseBaseFields.type })
-    .from(busabaseBaseFields)
-    .where(eq(busabaseBaseFields.baseId, baseId));
-  const attachmentSlugs = new Set(
-    fieldRows.filter((f) => isFileFieldType(f.type)).map((f) => f.slug),
-  );
-  const driveSlugs = new Set(fieldRows.filter((f) => f.type === "drive").map((f) => f.slug));
+  let config = cache?.get(baseId);
+  if (!config) {
+    const fieldRows = await db
+      .select({ slug: busabaseBaseFields.slug, type: busabaseBaseFields.type })
+      .from(busabaseBaseFields)
+      .where(eq(busabaseBaseFields.baseId, baseId));
+    config = {
+      attachmentSlugs: new Set(
+        fieldRows.filter((field) => isFileFieldType(field.type)).map((field) => field.slug),
+      ),
+      driveSlugs: new Set(
+        fieldRows.filter((field) => field.type === "drive").map((field) => field.slug),
+      ),
+    };
+    cache?.set(baseId, config);
+  }
+  const { attachmentSlugs, driveSlugs } = config;
   if (attachmentSlugs.size === 0) {
     return;
   }
@@ -1126,42 +1200,49 @@ export const syncRecordAssetUsages = async (
     blockId?: string;
     metadata?: Record<string, unknown>;
   }[] = [];
-  for (const [fieldSlug, value] of Object.entries(fields)) {
-    if (!attachmentSlugs.has(fieldSlug)) {
-      continue;
-    }
-    for (const ref of extractAttachmentRefs(value)) {
-      const assetId = await resolveAssetRef(ref, db);
-      if (assetId) {
-        rows.push({
-          id: id("aus"),
-          assetId,
-          ownerType: "base",
-          nodeId: base.nodeId,
-          ...(driveSlugs.has(fieldSlug) ? { path: driveEntryPath(ref) } : {}),
-          recordId,
-          fieldSlug,
-        });
+  for (const { recordId, fields, previousFields } of records) {
+    const carried = carriedAttachmentIds(previousFields, attachmentSlugs);
+    for (const [fieldSlug, value] of Object.entries(fields)) {
+      if (!attachmentSlugs.has(fieldSlug)) {
+        continue;
+      }
+      for (const ref of extractAttachmentRefs(value)) {
+        const assetId = await resolveRecordFileRef(ref, db, carried);
+        if (assetId) {
+          rows.push({
+            id: id("aus"),
+            assetId,
+            ownerType: "base",
+            nodeId: base.nodeId,
+            ...(driveSlugs.has(fieldSlug) ? { path: driveEntryPath(ref) } : {}),
+            recordId,
+            fieldSlug,
+          });
+        }
       }
     }
   }
-
-  // Replace usages for this record (idempotent re-merge; dropped files vanish).
   await lockAssetUsageTargets(
     db,
     base.nodeId,
     rows.map((row) => row.assetId),
+    "share",
   );
-  await db
-    .delete(busabaseAssetUsages)
-    .where(
-      and(
-        eq(busabaseAssetUsages.recordId, recordId),
-        eq(busabaseAssetUsages.spaceId, getContextSpaceId()),
+  await db.delete(busabaseAssetUsages).where(
+    and(
+      eq(busabaseAssetUsages.nodeId, base.nodeId),
+      inArray(
+        busabaseAssetUsages.recordId,
+        records.map((record) => record.recordId),
       ),
-    );
-  if (rows.length > 0) {
-    await db.insert(busabaseAssetUsages).values(rows).onConflictDoNothing();
+      eq(busabaseAssetUsages.spaceId, getContextSpaceId()),
+    ),
+  );
+  for (let offset = 0; offset < rows.length; offset += 1000) {
+    await db
+      .insert(busabaseAssetUsages)
+      .values(rows.slice(offset, offset + 1000))
+      .onConflictDoNothing();
   }
 };
 

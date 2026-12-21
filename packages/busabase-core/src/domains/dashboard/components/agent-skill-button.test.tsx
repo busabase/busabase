@@ -100,7 +100,7 @@ describe("createAgentSkillPrompt", () => {
     expect(prompt).toContain("https://x.test/SETUP_SKILL.md");
     expect(prompt).toContain("space_1");
     expect(prompt).toContain("BUSABASE_SPACE_ID / x-busabase-space");
-    expect(prompt).toContain("Busabase Agent Skill");
+    expect(prompt).toContain(locale === "zh-CN" ? "Busabase 智能体技能" : "Busabase Agent Skill");
   });
 
   it("gives every locale its own wording and falls back to English for unknown ones", () => {

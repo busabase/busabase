@@ -11,7 +11,7 @@ const RICH_NODES_FOLDER_ID = "nod_visual_tools";
 // 与英文 scenario 同一个 Skill 节点（同 id、同 slug），内容是中文。做事手册
 // （playbooks）会把它列为技能，所以中文 demo 也要有它。
 const AI_RESEARCH_EDITOR_SKILL_MD =
-  "---\nname: ai-research-editor\ndescription: 发布前检查 Agent 研究草稿的来源质量。\n---\n\n# AI 研究编辑\n\n当 Agent 提交 AI 行业分析、简报文案或社媒长文，需要在合并前核对来源时，使用这个技能。\n\n## 工作流程\n\n1. 读一遍提交的变更请求里的每个操作。\n2. 检查每一条事实性说法是否附有来源链接，或清楚的内部记录引用。\n3. 合并前标出没有依据的说法。\n4. 修改尽量简短，保留作者的核心观点。\n";
+  "---\nname: ai-research-editor\ndescription: 发布前检查智能体研究草稿的来源质量。\n---\n\n# AI 研究编辑\n\n当智能体提交 AI 行业分析、简报文案或社媒长文，需要在合并前核对来源时，使用这个技能。\n\n## 工作流程\n\n1. 读一遍提交的变更请求里的每个操作。\n2. 检查每一条事实性说法是否附有来源链接，或清楚的内部记录引用。\n3. 合并前标出没有依据的说法。\n4. 修改尽量简短，保留作者的核心观点。\n";
 
 export const zhCnNodeTypesScenario: SeedScenario = {
   folders: [
@@ -335,11 +335,11 @@ export const zhCnNodeTypesScenario: SeedScenario = {
 </head>
 <body>
   <main>
-    <h1>构建可信的 Agent 工作流</h1>
-    <p>告诉我们：Agent 的输出成为正式数据之前，你最想审核什么？</p>
+    <h1>构建可信的智能体工作流</h1>
+    <p>告诉我们：智能体的输出成为正式数据之前，你最想审核什么？</p>
     <form onsubmit="event.preventDefault(); this.querySelector('button').textContent='已加入候补名单';">
       <label>工作邮箱 <input type="email" placeholder="you@company.com" required></label>
-      <label>主要场景 <select><option>Agent 知识库</option><option>内容运营</option><option>数据审核</option></select></label>
+      <label>主要场景 <select><option>智能体知识库</option><option>内容运营</option><option>数据审核</option></select></label>
       <button type="submit">申请抢先体验</button>
     </form>
   </main>
@@ -353,25 +353,25 @@ export const zhCnNodeTypesScenario: SeedScenario = {
     {
       nodeId: "nod_doc_agent_operating_guide",
       slug: "agent-operating-guide",
-      name: "Agent 操作指南",
-      description: "Agent 如何在本工作区提出、评审并合并变更。",
+      name: "智能体操作指南",
+      description: "智能体如何在本工作区提出、评审并合并变更。",
       position: 0,
-      body: `# Agent 操作指南
+      body: `# 智能体操作指南
 
-本工作区里的每一次改动——一条记录、一个 Skill 文件、一篇 Doc、一处结构调整——
-都以**变更请求（change request）**的形式提出，带着说明、差异和作者。Agent 的任何
+本工作区里的每一次改动——一条记录、一个技能文件、一篇 Doc、一处结构调整——
+都以**变更请求（change request）**的形式提出，带着说明、差异和作者。智能体的任何
 操作都不会悄悄生效，需要把关的随时可以停下来等人审。
 
-## Agent 在这里如何工作
+## 智能体在这里如何工作
 
-1. 先读懂相关的 Base、Doc 或 Skill。
+1. 先读懂相关的 Base、Doc 或技能。
 2. 开一个变更请求，说明**改了什么**以及**为什么改**。
 3. 我们团队的规矩：凡是碰到已发布内容的改动，都留给人审一遍。
 4. 每一条事实性主张都要给出来源或内部记录 id。
 
 ## 为什么有些要审
 
-工作区是一支由 Agent 和人共同编辑的共享记忆，因此一份可评审、可回滚的历史，
+工作区是一支由智能体和人共同编辑的共享记忆，因此一份可评审、可回滚的历史，
 比单纯的写入速度更重要。改动要不要等人审，由凭证的权限级别决定；上面第 3 条是
 我们团队自己挑出来的、值得慢一点的那部分。
 `,
@@ -381,16 +381,16 @@ export const zhCnNodeTypesScenario: SeedScenario = {
         commitId: "cmt_seed_doc_operating_guide",
         submittedBy: "docs-maintainer-agent",
         minutesAgo: 4,
-        message: "为《Agent 操作指南》补充升级处理章节",
-        nextBody: `# Agent 操作指南
+        message: "为《智能体操作指南》补充升级处理章节",
+        nextBody: `# 智能体操作指南
 
-本工作区里的每一次改动——一条记录、一个 Skill 文件、一篇 Doc、一处结构调整——
-都以**变更请求（change request）**的形式提出，带着说明、差异和作者。Agent 的任何
+本工作区里的每一次改动——一条记录、一个技能文件、一篇 Doc、一处结构调整——
+都以**变更请求（change request）**的形式提出，带着说明、差异和作者。智能体的任何
 操作都不会悄悄生效，需要把关的随时可以停下来等人审。
 
-## Agent 在这里如何工作
+## 智能体在这里如何工作
 
-1. 先读懂相关的 Base、Doc 或 Skill。
+1. 先读懂相关的 Base、Doc 或技能。
 2. 开一个变更请求，说明**改了什么**以及**为什么改**。
 3. 我们团队的规矩：凡是碰到已发布内容的改动，都留给人审一遍。
 4. 每一条事实性主张都要给出来源或内部记录 id。
@@ -405,11 +405,11 @@ export const zhCnNodeTypesScenario: SeedScenario = {
       nodeId: "nod_doc_launch_runbook",
       slug: "launch-runbook",
       name: "发布手册",
-      description: "Agent 把已批准的变更发布到线上渠道的操作步骤。",
+      description: "智能体把已批准的变更发布到线上渠道的操作步骤。",
       position: 1,
       body: `# 发布手册
 
-Agent 把一个已批准的变更发布到线上渠道时遵循的步骤。
+智能体把一个已批准的变更发布到线上渠道时遵循的步骤。
 
 ## 发布前检查
 
@@ -435,7 +435,7 @@ Agent 把一个已批准的变更发布到线上渠道时遵循的步骤。
       position: 2,
       body: `# 数据字典
 
-为 CRM 的各个 Base 提供共享定义，让 Agent 和人对每个字段的理解保持一致。
+为 CRM 的各个 Base 提供共享定义，让智能体和人对每个字段的理解保持一致。
 
 ## Companies（公司）
 
@@ -465,11 +465,11 @@ Agent 把一个已批准的变更发布到线上渠道时遵循的步骤。
       position: 0,
       body: `# 产品简介
 
-Busabase 是 AI Agent 干活的工作区：每一次写入都是一个带说明、带差异、带历史的
-变更请求，让一支由 Agent 和人组成的团队共享同一份可编辑的事实来源，而不会互相踩踏。
+Busabase 是 AI 智能体干活的工作区：每一次写入都是一个带说明、带差异、带历史的
+变更请求，让一支由智能体和人组成的团队共享同一份可编辑的事实来源，而不会互相踩踏。
 
-- Agent 直接写、需要把关的可以留给人审、历史可回滚。
-- Base、Doc、Skill、Drive、File 都活在同一棵工作区树里。
+- 智能体直接写、需要把关的可以留给人审、历史可回滚。
+- Base、Doc、技能、Drive、File 都活在同一棵工作区树里。
 - 这个文件本身就是一个由 Asset 库支撑的一等 **File 节点**。
 `,
     },
@@ -477,7 +477,7 @@ Busabase 是 AI Agent 干活的工作区：每一次写入都是一个带说明�
       nodeId: "nod_file_q3_metrics",
       slug: "q3-metrics",
       name: "Q3 指标",
-      description: "一个 CSV File 节点——Agent 常会附上这类数据文件供评审。",
+      description: "一个 CSV File 节点——智能体常会附上这类数据文件供评审。",
       fileName: "q3-metrics.csv",
       mimeType: "text/csv",
       attachmentId: "att_seed_q3_metrics",
@@ -485,7 +485,7 @@ Busabase 是 AI Agent 干活的工作区：每一次写入都是一个带说明�
       storageKey: "attachments/blobs/seed/q3-metrics.csv",
       position: 1,
       body: `指标,Q2,Q3,环比
-周活跃 Agent,820,1240,+51%
+周活跃智能体,820,1240,+51%
 已合并变更请求,3110,4870,+57%
 平均评审分钟数,42,28,-33%
 `,
@@ -519,7 +519,7 @@ Busabase 是 AI Agent 干活的工作区：每一次写入都是一个带说明�
       nodeId: "nod_skill_ai_research_editor",
       slug: "ai-research-editor",
       name: "AI 研究编辑",
-      description: "发布前检查 Agent 研究草稿的来源质量。",
+      description: "发布前检查智能体研究草稿的来源质量。",
       position: 0,
       files: [
         { path: "SKILL.md", content: AI_RESEARCH_EDITOR_SKILL_MD },
@@ -528,7 +528,7 @@ Busabase 是 AI Agent 干活的工作区：每一次写入都是一个带说明�
           content: `${JSON.stringify(
             {
               name: "ai-research-editor",
-              description: "发布前检查 Agent 研究草稿的来源质量。",
+              description: "发布前检查智能体研究草稿的来源质量。",
               version: "0.1.0",
             },
             null,
@@ -561,13 +561,13 @@ Busabase 是 AI Agent 干活的工作区：每一次写入都是一个带说明�
       subjectType: "change_request",
       subjectId: "crq_seed",
       authorId: "local-editor",
-      body: "论点很扎实。批准之前，能否给“下一个 Agent 操控界面”这个说法补一个带日期的来源？@演示 Agent",
+      body: "论点很扎实。批准之前，能否给“下一个智能体操控界面”这个说法补一个带日期的来源？@演示智能体",
       mentions: [
         {
           type: "agent",
           targetId: DEMO_AGENT_SLUG,
-          text: "@演示 Agent",
-          label: "演示 Agent",
+          text: "@演示智能体",
+          label: "演示智能体",
         },
       ],
       minutesAgo: 34,
@@ -601,13 +601,13 @@ Busabase 是 AI Agent 干活的工作区：每一次写入都是一个带说明�
       subjectType: "change_request",
       subjectId: "crq_seed_skill_research_editor",
       authorId: "skill-maintainer-agent",
-      body: "合并护栏这一节能挡住没有来源的市场类说法。@演示 Agent 请再核对一下基准数据那一行，@local-editor 之后也看一下。",
+      body: "合并护栏这一节能挡住没有来源的市场类说法。@演示智能体请再核对一下基准数据那一行，@local-editor 之后也看一下。",
       mentions: [
         {
           type: "agent",
           targetId: DEMO_AGENT_SLUG,
-          text: "@演示 Agent",
-          label: "演示 Agent",
+          text: "@演示智能体",
+          label: "演示智能体",
         },
         { type: "member", targetId: "local-editor", text: "@local-editor", label: "编辑" },
       ],

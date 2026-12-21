@@ -1214,15 +1214,15 @@ const ADVISOR_PLAYBOOK_BODY = `# 展业作业手册
 const INSURANCE_DOCS: SeedDocDef[] = [
   {
     nodeId: INSURANCE_PLAYBOOK_DOC_NODE_ID,
-    slug: "advisor-playbook",
+    slug: "advisor-做事手册",
     name: "展业作业手册",
     description: "把客户从首次接触带到一张长期留存保单的标准动作。",
     position: 3,
     body: ADVISOR_PLAYBOOK_BODY,
     changeRequest: {
       id: INSURANCE_PLAYBOOK_CR_ID,
-      operationId: "opr_seed_ins_doc_playbook",
-      commitId: "cmt_seed_ins_doc_playbook",
+      operationId: "opr_seed_ins_doc_做事手册",
+      commitId: "cmt_seed_ins_doc_做事手册",
       submittedBy: "renewal-assistant-agent",
       minutesAgo: 12,
       message: "为展业作业手册补充「失效挽回」一节",
@@ -1341,7 +1341,7 @@ description: 为保单准备续保建议，并提交给代理人评审。
 # 续保助手
 
 当保单台账里的某张保单进入续保日前 90 天、需要在代理人打电话之前先出一份建议时，
-使用这个 Skill。
+使用这个技能。
 
 ## 工作流程
 

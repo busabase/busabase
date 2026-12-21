@@ -1462,6 +1462,9 @@ export const dashboardVi: CoreI18nMessages = {
     shared: "Chia sẻ công khai",
     airapp: "Ứng dụng",
     skill: "Kỹ năng",
+    agents: "Tác nhân AI",
+    agentsEmpty: "Chưa có tác nhân AI nào được kết nối",
+    connectAgent: "Kết nối một tác nhân AI",
     empty: "Chưa có gì ở đây",
   },
   shell: {

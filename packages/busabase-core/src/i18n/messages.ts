@@ -1537,6 +1537,11 @@ export const coreMessagesEn = {
     shared: "Public shares",
     airapp: "Apps",
     skill: "Skills",
+    // Not workspace content: the agents connected to this space, opened in the
+    // main area. `agentsEmpty` / `connectAgent` are that mode's empty line and "+".
+    agents: "Agents",
+    agentsEmpty: "No agents connected yet",
+    connectAgent: "Connect an agent",
     empty: "Nothing here yet",
   },
   shell: {
