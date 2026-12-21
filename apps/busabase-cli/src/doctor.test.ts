@@ -84,6 +84,23 @@ describe("inspectJsonFile", () => {
 });
 
 describe("inferEdition", () => {
+  it("takes the edition a current server declares, over every heuristic", () => {
+    const local = inferEdition({
+      baseUrl: "https://busabase.internal.example",
+      health: { edition: "local", version: "1.12.0" },
+      isLocalHost,
+    });
+    expect(local).toEqual(
+      expect.objectContaining({ edition: "local", declared: true, serverVersion: "1.12.0" }),
+    );
+    const cloud = inferEdition({
+      baseUrl: "http://localhost:3000",
+      health: { edition: "cloud" },
+      isLocalHost,
+    });
+    expect(cloud).toEqual(expect.objectContaining({ edition: "cloud", declared: true }));
+  });
+
   const isLocalHost = (url: string) => url.includes("localhost") || url.includes("127.0.0.1");
 
   it("calls a loopback host local, and says that is why", () => {

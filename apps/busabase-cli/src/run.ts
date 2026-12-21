@@ -97,10 +97,19 @@ import {
 import { type UploadedVersionAsset, uploadFileVersion } from "./file-version-command.js";
 import { type OutputFormat, render, slim } from "./format.js";
 import {
+  agentConnectHint,
+  type ConnectLinkResult,
+  type IntegrationScope,
+  requestConnectLink,
+  waitForIntegration,
+} from "./integrations-command.js";
+import {
   assertCredentialNotExpired,
   authRecoveryHint,
+  isInteractive,
   isLocalHost,
   maybeAutoRefresh,
+  openBrowser,
   runLogin,
   runLogout,
   runRefresh,
@@ -132,6 +141,7 @@ import {
   requiredLevelFor,
   sampleEndpointId,
 } from "./schema-command.js";
+import { describeSkillAutoUpdate } from "./skill-auto-update.js";
 import {
   buildPointerStub,
   buildRuntimeSkillDoc,
@@ -175,7 +185,7 @@ import {
 } from "./space-index.js";
 import { spaceWelcomeGetCommand, spaceWelcomeSetCommand } from "./space-welcome-command.js";
 import { registerTaskCommands } from "./task-command.js";
-import { checkForUpdate } from "./update-check.js";
+import { checkForUpdate, compareVersions, updateChecksDisabled } from "./update-check.js";
 import {
   childEnvironment,
   describeSources,
@@ -651,7 +661,13 @@ type Handler = (
 ) => Promise<unknown>;
 
 /** Wrap a leaf-command handler: resolve config, build the client, render the result. */
-function runAction(state: CliState, handler: Handler, intendedMethod?: string) {
+function runAction(
+  state: CliState,
+  handler: Handler,
+  intendedMethod?: string,
+  /** The handler does its own `--wait` (it waits for something other than a review). */
+  behavior: { handlesWait?: boolean } = {},
+) {
   return async (_opts: OptionValues, cmd: Command): Promise<void> => {
     const opts = cmd.optsWithGlobals();
     state.intendedMethod = intendedMethod ?? (opts.method as string | undefined);
@@ -676,7 +692,7 @@ function runAction(state: CliState, handler: Handler, intendedMethod?: string) {
       const result = await handler(client, opts, config);
       console.log(render(opts.slim ? slim(result) : result, config.output));
       if (dryRun) console.error(DRY_RUN_NO_WRITE_NOTE);
-      if (opts.wait) await awaitReview(client, opts, config, result);
+      if (opts.wait && !behavior.handlesWait) await awaitReview(client, opts, config, result);
     } catch (error) {
       if (!(error instanceof DryRunInterception)) throw error;
       // A suppressed write is a successful dry run, not a failed command: the
@@ -1441,21 +1457,29 @@ async function collectDoctorChecks(
   add({
     id: "server.edition",
     label: "Edition",
-    probe: "inferred",
+    probe: edition.declared ? "live" : "inferred",
     state: edition.edition === "unknown" ? "n-a" : "ok",
     detail: `${edition.edition} — ${edition.because}`,
   });
 
+  // Only "the CLI is behind" is a finding. A CLI newer than the server is normal on
+  // Cloud, whose reported version is its last release-note label (see update-check.ts).
+  const serverAhead =
+    edition.serverVersion !== undefined &&
+    (compareVersions(edition.serverVersion, pkgVersion()) ?? 0) > 0;
   add({
     id: "server.version",
     label: "Server version",
     probe: edition.serverVersion ? "live" : "skipped",
-    state: edition.serverVersion ? "ok" : "n-a",
-    detail:
-      edition.serverVersion ??
-      (health
-        ? "not reported — the open-source server's /api/health carries no version field"
-        : "unknown — the server did not answer"),
+    state: !edition.serverVersion ? "n-a" : serverAhead ? "warn" : "ok",
+    detail: edition.serverVersion
+      ? serverAhead
+        ? `${edition.serverVersion} — newer than this busabase-cli ${pkgVersion()}; commands it added are missing here`
+        : `${edition.serverVersion} (this busabase-cli: ${pkgVersion()})`
+      : health
+        ? "not reported — older open-source and Desktop servers do not put a version in /api/health"
+        : "unknown — the server did not answer",
+    ...(serverAhead ? { fix: "npm install -g busabase-cli@latest" } : {}),
   });
 
   // ── Credential ─────────────────────────────────────────────────────────────
@@ -1532,6 +1556,16 @@ async function collectDoctorChecks(
     ...(skill.found ? {} : { fix: "busabase-cli skill install" }),
   });
 
+  const skillUpdates = await describeSkillAutoUpdate();
+  add({
+    id: "agent.skill-updates",
+    label: "Skill updates",
+    probe: "local",
+    state: skillUpdates.state,
+    detail: skillUpdates.detail,
+    ...(skillUpdates.fix ? { fix: skillUpdates.fix } : {}),
+  });
+
   const mcp = detectMcpConfig({ cwd: process.cwd(), home, inspect: inspectJsonFile });
   add({
     id: "agent.mcp",
@@ -1550,12 +1584,12 @@ async function collectDoctorChecks(
   let updateNotice: string | null = null;
   let updateChecked = true;
   try {
-    updateNotice = await checkForUpdate("busabase-cli", pkgVersion());
-    // `checkForUpdate` opts out silently on CI / non-TTY, which is right for a
-    // background nag and wrong here — reporting "up to date" when nothing was
-    // asked would be the same not-checked-reads-as-passing failure this command
-    // is built to avoid. Distinguish the two by the conditions it opts out on.
-    updateChecked = process.stdout.isTTY === true && !process.env.CI;
+    updateNotice = await checkForUpdate("busabase-cli", pkgVersion(), { interactiveOnly: false });
+    // `checkForUpdate` opts out silently on CI or the opt-out env var. Reporting
+    // "up to date" when nothing was asked would be the same
+    // not-checked-reads-as-passing failure this command is built to avoid, so
+    // distinguish the two by the conditions it opts out on.
+    updateChecked = !updateChecksDisabled({ interactiveOnly: false });
   } catch {
     updateChecked = false;
   }
@@ -1565,7 +1599,7 @@ async function collectDoctorChecks(
     probe: updateChecked ? "live" : "skipped",
     state: !updateChecked ? "n-a" : updateNotice ? "warn" : "ok",
     detail: !updateChecked
-      ? `${pkgVersion()} — newer-version check skipped (non-interactive)`
+      ? `${pkgVersion()} — newer-version check skipped (CI or BUSABASE_NO_UPDATE_CHECK)`
       : updateNotice
         ? updateNotice.replace(/\n/g, " ")
         : `${pkgVersion()} is the latest`,
@@ -3062,6 +3096,80 @@ Examples:
       ),
     );
 
+  // `integrations list|tools|call` are generated from the contract; `connect` is
+  // hand-written for `--open` and a `--wait` that waits for the person, not a
+  // reviewer, and for servers that predate it (see ./integrations-command.ts).
+  const integrations = program
+    .command("integrations")
+    .description(
+      "Integrations: tools such as Linear or Notion that Busabase calls for you, with the user's own access",
+    );
+  addGlobalFlags(integrations.command("connect"))
+    .description(
+      "Get a link the user opens to connect (or reconnect) an integration; you never see their password or token",
+    )
+    .option(
+      "--provider <name>",
+      "a ready-made integration (`linear`, `notion`…, see `integrations list`), or one to reconnect",
+    )
+    .option("--server-url <url>", "any other remote MCP server, instead of --provider")
+    .option("--name <name>", "display name for --server-url")
+    .addOption(
+      new Option(
+        "--scope <scope>",
+        "personal (default), or space: connected once for the whole space by an owner or admin",
+      ).choices(["personal", "space"]),
+    )
+    .option("--open", "also open the link in this machine's browser")
+    .action(
+      runAction(
+        state,
+        async (client, opts, config) => {
+          const scope = (opts.scope as IntegrationScope | undefined) ?? "personal";
+          const provider = opts.provider as string | undefined;
+          const serverUrl = opts.serverUrl as string | undefined;
+          if (Boolean(provider) === Boolean(serverUrl)) {
+            throw new CliOutcomeError("USAGE", "Pass exactly one of --provider or --server-url.");
+          }
+          const result = await requestConnectLink(
+            () =>
+              client.integrations.connect({
+                ...(provider ? { provider } : { serverUrl: serverUrl as string }),
+                ...(opts.name ? { name: opts.name as string } : {}),
+                scope,
+              }) as Promise<ConnectLinkResult>,
+            config.baseUrl,
+            scope,
+          );
+          if (result.status !== "link" || !result.connectUrl) return result;
+          if (opts.open) openBrowser(result.connectUrl);
+          if (!opts.wait) {
+            if (!isInteractive()) console.error(agentConnectHint(result));
+            return result;
+          }
+          // The person needs the link before anything can happen, so it goes
+          // out now; the command's result is what the integration ends up as.
+          console.log(render(result, config.output));
+          const outcome = await waitForIntegration({
+            slug: result.slug,
+            scope,
+            list: () => client.integrations.list(),
+            timeoutMs: ((opts.waitTimeout as number | undefined) ?? 300) * 1000,
+            notify: (message) => console.error(message),
+          });
+          if (outcome.kind === "timeout") {
+            throw new CliOutcomeError(
+              "TIMEOUT",
+              `--wait timed out: ${result.name} is not connected yet. The link still works until ${result.expiresAt}; ask the user whether they finished, then check \`busabase-cli integrations list\`. Do not ask for their password or token.`,
+            );
+          }
+          return outcome.integration;
+        },
+        "POST",
+        { handlesWait: true },
+      ),
+    );
+
   addGlobalFlags(program.command("search"))
     .description("Full-text search")
     .requiredOption("--query <q>", "search query")
@@ -3916,12 +4024,27 @@ OpenAPI: GET /files/{nodeId}/versions, POST /assets/upload-urls, POST /assets/co
   return program;
 }
 
+/** What a finished run tells its caller beyond the exit code. */
+export interface RunObservation {
+  /** The server the command talked to — set only when a command resolved a connection. */
+  baseUrl?: string;
+}
+
 /**
  * Run the client CLI. Returns a process exit code (0 ok, 1 error). Reused by the
- * `busabase` bin, which delegates every non-`server` command here.
+ * `busabase` bin, which delegates every non-`server` command here. Pass `observed`
+ * to learn which server the command used (the CLI's version check compares it).
  */
-export async function runCli(argv: string[]): Promise<number> {
+export async function runCli(argv: string[], observed?: RunObservation): Promise<number> {
   const state: CliState = {};
+  try {
+    return await runCliWithState(argv, state);
+  } finally {
+    if (observed && state.config) observed.baseUrl = state.config.baseUrl;
+  }
+}
+
+async function runCliWithState(argv: string[], state: CliState): Promise<number> {
   const program = buildProgram(state);
   if (argv.length === 0) {
     program.outputHelp();

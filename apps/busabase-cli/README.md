@@ -20,6 +20,32 @@ npm install -g busabase-cli
 npx busabase-cli health
 ```
 
+### Staying up to date
+
+`npx --yes busabase-cli@latest` always runs the newest release. A global install
+checks itself instead: after a command it prints a notice on stderr (never stdout,
+so `--output json` stays parseable) when it is older than the latest npm release,
+or older than the server it just talked to.
+
+The notice is written for whoever reads it. At a terminal you get the command that
+updates it, on every run. When an AI agent runs the CLI (stderr is not a terminal),
+the notice asks the agent to check with you — "shall I update it?" — and to run the
+update itself if you agree, and it appears at most once a day so you are not asked
+over and over. An agent running an old copy from the npx cache is simply told to
+call `npx --yes busabase-cli@latest`, which changes nothing on your machine.
+
+If you installed the Busabase agent skills with `npx skills add busabase/skills -g`,
+the CLI also keeps `busabase` and `busabase-app-creator` current: once a day it
+compares them with github.com/busabase/skills and swaps in a newer version, the
+same way `npx skills update` would. A copy you edited is never overwritten; the CLI
+says so, and an agent replaces it only if you ask it to. A running agent keeps the copy it
+already loaded, so an update applies from its next session.
+
+All network checks run in a detached background process, so they never slow a
+command down; what they find is printed by the next command. Turn everything off
+with `BUSABASE_NO_UPDATE_CHECK=1`, or only the skill updates with
+`BUSABASE_NO_SKILL_UPDATE=1`. Nothing runs when `CI=true`.
+
 ## Configure
 
 | Flag           | Env                  | Default                  |

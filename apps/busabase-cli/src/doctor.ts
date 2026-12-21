@@ -136,17 +136,20 @@ export interface EditionGuess {
   edition: "local" | "cloud" | "unknown";
   /** Why we think so — printed verbatim, because the reasoning is the caveat. */
   because: string;
+  /** The server said which edition it is, rather than this being a guess. */
+  declared?: boolean;
   serverVersion?: string;
 }
 
 /**
- * There is no edition field on the wire, so this is a guess and is labelled as
- * one. The two signals: a loopback host is a local install, and Cloud's
- * `/api/health` carries `version`/`buildSha` while the open-source one returns
- * only `{service,status,timestamp}`. That difference is a coincidence of how the
- * two routes were written, not a contract — a future OSS build that adds a
- * version field would flip this answer, which is exactly why the reason travels
- * with the verdict instead of being swallowed.
+ * Current servers say which edition they are: `/api/health` carries
+ * `edition: "cloud" | "local"`, and that answer wins. Older ones do not, so for
+ * them this is a guess and is labelled as one. The two signals: a loopback host
+ * is a local install, and an older Cloud's `/api/health` carries
+ * `version`/`buildSha` while an older open-source one returns only
+ * `{service,status,timestamp}`. That difference was a coincidence of how the two
+ * routes were written, not a contract — which is why the reason travels with the
+ * verdict instead of being swallowed, and why the explicit field now exists.
  */
 export function inferEdition(input: {
   baseUrl: string;
@@ -155,6 +158,15 @@ export function inferEdition(input: {
 }): EditionGuess {
   const version =
     input.health && typeof input.health.version === "string" ? input.health.version : undefined;
+  const declared = input.health?.edition;
+  if (declared === "cloud" || declared === "local") {
+    return {
+      edition: declared,
+      because: "the server says so (edition in /api/health)",
+      declared: true,
+      ...(version ? { serverVersion: version } : {}),
+    };
+  }
   if (input.isLocalHost(input.baseUrl)) {
     return {
       edition: "local",
