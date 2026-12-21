@@ -1,7 +1,7 @@
 {
   "name": "busabase-core",
   "description": "Shared Busabase open-core protocol, local store, API helpers, and dashboard components.",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -280,6 +280,14 @@
     "./domains/vault/logic": {
       "types": "./src/domains/vault/logic/vault-logic.ts",
       "default": "./src/domains/vault/logic/vault-logic.ts"
+    },
+    "./domains/vault/crypto": {
+      "types": "./src/domains/vault/logic/vault-crypto.ts",
+      "default": "./src/domains/vault/logic/vault-crypto.ts"
+    },
+    "./domains/webhook/ssrf-guard": {
+      "types": "./src/domains/webhook/logic/ssrf-guard.ts",
+      "default": "./src/domains/webhook/logic/ssrf-guard.ts"
     },
     "./domains/vault/types": {
       "types": "./src/domains/vault/types/vault.ts",
