@@ -22,6 +22,7 @@ import {
   Users,
 } from "lucide-react";
 import { Fragment } from "react";
+import { isPlaceholderEmail } from "../../auth/placeholder-email";
 import { AvatarLogo } from "../avatar-logo";
 import { useAccountSwitcherContext } from "./account-switcher-context";
 import type { NavUserLabels, SwitchableAccountView, UserData, UserMenuItem } from "./types";
@@ -58,11 +59,15 @@ interface NavUserProps {
 
 function accountIdentity(name: string, email: string) {
   const trimmedName = name.trim();
-  const trimmedEmail = email.trim();
+  // A WeChat sign-in has no real address, only a made-up placeholder
+  // (`…@wechat.placeholder.invalid`): never show it as if it were one.
+  const trimmedEmail = isPlaceholderEmail(email) ? "" : email.trim();
   return {
     name: trimmedName || trimmedEmail,
     email: trimmedEmail,
-    showEmail: trimmedName && trimmedName.toLowerCase() !== trimmedEmail.toLowerCase(),
+    showEmail:
+      Boolean(trimmedName && trimmedEmail) &&
+      trimmedName.toLowerCase() !== trimmedEmail.toLowerCase(),
   };
 }
 
