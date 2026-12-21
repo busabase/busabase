@@ -305,11 +305,12 @@ test("AirApp run panel: auto-run, restart, watermark, nav persistence, fullscree
       mainPreviewFrame(page).getByRole("button", { name: "Clicked 2 times" }),
     ).toBeVisible();
 
+    // The toolbar button is the one-click path; the menu item (used for the
+    // second entry below) stays for discovery.
     await page
       .locator("[data-airapp-preview-controls]")
-      .getByRole("button", { name: "More actions", exact: true })
+      .getByRole("button", { name: "Enter fullscreen", exact: true })
       .click();
-    await page.getByRole("menuitem", { name: "Enter fullscreen", exact: true }).click();
     const fullscreen = fullscreenPreview(page);
     await expect(fullscreen).toBeVisible();
     await expect(page).toHaveURL(

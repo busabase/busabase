@@ -310,7 +310,7 @@ test.describe
       await page.addInitScript(() => window.localStorage.setItem("busabaseLocale", "zh-CN"));
       await page.goto("/dashboard/local/agents/new?demo=1&lang=zh-CN", { waitUntil: "commit" });
 
-      await expect(page.getByRole("heading", { name: "添加 Agent", exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "添加智能体", exact: true })).toBeVisible();
       const back = page.getByRole("button", { name: "返回", exact: true });
       const backBounds = await back.boundingBox();
       expect(backBounds?.height).toBeGreaterThanOrEqual(44);
@@ -330,7 +330,7 @@ test.describe
       await expectNoHorizontalOverflow(page);
       await capture(page, testInfo, "04-mobile-zh-add-agent-catalog");
 
-      const demoCard = catalogCards.filter({ hasText: "演示 Agent（脚本）" });
+      const demoCard = catalogCards.filter({ hasText: "演示智能体（脚本）" });
       const connect = demoCard.getByRole("button", { name: "连接", exact: true });
       const connectBounds = await connect.boundingBox();
       expect(connectBounds?.height).toBeGreaterThanOrEqual(44);
@@ -344,7 +344,7 @@ test.describe
         '[data-testid="agent-connection-card"][data-agent-slug="busabase-demo-agent"]',
       );
       await expect(connectionCard).toHaveAttribute("data-connection-state", "local");
-      await expect(connectionCard.getByText("本地 Agent", { exact: true })).toBeVisible();
+      await expect(connectionCard.getByText("本地智能体", { exact: true })).toBeVisible();
       await expect(connectionCard).not.toContainText(/\d+ 个会话/);
       const actions = connectionCard.getByRole("button", { name: /的操作$/ });
       const actionBounds = await actions.boundingBox();

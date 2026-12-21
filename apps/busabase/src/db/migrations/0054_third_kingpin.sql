@@ -1,0 +1,2 @@
+CREATE INDEX "busabase_asset_usages_record_space_idx" ON "busabase_asset_usages" USING btree ("record_id","space_id");--> statement-breakpoint
+CREATE INDEX "busabase_fields_base_type_idx" ON "busabase_base_fields" USING btree ("base_id","type");
