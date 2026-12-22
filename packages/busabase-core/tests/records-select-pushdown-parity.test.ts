@@ -241,4 +241,49 @@ describe("select filter pushdown parity", () => {
     expect(page.records.map((r) => String(r.headCommit.payload.name)).sort()).toEqual(["T1", "T7"]);
     expect(page.total).toBe(2);
   });
+
+  /**
+   * `records.list`'s `filters` are a superset by contract, and a `select` one
+   * used to be no filter at all: `buildPushableRecordFilter` skips select, so
+   * `equals "c_todo"` came back as the whole first page. It now takes the same
+   * proven predicate as `records.count`, so the page is exactly the client's
+   * answer — with and without the caller's `fieldType`, and whatever it hints.
+   */
+  describe("records.list filters on a select field", () => {
+    const listNames = async (
+      filters: NonNullable<Parameters<Client["records"]["list"]>[0]>["filters"],
+    ) =>
+      (await client.records.list({ baseId, limit: 100, filters })).records
+        .map((record) => String(record.headCommit.payload.name))
+        .sort();
+
+    it("equals narrows to the matching choices, not the whole Base", async () => {
+      for (const fieldType of ["select", undefined, "text"]) {
+        expect(
+          await listNames([{ fieldSlug: "stage", fieldType, operator: "equals", value: "c_todo" }]),
+        ).toEqual(await clientNames(cfg("equals", "c_todo")));
+      }
+      expect(
+        await listNames([{ fieldSlug: "stage", operator: "equals", value: "c_done" }]),
+      ).toEqual(["T3", "T4"]);
+    });
+
+    it("matches a choice NAME as well as its id, as the client does", async () => {
+      expect(await listNames([{ fieldSlug: "stage", operator: "equals", value: "doing" }])).toEqual(
+        ["T2", "T8"],
+      );
+      expect(
+        await listNames([{ fieldSlug: "stage", operator: "contains", value: "c_doing" }]),
+      ).toEqual(await clientNames(cfg("contains", "c_doing")));
+    });
+
+    it("keeps every record when it cannot push (empty value, is_empty)", async () => {
+      const everyone = await listNames(undefined);
+      expect(everyone).toHaveLength(8);
+      expect(await listNames([{ fieldSlug: "stage", operator: "equals", value: "" }])).toEqual(
+        everyone,
+      );
+      expect(await listNames([{ fieldSlug: "stage", operator: "is_empty" }])).toEqual(everyone);
+    });
+  });
 });

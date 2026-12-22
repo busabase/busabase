@@ -1149,6 +1149,12 @@ export const dashboardZhCN: CoreI18nMessages = {
       "给智能体的工作起点，包含业务背景、数据表和工作说明。安装后持续通过对话开展工作：智能体操作工作空间，你查看结果、审核变更、复盘，再给出反馈。",
     search: "搜索模板…",
     refresh: "刷新模板",
+    agentPromptButton: "让智能体帮我挑",
+    agentPromptTitle: "让你的智能体挑选并安装模板",
+    agentPromptDescription:
+      "把这段提示词粘贴给你正在用的智能体（Claude Code、Codex、Cursor 等）。它会先读模板目录，问你想做什么，推荐几个合适的模板，等你选定后只安装那一个。",
+    agentPromptBody:
+      "帮我挑选一个 Busabase 模板，并安装到我已连接的空间。\n\n开始前，{connectionCheck}\n\n1. 以纯文本方式读取模板目录：{catalogUrl}。每个模板都有名称、显示名、简介、分类、标签和所在目录（subdir）。\n2. 先问我想让你承担什么工作，再推荐两到三个最合适的模板，各用一两句话说明它会创建什么、适合什么情况。等我选定再继续，选定前不要安装任何东西。\n3. 对我选定的模板，依次执行下面两条命令，把 <subdir> 和 <name> 换成该模板的值：\n\n{command}\n\n第一条命令把模板的文件夹、数据表、应用等资源装进空间；第二条把模板技能装进当前智能体的本地技能目录。然后读取安装好的本地 SKILL.md 并照着做。\n4. 分别报告两项安装的结果、本地技能路径，以及等我审核的变更请求。任一命令失败时，说明失败在哪一步、哪些已经成功，不要报告为已全部完成。",
     browseOnly:
       "所有人均可浏览。安装模板需要本空间站的编辑权限，因为模板可能包含供本空间站智能体运行的应用和技能代码。",
     searchEmpty: "没有与“{search}”匹配的模板。",
@@ -2549,11 +2555,6 @@ export const dashboardZhCN: CoreI18nMessages = {
     connectAgents: "接入 Agent",
     tabMyself: "我自己",
     tabInvite: "邀请同事",
-    spaceNameReady: "装好后，在 Agent 里输入 /{name} 就能用。",
-    spaceNameMissing: "请管理员给空间站起个名字，之后在 Agent 里输入 /名字 就能用。",
-    spaceNameMissingAdmin:
-      "空间站还没有名字。到「邀请同事」起一个，之后在 Agent 里输入 /名字 就能用。",
-    spaceNameGoName: "去起名字",
     plugin: "插件",
     pluginIntro: "为你正在使用的编程智能体安装 Busabase 插件。",
     worksWith: "适用于",

@@ -1254,6 +1254,12 @@ export const dashboardDe: CoreI18nMessages = {
       "Ein Ausgangspunkt für Ihren Agent, mit Geschäftskontext, Tabellen und Arbeitsanleitungen. Nach der Installation arbeiten Sie im Dialog weiter: Der Agent bedient den Arbeitsbereich; Sie prüfen Ergebnisse und Änderungen, ziehen Bilanz und geben Rückmeldung.",
     search: "Vorlagen durchsuchen…",
     refresh: "Vorlagen aktualisieren",
+    agentPromptButton: "Agent auswählen lassen",
+    agentPromptTitle: "Lass deinen Agent eine Vorlage auswählen und installieren",
+    agentPromptDescription:
+      "Füge diesen Prompt in den Agent ein, den du bereits nutzt (Claude Code, Codex, Cursor …). Er liest den Katalog, fragt, was du erledigen willst, empfiehlt einige Vorlagen und installiert nur die, die du auswählst.",
+    agentPromptBody:
+      "Hilf mir, eine Busabase-Vorlage auszuwählen und in meinem verbundenen Space zu installieren.\n\nBevor du beginnst, {connectionCheck}\n\n1. Lies den Vorlagenkatalog als reinen Text: {catalogUrl}. Jeder Eintrag enthält Name, Anzeigename, Beschreibung, Kategorie, Tags und subdir der Vorlage.\n2. Frag mich, welche Arbeit du übernehmen sollst. Empfiehl dann zwei oder drei passende Vorlagen und sag in ein, zwei Sätzen, was jede anlegt und wann sie passt. Warte auf meine Wahl und installiere vorher nichts.\n3. Führe für die gewählte Vorlage beide Befehle nacheinander aus und ersetze <subdir> und <name> durch ihre Werte:\n\n{command}\n\nDer erste Befehl installiert Ordner, Tabellen, App und weitere Ressourcen der Vorlage im Space, der zweite ihren Skill im lokalen Skill-Verzeichnis dieses Agents. Lies danach die installierte lokale SKILL.md und folge ihr.\n4. Berichte das Ergebnis jeder Installation, den lokalen Skill-Pfad und alle Änderungsanfragen, die auf meine Prüfung warten. Schlägt ein Befehl fehl, nenne den fehlgeschlagenen Schritt und was gelungen ist; melde die Installation nicht als abgeschlossen.",
     browseOnly:
       "Das Stöbern steht allen offen. Zum Installieren einer Vorlage brauchen Sie Bearbeitungsrechte in diesem Space – sie kann eine App und einen Skill enthalten, also Code, den die Agents dieses Space ausführen.",
     searchEmpty: "Nichts entspricht „{search}“.",
@@ -2742,12 +2748,6 @@ export const dashboardDe: CoreI18nMessages = {
     connectAgents: "Agents verbinden",
     tabMyself: "Ich",
     tabInvite: "Kollegen einladen",
-    spaceNameReady: "Danach tippst du /{name} in deinem Agent, um in diesem Space zu arbeiten.",
-    spaceNameMissing:
-      "Bitte eine Admin-Person, diesem Space einen Namen zu geben – dann erreichst du ihn mit /Name.",
-    spaceNameMissingAdmin:
-      "Dieser Space hat noch keinen Namen für Agents. Vergib einen unter „Kollegen einladen“, dann erreicht ihn jeder Agent mit /Name.",
-    spaceNameGoName: "Namen vergeben",
     plugin: "Plugin",
     pluginIntro:
       "Installieren Sie das Busabase-Plugin für den Coding-Agent, den Sie bereits verwenden.",

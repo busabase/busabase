@@ -248,7 +248,11 @@ const loadFieldStats = async (
  * head commit, which the view matcher reads, while the projection tombstoned
  * it — so for these slugs the stored texts do not tell the whole story.
  */
-const loadReusedSlugs = async (db: Db, baseId: string, slugs: string[]): Promise<Set<string>> => {
+export const loadReusedSlugs = async (
+  db: Db,
+  baseId: string,
+  slugs: string[],
+): Promise<Set<string>> => {
   if (slugs.length === 0) return new Set();
   const rows = await db
     .select({ slug: busabaseBaseFields.slug })

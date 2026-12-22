@@ -105,6 +105,7 @@ import {
 import {
   conditionsReadLookups,
   executeRows,
+  loadReusedSlugs,
   planViewSql,
   selectOrderedRecordIds,
 } from "./view-sql-plan";
@@ -309,9 +310,10 @@ const decodeRecordCursor = (cursor: string): { createdAt: Date; id: string } | n
 };
 
 // Field types whose text/number/boolean projection into busabaseFieldValues is
-// faithful, so a filter on them can be pushed to SQL. Everything else (select /
-// relation / multiselect / json / date) is left to the client filter, which
-// stays authoritative.
+// faithful, so a filter on them can be pushed to SQL. Everything else (relation /
+// multiselect / json / date) is left to the client filter, which stays
+// authoritative. `select` stores a choice id, not the label the client compares,
+// so it is not here: `records.list` pushes it through `buildSelectListFilter`.
 const PUSHABLE_TEXT_TYPES = new Set([
   "text",
   "longtext",
@@ -936,11 +938,37 @@ export const listRecordsPaged = async (input?: z.input<typeof listRecordsInputSc
   // stays authoritative). Non-pushable filters are skipped here. Applies to both
   // the sort and default paths below. An omitted `fieldType` is read from the
   // listed Bases' schema first — see `resolveRecordFilterFieldTypes`.
+  //
+  // A `select` field of the listed Base is the exception: its stored text is a
+  // choice ID while the client compares choice NAMES, so the text push-down
+  // cannot serve it and it used to be skipped — a `select equals` came back as
+  // the unfiltered first page. The count path's proven-exact predicate
+  // (`buildSelectListFilter`) maps names to ids from the Base's own choices; an
+  // exact answer is a superset too, so the contract still holds.
   if (parsed.filters) {
+    const selectFields = new Map(
+      (base?.fields ?? [])
+        .filter((field) => field.type === "select")
+        .map((field) => [field.slug, field] as const),
+    );
+    const selectSlugs = parsed.filters
+      .map((filter) => filter.fieldSlug)
+      .filter((slug) => selectFields.has(slug));
+    const reusedSlugs =
+      base && selectSlugs.length
+        ? await loadReusedSlugs(db, base.id, [...new Set(selectSlugs)])
+        : new Set<string>();
     for (const filter of resolveRecordFilterFieldTypes(parsed.filters, queriedBases)) {
-      const condition = dynamicSlugs.has(filter.fieldSlug)
-        ? null
-        : buildPushableRecordFilter(db, filter);
+      if (dynamicSlugs.has(filter.fieldSlug)) continue;
+      const selectField = selectFields.get(filter.fieldSlug);
+      // The Base's own type decides, never the caller's `fieldType` hint: a
+      // select hinted as "text" would otherwise substring-match choice ids.
+      const condition =
+        base && selectField
+          ? reusedSlugs.has(filter.fieldSlug)
+            ? null
+            : buildSelectListFilter(db, base.id, filter, selectField)
+          : buildPushableRecordFilter(db, filter);
       if (condition) {
         filters.push(condition);
       }
@@ -1867,6 +1895,26 @@ const buildExactRecordFilter = (
 };
 
 /**
+ * `records.list`'s push-down for a view filter on a `select` field of the
+ * listed Base: the proven-exact predicate `records.count` uses, for the
+ * operators whose predicate is a semi-join on the field's own rows (`is_empty`
+ * would be an anti-join over every row of the field, a cost a superset
+ * listing has no reason to pay). Null — not pushed, the caller narrows — for
+ * anything `isFilterExactlyPushable` cannot prove, such as an empty label.
+ */
+const SELECT_LIST_PUSH_OPERATORS = new Set(["equals", "contains", "not_empty"]);
+const buildSelectListFilter = (
+  db: Awaited<ReturnType<typeof getDb>>,
+  baseId: string,
+  filter: { fieldSlug: string; operator: string; value?: unknown },
+  field: ExactFilterField,
+): SQL | null =>
+  SELECT_LIST_PUSH_OPERATORS.has(filter.operator) &&
+  isFilterExactlyPushable(filter.operator, field, filter.value)
+    ? buildExactRecordFilter(db, baseId, filter, field)
+    : null;
+
+/**
  * `planViewSql`'s `provenLeaf`: the pairs `isFilterExactlyPushable` proves
  * from the (operator, field type, value) alone. `contains`/`equals` on a text
  * field are left out — whether their stored text was cut short at
@@ -2771,6 +2819,19 @@ const dynamicFieldMatches = async (
         eq(busabaseRecords.spaceId, getContextSpaceId()),
         inArray(busabaseRecords.baseId, baseIds),
         eq(busabaseRecords.status, "active"),
+        exists(
+          db
+            .select({ id: busabaseBases.id })
+            .from(busabaseBases)
+            .where(
+              and(
+                eq(busabaseBases.id, busabaseRecords.baseId),
+                eq(busabaseBases.spaceId, getContextSpaceId()),
+                isNull(busabaseBases.archivedAt),
+                isNull(busabaseBases.deletedAt),
+              ),
+            ),
+        ),
         buildBaseVisibilityExists(db, busabaseRecords.baseId),
       ),
     );
@@ -2794,6 +2855,26 @@ const dynamicFieldMatches = async (
   return { baseIds, records };
 };
 
+// Both field queries must discard archived matches before applying their limit.
+const activeFieldRecordExists = (db: Awaited<ReturnType<typeof getDb>>) =>
+  exists(
+    db
+      .select({ id: busabaseRecords.id })
+      .from(busabaseRecords)
+      .innerJoin(busabaseBases, eq(busabaseBases.id, busabaseRecords.baseId))
+      .where(
+        and(
+          eq(busabaseRecords.id, busabaseFieldValues.recordId),
+          eq(busabaseRecords.baseId, busabaseFieldValues.baseId),
+          eq(busabaseRecords.spaceId, getContextSpaceId()),
+          eq(busabaseRecords.status, "active"),
+          eq(busabaseBases.spaceId, getContextSpaceId()),
+          isNull(busabaseBases.archivedAt),
+          isNull(busabaseBases.deletedAt),
+        ),
+      ),
+  );
+
 export const listRecordsByFieldText = async (
   input: z.input<typeof recordFieldFilterInputSchema>,
 ) => {
@@ -2803,6 +2884,7 @@ export const listRecordsByFieldText = async (
   const dynamic = await dynamicFieldMatches(parsed.baseId, parsed.fieldSlug, parsed.valueText);
   const filters: SQL[] = [
     ...(dynamic.baseIds.length ? [not(inArray(busabaseFieldValues.baseId, dynamic.baseIds))] : []),
+    activeFieldRecordExists(db),
     eq(busabaseFieldValues.spaceId, getContextSpaceId()),
     eq(busabaseFieldValues.fieldSlug, parsed.fieldSlug),
     eq(busabaseFieldValues.valueText, parsed.valueText),
@@ -2869,7 +2951,8 @@ export const listRecordsByFieldText = async (
  * Point lookup by an exact field value, scoped to one Base — the "get" counterpart to
  * `listRecordsByFieldText`'s "search" (which returns a list, and defaults baseId to
  * optional for cross-Base fan-out). Callers with a unique key per Base (a slug, a path)
- * should use this instead of listing then finding client-side.
+ * should use this instead of listing then finding client-side. Only active records
+ * in live Bases match; archived records remain available through explicit ID reads.
  */
 export const getRecordByField = async (input: z.input<typeof recordFieldGetInputSchema>) => {
   await ensureReady();
@@ -2891,6 +2974,7 @@ export const getRecordByField = async (input: z.input<typeof recordFieldGetInput
     eq(busabaseFieldValues.valueText, parsed.valueText),
     isNotNull(busabaseFieldValues.recordId),
     isNull(busabaseFieldValues.deletedAt),
+    activeFieldRecordExists(db),
   ];
   const fieldTextVisible = buildBaseVisibilityExists(db, busabaseFieldValues.baseId);
   if (fieldTextVisible) {

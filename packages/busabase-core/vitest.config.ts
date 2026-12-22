@@ -59,6 +59,7 @@ export default defineConfig({
       "src/domains/rich-node/components/**/*.test.tsx",
       "src/domains/templates/components/**/*.test.tsx",
       "src/domains/templates/logic/**/*.test.ts",
+      "src/domains/templates/utils/**/*.test.ts",
       "src/domains/vault/components/**/*.test.tsx",
       "src/domains/workflow/logic/**/*.test.ts",
       "src/domains/workflow/components/**/*.test.tsx",

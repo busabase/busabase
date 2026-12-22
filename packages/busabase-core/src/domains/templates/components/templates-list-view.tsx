@@ -6,11 +6,13 @@ import type { TemplateCardVO } from "busabase-contract/domains/templates/types";
 import { Button } from "kui/button";
 import { Input } from "kui/input";
 import { ExternalLink, RefreshCw } from "lucide-react";
-import { iStringConcat } from "openlib/i18n/i-string";
 import { useMemo, useRef, useState } from "react";
 import { fmt, useCoreI18n } from "../../../i18n";
+import type { AgentIntegrationTarget } from "../../dashboard/components/agent-install-panel";
 import { PaginationNav } from "../../dashboard/components/pagination-nav";
 import { paginateTemplates } from "../utils/pagination";
+import { filterTemplates } from "../utils/search";
+import { TemplateCatalogAgentPrompt } from "./template-catalog-agent-prompt";
 import { TemplateGrid } from "./template-grid";
 
 interface TemplatesListViewProps {
@@ -32,6 +34,8 @@ interface TemplatesListViewProps {
   onSearchChange: (search: string) => void;
   page: number;
   onPageChange: (page: number) => void;
+  /** Where the "let my agent pick one" prompt points the agent; see `TemplateCatalogAgentPrompt`. */
+  agentIntegration?: AgentIntegrationTarget;
 }
 
 /**
@@ -49,6 +53,7 @@ export function TemplatesListView({
   onSearchChange,
   page,
   onPageChange,
+  agentIntegration,
 }: TemplatesListViewProps) {
   const messages = useCoreI18n();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -70,23 +75,10 @@ export function TemplatesListView({
     else setBypassServerCache(true);
   };
 
-  const filtered = useMemo(() => {
-    const needle = search.trim().toLowerCase();
-    const all = catalog.data?.templates ?? [];
-    if (!needle) return all;
-    return all.filter((template) =>
-      [
-        template.name,
-        iStringConcat(template.displayName ?? ""),
-        iStringConcat(template.description),
-        template.category,
-        ...template.tags,
-      ]
-        .join(" ")
-        .toLowerCase()
-        .includes(needle),
-    );
-  }, [catalog.data, search]);
+  const filtered = useMemo(
+    () => filterTemplates(catalog.data?.templates ?? [], search),
+    [catalog.data, search],
+  );
 
   // `paginateTemplates` clamps, so a page left over from a longer list (the
   // catalog refreshed smaller) lands on the last page that exists.
@@ -140,6 +132,12 @@ export function TemplatesListView({
             >
               <RefreshCw className={catalog.isFetching ? "size-4 animate-spin" : "size-4"} />
             </Button>
+            {catalog.data?.repo ? (
+              <TemplateCatalogAgentPrompt
+                catalog={{ repo: catalog.data.repo, ref: catalog.data.ref }}
+                agentIntegration={agentIntegration}
+              />
+            ) : null}
             {catalog.data?.repo ? (
               <a
                 href={`https://github.com/${catalog.data.repo}`}

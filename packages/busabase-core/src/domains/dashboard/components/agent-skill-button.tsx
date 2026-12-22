@@ -71,12 +71,10 @@ interface BusabaseAgentSkillButtonProps {
  */
 export interface AgentConnectSpaceProps {
   /**
-   * The name agents reach this space by (`chayan` → `/chayan`). `null`: the host knows
-   * the space has none yet; `undefined`: the host has no such concept (no notice shown).
+   * Shown above the tabs, shared by both: the name agents reach this space by
+   * (`/chayan`), and where an admin sets it.
    */
-  spaceAgentName?: string | null;
-  /** The viewer may name the space (owner/admin): the "no name yet" notice links to the invite tab. */
-  canNameSpace?: boolean;
+  spaceHeader?: ReactNode;
   /** Content of the "Invite teammates" tab. Omit and the dialog has no tabs. */
   inviteTeammates?: ReactNode;
 }
@@ -674,8 +672,7 @@ export function AgentIntegrationContent({
 export function AgentIntegrationDialog({
   open,
   onOpenChange,
-  spaceAgentName,
-  canNameSpace = false,
+  spaceHeader,
   inviteTeammates,
   ...contentProps
 }: AgentIntegrationDialogProps) {
@@ -688,17 +685,7 @@ export function AgentIntegrationDialog({
     if (open) setTab("myself");
   }
 
-  const myself = (
-    <>
-      <SpaceAgentNameNotice
-        canNameSpace={canNameSpace && Boolean(inviteTeammates)}
-        messages={messages}
-        name={spaceAgentName}
-        onGoName={() => setTab("invite")}
-      />
-      <AgentIntegrationContent {...contentProps} />
-    </>
-  );
+  const myself = <AgentIntegrationContent {...contentProps} />;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -706,6 +693,7 @@ export function AgentIntegrationDialog({
         <DialogHeader>
           <DialogTitle>{messages.integration.title}</DialogTitle>
         </DialogHeader>
+        {spaceHeader ? <div className="shrink-0">{spaceHeader}</div> : null}
         {inviteTeammates ? (
           <Tabs
             className="flex min-h-0 flex-1 flex-col gap-3"
@@ -738,48 +726,6 @@ export function AgentIntegrationDialog({
   );
 }
 
-/** "Type /chayan" once the space has a name; who can give it one while it has none. */
-function SpaceAgentNameNotice({
-  name,
-  canNameSpace,
-  messages,
-  onGoName,
-}: {
-  name: string | null | undefined;
-  canNameSpace: boolean;
-  messages: CoreI18nMessages;
-  onGoName: () => void;
-}) {
-  if (name === undefined) return null;
-  if (name) {
-    return (
-      <p
-        className="shrink-0 rounded-md border bg-muted/40 px-3 py-2 text-sm"
-        data-testid="agent-connect-space-name"
-      >
-        {fmt(messages.integration.spaceNameReady, { name })}
-      </p>
-    );
-  }
-  return (
-    <div
-      className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-md border border-dashed px-3 py-2 text-muted-foreground text-sm"
-      data-testid="agent-connect-space-name-missing"
-    >
-      <span>
-        {canNameSpace
-          ? messages.integration.spaceNameMissingAdmin
-          : messages.integration.spaceNameMissing}
-      </span>
-      {canNameSpace ? (
-        <Button onClick={onGoName} size="sm" type="button" variant="outline">
-          {messages.integration.spaceNameGoName}
-        </Button>
-      ) : null}
-    </div>
-  );
-}
-
 /**
  * Sidebar footer button + integration panel shared by every Busabase host.
  * Opens the shared Agent Integration dialog.
@@ -793,8 +739,7 @@ export function BusabaseAgentSkillButton({
   pluginItems,
   attention = false,
   onOpen,
-  spaceAgentName,
-  canNameSpace,
+  spaceHeader,
   inviteTeammates,
 }: BusabaseAgentSkillButtonProps & AgentConnectSpaceProps = {}) {
   const messages = useLangMessages(lang);
@@ -844,8 +789,7 @@ export function BusabaseAgentSkillButton({
         lang={lang}
         targetSpaceId={targetSpaceId}
         pluginItems={pluginItems}
-        spaceAgentName={spaceAgentName}
-        canNameSpace={canNameSpace}
+        spaceHeader={spaceHeader}
         inviteTeammates={inviteTeammates}
       />
     </>

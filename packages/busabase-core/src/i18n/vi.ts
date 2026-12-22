@@ -1213,6 +1213,12 @@ export const dashboardVi: CoreI18nMessages = {
       "Điểm khởi đầu cho tác nhân AI, gồm bối cảnh nghiệp vụ, bảng và hướng dẫn làm việc. Sau khi cài đặt, tiếp tục qua hội thoại: tác nhân AI thao tác trong không gian làm việc; bạn xem kết quả, duyệt thay đổi, nhìn lại tiến độ và góp ý.",
     search: "Tìm mẫu…",
     refresh: "Làm mới mẫu",
+    agentPromptButton: "Để agent chọn giúp",
+    agentPromptTitle: "Để agent chọn và cài đặt một mẫu",
+    agentPromptDescription:
+      "Dán lời nhắc này vào agent bạn đang dùng (Claude Code, Codex, Cursor…). Nó đọc danh mục, hỏi bạn muốn làm gì, gợi ý vài mẫu phù hợp và chỉ cài mẫu bạn chọn.",
+    agentPromptBody:
+      "Hãy giúp tôi chọn một mẫu Busabase và cài vào không gian tôi đã kết nối.\n\nTrước khi bắt đầu, {connectionCheck}\n\n1. Đọc danh mục mẫu dưới dạng văn bản thuần: {catalogUrl}. Mỗi mục có tên, tên hiển thị, mô tả, danh mục, thẻ và thư mục con (subdir) của mẫu.\n2. Hỏi tôi muốn giao cho bạn việc gì. Sau đó gợi ý hai hoặc ba mẫu phù hợp nhất, nói trong một hai câu mỗi mẫu sẽ tạo gì và hợp khi nào. Chờ tôi chọn; đừng cài gì trước đó.\n3. Với mẫu tôi chọn, chạy lần lượt hai lệnh sau, thay <subdir> và <name> bằng giá trị của mẫu đó:\n\n{command}\n\nLệnh thứ nhất cài thư mục, bảng, ứng dụng và các tài nguyên khác của mẫu vào không gian; lệnh thứ hai cài skill của mẫu vào thư mục skill cục bộ của agent này. Sau đó đọc tệp SKILL.md cục bộ đã cài và làm theo.\n4. Báo kết quả từng lần cài, đường dẫn skill cục bộ và các yêu cầu thay đổi đang chờ tôi duyệt. Nếu lệnh nào thất bại, hãy nói bước nào thất bại và phần nào đã thành công; đừng báo là đã cài xong.",
     browseOnly:
       "Ai cũng có thể xem. Cài đặt mẫu cần quyền chỉnh sửa trong không gian này — mẫu có thể chứa một ứng dụng và một kỹ năng, tức là mã mà các tác nhân AI của không gian này sẽ chạy.",
     searchEmpty: "Không có gì khớp với “{search}”.",
@@ -2672,12 +2678,6 @@ export const dashboardVi: CoreI18nMessages = {
     connectAgents: "Kết nối agent",
     tabMyself: "Tôi",
     tabInvite: "Mời đồng nghiệp",
-    spaceNameReady: "Cài xong, gõ /{name} trong agent để làm việc với không gian này.",
-    spaceNameMissing:
-      "Hãy nhờ quản trị viên đặt tên cho không gian này; sau đó dùng /tên trong agent.",
-    spaceNameMissingAdmin:
-      'Không gian này chưa có tên cho agent. Đặt tên ở "Mời đồng nghiệp", rồi gõ /tên trong bất kỳ agent nào.',
-    spaceNameGoName: "Đặt tên",
     plugin: "Plugin",
     pluginIntro: "Cài đặt plugin Busabase cho tác nhân lập trình mà bạn đang dùng.",
     worksWith: "Hoạt động với",
