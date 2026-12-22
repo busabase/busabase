@@ -360,7 +360,8 @@ test("recognize stored file types, resize rows, and open the same attachment", a
   await grid.getByRole("link", { name: "00 Project bundle", exact: true }).click();
   const detail = page.getByTestId("record-detail-dialog");
   const detailFiles = detail.locator("[data-attachment-preview]");
-  await expect(detailFiles.locator("a")).toHaveCount(10);
+  await detailFiles.locator("[data-attachment-toggle]").click();
+  await expect(detailFiles.locator("[data-attachment-detail-item]")).toHaveCount(10);
   await expect(
     detailFiles
       .getByRole("link", { name: "Readme.MD", exact: true })
