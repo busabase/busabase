@@ -325,6 +325,88 @@ describe("createBusabaseCms", () => {
     expect(listRecordsPage).not.toHaveBeenCalled();
   });
 
+  it.each(["posts", "pages", "categories", "tags"] as const)(
+    "rejects stale %s field matches without caching a miss or listing the Base",
+    async (kind) => {
+      const fields = kind === "posts" ? postFields : kind === "pages" ? pageFields : taxonomyFields;
+      const key = "path" in fields ? "path" : "slug";
+      const value = "path" in fields ? fields.path : fields.slug;
+      const getRecordByField = vi
+        .fn()
+        .mockResolvedValueOnce(record("moved", { ...fields, [key]: "/other" }))
+        .mockResolvedValueOnce(record("current", fields))
+        .mockResolvedValueOnce(null);
+      const listRecordsPage = vi.fn();
+      const cms = createBusabaseCms({
+        invalidRecords: "skip",
+        source: {
+          getBaseBySlug: async (slug) => ({ id: slug, slug }),
+          getRecordByField,
+          listRecordsPage,
+        },
+      });
+      const collection = cms[kind];
+      const read = () =>
+        "getByPath" in collection ? collection.getByPath(value) : collection.getBySlug(value);
+      await expect(read()).rejects.toThrow(BusabaseCmsError);
+      await expect(read()).resolves.toMatchObject({ id: "current" });
+      await expect(read()).resolves.toBeNull();
+      expect(listRecordsPage).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["posts", "pages", "categories", "tags"] as const)(
+    "rejects stale %s field matches before filtering unpublished or archived records",
+    async (kind) => {
+      const fields = kind === "posts" ? postFields : kind === "pages" ? pageFields : taxonomyFields;
+      const key = "path" in fields ? "path" : "slug";
+      const value = "path" in fields ? fields.path : fields.slug;
+      const unpublished = kind === "posts" || kind === "pages";
+      const recordKind = { posts: "post", pages: "page", categories: "category", tags: "tag" }[
+        kind
+      ];
+      const filteredFields = unpublished ? { ...fields, status: "draft" } : fields;
+      const status = unpublished ? "active" : "archived";
+      const getRecordByField = vi
+        .fn()
+        .mockResolvedValueOnce(
+          record(
+            "moved-private-record",
+            { ...filteredFields, [key]: "/private-moved-key" },
+            status,
+          ),
+        )
+        .mockResolvedValueOnce(record("current", fields))
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(record("matching-filtered", filteredFields, status));
+      const onInvalidRecord = vi.fn();
+      const listRecordsPage = vi.fn();
+      const cms = createBusabaseCms({
+        invalidRecords: "skip",
+        onInvalidRecord,
+        source: {
+          getBaseBySlug: async (slug) => ({ id: slug, slug }),
+          getRecordByField,
+          listRecordsPage,
+        },
+      });
+      const collection = cms[kind];
+      const read = () =>
+        "getByPath" in collection ? collection.getByPath(value) : collection.getBySlug(value);
+
+      await expect(read()).rejects.toMatchObject({
+        name: "BusabaseCmsError",
+        message: `CMS ${recordKind} lookup returned a different ${key}`,
+      });
+      await expect(read()).resolves.toMatchObject({ id: "current" });
+      await expect(read()).resolves.toBeNull();
+      await expect(read()).resolves.toBeNull();
+      expect(getRecordByField).toHaveBeenCalledTimes(4);
+      expect(listRecordsPage).not.toHaveBeenCalled();
+      expect(onInvalidRecord).not.toHaveBeenCalled();
+    },
+  );
+
   it("falls back to list+find when the source has no point-lookup capability", async () => {
     const mock = source({
       [`base-${DEFAULT_POSTS_BASE_SLUG}`]: [

@@ -480,6 +480,12 @@ const getSingleByField = async <T>(
   const found = await findRecordByField(options, role, fieldSlug, valueText);
   if (found !== undefined) {
     if (!found) return null;
+    // The field projection can lag a rename. Neither the wrong body nor a
+    // cacheable miss is authoritative for this key. Let the next read retry.
+    // Check the head before status filtering can turn a moved record into null.
+    if (found.headCommit.payload[fieldSlug] !== valueText) {
+      throw new BusabaseCmsError(`CMS ${kind} lookup returned a different ${fieldSlug}`);
+    }
     const [mapped] = mapValidRecords(options, [found], kind, mapper);
     return mapped ?? null;
   }

@@ -115,6 +115,39 @@ describe("separate Post summary caching", () => {
     expect(list).toHaveBeenCalledTimes(3);
   });
 
+  it("retries a stale draft point match without caching a null result", async () => {
+    const movedDraft = {
+      ...record,
+      headCommit: {
+        payload: { ...record.headCommit.payload, path: "/blog/moved", status: "draft" },
+      },
+    };
+    const getRecordByField = vi
+      .fn()
+      .mockResolvedValueOnce(movedDraft)
+      .mockResolvedValueOnce(record);
+    const listRecordsPage = vi.fn();
+    const cms = createCachedBusabaseCms(
+      {
+        source: {
+          getBaseBySlug: async (slug) => ({ id: slug, slug }),
+          getRecordByField,
+          listRecordsPage,
+        },
+      },
+      { keyPrefix: ["point-recovery"] },
+    );
+
+    await expect(cms.posts.getByPath("/blog/post")).rejects.toThrow(
+      "CMS post lookup returned a different path",
+    );
+    expect(values.size).toBe(0);
+    await expect(cms.posts.getByPath("/blog/post")).resolves.toMatchObject({ id: "post" });
+    await expect(cms.posts.getByPath("/blog/post")).resolves.toMatchObject({ id: "post" });
+    expect(getRecordByField).toHaveBeenCalledTimes(2);
+    expect(listRecordsPage).not.toHaveBeenCalled();
+  });
+
   it("checks the budget on origin reads while preserving oversized custom metadata", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     try {
