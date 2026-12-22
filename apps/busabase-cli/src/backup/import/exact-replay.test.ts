@@ -132,7 +132,7 @@ describe("checksum-bound resume preflight", () => {
       validateOnly: true,
     });
   });
-  it("finishes all 35 table acknowledgements before any legacy blob/doc or SQL write", async () => {
+  it("finishes every table acknowledgement before any legacy blob/doc or SQL write", async () => {
     const manifest = await archive();
     const server = target();
     expect(await runRestore(server.client, { file: path, json: true, resume: true })).toMatchObject(
@@ -147,7 +147,7 @@ describe("checksum-bound resume preflight", () => {
     );
     const sqlCalls = server.calls.filter((call) => call.kind === "tables");
     const firstWrite = sqlCalls.findIndex((call) => !call.input.validateOnly);
-    expect(firstWrite).toBeGreaterThan(35);
+    expect(firstWrite).toBeGreaterThan(IMPORT_ORDER.length);
     const ends = sqlCalls.slice(0, firstWrite).filter((call) => call.input.validationComplete);
     expect(ends.map((call) => call.input.table).sort()).toEqual([...IMPORT_ORDER].sort());
     expect(sqlCalls.slice(firstWrite).some((call) => call.input.table === "attachmentBlobs")).toBe(

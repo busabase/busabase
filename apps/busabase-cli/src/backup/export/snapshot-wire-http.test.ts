@@ -196,7 +196,7 @@ describe("snapshot wire failures preserve the previous published archive", () =>
       onProgress: log,
     });
     expect(fallback.sqlCapture?.mode).toBe("legacy-paginated");
-    expect(old.legacyRequests()).toBe(35);
+    expect(old.legacyRequests()).toBe(tables.length);
     expect(log).toHaveBeenCalledWith(expect.stringContaining("not a consistent"));
   });
 });

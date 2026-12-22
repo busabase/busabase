@@ -50,6 +50,7 @@ it("writes complete source rows for every table rather than its reduced in-memor
   assign("bases", { nodeId: "nodes" });
   assign("baseFields", { baseId: "bases" });
   assign("views", { baseId: "bases", position: 0, config: payload });
+  assign("recordLayouts", { baseId: "bases", config: payload });
   assign("nodePrincipals", { nodeId: "nodes", sourceNodeId: "nodes" });
   for (const table of ["nodeShares", "favorites", "nodeSubscriptions"])
     assign(table, { nodeId: "nodes" });

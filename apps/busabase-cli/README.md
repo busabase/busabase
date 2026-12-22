@@ -413,6 +413,9 @@ busabase-cli bases update-field-change-request --base-id bse_123 --field-id bsf_
 busabase-cli bases create-change-request --base-id bse_123 --fields-json '{"title":"Hello"}'
 busabase-cli bases create-change-request --base-id bse_123 --fields-json @record.json
 busabase-cli records list --base-id bse_123 --limit 20 --output json
+busabase-cli record-layouts list --base-id bse_123
+busabase-cli record-layouts get --base-id bse_123 --layout-id layout_sales
+busabase-cli record-layouts change-request --action create --base-id bse_123 --name Sales --config-json '{"pinnedFieldIds":["stage"],"sections":[{"title":"Follow-up","fieldIds":["next_action","due"]}]}'
 busabase-cli records get-by-field --base-id bse_123 --field-slug slug --value-text hello
 busabase-cli records by-field-text --field-slug status --value-text open
 busabase-cli assets upload --file ./cover.png --context record-field --output json
