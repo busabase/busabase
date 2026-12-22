@@ -1243,6 +1243,12 @@ export const dashboardFr: CoreI18nMessages = {
       "Un point de départ pour votre agent, avec du contexte métier, des tableaux et des instructions de travail. Après l’installation, le travail continue par le dialogue : l’agent utilise l’espace de travail ; vous consultez les résultats, examinez les modifications et donnez votre retour.",
     search: "Rechercher des modèles…",
     refresh: "Actualiser les modèles",
+    agentPromptButton: "Laisser mon agent choisir",
+    agentPromptTitle: "Laissez votre agent choisir et installer un modèle",
+    agentPromptDescription:
+      "Collez ce prompt dans l’agent que vous utilisez déjà (Claude Code, Codex, Cursor…). Il lit le catalogue, vous demande ce que vous voulez accomplir, recommande quelques modèles et n’installe que celui que vous choisissez.",
+    agentPromptBody:
+      "Aide-moi à choisir un modèle Busabase et à l’installer dans mon espace connecté.\n\nAvant de commencer, {connectionCheck}\n\n1. Lis le catalogue des modèles en texte brut : {catalogUrl}. Chaque entrée contient le nom, le nom affiché, la description, la catégorie, les tags et le subdir du modèle.\n2. Demande-moi quel travail je veux te confier. Recommande ensuite deux ou trois modèles adaptés en expliquant en une ou deux phrases ce que chacun crée et quand il convient. Attends mon choix ; n’installe rien avant.\n3. Pour le modèle choisi, exécute ces deux commandes dans l’ordre en remplaçant <subdir> et <name> par ses valeurs :\n\n{command}\n\nLa première installe dans l’espace les dossiers, tables, l’app et les autres ressources du modèle ; la seconde installe son skill dans le répertoire local de skills de cet agent. Lis ensuite le SKILL.md local installé et suis-le.\n4. Indique le résultat de chaque installation, le chemin local du skill et les demandes de modification en attente de ma relecture. Si une commande échoue, dis quelle étape a échoué et ce qui a réussi ; ne déclare pas l’installation terminée.",
     browseOnly:
       "La navigation est ouverte à tous. Installer un modèle nécessite le droit de modification dans cet espace : il peut inclure une application et une compétence, c'est-à-dire du code que les agents de cet espace exécuteront.",
     searchEmpty: "Aucun résultat pour « {search} ».",
@@ -2739,13 +2745,6 @@ export const dashboardFr: CoreI18nMessages = {
     connectAgents: "Connecter des agents",
     tabMyself: "Moi",
     tabInvite: "Inviter des collègues",
-    spaceNameReady:
-      "Une fois prêt, tapez /{name} dans votre agent pour travailler dans cet espace.",
-    spaceNameMissing:
-      "Demandez à un administrateur de donner un nom à cet espace ; vous pourrez ensuite l'utiliser avec /nom.",
-    spaceNameMissingAdmin:
-      "Cet espace n'a pas encore de nom pour les agents. Donnez-lui-en un dans « Inviter des collègues », puis tapez /nom dans n'importe quel agent.",
-    spaceNameGoName: "Lui donner un nom",
     plugin: "Plugin",
     pluginIntro:
       "Installez le plugin Busabase pour l'agent de programmation que vous utilisez déjà.",

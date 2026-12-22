@@ -1234,6 +1234,12 @@ export const dashboardEs: CoreI18nMessages = {
       "Un punto de partida para tu agente, con contexto de negocio, tablas e instrucciones de trabajo. Tras la instalación, el trabajo continúa mediante conversación: el agente opera el espacio de trabajo y tú revisas los resultados, los cambios y los avances para darle más indicaciones.",
     search: "Buscar plantillas…",
     refresh: "Actualizar plantillas",
+    agentPromptButton: "Que mi agente elija",
+    agentPromptTitle: "Deja que tu agente elija e instale una plantilla",
+    agentPromptDescription:
+      "Pega este prompt en el agente que ya usas (Claude Code, Codex, Cursor…). Lee el catálogo, te pregunta qué quieres hacer, te recomienda algunas plantillas e instala solo la que elijas.",
+    agentPromptBody:
+      "Ayúdame a elegir una plantilla de Busabase e instalarla en mi espacio conectado.\n\nAntes de empezar, {connectionCheck}\n\n1. Lee el catálogo de plantillas como texto plano: {catalogUrl}. Cada entrada tiene el nombre, el nombre visible, la descripción, la categoría, las etiquetas y el subdir de la plantilla.\n2. Pregúntame qué trabajo quiero que asumas. Luego recomiéndame dos o tres plantillas que encajen y explica en una o dos frases qué crea cada una y cuándo conviene. Espera a que elija una; no instales nada antes.\n3. Para la plantilla elegida, ejecuta estos dos comandos en orden, sustituyendo <subdir> y <name> por sus valores:\n\n{command}\n\nEl primero instala en el espacio las carpetas, tablas, la app y demás recursos de la plantilla; el segundo instala su skill en el directorio local de skills de este agente. Después lee el SKILL.md local instalado y síguelo.\n4. Informa del resultado de cada instalación, la ruta local del skill y las solicitudes de cambio pendientes de mi revisión. Si algún comando falla, di qué paso falló y qué funcionó; no des la instalación por completada.",
     browseOnly:
       "Cualquiera puede explorar. Instalar una plantilla requiere permiso de edición en este espacio: puede incluir una app y un Skill, que es código que ejecutarán los agentes de este espacio.",
     searchEmpty: "Nada coincide con “{search}”.",
@@ -2722,13 +2728,6 @@ export const dashboardEs: CoreI18nMessages = {
     connectAgents: "Conectar agentes",
     tabMyself: "Yo",
     tabInvite: "Invitar compañeros",
-    spaceNameReady:
-      "Cuando esté listo, escribe /{name} en tu agente para trabajar en este espacio.",
-    spaceNameMissing:
-      "Pide a un administrador que le ponga nombre a este espacio; luego podrás usarlo con /nombre.",
-    spaceNameMissingAdmin:
-      "Este espacio aún no tiene nombre para los agentes. Pónselo en «Invitar compañeros» y cualquier agente lo usará con /nombre.",
-    spaceNameGoName: "Ponerle nombre",
     plugin: "Plugin",
     pluginIntro: "Instala el plugin de Busabase para el agente de programación que ya usas.",
     worksWith: "Compatible con",

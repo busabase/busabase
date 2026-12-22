@@ -1152,6 +1152,12 @@ export const dashboardZhTW: CoreI18nMessages = {
       "給 Agent 的工作起點，包含業務背景、資料表與工作說明。安裝後持續透過對話工作：Agent 操作工作區，你查看結果、審核變更、回顧，再給予回饋。",
     search: "搜尋範本…",
     refresh: "重新整理範本",
+    agentPromptButton: "讓 Agent 幫我挑",
+    agentPromptTitle: "讓你的 Agent 挑選並安裝範本",
+    agentPromptDescription:
+      "把這段提示詞貼給你正在用的 Agent（Claude Code、Codex、Cursor 等）。它會先讀範本目錄，問你想做什麼，推薦幾個合適的範本，等你選定後只安裝那一個。",
+    agentPromptBody:
+      "幫我挑選一個 Busabase 範本，並安裝到我已連接的空間。\n\n開始前，{connectionCheck}\n\n1. 以純文字方式讀取範本目錄：{catalogUrl}。每個範本都有名稱、顯示名稱、簡介、分類、標籤和所在目錄（subdir）。\n2. 先問我想讓你承擔什麼工作，再推薦兩到三個最合適的範本，各用一兩句話說明它會建立什麼、適合什麼情況。等我選定再繼續，選定前不要安裝任何東西。\n3. 對我選定的範本，依序執行下面兩條指令，把 <subdir> 和 <name> 換成該範本的值：\n\n{command}\n\n第一條指令把範本的資料夾、資料表、應用等資源裝進空間；第二條把範本技能裝進目前 Agent 的本機技能目錄。然後讀取安裝好的本機 SKILL.md 並照著做。\n4. 分別回報兩項安裝的結果、本機技能路徑，以及等我審核的變更請求。任一指令失敗時，說明失敗在哪一步、哪些已經成功，不要回報為已全部完成。",
     browseOnly:
       "所有人均可瀏覽。安裝範本需要本工作區的編輯權限，因為範本可能包含供 Agent 執行的應用和技能程式碼。",
     searchEmpty: "沒有與「{search}」相符的範本。",
@@ -2558,11 +2564,6 @@ export const dashboardZhTW: CoreI18nMessages = {
     connectAgents: "接入 Agent",
     tabMyself: "我自己",
     tabInvite: "邀請同事",
-    spaceNameReady: "裝好後，在 Agent 裡輸入 /{name} 就能用。",
-    spaceNameMissing: "請管理員給空間站取個名字，之後在 Agent 裡輸入 /名字 就能用。",
-    spaceNameMissingAdmin:
-      "空間站還沒有名字。到「邀請同事」取一個，之後在 Agent 裡輸入 /名字 就能用。",
-    spaceNameGoName: "去取名字",
     plugin: "外掛",
     pluginIntro: "為你正在使用的程式設計智能體安裝 Busabase 外掛。",
     worksWith: "適用於",

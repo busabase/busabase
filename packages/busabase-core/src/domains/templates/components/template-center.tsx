@@ -116,6 +116,7 @@ export function TemplateCenter({
           onSearchChange={setSearch}
           page={page}
           onPageChange={setPage}
+          agentIntegration={agentIntegration}
         />
       )}
 

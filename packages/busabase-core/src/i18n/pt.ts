@@ -1232,6 +1232,12 @@ export const dashboardPt: CoreI18nMessages = {
       "Um ponto de partida para seu agente, com contexto de negócio, tabelas e instruções de trabalho. Após a instalação, o trabalho continua por conversa: o agente opera o espaço de trabalho e você acompanha resultados, revisa alterações e dá feedback.",
     search: "Buscar modelos…",
     refresh: "Atualizar modelos",
+    agentPromptButton: "Deixar o agente escolher",
+    agentPromptTitle: "Deixe o seu agente escolher e instalar um modelo",
+    agentPromptDescription:
+      "Cole este prompt no agente que já usa (Claude Code, Codex, Cursor…). Ele lê o catálogo, pergunta o que quer fazer, recomenda alguns modelos e instala apenas o que escolher.",
+    agentPromptBody:
+      "Ajuda-me a escolher um modelo Busabase e a instalá-lo no meu espaço ligado.\n\nAntes de começar, {connectionCheck}\n\n1. Lê o catálogo de modelos como texto simples: {catalogUrl}. Cada entrada tem o nome, o nome visível, a descrição, a categoria, as etiquetas e o subdir do modelo.\n2. Pergunta-me que trabalho quero que assumas. Depois recomenda dois ou três modelos adequados e explica numa ou duas frases o que cada um cria e quando é a escolha certa. Espera pela minha escolha; não instales nada antes.\n3. Para o modelo escolhido, executa estes dois comandos por ordem, substituindo <subdir> e <name> pelos valores dele:\n\n{command}\n\nO primeiro instala no espaço as pastas, tabelas, a app e outros recursos do modelo; o segundo instala o skill no diretório local de skills deste agente. Depois lê o SKILL.md local instalado e segue-o.\n4. Indica o resultado de cada instalação, o caminho local do skill e os pedidos de alteração à espera da minha revisão. Se algum comando falhar, diz que passo falhou e o que funcionou; não dês a instalação como concluída.",
     browseOnly:
       "Qualquer pessoa pode navegar. Instalar um modelo exige permissão de edição neste espaço — ele pode incluir um app e uma skill, que é código que os agentes deste espaço vão executar.",
     searchEmpty: "Nada corresponde a “{search}”.",
@@ -2710,13 +2716,6 @@ export const dashboardPt: CoreI18nMessages = {
     connectAgents: "Conectar agentes",
     tabMyself: "Eu",
     tabInvite: "Convidar colegas",
-    spaceNameReady:
-      "Depois de configurar, digite /{name} no seu agente para trabalhar neste espaço.",
-    spaceNameMissing:
-      "Peça a um administrador para dar um nome a este espaço; depois você usa com /nome.",
-    spaceNameMissingAdmin:
-      'Este espaço ainda não tem nome para os agentes. Dê um em "Convidar colegas" e qualquer agente o usa com /nome.',
-    spaceNameGoName: "Dar um nome",
     plugin: "Plugin",
     pluginIntro: "Instale o plugin do Busabase para o agente de programação que você já usa.",
     worksWith: "Compatível com",

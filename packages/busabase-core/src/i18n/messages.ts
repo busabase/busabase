@@ -1277,6 +1277,12 @@ export const coreMessagesEn = {
       "A starting point for your agent, with business context, tables, and working instructions. Keep working through conversation after installation: the agent operates the workspace; you inspect results, review changes, and give feedback.",
     search: "Search templates…",
     refresh: "Refresh templates",
+    agentPromptButton: "Let my agent pick one",
+    agentPromptTitle: "Let your agent pick and install a template",
+    agentPromptDescription:
+      "Paste this into the agent you already use (Claude Code, Codex, Cursor…). It reads the catalog, asks what you want to get done, recommends a few templates, and installs only the one you choose.",
+    agentPromptBody:
+      "Help me choose a Busabase template and install it into my connected space.\n\nBefore starting, {connectionCheck}\n\n1. Read the template catalog as plain text: {catalogUrl}. Each entry has the template's name, display name, description, category, tags and subdir.\n2. Ask me what work I want you to take on. Then recommend two or three templates that fit best, saying in a sentence or two what each one creates and when it is the right choice. Wait for me to pick one; do not install anything before I choose.\n3. For the template I pick, run both commands in order, replacing <subdir> and <name> with that template's values:\n\n{command}\n\nThe first command installs the template's folders, tables, app and other resources in the space; the second installs its skill in this agent's local skills directory. Then read the installed local SKILL.md and follow it.\n4. Report each installation's result, the local skill path and any change requests waiting for my review. If either command fails, say which step failed and what succeeded; do not claim the installation is complete.",
     browseOnly:
       "Browsing is open to everyone. Installing a template needs edit permission in this space — it can carry an app and a skill, which is code this space's agents will run.",
     searchEmpty: "Nothing matches “{search}”.",
@@ -2815,11 +2821,6 @@ export const coreMessagesEn = {
     connectAgents: "Connect agents",
     tabMyself: "Me",
     tabInvite: "Invite teammates",
-    spaceNameReady: "Once it is set up, type /{name} in your agent to work in this space.",
-    spaceNameMissing: "Ask an admin to give this space a name, so agents can reach it with /name.",
-    spaceNameMissingAdmin:
-      'This space has no name for agents yet. Give it one under "Invite teammates", then type /name in any agent to reach it.',
-    spaceNameGoName: "Name it",
     plugin: "Plugin",
     pluginIntro: "Install the Busabase plugin for the coding agent you already use.",
     worksWith: "Works with",
