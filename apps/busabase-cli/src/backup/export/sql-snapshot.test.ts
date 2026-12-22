@@ -67,7 +67,7 @@ describe("SQL snapshot capture protocol", () => {
       tables: { nodes: 1 },
     });
     expect(seen).toEqual([{ id: "node-a" }]);
-    expect(options.tableEnd).toHaveBeenCalledTimes(35);
+    expect(options.tableEnd).toHaveBeenCalledTimes(tables.length);
   });
   it.each([
     ["duplicate tableEnd", (all) => all.splice(3, 0, all[2])],

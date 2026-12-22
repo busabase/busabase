@@ -269,6 +269,7 @@ const DUMP_FOREIGN_KEYS: Partial<Record<DumpTable, Record<string, DumpTable>>> =
   bases: { nodeId: "nodes" },
   baseFields: { baseId: "bases" },
   views: { baseId: "bases" },
+  recordLayouts: { baseId: "bases" },
   records: { baseId: "bases", headCommitId: "commits" },
   fieldValues: {
     baseId: "bases",

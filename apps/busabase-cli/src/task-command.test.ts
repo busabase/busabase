@@ -5,6 +5,22 @@ import { registerTaskCommands } from "./task-command";
 
 const commands = [
   {
+    name: "record_layout_change_request",
+    args: [
+      "record-layouts",
+      "change-request",
+      "--action",
+      "create",
+      "--base-id",
+      "bas_1",
+      "--name",
+      "Sales",
+      "--config-json",
+      '{"pinnedFieldIds":["stage"]}',
+    ],
+    endpoint: "bases.createRecordLayoutChangeRequest",
+  },
+  {
     name: "record_change_request",
     args: [
       "records",

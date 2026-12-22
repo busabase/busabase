@@ -1045,6 +1045,14 @@ const GENERATED_SKIP = new Set<string>([
   "auth.verify", // `whoami`
   "records.search", // `records by-field-text`
   "records.listChangeRequests", // `records change-requests`
+  // The record-layouts tasks provide one vocabulary for the CLI and MCP.
+  // Their --config-json flag also avoids the global --config credentials flag.
+  "bases.listRecordLayouts",
+  "bases.getRecordLayout",
+  "bases.createRecordLayoutChangeRequest",
+  "bases.updateRecordLayoutChangeRequest",
+  "bases.deleteRecordLayoutChangeRequest",
+  "bases.restoreRecordLayoutChangeRequest",
   // The `/file-trees` group is exposed by the task layer as `nodes
   // list-file-trees` / `get-file-tree` / `files` / `read-file` /
   // `files-change-request`, each taking `--kind` (see tasks/file-tree.ts).
