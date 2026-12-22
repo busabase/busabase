@@ -154,7 +154,17 @@ describe("resolveMcpOauthManifest", () => {
   });
 
   it("keeps a catalog entry's own scopes and fills in only its endpoints", async () => {
-    const sentry = getMcpOauthProvider("sentry-mcp");
+    // A catalog entry that names only its MCP server and its own scopes. Built from
+    // Sentry with its pinned endpoints removed, so pinning more providers in the
+    // catalog can never turn this test into a no-op.
+    const sentry = {
+      ...getMcpOauthProvider("sentry-mcp"),
+      authorizationUrl: undefined,
+      tokenUrl: undefined,
+      registrationUrl: undefined,
+      issuer: undefined,
+    };
+    expect(sentry.defaultScopes.length).toBeGreaterThan(0);
     const origin = new URL(sentry.mcpServerUrl ?? "").origin;
     const { fetchImpl, requests } = fakeFetch({
       [`${origin}/.well-known/oauth-authorization-server`]: () =>
@@ -169,6 +179,7 @@ describe("resolveMcpOauthManifest", () => {
     const manifest = await resolveMcpOauthManifest(sentry, { fetchImpl });
     expect(manifest.providerKey).toBe("sentry-mcp");
     expect(manifest.tokenUrl).toBe(`${origin}/oauth/token`);
+    expect(manifest.defaultScopes).toEqual(sentry.defaultScopes);
     // Every request went through the caller's fetch (an SSRF guard sees them all).
     expect(requests.length).toBeGreaterThan(0);
   });
