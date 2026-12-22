@@ -23,16 +23,29 @@ in the host app.
 
 ## Adding a provider
 
-1. Prefer a remote MCP server with OAuth dynamic registration: an entry with only
-   `providerKey`, `displayName`, `description` and `mcpServerUrl` is resolved at
-   connect time by `resolveMcpOauthManifest`.
-2. Pin `authorizationUrl` / `tokenUrl` (and any quirks such as
-   `alternateAccessTokenResponsePath` or `issuer`) only after checking them against
-   the live provider. Explicit entries are used as written.
-3. A provider without dynamic registration is `registrationMode: "static"`; each host
+1. Prefer a remote MCP server with OAuth dynamic registration. Resolve it with
+   `resolveMcpOauthManifest` (one server at a time: under heavy parallel load a failed
+   metadata fetch silently falls back to guessed `/authorize` and `/register` URLs) and
+   pin the result as an explicit entry. Busabase Cloud resolves an entry that only has
+   `mcpServerUrl` at connect time, but Buda uses every entry as written, so an entry
+   without endpoints works in Busabase only.
+2. Prove the registration before listing it: register a client with each host's real
+   callback (`https://busabase.com/api/integrations/oauth/callback`,
+   `https://buda.im/api/integrations/oauth/callback`) and open the authorization URL.
+   It must reach the provider's sign-in or consent page. Advertising
+   `registration_endpoint` is not enough. On 2026-12-21 these refused:
+   - redirect domain not on the provider's allowlist (`invalid_redirect_uri`): Feishu,
+     Lark, Tencent Docs, Intercom, Square, Gamma, Semrush, Raindrop, WP Umbrella;
+   - registration only for approved partners: Dropbox, Figma;
+   - the provider's client limit reached: Cal.com.
+   These need the host's domain allowlisted by the provider, not code.
+3. Check the registration response grants `refresh_token`. ClickUp, Coda, GitLab and
+   Ahrefs registered clients with `authorization_code` only, so a connection lasts as
+   long as one access token (two hours at GitLab) and then needs reconnecting.
+4. A provider without dynamic registration is `registrationMode: "static"`; each host
    app reads its client from `<PREFIX>_<PROVIDER>_CLIENT_ID` and `_CLIENT_SECRET`.
-4. A server that only takes an API key or personal access token goes in
-   `MCP_HEADER_TOKEN_PROVIDERS`.
+5. A server that only takes an API key or personal access token goes in
+   `MCP_HEADER_TOKEN_PROVIDERS` (Busabase Cloud offers these; Buda does not yet).
 
 ## Rules for host apps
 
