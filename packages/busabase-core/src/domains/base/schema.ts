@@ -4,6 +4,7 @@
 // ../../db/schema resolves safely at runtime.
 import type {
   LookupRollup,
+  RecordLayoutConfigVO,
   ViewFilterConditionVO,
   ViewFilterConjunction,
 } from "busabase-contract/types";
@@ -200,6 +201,36 @@ export const busabaseViews = pgTable(
   ],
 );
 
+export const busabaseRecordLayouts = pgTable(
+  "busabase_record_layouts",
+  {
+    id: text("id").primaryKey(),
+    spaceId: spaceIdColumn(),
+    baseId: text("base_id")
+      .notNull()
+      .references(() => busabaseBases.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    config: jsonb("config").$type<RecordLayoutConfigVO>().notNull(),
+    status: text("status").$type<"active" | "archived">().notNull().default("active"),
+    createdBy: text("created_by").notNull(),
+    createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+    archivedAt: timestamp("archived_at", { mode: "date" }),
+  },
+  (layout) => [
+    uniqueIndex("busabase_record_layouts_active_name_uniq")
+      .on(layout.baseId, layout.name)
+      .where(sql`${layout.status} = 'active'`),
+    index("busabase_record_layouts_base_order_idx").on(
+      layout.baseId,
+      layout.status,
+      layout.createdAt,
+      layout.id,
+    ),
+  ],
+);
+
 export const busabaseRecords = pgTable(
   "busabase_records",
   {
@@ -366,6 +397,7 @@ export const busabaseRecordLinks = pgTable(
 export type BasePO = typeof busabaseBases.$inferSelect;
 export type BaseFieldPO = typeof busabaseBaseFields.$inferSelect;
 export type ViewPO = typeof busabaseViews.$inferSelect;
+export type RecordLayoutPO = typeof busabaseRecordLayouts.$inferSelect;
 export type RecordPO = typeof busabaseRecords.$inferSelect;
 export type RecordLinkPO = typeof busabaseRecordLinks.$inferSelect;
 export type FieldValuePO = typeof busabaseFieldValues.$inferSelect;

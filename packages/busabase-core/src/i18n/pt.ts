@@ -1750,6 +1750,10 @@ export const dashboardPt: CoreI18nMessages = {
     recordUpdate: "Atualizar registro",
     recordDelete: "Excluir registro",
     recordVariant: "Criar variante",
+    recordLayoutCreate: "Criar layout",
+    recordLayoutUpdate: "Atualizar layout",
+    recordLayoutDelete: "Arquivar layout",
+    recordLayoutRestore: "Restaurar layout",
     viewCreate: "Criar visualização",
     viewUpdate: "Atualizar visualização",
     viewDelete: "Excluir visualização",
@@ -2424,6 +2428,9 @@ export const dashboardPt: CoreI18nMessages = {
     staleTargetArchivedTitle:
       "Não é possível mesclar — uma linha deste Change Request foi arquivada",
     staleTargetDeletedTitle: "Não é possível mesclar — uma linha deste Change Request foi excluída",
+    layoutConflictTitle: "Esta proposta de layout está desatualizada",
+    layoutConflictHint:
+      "Feche esta solicitação e envie outra proposta com os campos e layouts atuais.",
     staleTargetRow: "A linha:",
     staleTargetUnknownRow: "Uma linha que não está mais nesta base.",
     staleTargetHint:
@@ -2552,6 +2559,18 @@ export const dashboardPt: CoreI18nMessages = {
     upgradeForLargerFiles: "Faça upgrade do plano para enviar arquivos de até {limit}.",
   },
   recordView: {
+    layout: "Layout do registro",
+    layoutDefault: "Padrão",
+    layoutExpandAll: "Expandir tudo",
+    layoutCollapseAll: "Recolher tudo",
+    layoutResetGroups: "Restaurar estado inicial dos grupos",
+    layoutPrompt:
+      "Consulte os campos e layouts da Base e pergunte pela tarefa. Crie ou atualize um layout compartilhado. Fixe até 8 campos curtos abaixo do título (recomendamos 3 ou 4, no máximo 4 por linha). Deixe os anexos no corpo. Crie apenas os grupos solicitados e exiba os demais campos, inclusive os vazios, na ordem da Base. Preserve os dados e envie o link de prévia ou revisão.",
+    layoutDesign: "Pedir um layout ao agente",
+    layoutMissing: "Layout indisponível. Mostrando o padrão.",
+    layoutLoadError: "Erro ao carregar layouts.",
+    layoutPinned: "Campos fixados",
+    layoutCollapsed: "Recolhida",
     view: "Ver",
     edit: "Editar",
     recordNotFoundTitle: "Registro não encontrado",

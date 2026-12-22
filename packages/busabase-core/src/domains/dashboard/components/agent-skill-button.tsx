@@ -307,7 +307,8 @@ export function AgentIntegrationContent({
 
       {/* ── Agent Skills tab ──────────────────────────────────────── */}
       <TabsContent value="skills" className="mt-0 min-h-0 overflow-y-auto pr-1">
-        <div className="grid gap-3">
+        {/* minmax(0,1fr): the long setup URL wraps instead of widening the dialog on a phone. */}
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
           {/* Ask before handing anything over. The prompt below only works in an agent
                   that can run shell commands, so serving it unconditionally is how a
                   chat-app user ends up with an agent that claims to have run curl. */}
@@ -363,12 +364,12 @@ export function AgentIntegrationContent({
               <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                 <a
                   aria-label={messages.integration.openSetupSkill}
-                  className="inline-flex items-center gap-1 rounded-md border px-2 py-1 hover:bg-muted"
+                  className="inline-flex max-w-full items-center gap-1 break-all rounded-md border px-2 py-1 hover:bg-muted"
                   href={skillUrl}
                   rel="noreferrer"
                   target="_blank"
                 >
-                  <ExternalLink size={13} />
+                  <ExternalLink className="shrink-0" size={13} />
                   {skillUrl}
                 </a>
               </div>
@@ -378,7 +379,9 @@ export function AgentIntegrationContent({
                 readOnly
                 value={agentSkillPrompt}
               />
-              <div className="flex justify-end">
+              {/* Pinned to the bottom of the scroll area: on a short window the prompt can
+                  push it out of view, and copying is the one thing to do here. */}
+              <div className="sticky bottom-0 flex justify-end bg-background pt-1">
                 <Button onClick={() => copy(agentSkillPrompt, "prompt")} size="sm" type="button">
                   {copied === "prompt" ? <Check size={16} /> : <Copy size={16} />}
                   {copied === "prompt"
@@ -669,6 +672,16 @@ export function AgentIntegrationContent({
  * Standalone integration dialog shared by the sidebar button and landing page hero.
  * Hosts may add a Plugin tab by providing their public plugin catalog.
  */
+/**
+ * The Connect agents dialog with a space (Cloud) and the members page's "Invite
+ * teammates": wide on a laptop so the invite card can sit in two columns, and as tall
+ * as the window allows (dvh) with the header fixed and only the body scrolling — so a
+ * 13" laptop's first screen reaches the QR code, both copy buttons and the approval
+ * switch. Desktop / open source (no space header, no invite tab) keep the old size.
+ */
+export const INVITE_DIALOG_CLASS_NAME =
+  "flex max-h-[calc(100dvh-1rem)] flex-col gap-3 overflow-hidden p-5 sm:max-h-[calc(100dvh-2rem)] sm:max-w-3xl";
+
 export function AgentIntegrationDialog({
   open,
   onOpenChange,
@@ -689,7 +702,13 @@ export function AgentIntegrationDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[85vh] flex-col gap-4 overflow-hidden sm:max-w-2xl">
+      <DialogContent
+        className={
+          inviteTeammates || spaceHeader
+            ? INVITE_DIALOG_CLASS_NAME
+            : "flex max-h-[85vh] flex-col gap-4 overflow-hidden sm:max-w-2xl"
+        }
+      >
         <DialogHeader>
           <DialogTitle>{messages.integration.title}</DialogTitle>
         </DialogHeader>
@@ -714,7 +733,10 @@ export function AgentIntegrationDialog({
             >
               {myself}
             </TabsContent>
-            <TabsContent className="mt-0 min-h-0 overflow-y-auto pr-1" value="invite">
+            <TabsContent
+              className="-mr-2 mt-0 min-h-0 flex-1 overflow-y-auto pr-2 data-[state=inactive]:hidden"
+              value="invite"
+            >
               {inviteTeammates}
             </TabsContent>
           </Tabs>

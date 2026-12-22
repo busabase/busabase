@@ -97,6 +97,10 @@ export const operationOrder: OperationKind[] = [
   "record_update",
   "record_delete",
   "record_variant",
+  "record_layout_create",
+  "record_layout_update",
+  "record_layout_delete",
+  "record_layout_restore",
   "view_create",
   "view_update",
   "view_delete",
@@ -158,6 +162,10 @@ export const operationLabelKeys: Record<OperationKind, keyof CoreI18nMessages["o
   skill_file_delete: "skillFileDelete",
   skill_file_update: "skillFileUpdate",
   skill_metadata_update: "skillMetadataUpdate",
+  record_layout_create: "recordLayoutCreate",
+  record_layout_update: "recordLayoutUpdate",
+  record_layout_delete: "recordLayoutDelete",
+  record_layout_restore: "recordLayoutRestore",
   view_create: "viewCreate",
   view_delete: "viewDelete",
   view_restore: "viewRestore",
@@ -243,6 +251,7 @@ export const getChangeRequestScopeHref = (changeRequest: ChangeRequestVO) =>
 // there is nothing to open yet (e.g. a record create before it is merged).
 export const getOperationTargetHref = (changeRequest: ChangeRequestVO, operation: OperationVO) => {
   const baseSlug = changeRequest.base?.slug;
+  if (operation.operation.startsWith("record_layout_")) return null;
   if (baseSlug && operation.operation.startsWith("record_")) {
     const recordId = operation.targetRecordId ?? operation.mergedRecordId;
     return recordId ? `/base/${baseSlug}/${recordId}` : null;
@@ -275,7 +284,11 @@ export const getOperationSubject = (
   base?: BaseVO | null,
   messages?: CoreI18nMessages,
 ) => {
-  if (base && operation.operation.startsWith("record_")) {
+  if (
+    base &&
+    operation.operation.startsWith("record_") &&
+    !operation.operation.startsWith("record_layout_")
+  ) {
     const primaryField = getPrimaryField(base);
     if (primaryField) {
       const subject =
@@ -532,7 +545,10 @@ export const getChangeRequestRiskHints = (
     if (operation.operation.endsWith("_delete")) {
       hints.add(messages?.operation.destructive ?? "destructive");
     }
-    if (operation.operation.startsWith("record_")) {
+    if (
+      operation.operation.startsWith("record_") &&
+      !operation.operation.startsWith("record_layout_")
+    ) {
       const fields = operation.headCommit.payload;
       for (const [slug, value] of Object.entries(fields)) {
         const field = changeRequest.base?.fields.find((item) => item.slug === slug);
@@ -662,6 +678,14 @@ export const getOperationImpact = (operation: OperationVO, messages?: CoreI18nMe
   if (operation.operation === "record_variant") {
     const id = shortIdentifier(operation.sourceRecordId);
     return messages ? fmt(messages.operation.impactRecordVariant, { id }) : `Variants ${id}`;
+  }
+  if (operation.operation.startsWith("record_layout_")) {
+    return [
+      getOperationLabel(operation, messages),
+      getFieldString(operation.headCommit.payload, "name"),
+    ]
+      .filter(Boolean)
+      .join(" · ");
   }
   if (operation.operation === "view_create") {
     return messages?.operation.impactViewCreate ?? "Adds a new view";

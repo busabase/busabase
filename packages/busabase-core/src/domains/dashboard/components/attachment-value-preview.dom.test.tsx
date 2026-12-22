@@ -339,7 +339,54 @@ describe("attachment field previews", () => {
     );
   });
 
-  it("keeps all files visible on a record detail and handles empty malformed values", () => {
+  it("previews two image rows and switches between a full grid and a compact list", () => {
+    const files = Array.from({ length: 100 }, (_, index) => file(String(index)));
+    const { container } = render(
+      <CoreI18nProvider locale="en">
+        <AttachmentValuePreview value={files} presentation="detail" />
+      </CoreI18nProvider>,
+    );
+    const preview = container.querySelector("[data-attachment-preview]");
+    expect(preview?.getAttribute("data-attachment-presentation")).toBe("grid");
+    // Without layout measurements (jsdom), the gallery starts with two columns.
+    expect(preview?.querySelectorAll("img")).toHaveLength(4);
+    fireEvent.click(screen.getByRole("button", { name: "Show all 100 files" }));
+    expect(preview?.querySelectorAll("img")).toHaveLength(100);
+    const collapse = preview?.querySelector("[data-attachment-toggle]");
+    if (!collapse) throw new Error("Missing gallery collapse button");
+    fireEvent.click(collapse);
+    fireEvent.click(screen.getByRole("button", { name: "List" }));
+    expect(preview?.querySelectorAll("img")).toHaveLength(6);
+    fireEvent.error(screen.getByRole("img", { name: "1.png" }));
+    expect(screen.getByRole("link", { name: "1.png" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Retry.*1\.png/i }));
+    expect(screen.getByRole("img", { name: "1.png" })).toBeTruthy();
+  });
+
+  it("filters all attachment occurrences by file type and filename across the folded list", () => {
+    const photos = Array.from({ length: 10 }, (_, index) => file(String(index)));
+    const pdf = file("offer", "application/pdf");
+    const { container } = render(
+      <CoreI18nProvider locale="en">
+        <AttachmentValuePreview value={[...photos, pdf, pdf]} presentation="detail" />
+      </CoreI18nProvider>,
+    );
+    const preview = container.querySelector("[data-attachment-preview]");
+    expect(preview?.getAttribute("data-attachment-presentation")).toBe("list");
+    expect(screen.queryByText("offer.pdf")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /PDF.*2/ }));
+    expect(screen.getAllByText("offer.pdf")).toHaveLength(2);
+    expect(screen.getAllByText("PDF · 100 B")).toHaveLength(2);
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "photo" } });
+    expect(screen.getByRole("status").textContent).toBe("No matches");
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "OFFER" } });
+    expect(screen.getAllByText("offer.pdf")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "All" }));
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "" } });
+    expect(preview?.querySelectorAll("[data-attachment-detail-item]")).toHaveLength(6);
+  });
+
+  it("keeps all files visible in flow mode and handles empty malformed values", () => {
     const files = [file("one"), file("two"), file("three"), file("four")];
     const result = show(files, false);
     expect(screen.getAllByRole("img")).toHaveLength(4);

@@ -14,6 +14,7 @@ import type {
   ChangeRequestVO,
   LookupComputedVO,
   NodeVO,
+  RecordLayoutVO,
   RecordVO,
   UserRefVO,
   ViewVO,
@@ -21,6 +22,7 @@ import type {
 import { Button } from "kui/button";
 import { Dialog, DialogDescription, DialogHeader, DialogTitle } from "kui/dialog";
 import { Input } from "kui/input";
+import { cn } from "kui/utils";
 import {
   Box,
   Check,
@@ -41,7 +43,7 @@ import {
   X,
 } from "lucide-react";
 import { SPALink as Link } from "openlib/ui/dashboard";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useLocation, useSearch } from "wouter";
 import { fmt, useCoreI18n, useCoreLocale, useIString } from "../../../i18n";
@@ -62,6 +64,7 @@ import { buildFieldGraph } from "../../base/formula/dependency";
 import { applyRollup, isRollupCompatible } from "../../base/lookup/rollup";
 import { getDateFieldOptions } from "../../base/utils/date-value";
 import { isListPayloadOmitted } from "../../base/utils/list-payload-preview";
+import { getPrimaryField } from "../../base/utils/primary-field";
 import { isRecordCreation } from "../../base/utils/record-revert-plan";
 import {
   deriveViewFilterPrefill,
@@ -93,20 +96,27 @@ import {
 } from "../helpers/format";
 import { mergeSearchIntoHref, useHrefWithCurrentSearch } from "../helpers/link-search";
 import { fetchRecordsByIds } from "../helpers/linked-records";
-import { emptyLookupValues } from "../helpers/lookup";
+import { emptyLookupValues, lookupDisplayField } from "../helpers/lookup";
 import { getOperationPillClass } from "../helpers/operation-tone";
 import { recordHistoryQueryOptions } from "../helpers/record-history-query";
+import { recordReadingGroups } from "../helpers/record-reading";
 import { useSourceViewSlug } from "../helpers/source-view-context";
-import { baseCrumbHref, readSourceViewSlug, withSourceView } from "../helpers/source-view-url";
+import {
+  baseCrumbHref,
+  readSourceViewSlug,
+  withRecordLayout,
+  withSourceView,
+} from "../helpers/source-view-url";
 import type { RecordSubmitOptions } from "../helpers/view-types";
 import type { AttachmentUploadOptions } from "../hooks/use-attachment-upload";
 import { useNodeLocator } from "../hooks/use-copy-locator";
 import { useDashboardOrpc } from "../orpc-context";
 import { registerSidePanelTab, type SidePanelTabProps } from "../side-panel-registry";
-import { dashboardNodeShareUrl } from "../utils/share-url";
+import { recordShareUrl } from "../utils/share-url";
 import { useIsAnonymousVisitor } from "../visitor-context";
 import { AppUserFieldEditor } from "./app-user-field";
 import { AttachmentFieldEditor } from "./attachment-field-editor";
+import { AttachmentValuePreview } from "./attachment-value-preview";
 import { ChoiceFieldEditor } from "./choice-field";
 import { renderMentionedText } from "./comments";
 import { CopyLocatorText } from "./copy-locator-button";
@@ -132,6 +142,7 @@ import {
 } from "./primitives";
 import { RecordCollectionValue } from "./record-collection-value";
 import { RecordCopyLinkButton } from "./record-copy-link-button";
+import { RecordLayoutPicker, useRecordLayout } from "./record-layout";
 import {
   canRevertChangeRequest,
   isRevertChangeRequest,
@@ -185,6 +196,7 @@ export function RecordTopbarActions({
           recordTitle: record ? getRecordTitle(record, messages) : undefined,
         }}
       />
+      {activeTab === "view" ? <RecordLayoutPicker base={base} /> : null}
       <RecordCopyLinkButton baseNodeId={base.nodeId} recordId={recordId} />
       {record && !isAnon ? (
         <NodePinButton
@@ -203,7 +215,10 @@ export function RecordTopbarActions({
               : "text-muted-foreground hover:text-foreground"
           }`}
           href={mergeSearchIntoHref(
-            withSourceView(`/base/${base.slug}/${recordId}`, sourceViewSlug),
+            withRecordLayout(
+              withSourceView(`/base/${base.slug}/${recordId}`, sourceViewSlug),
+              currentSearch,
+            ),
             currentSearch,
           )}
           title={messages.recordView.view}
@@ -218,7 +233,10 @@ export function RecordTopbarActions({
               : "text-muted-foreground hover:text-foreground"
           }`}
           href={mergeSearchIntoHref(
-            withSourceView(`/base/${base.slug}/${recordId}/edit`, sourceViewSlug),
+            withRecordLayout(
+              withSourceView(`/base/${base.slug}/${recordId}/edit`, sourceViewSlug),
+              currentSearch,
+            ),
             currentSearch,
           )}
           title={messages.recordView.edit}
@@ -403,6 +421,7 @@ export function RecordDetailView({
   const isAnon = useIsAnonymousVisitor();
   const orpc = useDashboardOrpc();
   const [, setLocation] = useLocation();
+  const reading = useRecordLayout();
   const [panelOpen, setPanelOpen] = useState(true);
   const [shareOpen, setShareOpen] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
@@ -478,19 +497,22 @@ export function RecordDetailView({
   const recordUrl =
     typeof window === "undefined"
       ? null
-      : dashboardNodeShareUrl({
-          currentHref: window.location.href,
-          nodeType: "base",
-          nodeSlug: record.base.nodeId,
-          extraSegments: [record.id],
-        });
+      : recordShareUrl(
+          window.location.href,
+          record.base.nodeId,
+          record.id,
+          reading.layout?.id ?? "default",
+        );
 
   const copyRecordUrl = async () => {
     if (!recordUrl) return;
     try {
       await navigator.clipboard.writeText(recordUrl);
       setShareCopied(true);
-      toast.success(messages.share.linkCopied);
+      toast.success(messages.share.linkCopied, {
+        id: "record-link-copied",
+        position: "bottom-center",
+      });
     } catch {
       setShareCopied(false);
       toast.error(messages.share.failed);
@@ -500,11 +522,18 @@ export function RecordDetailView({
   return (
     <div
       className="h-full min-h-0 w-full min-w-0 flex-1 overflow-auto overflow-x-hidden"
+      ref={reading.scrollRef}
       data-record-detail-scroll
     >
       {!isAnon ? (
         <div className="flex items-center justify-end gap-2 px-6 pt-4">
-          <Button onClick={() => setShareOpen(true)} size="sm" type="button" variant="outline">
+          <Button
+            disabled={reading.pending}
+            onClick={() => setShareOpen(true)}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
             <Share2 aria-hidden="true" className="size-4" />
             {messages.share.title}
           </Button>
@@ -610,7 +639,7 @@ export function RecordDetailView({
         }`}
       >
         <main
-          className={isAnon ? "min-w-0 w-full" : "min-w-0 w-full max-w-[860px] justify-self-center"}
+          className={isAnon ? "min-w-0 w-full" : "min-w-0 w-full max-w-[960px] justify-self-center"}
         >
           {missingFromSourceView ? (
             <div
@@ -629,12 +658,30 @@ export function RecordDetailView({
             record={record}
             onUpdateRecordCell={!isAnon && canProposeChanges ? onUpdateRecordCell : undefined}
           />
-          <RecordFieldPanel
-            canMerge={canMerge}
-            record={record}
-            records={records}
-            onUpdateRecordCell={!isAnon && canProposeChanges ? onUpdateRecordCell : undefined}
-          />
+          {reading.retry || reading.unavailable ? (
+            <div role="status" className="mt-3 text-sm text-muted-foreground">
+              {reading.retry
+                ? messages.recordView.layoutLoadError
+                : messages.recordView.layoutMissing}
+              {reading.retry ? (
+                <button type="button" onClick={reading.retry} className="ml-2 underline">
+                  {messages.common.retry}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+          {reading.pending ? (
+            <Skeleton className="mt-4 h-28 w-full" />
+          ) : (
+            <RecordFieldPanel
+              key={JSON.stringify([record.id, reading.layout?.id, reading.layout?.updatedAt])}
+              layout={reading.layout}
+              canMerge={canMerge}
+              record={record}
+              records={records}
+              onUpdateRecordCell={!isAnon && canProposeChanges ? onUpdateRecordCell : undefined}
+            />
+          )}
           <RecordLinkedFromPanel key={record.id} record={record} />
           {!isAnon ? <RecordCommentsPanel client={client} record={record} /> : null}
         </main>
@@ -1125,9 +1172,12 @@ export function RecordEditorView({
             className="rounded-md border border-border/70 bg-card px-3 py-1.5 font-medium text-xs transition-colors hover:bg-accent"
             href={
               mode === "edit" && record
-                ? withSourceView(
-                    `/base/${record.base.slug}/${record.id}`,
-                    readSourceViewSlug(currentSearch),
+                ? withRecordLayout(
+                    withSourceView(
+                      `/base/${record.base.slug}/${record.id}`,
+                      readSourceViewSlug(currentSearch),
+                    ),
+                    currentSearch,
                   )
                 : baseCrumbHref(editorBase.slug, readSourceViewSlug(currentSearch))
             }
@@ -2099,85 +2149,121 @@ const normalizeEditorFields = (base: BaseVO, fields: Record<string, unknown>) =>
 
 function RecordFieldPanel({
   canMerge,
+  layout,
   record,
   records,
   onUpdateRecordCell,
 }: {
   canMerge: boolean;
+  layout?: RecordLayoutVO | null;
   record: RecordVO;
   records: RecordVO[];
-  onUpdateRecordCell?: (
-    record: RecordVO,
-    fieldSlug: string,
-    value: unknown,
-    options: { baseCommitId: string; mergeImmediately: boolean },
-  ) => Promise<{ materialized: boolean }>;
+  onUpdateRecordCell?: SingleChoiceUpdate;
 }) {
   const messages = useCoreI18n();
-  const resolveIString = useIString();
-  const fieldEntries = record.base.fields.slice(1).map((field) => ({
-    field,
-    value: record.headCommit.payload[field.slug],
-  }));
+  const { setGroupActions } = useRecordLayout();
+  const { pinned, sections } = recordReadingGroups(record.base, layout?.config);
+  const hasGroups = sections.some(({ title, collapsed }) => title || collapsed);
+  const [visibility, setVisibility] = useState<{
+    all?: boolean;
+    overrides?: Record<string, boolean>;
+  }>({});
 
+  // The picker lives in the toolbar. Only expose controls for groups in this reader.
+  useEffect(() => {
+    if (!hasGroups || !setGroupActions) return;
+    setGroupActions({
+      expandAll: () => setVisibility({ all: true }),
+      collapseAll: () => setVisibility({ all: false }),
+      reset: () => setVisibility({}),
+    });
+    return () => setGroupActions(null);
+  }, [hasGroups, setGroupActions]);
+
+  const renderField = (field: BaseFieldVO, pin = false) => (
+    <RecordPropertyItem
+      canMerge={canMerge}
+      field={field}
+      key={field.id}
+      pinned={pin}
+      record={record}
+      records={records}
+      onUpdateRecordCell={onUpdateRecordCell}
+    />
+  );
   return (
-    <section className="mt-5">
-      {fieldEntries.length > 0 ? (
-        <div className="grid grid-cols-1 gap-x-6 gap-y-3 text-sm md:grid-cols-2">
-          <div className="font-medium text-muted-foreground md:col-span-2">
-            {messages.recordView.properties}
-          </div>
-          {fieldEntries.map(({ field, value }) =>
-            isRecordLongField(field) ? (
-              <section
-                className="group/prop mt-5 max-w-3xl md:col-span-2"
-                data-record-field-slug={field.slug}
-                key={field.id}
-              >
-                <div className="flex items-center gap-1 font-medium text-muted-foreground text-sm">
-                  <span className="truncate">{resolveIString(field.name)}</span>
-                  <CellAgentPromptsButton field={field} record={record} />
-                </div>
-                <div className="mt-3 text-base leading-7">
-                  {field.type === "drive" ? (
-                    // A drive cell is a chip list everywhere else; here, where
-                    // there is room, its files show in their folders.
-                    <DriveFieldTree value={value} />
-                  ) : (
-                    <FieldValuePreview
-                      className={
-                        field.type === "html" ||
-                        field.type === "code" ||
-                        field.type === "json" ||
-                        field.type === "yaml" ||
-                        field.type === "whiteboard"
-                          ? "text-sm"
-                          : "whitespace-pre-wrap text-foreground/95"
-                      }
-                      field={field}
-                      computed={record.computedFields?.[field.slug]}
-                      fieldUsers={record.fieldUsers}
-                      record={record}
-                      records={records}
-                      value={value}
-                    />
-                  )}
-                </div>
-              </section>
-            ) : (
-              <RecordPropertyItem
-                canMerge={canMerge}
-                field={field}
-                key={field.id}
-                record={record}
-                records={records}
-                onUpdateRecordCell={onUpdateRecordCell}
-                value={value}
-              />
-            ),
+    <section className="@container/record mt-5 min-w-0 text-sm">
+      {pinned.length > 0 && (
+        <div
+          className={cn(
+            "mb-4 grid grid-cols-1 items-start gap-x-6 gap-y-3",
+            pinned.length >= 2 && "@xs/record:grid-cols-2",
+            pinned.length >= 3 && "@lg/record:grid-cols-3",
+            pinned.length >= 4 && "@2xl/record:grid-cols-4",
           )}
+          data-record-pinned
+        >
+          {pinned.map((field) => renderField(field, true))}
         </div>
-      ) : null}
+      )}
+      {sections.map(({ title, collapsed, fields }) => {
+        const rows = fields.map((field) => renderField(field));
+        const key = JSON.stringify(fields.map((field) => field.id));
+        if (!title && !collapsed) return <div key={key}>{rows}</div>;
+        const open = visibility.overrides?.[key] ?? visibility.all ?? !collapsed;
+        return (
+          <RecordFieldGroup
+            key={key}
+            title={title || messages.recordView.properties}
+            count={fields.length}
+            open={open}
+            onToggle={() =>
+              setVisibility((current) => ({
+                ...current,
+                overrides: { ...current.overrides, [key]: !open },
+              }))
+            }
+          >
+            {rows}
+          </RecordFieldGroup>
+        );
+      })}
+    </section>
+  );
+}
+
+function RecordFieldGroup({
+  children,
+  count,
+  open,
+  onToggle,
+  title,
+}: {
+  children: ReactNode;
+  count: number;
+  open: boolean;
+  onToggle: () => void;
+  title: string;
+}) {
+  return (
+    <section className="mt-6">
+      <h2>
+        <button
+          aria-expanded={open}
+          className="flex w-full items-center gap-2 rounded py-2 text-left font-semibold text-base text-foreground hover:bg-muted/40 focus-visible:outline-primary"
+          onClick={onToggle}
+          type="button"
+        >
+          <ChevronRight className={`size-4 shrink-0 ${open ? "rotate-90" : ""}`} aria-hidden />
+          <span className="min-w-0 wrap-anywhere">{title}</span>
+          {!open && (
+            <span className="ml-auto pr-2 font-normal text-muted-foreground text-sm tabular-nums">
+              {count}
+            </span>
+          )}
+        </button>
+      </h2>
+      {open && children}
     </section>
   );
 }
@@ -2210,7 +2296,7 @@ function CellAgentPromptsButton({ field, record }: { field: BaseFieldVO; record:
     <>
       <button
         aria-label={`${messages.agentPrompts.title} · ${fieldName}`}
-        className="inline-flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground/70 opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover/prop:opacity-100"
+        className="inline-flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground/70 opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover/prop:opacity-100"
         data-testid={`cell-agent-prompts-${field.slug}`}
         onClick={() => setOpen(true)}
         title={messages.agentPrompts.title}
@@ -2248,61 +2334,61 @@ function RecordPropertyItem({
   field,
   record,
   records,
-  value,
+  pinned,
   onUpdateRecordCell,
 }: {
   canMerge: boolean;
   field: BaseFieldVO;
   record: RecordVO;
   records: RecordVO[];
-  value: unknown;
-  onUpdateRecordCell?: (
-    record: RecordVO,
-    fieldSlug: string,
-    value: unknown,
-    options: { baseCommitId: string; mergeImmediately: boolean },
-  ) => Promise<{ materialized: boolean }>;
+  pinned: boolean;
+  onUpdateRecordCell?: SingleChoiceUpdate;
 }) {
   const resolveIString = useIString();
-  const fieldName = resolveIString(field.name);
-  const attachment = fieldDisplayKind(field.type) === "attachment";
-  const relation = fieldDisplayKind(field.type) === "relation";
-  if (fieldDisplayKind(field.type) === "checkbox") {
-    const checked = value === true || value === "true";
+  const value = record.headCommit.payload[field.slug];
+  const computed = record.computedFields?.[field.slug];
+  const displayField =
+    field.type === "lookup" && computed?.targetField
+      ? lookupDisplayField(computed.targetField, field.options.lookup?.rollup ?? "values")
+      : field;
+  const wide = isRecordLongField(displayField);
+  const kind = fieldDisplayKind(field.type);
+  const label = (
+    <div className="flex min-w-0 items-center gap-1 font-normal text-muted-foreground text-xs leading-4">
+      <span className="min-w-0 wrap-anywhere">{resolveIString(field.name)}</span>
+      <CellAgentPromptsButton field={field} record={record} />
+    </div>
+  );
+
+  // The two file fields share one full-width block: label + count, then the files.
+  if (field.type === "attachment" || field.type === "drive") {
     return (
-      <div
-        className="group/prop grid min-w-0 grid-cols-[112px_minmax(0,1fr)] items-center gap-3"
+      <section
+        className="group/prop min-w-0 border-border/50 border-t px-2 py-4"
         data-record-field-slug={field.slug}
       >
-        <span className="flex min-w-0 items-center gap-1">
-          <span className="truncate text-muted-foreground">{fieldName}</span>
-          <CellAgentPromptsButton field={field} record={record} />
-        </span>
-        <span
-          className={`inline-flex h-5 w-5 items-center justify-center rounded border ${
-            checked
-              ? "border-primary/30 bg-primary/10 text-primary"
-              : "border-border/70 bg-muted/30 text-muted-foreground"
-          }`}
-        >
-          {checked ? <Check size={12} /> : null}
-        </span>
-      </div>
+        {field.type === "attachment" ? (
+          <AttachmentValuePreview presentation="detail" heading={label} value={value} />
+        ) : (
+          <DriveFieldTree heading={label} value={value} />
+        )}
+      </section>
     );
   }
 
-  const chips = getFieldChipEntries(field, value);
-  if (chips.length > 0) {
-    return (
-      <div
-        className="group/prop grid min-w-0 grid-cols-[112px_minmax(0,1fr)] items-start gap-3"
-        data-record-field-slug={field.slug}
-      >
-        <span className="flex min-w-0 items-center gap-1">
-          <span className="truncate text-muted-foreground">{fieldName}</span>
-          <CellAgentPromptsButton field={field} record={record} />
-        </span>
-        <div className="flex items-center gap-1">
+  const renderValue = () => {
+    if (kind === "relation" || field.type === "lookup") {
+      return (
+        <RecordCollectionValue field={field} record={record} records={records} value={value} />
+      );
+    }
+    if (kind === "checkbox" && value == null) {
+      return <span className="text-muted-foreground">-</span>;
+    }
+    const chips = getFieldChipEntries(field, value);
+    if (chips.length) {
+      return (
+        <div className="flex min-w-0 items-center gap-1">
           <FieldBadgeList chips={chips} />
           <SingleChoiceRemoveButton
             canMerge={canMerge}
@@ -2312,38 +2398,34 @@ function RecordPropertyItem({
             onUpdateRecordCell={onUpdateRecordCell}
           />
         </div>
-      </div>
+      );
+    }
+    return (
+      <FieldValuePreview
+        field={field}
+        computed={computed}
+        fieldUsers={record.fieldUsers}
+        record={record}
+        records={records}
+        value={value}
+      />
     );
-  }
+  };
 
+  const rowStyle = pinned
+    ? "max-w-full gap-1 [&>div:first-child]:text-xs"
+    : "border-border/50 border-t px-2 transition-colors hover:bg-accent " +
+      (wide
+        ? "gap-3 py-4"
+        : "gap-1 py-2.5 @lg/record:grid-cols-[180px_minmax(0,1fr)] @lg/record:gap-3");
+  const rowAlignment = !pinned && !wide ? "items-center" : "items-start";
   return (
     <div
-      className="group/prop grid min-w-0 grid-cols-[112px_minmax(0,1fr)] items-start gap-3"
+      className={`group/prop grid min-w-0 grid-cols-1 ${rowAlignment} ${rowStyle}`}
       data-record-field-slug={field.slug}
     >
-      <span className="flex min-w-0 items-center gap-1">
-        <span className="truncate text-muted-foreground">{fieldName}</span>
-        <CellAgentPromptsButton field={field} record={record} />
-      </span>
-      <div
-        className={
-          attachment || relation || field.type === "lookup" ? "min-w-0" : "min-w-0 truncate"
-        }
-      >
-        {relation || field.type === "lookup" ? (
-          <RecordCollectionValue field={field} record={record} records={records} value={value} />
-        ) : (
-          <FieldValuePreview
-            className={attachment || relation ? "text-sm leading-5" : "inline text-sm leading-5"}
-            field={field}
-            computed={record.computedFields?.[field.slug]}
-            fieldUsers={record.fieldUsers}
-            record={record}
-            records={records}
-            value={value}
-          />
-        )}
-      </div>
+      {label}
+      <div className="min-w-0 wrap-anywhere font-normal text-foreground">{renderValue()}</div>
     </div>
   );
 }
@@ -2424,18 +2506,19 @@ function RecordHero({
   onUpdateRecordCell?: SingleChoiceUpdate;
 }) {
   const messages = useCoreI18n();
+  const primary = getPrimaryField(record.base);
 
   return (
     <div className="mt-2">
       <div className="flex items-center gap-2">
-        <h1 className="max-w-4xl font-semibold text-4xl leading-tight tracking-tight">
+        <h1 className="min-w-0 max-w-4xl break-words font-semibold text-2xl leading-tight tracking-tight sm:text-4xl">
           {getRecordTitle(record, messages)}
         </h1>
         <SingleChoiceRemoveButton
           canMerge={canMerge}
-          field={record.base.fields[0]}
+          field={primary ?? undefined}
           record={record}
-          value={record.headCommit.payload[record.base.fields[0]?.slug ?? ""]}
+          value={primary ? record.headCommit.payload[primary.slug] : undefined}
           onUpdateRecordCell={onUpdateRecordCell}
         />
       </div>

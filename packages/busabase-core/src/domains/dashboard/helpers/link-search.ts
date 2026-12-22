@@ -15,7 +15,7 @@ import { SOURCE_VIEW_PARAM } from "./source-view-url";
  *
  * `href`'s own explicit query params (if any) win over `currentSearch`'s for
  * the same key; everything else from the current page is preserved as-is,
- * except page-local `record` and `fromView`: neither describes an arbitrary
+ * except page-local `record`, `layout` and `fromView`: none describes an arbitrary
  * destination. Same-record navigation opts into `fromView` explicitly, which
  * wins below (openlib's `SPALink` follows the same rule).
  * Plain function (no hook) so callers building several hrefs in a loop (e.g.
@@ -29,6 +29,7 @@ export function mergeSearchIntoHref(href: string, currentSearch: string): string
   const merged = new URLSearchParams(currentSearch);
   merged.delete(RECORD_PREVIEW_PARAM);
   merged.delete(SOURCE_VIEW_PARAM);
+  merged.delete("layout");
   if (hrefQuery) {
     for (const [key, value] of new URLSearchParams(hrefQuery)) {
       merged.set(key, value);

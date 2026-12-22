@@ -107,6 +107,7 @@ describe("drive field text and layout", () => {
 
   it("gets the record page's full-width section", () => {
     expect(isRecordLongField(field("drive"))).toBe(true);
-    expect(isRecordLongField(field("attachment"))).toBe(false);
+    expect(isRecordLongField(field("attachment"))).toBe(true);
+    expect(isRecordLongField(field("embed"))).toBe(true);
   });
 });

@@ -6,7 +6,7 @@
 // drive cell's files are as recognisable as an attachment cell's.
 
 import { type ReactNode, useState } from "react";
-import { attachmentTextKind } from "../utils/text-attachment";
+import { canShowImageThumbnail } from "../utils/file-thumbnail";
 import { AttachmentFileIcon } from "./attachment-file-icon";
 
 export interface ThumbnailFile {
@@ -28,11 +28,7 @@ export function AttachmentThumbnail({
 }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const { url } = file;
-  const showImage =
-    url !== null &&
-    failedUrl !== url &&
-    !attachmentTextKind(file) &&
-    file.mimeType.startsWith("image/");
+  const showImage = failedUrl !== url && canShowImageThumbnail(file, url);
   return (
     <span
       aria-hidden

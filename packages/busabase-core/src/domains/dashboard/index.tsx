@@ -98,6 +98,7 @@ import { ActivityView, InboxView } from "./components/inbox";
 import { NodeRouteStateView } from "./components/node-route-state";
 import { PlaybooksView } from "./components/playbooks-view";
 import { RecordDetailDialog } from "./components/record-detail-dialog";
+import { RecordLayoutProvider } from "./components/record-layout";
 import { RecordDetailView, RecordEditorView, RecordTopbarActions } from "./components/record-views";
 import { SearchDialog } from "./components/search-dialog";
 import { SearchView } from "./components/search-view";
@@ -166,7 +167,12 @@ import {
 } from "./helpers/record-snapshots";
 import { isConflictErrorMessage } from "./helpers/search";
 import { SourceViewProvider } from "./helpers/source-view-context";
-import { baseCrumbHref, resolveCarriedViewSlug, withSourceView } from "./helpers/source-view-url";
+import {
+  baseCrumbHref,
+  resolveCarriedViewSlug,
+  withRecordLayout,
+  withSourceView,
+} from "./helpers/source-view-url";
 import { resolveDefaultViewPath, sortViewsByPosition } from "./helpers/view-order";
 import type {
   BusabaseBreadcrumbItem,
@@ -1722,7 +1728,13 @@ function BusabaseDashboardContent({
         },
         {
           href: activeRecord
-            ? withSourceView(`/base/${activeRecord.base.slug}/${activeRecord.id}`, carriedViewSlug)
+            ? withRecordLayout(
+                withSourceView(
+                  `/base/${activeRecord.base.slug}/${activeRecord.id}`,
+                  carriedViewSlug,
+                ),
+                search,
+              )
             : undefined,
           label: activeRecord ? getRecordTitle(activeRecord, messages) : messages.common.record,
         },
@@ -1773,6 +1785,7 @@ function BusabaseDashboardContent({
     activeRecord,
     breadcrumbAncestors,
     carriedViewSlug,
+    search,
     agentDetailParams,
     isAgentDetailRoute,
     isArchivedRoute,
@@ -1841,6 +1854,7 @@ function BusabaseDashboardContent({
         queryClient.invalidateQueries({ queryKey: ["busabase", "calendar-range"] }),
         queryClient.invalidateQueries({ queryKey: ["busabase", "calendar-day"] }),
         queryClient.invalidateQueries({ queryKey: listKeys.auditEvents }),
+        queryClient.invalidateQueries({ queryKey: orpc.bases.listRecordLayouts.key() }),
         queryClient.invalidateQueries({
           queryKey: orpc.bases.listViews.queryOptions({ input: { baseId: activeBase?.id ?? "" } })
             .queryKey,
@@ -2200,14 +2214,19 @@ function BusabaseDashboardContent({
       if (result.materialized) {
         await refresh();
         toast.success(messages.nodeSettings.saved);
-        setLocation(withSourceView(`/base/${result.base.slug}/${result.id}`, carriedViewSlug));
+        setLocation(
+          withRecordLayout(
+            withSourceView(`/base/${result.base.slug}/${result.id}`, carriedViewSlug),
+            search,
+          ),
+        );
         return;
       }
       toast.success(messages.nodeSettings.changeRequestSubmitted);
       setLocation(`/inbox/${result.id}`);
       await refresh();
     },
-    [carriedViewSlug, messages, refresh, requestRecordUpdate, setLocation],
+    [carriedViewSlug, messages, refresh, requestRecordUpdate, search, setLocation],
   );
 
   // Kanban drag-to-move: set one field on a record and auto-merge the resulting
@@ -3053,7 +3072,7 @@ function BusabaseDashboardContent({
 
   const viewedRecordIds = useRef(new Set<string>());
   useEffect(() => {
-    if (readOnlyRecordPreview || !isRecordRoute || isEditRecordRoute || !activeRecord) {
+    if (isAnon || readOnlyRecordPreview || !isRecordRoute || isEditRecordRoute || !activeRecord) {
       return;
     }
     if (viewedRecordIds.current.has(activeRecord.id)) {
@@ -3081,6 +3100,7 @@ function BusabaseDashboardContent({
   }, [
     activeRecord,
     client,
+    isAnon,
     isEditRecordRoute,
     isRecordRoute,
     listKeys.auditEvents,
@@ -3930,6 +3950,12 @@ function BusabaseDashboardContent({
     </>
   );
 
+  const layoutProviderProps = {
+    scope: pageSizeScope,
+    baseId: activeRecord?.base.id,
+    orpc,
+  };
+
   // Chrome-free: no topbar, no side panel, no search dialog — just the current
   // node-detail pane (still preceded by the error banner, since that reflects
   // the current view's own state rather than app-wide navigation chrome).
@@ -3955,7 +3981,9 @@ function BusabaseDashboardContent({
           )
         ) : null}
         <div className="min-h-0 min-w-0 flex-1 overflow-hidden" data-dashboard-active-view>
-          {dashboardActiveView}
+          <RecordLayoutProvider {...layoutProviderProps}>
+            {dashboardActiveView}
+          </RecordLayoutProvider>
         </div>
       </div>
     );
@@ -4043,7 +4071,7 @@ function BusabaseDashboardContent({
               {/* Same reach again: the Doc reader and whiteboards render user
                 links from deep inside node detail and side-panel views. */}
               <WorkbenchLinkProvider resolveWorkbenchLink={resolveWorkbenchLink}>
-                {content}
+                <RecordLayoutProvider {...layoutProviderProps}>{content}</RecordLayoutProvider>
               </WorkbenchLinkProvider>
             </AgentModelScopeProvider>
           </AgentIntegrationProvider>

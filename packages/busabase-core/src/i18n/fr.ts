@@ -1767,6 +1767,10 @@ export const dashboardFr: CoreI18nMessages = {
     recordUpdate: "Mettre à jour l'enregistrement",
     recordDelete: "Supprimer l'enregistrement",
     recordVariant: "Créer une variante",
+    recordLayoutCreate: "Créer une disposition",
+    recordLayoutUpdate: "Modifier la disposition",
+    recordLayoutDelete: "Archiver la disposition",
+    recordLayoutRestore: "Restaurer la disposition",
     viewCreate: "Créer une vue",
     viewUpdate: "Mettre à jour la vue",
     viewDelete: "Supprimer la vue",
@@ -2446,6 +2450,9 @@ export const dashboardFr: CoreI18nMessages = {
       "Fusion impossible — une ligne de cette demande de modification a été archivée",
     staleTargetDeletedTitle:
       "Fusion impossible — une ligne de cette demande de modification a été supprimée",
+    layoutConflictTitle: "Cette proposition de disposition est obsolète",
+    layoutConflictHint:
+      "Fermez cette demande et soumettez une nouvelle proposition avec les champs et dispositions à jour.",
     staleTargetRow: "La ligne :",
     staleTargetUnknownRow: "Une ligne qui n'existe plus dans cette base.",
     staleTargetHint:
@@ -2577,6 +2584,18 @@ export const dashboardFr: CoreI18nMessages = {
       "Passez à une offre supérieure pour téléverser des fichiers jusqu’à {limit}.",
   },
   recordView: {
+    layout: "Disposition de la fiche",
+    layoutDefault: "Par défaut",
+    layoutExpandAll: "Tout développer",
+    layoutCollapseAll: "Tout réduire",
+    layoutResetGroups: "Rétablir l’état initial des groupes",
+    layoutPrompt:
+      "Consulte les champs et les dispositions de la Base et demande mon objectif. Crée ou modifie une disposition partagée. Épingle jusqu’à 8 champs courts sous le titre (3 ou 4 conseillés, 4 par ligne au maximum). Garde les pièces jointes dans le corps. Crée uniquement les groupes demandés et affiche les autres champs, même vides, dans l’ordre de la Base. Conserve les données et envoie le lien de prévisualisation ou de validation.",
+    layoutDesign: "Demander une disposition à l’agent",
+    layoutMissing: "Disposition indisponible. Affichage par défaut.",
+    layoutLoadError: "Impossible de charger les dispositions.",
+    layoutPinned: "Champs épinglés",
+    layoutCollapsed: "Réduite",
     view: "Afficher",
     edit: "Modifier",
     recordNotFoundTitle: "Enregistrement introuvable",

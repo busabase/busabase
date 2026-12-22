@@ -1730,6 +1730,10 @@ export const dashboardVi: CoreI18nMessages = {
     recordUpdate: "Cập nhật bản ghi",
     recordDelete: "Xóa bản ghi",
     recordVariant: "Tạo biến thể",
+    recordLayoutCreate: "Tạo bố cục",
+    recordLayoutUpdate: "Cập nhật bố cục",
+    recordLayoutDelete: "Lưu trữ bố cục",
+    recordLayoutRestore: "Khôi phục bố cục",
     viewCreate: "Tạo chế độ xem",
     viewUpdate: "Cập nhật chế độ xem",
     viewDelete: "Xóa chế độ xem",
@@ -2394,6 +2398,9 @@ export const dashboardVi: CoreI18nMessages = {
     staleTargetArchivedTitle:
       "Không thể hợp nhất — một hàng trong yêu cầu thay đổi này đã bị lưu trữ",
     staleTargetDeletedTitle: "Không thể hợp nhất — một hàng trong yêu cầu thay đổi này đã bị xóa",
+    layoutConflictTitle: "Đề xuất bố cục đã lỗi thời",
+    layoutConflictHint:
+      "Đóng yêu cầu này và gửi lại đề xuất dựa trên các trường và bố cục mới nhất.",
     staleTargetRow: "Hàng đó:",
     staleTargetUnknownRow: "Một hàng không còn trong base này nữa.",
     staleTargetHint:
@@ -2514,6 +2521,18 @@ export const dashboardVi: CoreI18nMessages = {
     upgradeForLargerFiles: "Nâng cấp gói để tải lên tệp tối đa {limit}.",
   },
   recordView: {
+    layout: "Bố cục bản ghi",
+    layoutDefault: "Mặc định",
+    layoutExpandAll: "Mở rộng tất cả",
+    layoutCollapseAll: "Thu gọn tất cả",
+    layoutResetGroups: "Khôi phục trạng thái nhóm mặc định",
+    layoutPrompt:
+      "Xem các trường và bố cục của Base, hỏi mục đích rồi tạo hoặc cập nhật bố cục chung. Ghim tối đa 8 trường ngắn dưới tiêu đề (nên chọn 3–4, tối đa 4 mỗi hàng). Để tệp đính kèm trong phần nội dung. Chỉ tạo nhóm được yêu cầu và hiển thị các trường còn lại theo thứ tự của Base, kể cả trường trống. Giữ nguyên dữ liệu và gửi liên kết xem trước hoặc xét duyệt.",
+    layoutDesign: "Nhờ tác nhân thiết kế bố cục",
+    layoutMissing: "Bố cục này không khả dụng. Đang dùng mặc định.",
+    layoutLoadError: "Không tải được bố cục.",
+    layoutPinned: "Trường đã ghim",
+    layoutCollapsed: "Thu gọn",
     view: "Xem",
     edit: "Chỉnh sửa",
     recordNotFoundTitle: "Không tìm thấy bản ghi",

@@ -7,7 +7,8 @@
 // preview the attachment column uses, whose side panel then shows this tree.
 
 import { FileText } from "lucide-react";
-import { type RefObject, useCallback, useMemo, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useCallback, useMemo, useRef, useState } from "react";
+import { useCoreI18n } from "../../../i18n";
 import {
   useAssetContentUrlResolver,
   useAssetDownloadUrlBuilder,
@@ -21,9 +22,15 @@ import { fileTreeThumbnails } from "./attachment-thumbnail";
 import {
   buildFileTree,
   collectFolderPaths,
+  countFolderFiles,
   DriveFileTree,
   renderFileTree,
 } from "./file-tree-browser";
+import {
+  RECORD_FILES_LIST_LIMIT,
+  RecordFilesHeading,
+  RecordFilesSearch,
+} from "./record-attachments";
 
 export type DriveFieldEntry = ReturnType<typeof getDriveFieldEntries>[number];
 
@@ -120,27 +127,65 @@ export function DriveFilePreviewDialog({
  * A drive cell as a read-only folder tree (the record page). Clicking a file
  * opens its preview; its row menu downloads it. An empty cell is the same `-`
  * every other empty value shows.
+ *
+ * Given a `heading`, it reads like the attachment field beside it: the label
+ * with the file count, and — past `RECORD_FILES_LIST_LIMIT` files — a search box
+ * and folders that start collapsed, each showing how many files it holds, so a
+ * cell of dozens of files does not push the record's other fields off the page.
  */
-export function DriveFieldTree({ value }: { value: unknown }) {
+export function DriveFieldTree({ value, heading }: { value: unknown; heading?: ReactNode }) {
+  const messages = useCoreI18n();
   const entries = useMemo(() => getDriveFieldEntries(value), [value]);
   const entryByPath = useMemo(
     () => new Map(entries.map((entry) => [entry.path, entry])),
     [entries],
   );
-  const tree = useMemo(() => buildFileTree(entries), [entries]);
-  const folders = useMemo(() => collectFolderPaths(tree), [tree]);
-  const expansion = useDriveTreeExpansion(folders);
+  const [query, setQuery] = useState("");
+  const search = query.trim().toLowerCase();
+  const matches = useMemo(
+    () => (search ? entries.filter((entry) => entry.path.toLowerCase().includes(search)) : entries),
+    [entries, search],
+  );
+  const tree = useMemo(() => buildFileTree(matches), [matches]);
+  const folderFileCounts = useMemo(() => countFolderFiles(tree), [tree]);
+  const allFolders = useMemo(() => collectFolderPaths(buildFileTree(entries)), [entries]);
+  const many = heading !== undefined && entries.length > RECORD_FILES_LIST_LIMIT;
+  // Decided once: a cell that grows past the limit while open keeps the reader's view.
+  const [startCollapsed] = useState(many);
+  const expansion = useDriveTreeExpansion(allFolders, { startCollapsed });
+  // A search opens every folder holding a match; closing one lasts until the query changes.
+  const [closedMatches, setClosedMatches] = useState<ReadonlySet<string> | null>(null);
+  const changeQuery = (value: string) => {
+    setQuery(value);
+    if (value.trim().toLowerCase() !== search) setClosedMatches(null);
+  };
+  const searchFolders = useMemo(() => (search ? collectFolderPaths(tree) : []), [search, tree]);
+  const searchExpanded = useMemo(
+    () => new Set(searchFolders.filter((folder) => !closedMatches?.has(folder))),
+    [closedMatches, searchFolders],
+  );
   const [previewPath, setPreviewPath] = useState<string | null>(null);
   const previewOpener = useRef<HTMLElement | null>(null);
   const buildDownloadUrl = useAssetDownloadUrlBuilder();
   const thumbnails = useDriveEntryThumbnails(entries);
 
-  if (entries.length === 0) return <span className="text-muted-foreground">-</span>;
+  if (entries.length === 0) {
+    return heading === undefined ? (
+      <span className="text-muted-foreground">-</span>
+    ) : (
+      <>
+        {heading}
+        <span className="text-muted-foreground">-</span>
+      </>
+    );
+  }
 
   return (
     <div
-      className="min-w-0"
+      className="min-w-0 space-y-2"
       data-drive-field-tree
+      data-drive-file-count={entries.length}
+      data-drive-visible-file-count={matches.length}
       onClickCapture={(event) => {
         if (event.target instanceof Element) {
           const trigger = event.target.closest<HTMLElement>('[role="treeitem"]');
@@ -148,20 +193,38 @@ export function DriveFieldTree({ value }: { value: unknown }) {
         }
       }}
     >
-      <DriveFileTree
-        expanded={expansion.expanded}
-        onDownloadFile={(path) => {
-          const entry = entryByPath.get(path);
-          if (entry) downloadDriveEntry(entry, buildDownloadUrl);
-        }}
-        onExpandedChange={expansion.onExpandedChange}
-        onSelect={(path) => {
-          if (entryByPath.has(path)) setPreviewPath(path);
-        }}
-        renderFileIcon={thumbnails}
-      >
-        {renderFileTree(tree)}
-      </DriveFileTree>
+      {heading === undefined ? null : (
+        <div className="flex flex-wrap items-center gap-2">
+          <RecordFilesHeading heading={heading} count={entries.length} />
+        </div>
+      )}
+      {many || search ? <RecordFilesSearch value={query} onChange={changeQuery} /> : null}
+      {matches.length === 0 ? (
+        <p className="py-3 text-muted-foreground text-sm" role="status">
+          {messages.search.noMatchesTitle}
+        </p>
+      ) : (
+        <DriveFileTree
+          expanded={search ? searchExpanded : expansion.expanded}
+          folderFileCounts={heading === undefined ? undefined : folderFileCounts}
+          onDownloadFile={(path) => {
+            const entry = entryByPath.get(path);
+            if (entry) downloadDriveEntry(entry, buildDownloadUrl);
+          }}
+          onExpandedChange={
+            search
+              ? (next) =>
+                  setClosedMatches(new Set(searchFolders.filter((folder) => !next.has(folder))))
+              : expansion.onExpandedChange
+          }
+          onSelect={(path) => {
+            if (entryByPath.has(path)) setPreviewPath(path);
+          }}
+          renderFileIcon={thumbnails}
+        >
+          {renderFileTree(tree)}
+        </DriveFileTree>
+      )}
       <DriveFilePreviewDialog
         entries={entries}
         opener={previewOpener}

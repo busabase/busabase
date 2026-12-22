@@ -29,6 +29,7 @@
  * test fails rather than the doc silently lying to agents.
  */
 
+import { RECORD_LAYOUT_GUIDANCE } from "busabase-contract/domains/base/contract/record-layout-schemas";
 import {
   PACKAGE_SKILL_ENTRY,
   TEMPLATE_SKILL_METADATA_KEY,
@@ -408,6 +409,7 @@ ${buildUrlLocatorSection(spaceTargeting, true)}
 | Who am I, which spaces | \`auth_verify\` |
 | Structure: folders, Bases, Docs, Skills | \`nodes_list\` |
 | Tables in this workspace | \`bases_list\`, \`bases_get\` |
+| Design a reading layout | Read \`bases_get\` and \`record_layout_list\` first. Use \`record_layout_get\` to inspect one, then \`record_layout_change_request\` to create, update, archive (delete) or restore. ${RECORD_LAYOUT_GUIDANCE} Return the layout name and, when merged, a record link with \`?layout=<layoutId>\`. |
 | Records in one Base | \`record_query\` (pass \`baseId\`; \`limit\` <= 100, page with the cursor; \`countOnly\` for just a total) |
 | Find anything by pattern | \`grep\` (all sources, or pass \`sources: ["files"]\` / \`["nodes"]\` / \`["records"]\` / \`["prompts"]\`; narrow node types with \`scope.nodes.types\`; a file match's \`owner\` names the skill/drive it is in; on \`truncated\`, narrow with \`sources\`, \`scope.records.baseSlugs\`, or \`scope.files.drivePath\`) |
 | Find anything by relevance | \`search\` |

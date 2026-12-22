@@ -7,11 +7,12 @@ import { useCoreI18n } from "../../../i18n";
 import { getRecordTitle } from "../helpers/change-request";
 import { mergeSearchIntoHref } from "../helpers/link-search";
 import { useSourceViewSlug } from "../helpers/source-view-context";
-import { withSourceView } from "../helpers/source-view-url";
+import { withRecordLayout, withSourceView } from "../helpers/source-view-url";
 import { useIsAnonymousVisitor } from "../visitor-context";
 import { DialogContent } from "./localized-dialog-content";
 import { NodeAgentPromptsButton } from "./node-agent-prompts-button";
 import { RecordCopyLinkButton } from "./record-copy-link-button";
+import { RecordLayoutPicker } from "./record-layout";
 import { RecordDetailView } from "./record-views";
 import { NodeDetailSkeleton } from "./skeletons";
 
@@ -42,7 +43,10 @@ export function RecordDetailDialog({
   const { record, baseSlug } = detailProps;
   const recordHref = record
     ? mergeSearchIntoHref(
-        withSourceView(`/base/${baseSlug}/${record.id}`, sourceViewSlug),
+        withRecordLayout(
+          withSourceView(`/base/${baseSlug}/${record.id}`, sourceViewSlug),
+          currentSearch,
+        ),
         currentSearch,
       )
     : null;
@@ -87,11 +91,15 @@ export function RecordDetailDialog({
                   }}
                 />
               ) : null}
+              {record ? <RecordLayoutPicker base={record.base} /> : null}
               {!isAnon ? (
                 <Link
                   className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 font-medium text-muted-foreground text-xs hover:bg-muted/60 hover:text-foreground"
                   href={mergeSearchIntoHref(
-                    withSourceView(`/base/${baseSlug}/${record?.id}/edit`, sourceViewSlug),
+                    withRecordLayout(
+                      withSourceView(`/base/${baseSlug}/${record?.id}/edit`, sourceViewSlug),
+                      currentSearch,
+                    ),
                     currentSearch,
                   )}
                 >

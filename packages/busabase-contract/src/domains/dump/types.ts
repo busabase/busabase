@@ -23,6 +23,7 @@ export const DumpTableSchema = z.enum([
   "bases",
   "baseFields",
   "views",
+  "recordLayouts",
   "forms",
   "commits",
   "changeRequests",

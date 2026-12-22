@@ -15,6 +15,7 @@ import type { gridGroupSummaryMessages as gridGroupSummary_gridGroupSummaryMessa
 import type { gridRowHeightMessages as gridRowHeight_gridRowHeightMessages } from "../grid-row-height";
 import type { inlineCellEditMessages as inlineCellEdit_inlineCellEditMessages } from "../inline-cell-edit";
 import type { recordFindMessages as recordFind_recordFindMessages } from "../record-find";
+import type { recordReadingMessages } from "../record-reading";
 import type { recordRevertMessages as recordRevert_recordRevertMessages } from "../record-revert";
 import type { relationFieldMessages as relationField_relationFieldMessages } from "../relation-field";
 import type {
@@ -26,6 +27,7 @@ import type { viewRecordHintMessages as viewRecordHints_viewRecordHintMessages }
 
 export const localeCopyVi: {
   "site-environment:siteEnvironmentMessages": (typeof siteEnvironment_siteEnvironmentMessages)["en"];
+  "record-reading:recordReadingMessages": (typeof recordReadingMessages)["en"];
   "record-revert:recordRevertMessages": (typeof recordRevert_recordRevertMessages)["en"];
   "grid-group-summary:gridGroupSummaryMessages": (typeof gridGroupSummary_gridGroupSummaryMessages)["en"];
   "folder-mode:folderModeMessages": (typeof folderMode_folderModeMessages)["en"];
@@ -117,6 +119,13 @@ export const localeCopyVi: {
     invalid:
       "Dùng tên duy nhất gồm chữ cái, chữ số và dấu gạch dưới. Không bắt đầu bằng chữ số hoặc dùng tên dành riêng cho nền tảng.",
     limit: "Bạn có thể cấu hình tối đa 100 mục.",
+  },
+  "record-reading:recordReadingMessages": {
+    grid: "Lưới",
+    list: "Danh sách",
+    search: "Tìm tệp…",
+    showAll: "Hiển thị tất cả {count} tệp",
+    all: "Tất cả",
   },
   "record-revert:recordRevertMessages": {
     undoCreation: "Khôi phục bản ghi ban đầu",

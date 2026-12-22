@@ -25,6 +25,7 @@ const client = createRouterClient(busabaseRouter);
 const inSpace = <T>(spaceId: string, work: () => Promise<T>) =>
   runWithBusabaseContext({ spaceId }, work);
 const extraTables = [
+  "recordLayouts",
   "nodeShares",
   "favorites",
   "nodeSubscriptions",
@@ -162,8 +163,8 @@ describe("business-table completeness with real PGLite", () => {
     for (const dir of dirs) await rm(dir, { recursive: true, force: true });
   });
 
-  it("restores all 17 additional tables, exact PO content and real singleton identities", () => {
-    expect(DumpTableSchema.options).toHaveLength(35);
+  it("restores additional tables, exact PO content and real singleton identities", () => {
+    expect(DumpTableSchema.options).toHaveLength(36);
     for (const table of extraTables) {
       const expected = sourceRows.get(table) ?? [];
       expect(expected.length, table).toBeGreaterThan(0);
@@ -641,7 +642,7 @@ describe("business-table completeness with real PGLite", () => {
     const begin = await inSpace(spaceId, () => archive.begin(client));
     await inSpace(spaceId, () => archive.offerRoot(client, begin.sessionId));
     // Put a directory where unlink expects an object file, producing a real
-    // EISDIR from the local storage provider at the final cleanup boundary.
+    // EISDIR on Linux and EPERM on macOS at the final cleanup boundary.
     const brokenKey = "cleanup-io-error.bin";
     await mkdir(path.join(storageDir, brokenKey));
     const cleanup = vi
@@ -650,7 +651,11 @@ describe("business-table completeness with real PGLite", () => {
     try {
       await expect(
         inSpace(spaceId, () => client.dump.importCommit({ sessionId: begin.sessionId })),
-      ).rejects.toThrow(/EISDIR|directory/i);
+      ).rejects.toThrow(
+        process.platform === "darwin"
+          ? /EPERM: .*unlink .*cleanup-io-error\.bin/
+          : /EISDIR|directory/i,
+      );
       expect(await isRestoreAutomationBlocked(spaceId)).toBe(true);
       // The same session is still usable and the root data has not vanished.
       expect(

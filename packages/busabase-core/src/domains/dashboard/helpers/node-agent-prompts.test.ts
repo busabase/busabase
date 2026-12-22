@@ -105,6 +105,7 @@ describe("buildNodeAgentPrompts scoping", () => {
       "record-complete",
       "record-rewrite",
       "record-explain",
+      "base-record-layout",
     ]);
     expect(scenarios[0]?.body).toContain(
       'Work on ONE record only: "Launch plan" (recordId: rec_1)',
@@ -682,6 +683,7 @@ describe("buildNodeAgentPrompts custom scenario prompts", () => {
       "record-complete",
       "record-rewrite",
       "record-explain",
+      "base-record-layout",
     ]);
 
     const cellScoped = buildNodeAgentPrompts(

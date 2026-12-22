@@ -75,6 +75,8 @@ const ANONYMOUS_READ_ALLOWLIST: ReadonlySet<string> = new Set([
   // on a public-detail node; AirApp-only and unmounted assets remain denied.
   "assets.readTextLines",
   "bases.get",
+  // An explicit record link can name one active layout in that same shared Base.
+  "bases.getRecordLayout",
   // Both active and archived listings filter through buildNodeVisibilityExists.
   "bases.list",
   // A base's views and rows are reachable only via a base the visitor could

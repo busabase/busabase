@@ -3,7 +3,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { BusabaseDashboardApiClient } from "busabase-contract/api-client";
-import type { RecordVO } from "busabase-contract/types";
+import {
+  type BusabaseQueryUtils,
+  createBusabaseQueryUtils,
+} from "busabase-contract/api-client/react-query";
+import type { RecordLayoutVO, RecordVO } from "busabase-contract/types";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
@@ -14,6 +18,7 @@ import type { CoreLocale } from "../../../i18n/locales";
 import { SourceViewProvider } from "../helpers/source-view-context";
 import { DashboardVisitorProvider } from "../visitor-context";
 import { RecordDetailDialog } from "./record-detail-dialog";
+import { RecordLayoutProvider } from "./record-layout";
 
 vi.mock(
   "previewfile-core/client/embedded/lazy",
@@ -75,10 +80,12 @@ afterEach(async () => {
 
 function renderDialog(
   locale: CoreLocale = "en",
-  visitorKind: "member" | "anonymous" = "member",
+  visitorKind: "member" | "anonymous" | "embed" = "member",
   state: {
     record?: RecordVO | null;
     records?: RecordVO[];
+    layoutApi?: BusabaseQueryUtils;
+    scope?: string;
     isLoading?: boolean;
     path?: string;
     sourceView?: string | null;
@@ -128,7 +135,17 @@ function renderDialog(
       <Router hook={location.hook} searchHook={location.searchHook}>
         <CoreI18nProvider locale={locale}>
           <DashboardVisitorProvider visitorKind={visitorKind}>
-            <Preview />
+            {state.layoutApi ? (
+              <RecordLayoutProvider
+                scope={state.scope ?? "test:user"}
+                baseId={record.baseId}
+                orpc={state.layoutApi}
+              >
+                <Preview />
+              </RecordLayoutProvider>
+            ) : (
+              <Preview />
+            )}
           </DashboardVisitorProvider>
         </CoreI18nProvider>
       </Router>
@@ -137,6 +154,205 @@ function renderDialog(
   const view = render(show());
   return { location, trigger, unmount: view.unmount, rerender: () => view.rerender(show()) };
 }
+
+describe("record layout selection", () => {
+  const sales: RecordLayoutVO = {
+    id: "layout_sales",
+    baseId: record.baseId,
+    name: "Sales",
+    description: "",
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    createdBy: record.createdBy,
+    archivedAt: null,
+    status: "active",
+    config: {
+      pinnedFieldIds: ["fld_notes"],
+      hideEmptyFields: true,
+      sections: [],
+    },
+  };
+  const billing: RecordLayoutVO = {
+    ...sales,
+    id: "layout_billing",
+    name: "Billing",
+    config: {
+      pinnedFieldIds: [],
+      hideEmptyFields: true,
+      sections: [
+        { title: "Deleted fields", collapsed: false, fieldIds: ["old_field"] },
+        { title: "Payment notes", collapsed: true, fieldIds: ["fld_notes"] },
+        { title: "Other fields", collapsed: false, fieldIds: ["fld_office", "fld_region"] },
+      ],
+    },
+  };
+  const methods: string[] = [];
+  const layoutApi = createBusabaseQueryUtils("http://localhost/api/rpc", {
+    batch: false,
+    fetch: async (request) => {
+      const method = new URL(request.url).pathname.replace("/api/rpc/", "");
+      methods.push(method);
+      const json = method === "bases/listRecordLayouts" ? [sales, billing] : billing;
+      return Response.json({ json });
+    },
+  });
+  const path = "/base/customers/calendar?space=tnl_test&record=rec_dialog";
+  afterEach(() => {
+    localStorage.clear();
+    methods.length = 0;
+  });
+
+  it("keeps a manual choice across records, with link overrides scoped to one visit", async () => {
+    const manual = renderDialog("en", "member", { path, layoutApi });
+    fireEvent.pointerDown(await screen.findByTestId("record-layout-picker"), {
+      button: 0,
+      ctrlKey: false,
+      pointerType: "mouse",
+    });
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "Sales" }));
+    await waitFor(() =>
+      expect(document.querySelector("[data-record-pinned]")?.textContent).toContain("Notes"),
+    );
+    expect(manual.location.history).toEqual([`${path}&layout=layout_sales`]);
+    expect(methods).toEqual(["bases/listRecordLayouts"]);
+    manual.unmount();
+
+    const linked = renderDialog("en", "member", {
+      path: `${path}&layout=layout_billing`,
+      layoutApi,
+    });
+    const group = await screen.findByRole("button", { name: /Payment notes\s*1/ });
+    expect(screen.queryByText("Deleted fields")).toBeNull();
+    expect(group.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("Read the same record details here")).toBeNull();
+    fireEvent.click(group);
+    expect(screen.getByText("Read the same record details here")).toBeTruthy();
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    fireEvent.click(screen.getByTestId("record-copy-link"));
+    expect(writeText).toHaveBeenCalledWith(
+      `${window.location.origin}/base/nod_customers/rec_dialog?layout=layout_billing`,
+    );
+    for (const name of ["Open full page", "Edit"]) {
+      expect(screen.getByRole("link", { name }).getAttribute("href")).toContain(
+        "layout=layout_billing",
+      );
+    }
+    linked.unmount();
+
+    const second = renderDialog("en", "member", {
+      record: { ...record, id: "rec_other" },
+      layoutApi,
+      path: "/base/customers/another?record=rec_other",
+    });
+    await waitFor(() =>
+      expect(document.querySelector("[data-record-pinned]")?.textContent).toContain("Notes"),
+    );
+    second.unmount();
+
+    renderDialog("en", "member", { layoutApi, scope: "test:other-user" });
+    expect((await screen.findByTestId("record-layout-picker")).textContent).toContain("Default");
+    expect(document.querySelector("[data-record-pinned]")).toBeNull();
+  });
+
+  it("separates ordinary field labels from their values", async () => {
+    const dialog = renderDialog();
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-record-field-slug="notes"]')).toBeTruthy();
+    });
+    const row = document.querySelector('[data-record-field-slug="notes"]');
+    if (!(row instanceof HTMLElement)) throw new Error("Expected the notes field row");
+    const label = row.firstElementChild;
+    const value = row.lastElementChild;
+
+    expect(label?.className).toContain("text-xs");
+    expect(label?.className).toContain("font-normal");
+    expect(label?.className).toContain("items-center");
+    expect(value?.className).toContain("font-normal");
+    expect(value?.className).toContain("text-foreground");
+    expect(row.className).toContain("items-center");
+    expect(row.className).toContain("hover:bg-accent");
+    expect(label?.querySelector('[data-testid="cell-agent-prompts-notes"]')?.className).toContain(
+      "size-4",
+    );
+
+    dialog.unmount();
+  });
+
+  it("keeps blanks inline and scopes bulk expansion and reset to the current record", async () => {
+    const note = record.base.fields[1];
+    if (!note) throw new Error("Expected a notes field");
+    const extraFields = ["office", "region", "phone"].map((slug, index) => ({
+      ...note,
+      id: `fld_${slug}`,
+      slug,
+      name: slug,
+      position: index + 2,
+    }));
+    const state = {
+      path: `${path}&layout=layout_billing`,
+      layoutApi,
+      record: {
+        ...record,
+        base: { ...record.base, fields: [...record.base.fields, ...extraFields] },
+      },
+    };
+    const dialog = renderDialog("en", "member", state);
+    const copy = coreMessagesByLocale.en.recordView;
+    const choose = async (name: string) => {
+      fireEvent.pointerDown(screen.getByTestId("record-layout-picker"), {
+        button: 0,
+        ctrlKey: false,
+        pointerType: "mouse",
+      });
+      fireEvent.click(await screen.findByRole("menuitem", { name }));
+    };
+    const notes = await screen.findByRole("button", { name: /Payment notes\s*1/ });
+    const other = screen.getByRole("button", { name: "Other fields" });
+    expect(screen.getByText("office")).toBeTruthy();
+    expect(screen.getByText("region")).toBeTruthy();
+    expect(screen.queryByText("Empty fields")).toBeNull();
+    await choose(copy.layoutExpandAll);
+    expect(notes.getAttribute("aria-expanded")).toBe("true");
+    expect(notes.textContent).toBe("Payment notes");
+    fireEvent.click(other);
+    expect(other.getAttribute("aria-expanded")).toBe("false");
+    expect(notes.getAttribute("aria-expanded")).toBe("true");
+    await choose(copy.layoutCollapseAll);
+    expect(notes.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByRole("button", { name: /Other fields\s*2/ })).toBe(other);
+    expect(screen.getByText("phone")).toBeTruthy();
+    await choose(copy.layoutResetGroups);
+    expect(notes.getAttribute("aria-expanded")).toBe("false");
+    expect(other.getAttribute("aria-expanded")).toBe("true");
+    await choose(copy.layoutExpandAll);
+    state.record = { ...state.record, id: "rec_next" };
+    dialog.rerender();
+    expect(await screen.findByRole("button", { name: /Payment notes\s*1/ })).toBeTruthy();
+  });
+
+  it("renders only the linked public layout and ignores layout parameters in embeds", async () => {
+    const shared = { layoutApi, path: `${path}&layout=layout_billing` };
+    const guest = renderDialog("en", "anonymous", shared);
+    expect(await screen.findByRole("button", { name: /Payment notes\s*1/ })).toBeTruthy();
+    expect(methods).toEqual(["bases/getRecordLayout"]);
+    expect(screen.queryByTestId("record-layout-picker")).toBeNull();
+    guest.unmount();
+    methods.length = 0;
+
+    renderDialog("en", "embed", shared);
+    expect(screen.getByText("Read the same record details here")).toBeTruthy();
+    expect(screen.queryByText("Payment notes")).toBeNull();
+    expect(methods).toEqual([]);
+  });
+
+  it("opens the default layout with feedback when the link names an archived layout", async () => {
+    renderDialog("en", "member", { layoutApi, path: `${path}&layout=gone` });
+    expect(await screen.findByText(coreMessagesByLocale.en.recordView.layoutMissing)).toBeTruthy();
+    expect(screen.getByText("Read the same record details here")).toBeTruthy();
+  });
+});
 
 const simulateRecordAnimation = () => {
   vi.stubGlobal("CSS", { escape: (value: string) => value });
@@ -398,8 +614,8 @@ describe("record detail dialog", () => {
     expect(list.parentElement?.classList.contains("truncate")).toBe(false);
   });
 
-  it("shows every attachment in details and previews the final file", () => {
-    const files = Array.from({ length: 12 }, (_, index) => ({
+  it("searches all 42 attachments, expands and collapses in place, and previews the final file", () => {
+    const files = Array.from({ length: 42 }, (_, index) => ({
       id: `att_${index}`,
       fileName: `attachment-${index}.pdf`,
       url: `https://example.com/attachment-${index}.pdf`,
@@ -429,47 +645,72 @@ describe("record detail dialog", () => {
       },
     });
     const detail = screen.getByTestId("record-detail-dialog");
-    for (const file of files) {
-      expect(within(detail).getByRole("link", { name: file.fileName })).toBeTruthy();
-    }
-    fireEvent.click(within(detail).getByRole("link", { name: files[11]?.fileName }));
+    const browser = detail.querySelector("[data-attachment-preview]") as HTMLElement;
+    expect(browser.querySelectorAll("[data-attachment-detail-item]")).toHaveLength(6);
+    const search = within(browser).getByRole("searchbox");
+    fireEvent.change(search, { target: { value: "MENT-41" } });
+    expect(browser.querySelectorAll("[data-attachment-detail-item]")).toHaveLength(1);
+    expect(within(browser).getByRole("link", { name: "attachment-41.pdf" })).toBeTruthy();
+    fireEvent.change(search, { target: { value: "" } });
+    fireEvent.click(within(browser).getByRole("button", { name: "Show all 42 files" }));
+    expect(browser.querySelectorAll("[data-attachment-detail-item]")).toHaveLength(42);
+    const collapse = within(browser).getAllByRole("button", { name: "Collapse" });
+    expect(collapse).toHaveLength(2);
+    const bottom = collapse[1];
+    if (!bottom) throw new Error("Expected a second collapse control below the file list");
+    fireEvent.click(bottom);
+    expect(browser.querySelectorAll("[data-attachment-detail-item]")).toHaveLength(6);
+    fireEvent.change(search, { target: { value: "41" } });
+    fireEvent.click(within(browser).getByRole("link", { name: "attachment-41.pdf" }));
     const preview = screen.getByTestId("attachment-preview-dialog");
-    expect(within(preview).getByRole("heading", { name: files[11]?.fileName })).toBeTruthy();
+    expect(within(preview).getByRole("heading", { name: files[41]?.fileName })).toBeTruthy();
     expect(within(preview).getByTestId("embedded-file-preview").getAttribute("data-url")).toBe(
-      files[11]?.url,
+      files[41]?.url,
     );
     expect(preview.querySelector('[data-previewfile-type="pdf"]')).toBeTruthy();
   });
 
+  const driveFile = (id: string, path?: string) => ({
+    id,
+    fileName: (path ?? id).split("/").at(-1),
+    url: `https://example.com/${id}`,
+    mimeType: "application/pdf",
+    size: 10,
+    ...(path ? { path } : {}),
+  });
+  const withDrive = (docs: unknown): RecordVO => ({
+    ...record,
+    base: {
+      ...record.base,
+      fields: [
+        ...record.base.fields,
+        {
+          id: "fld_docs",
+          baseId: record.baseId,
+          slug: "docs",
+          name: "Documents",
+          type: "drive",
+          options: {},
+          required: false,
+          position: 2,
+        },
+      ],
+    },
+    headCommit: { ...record.headCommit, payload: { ...record.headCommit.payload, docs } },
+  });
+  const driveSection = () =>
+    screen
+      .getByTestId("record-detail-dialog")
+      .querySelector('[data-record-field-slug="docs"]') as HTMLElement;
+  /** A tree row as the reader sees it: a folder's name with its file count in brackets. */
+  const treeRowText = (item: HTMLElement) => {
+    const count = item.querySelector("[data-folder-file-count]")?.textContent;
+    const text = item.textContent ?? "";
+    return count ? `${text.slice(0, text.length - count.length)} (${count})` : text;
+  };
+
   it("shows a drive field as a read-only folder tree and opens a file from it", () => {
-    const file = (id: string, path?: string) => ({
-      id,
-      fileName: (path ?? id).split("/").at(-1),
-      url: `https://example.com/${id}`,
-      mimeType: "application/pdf",
-      size: 10,
-      ...(path ? { path } : {}),
-    });
-    const withDrive = (docs: unknown): RecordVO => ({
-      ...record,
-      base: {
-        ...record.base,
-        fields: [
-          ...record.base.fields,
-          {
-            id: "fld_docs",
-            baseId: record.baseId,
-            slug: "docs",
-            name: "Documents",
-            type: "drive",
-            options: {},
-            required: false,
-            position: 2,
-          },
-        ],
-      },
-      headCommit: { ...record.headCommit, payload: { ...record.headCommit.payload, docs } },
-    });
+    const file = driveFile;
     renderDialog("en", "member", {
       record: withDrive([
         file("ast_main", "contracts/2026/main.pdf"),
@@ -478,15 +719,18 @@ describe("record detail dialog", () => {
         file("readme.pdf"),
       ]),
     });
-    const section = screen
-      .getByTestId("record-detail-dialog")
-      .querySelector('[data-record-field-slug="docs"]') as HTMLElement;
+    const section = driveSection();
+    // A few files: the label with the count, every folder open, no search box.
+    expect(within(section).getByText("· 3")).toBeTruthy();
+    expect(within(section).queryByRole("searchbox")).toBeNull();
     const tree = within(section).getByRole("tree");
-    expect(
-      within(tree)
-        .getAllByRole("treeitem")
-        .map((item) => item.textContent),
-    ).toEqual(["contracts", "2026", "main.pdf", "quote.pdf", "readme.pdf"]);
+    expect(within(tree).getAllByRole("treeitem").map(treeRowText)).toEqual([
+      "contracts (2)",
+      "2026 (1)",
+      "main.pdf",
+      "quote.pdf",
+      "readme.pdf",
+    ]);
     // Read-only: no rename or remove, only download.
     expect(within(tree).queryByRole("button", { name: "Actions for folder contracts" })).toBeNull();
     fireEvent.pointerDown(within(tree).getByRole("button", { name: "Actions for main.pdf" }), {
@@ -508,7 +752,96 @@ describe("record detail dialog", () => {
     );
   });
 
-  it("shows an empty drive field as the usual placeholder", () => {
+  it("folds a drive cell of many files like the attachment field: count, search, closed folders", () => {
+    const files = [
+      driveFile("ast_c1", "Client/proposal-v2.pdf"),
+      driveFile("ast_c2", "Client/quote.pdf"),
+      driveFile("ast_c3", "Client/contract.pdf"),
+      driveFile("ast_o1", "Old versions/proposal-v1.pdf"),
+      driveFile("ast_o2", "Old versions/2025/proposal-v0.pdf"),
+      driveFile("ast_o3", "Old versions/2025/quote-v0.pdf"),
+      driveFile("ast_o4", "Old versions/notes-v1.pdf"),
+      driveFile("readme.pdf"),
+    ];
+    renderDialog("en", "member", { record: withDrive(files) });
+    const section = driveSection();
+    expect(within(section).getByText("· 8")).toBeTruthy();
+    const tree = within(section).getByRole("tree");
+    // Past six files the folders start closed, each saying how much it holds,
+    // so the record's other fields stay within reach.
+    expect(within(tree).getAllByRole("treeitem").map(treeRowText)).toEqual([
+      "Client (3)",
+      "Old versions (4)",
+      "readme.pdf",
+    ]);
+
+    // Search goes through every folder, opens the ones holding a match, and
+    // counts only the matches.
+    const search = within(section).getByRole("searchbox");
+    fireEvent.change(search, { target: { value: "proposal" } });
+    expect(within(tree).getAllByRole("treeitem").map(treeRowText)).toEqual([
+      "Client (1)",
+      "proposal-v2.pdf",
+      "Old versions (2)",
+      "2025 (1)",
+      "proposal-v0.pdf",
+      "proposal-v1.pdf",
+    ]);
+    // A match opens in the preview with every file of the cell beside it.
+    fireEvent.click(within(tree).getByRole("treeitem", { name: "proposal-v0.pdf" }));
+    const preview = screen.getByTestId("drive-file-preview-dialog");
+    expect(within(preview).getByRole("heading", { name: "proposal-v0.pdf" })).toBeTruthy();
+    expect(within(preview).getByText(/\/ 8/)).toBeTruthy();
+    fireEvent.keyDown(preview, { key: "Escape" });
+
+    fireEvent.change(search, { target: { value: "missing" } });
+    expect(within(section).getByRole("status").textContent).toBe(
+      coreMessagesByLocale.en.search.noMatchesTitle,
+    );
+    expect(within(section).queryByRole("tree")).toBeNull();
+
+    // Clearing the search returns to the reader's own folding; a folder opens on click.
+    fireEvent.change(search, { target: { value: "" } });
+    const folded = within(section).getByRole("tree");
+    fireEvent.click(within(folded).getByRole("treeitem", { name: "Client" }));
+    expect(within(folded).getAllByRole("treeitem").map(treeRowText)).toEqual([
+      "Client (3)",
+      "contract.pdf",
+      "proposal-v2.pdf",
+      "quote.pdf",
+      "Old versions (4)",
+      "readme.pdf",
+    ]);
+  });
+
+  it("reopens matches when repeating a search and preserves the unfiltered tree", () => {
+    const docs = [
+      driveFile("latest", "Client/proposal.pdf"),
+      driveFile("draft", "Archive/proposal.pdf"),
+      ...Array.from({ length: 5 }, (_, index) => driveFile(`file-${index}.txt`)),
+    ];
+    renderDialog("en", "member", { record: withDrive(docs) });
+    const section = within(driveSection());
+    const search = section.getByRole("searchbox");
+    const toggle = (name: string) => fireEvent.click(section.getByRole("treeitem", { name }));
+    const query = (value: string) => fireEvent.change(search, { target: { value } });
+
+    toggle("Archive");
+    query("proposal");
+    toggle("Client");
+    expect(section.getAllByText("proposal.pdf")).toHaveLength(1);
+    query("");
+    expect(section.getByRole("treeitem", { name: "Archive" }).getAttribute("aria-expanded")).toBe(
+      "true",
+    );
+    expect(section.getByRole("treeitem", { name: "Client" }).getAttribute("aria-expanded")).toBe(
+      "false",
+    );
+    query("proposal");
+    expect(section.getAllByText("proposal.pdf")).toHaveLength(2);
+  });
+
+  it("shows the empty drive placeholder in place without an extra group", () => {
     renderDialog("en", "member", {
       record: {
         ...record,
@@ -530,6 +863,7 @@ describe("record detail dialog", () => {
         },
       } as RecordVO,
     });
+    expect(screen.queryByText("Empty fields")).toBeNull();
     const section = screen
       .getByTestId("record-detail-dialog")
       .querySelector('[data-record-field-slug="docs"]') as HTMLElement;
@@ -601,7 +935,7 @@ describe("record detail dialog", () => {
       fireEvent.click(copy);
       await waitFor(() =>
         expect(writeText).toHaveBeenCalledWith(
-          `${window.location.origin}/base/nod_customers/rec_dialog`,
+          `${window.location.origin}/base/nod_customers/rec_dialog?layout=default`,
         ),
       );
       // The dialog's own `?record=` stays on the view; the full page drops it.

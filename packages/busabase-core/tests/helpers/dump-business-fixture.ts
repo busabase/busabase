@@ -66,6 +66,16 @@ export const createDumpBusinessFixture = (spaceId: string, prefix: string) => {
         name: "Synthetic fixture Base",
       },
     ],
+    recordLayouts: [
+      {
+        id: `${prefix}_layout`,
+        spaceId,
+        baseId,
+        name: "Customer notes",
+        createdBy: "fixture-user",
+        config: { pinnedFieldIds: [], sections: [], hideEmptyFields: true },
+      },
+    ],
     comments: [
       {
         id: commentId,

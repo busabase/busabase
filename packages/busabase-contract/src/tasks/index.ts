@@ -29,6 +29,7 @@ import { nodeCreateTask } from "./node-create";
 import { recordBulkUpdateTask } from "./record-bulk-update";
 import { recordChangeTask } from "./record-change";
 import { recordFindByFieldTask } from "./record-find-by-field";
+import { recordLayoutChangeTask, recordLayoutGetTask, recordLayoutListTask } from "./record-layout";
 import { recordQueryTask } from "./record-query";
 import type { TaskDefinition } from "./types";
 import { viewChangeTask } from "./view-change";
@@ -53,6 +54,7 @@ export { nodeCreateTask } from "./node-create";
 export { recordBulkUpdateTask } from "./record-bulk-update";
 export { recordChangeTask } from "./record-change";
 export { recordFindByFieldTask } from "./record-find-by-field";
+export { recordLayoutChangeTask, recordLayoutGetTask, recordLayoutListTask } from "./record-layout";
 export { RECORD_PAGE_FIELD_GUIDANCE } from "./record-page-fields";
 export { recordQueryTask } from "./record-query";
 export type { BusabaseTaskClient, TaskAnnotations, TaskDefinition, TaskParam } from "./types";
@@ -78,6 +80,9 @@ export const BUSABASE_TASKS: readonly TaskDefinition<any>[] = [
   baseFieldChangeTask,
   recordChangeTask,
   recordBulkUpdateTask,
+  recordLayoutListTask,
+  recordLayoutGetTask,
+  recordLayoutChangeTask,
   viewChangeTask,
   nodePermissionTask,
   nodeShareTask,
@@ -145,6 +150,13 @@ export const TASK_SUPERSEDED_MCP_TOOLS: readonly string[] = [
   "bases_create_bulk_update_change_request",
   // -> view_change_request
   "views_change_request",
+  // -> record_layout_list, record_layout_get and record_layout_change_request
+  "bases_list_record_layouts",
+  "bases_get_record_layout",
+  "bases_create_record_layout_change_request",
+  "bases_update_record_layout_change_request",
+  "bases_delete_record_layout_change_request",
+  "bases_restore_record_layout_change_request",
   // -> node_permission
   "nodes_principals_list",
   "nodes_principals_add",

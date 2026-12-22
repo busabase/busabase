@@ -746,6 +746,20 @@ export const busabaseDemoRouter: EnhancedRouter<
     listViews: os.bases.listViews.handler(({ input }) =>
       input.status === "archived" ? [] : demoListViews(input.baseId),
     ),
+    listRecordLayouts: os.bases.listRecordLayouts.handler(() => []),
+    getRecordLayout: os.bases.getRecordLayout.handler(() => null),
+    createRecordLayoutChangeRequest: os.bases.createRecordLayoutChangeRequest.handler(() => {
+      throw demoUnsupported("Create record layout");
+    }),
+    updateRecordLayoutChangeRequest: os.bases.updateRecordLayoutChangeRequest.handler(() => {
+      throw demoUnsupported("Update record layout");
+    }),
+    deleteRecordLayoutChangeRequest: os.bases.deleteRecordLayoutChangeRequest.handler(() => {
+      throw demoUnsupported("Delete record layout");
+    }),
+    restoreRecordLayoutChangeRequest: os.bases.restoreRecordLayoutChangeRequest.handler(() => {
+      throw demoUnsupported("Restore record layout");
+    }),
     fieldChangeRequest: os.bases.fieldChangeRequest.handler(({ input }) => {
       throw demoUnsupported(`${operationLabel(input.operation)} Field change request`);
     }),

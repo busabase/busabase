@@ -311,6 +311,7 @@ const GROUP_LABELS: Record<CoreLocale, Record<GroupKey, string>> = {
 };
 
 const groupOf = (kind: string): GroupKey => {
+  if (kind.startsWith("record_layout_")) return "other";
   if (kind.startsWith("record_")) return "record";
   if (kind.startsWith("view_")) return "view";
   if (kind.startsWith("node_")) return "node";
@@ -2313,6 +2314,26 @@ export function buildNodeAgentPrompts(
       ),
     ),
   ];
+
+  // A record is an example for the Base-wide layout. Never attach the row-only
+  // editing instruction to a prompt that changes shared presentation.
+  if (context.nodeType === "base" && (scope.kind === "node" || scope.kind === "record")) {
+    const targetBase = TARGET_LINE[locale](context, typeLabel);
+    const example = scope.kind === "record" ? ` (recordId: ${scope.recordId})` : "";
+    const footer = `${MERGE_POLICY[locale]} ${reply}`;
+    const instruction = `${messages.recordView.layoutPrompt} (record_layout_list, record_layout_change_request)`;
+    scenarios.splice(builtInScenarioDefs.length, 0, {
+      key: "base-record-layout",
+      tier: "scenario",
+      source: "built-in-scenario",
+      label: messages.recordView.layoutDesign,
+      group: groupLabels.content,
+      target: targetBase,
+      body: [targetBase, instruction + example, footer].join("\n\n"),
+      footer,
+      intent: "change",
+    });
+  }
 
   // Type-specific operations first, then the generic node_* tree ops every type has.
   // A narrowed dialog drops the node-tree operations entirely (moving or renaming

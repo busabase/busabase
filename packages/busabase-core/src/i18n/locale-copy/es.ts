@@ -15,6 +15,7 @@ import type { gridGroupSummaryMessages as gridGroupSummary_gridGroupSummaryMessa
 import type { gridRowHeightMessages as gridRowHeight_gridRowHeightMessages } from "../grid-row-height";
 import type { inlineCellEditMessages as inlineCellEdit_inlineCellEditMessages } from "../inline-cell-edit";
 import type { recordFindMessages as recordFind_recordFindMessages } from "../record-find";
+import type { recordReadingMessages } from "../record-reading";
 import type { recordRevertMessages as recordRevert_recordRevertMessages } from "../record-revert";
 import type { relationFieldMessages as relationField_relationFieldMessages } from "../relation-field";
 import type {
@@ -26,6 +27,7 @@ import type { viewRecordHintMessages as viewRecordHints_viewRecordHintMessages }
 
 export const localeCopyEs: {
   "site-environment:siteEnvironmentMessages": (typeof siteEnvironment_siteEnvironmentMessages)["en"];
+  "record-reading:recordReadingMessages": (typeof recordReadingMessages)["en"];
   "record-revert:recordRevertMessages": (typeof recordRevert_recordRevertMessages)["en"];
   "grid-group-summary:gridGroupSummaryMessages": (typeof gridGroupSummary_gridGroupSummaryMessages)["en"];
   "folder-mode:folderModeMessages": (typeof folderMode_folderModeMessages)["en"];
@@ -121,6 +123,13 @@ export const localeCopyEs: {
     invalid:
       "Usa un nombre único con letras, números y guiones bajos. No puede comenzar con un número ni ser un nombre reservado de la plataforma.",
     limit: "Puedes configurar hasta 100 elementos.",
+  },
+  "record-reading:recordReadingMessages": {
+    grid: "Cuadrícula",
+    list: "Lista",
+    search: "Buscar archivos…",
+    showAll: "Mostrar los {count} archivos",
+    all: "Todos",
   },
   "record-revert:recordRevertMessages": {
     undoCreation: "Restaurar registro inicial",

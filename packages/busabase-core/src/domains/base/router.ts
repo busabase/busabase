@@ -28,6 +28,7 @@ import {
   getBaseWithViewerPermission,
   getRecord,
   getRecordByField,
+  getRecordLayout,
   getRecords,
   groupRecords,
   listArchivedBases,
@@ -35,6 +36,7 @@ import {
   listArchivedViews,
   listBases,
   listDeletedFields,
+  listRecordLayouts,
   listRecordLinks,
   listRecordsByFieldText,
   listRecordsPage,
@@ -42,12 +44,31 @@ import {
   listViews,
   previewFieldConversion,
   previewRecordRevert,
+  proposeRecordLayout,
 } from "./handlers";
 
 // Base domain oRPC handler slices (bases / records / views); aggregated in router.ts.
 const os = implement(busabaseContract);
 
 export const baseRouter = {
+  listRecordLayouts: os.bases.listRecordLayouts.handler(({ input }) =>
+    listRecordLayouts(input.baseId, input.status),
+  ),
+  getRecordLayout: os.bases.getRecordLayout.handler(({ input }) =>
+    getRecordLayout(input.baseId, input.layoutId),
+  ),
+  createRecordLayoutChangeRequest: os.bases.createRecordLayoutChangeRequest.handler(({ input }) =>
+    proposeRecordLayout({ operation: "record_layout_create", ...input }),
+  ),
+  updateRecordLayoutChangeRequest: os.bases.updateRecordLayoutChangeRequest.handler(({ input }) =>
+    proposeRecordLayout({ operation: "record_layout_update", ...input }),
+  ),
+  deleteRecordLayoutChangeRequest: os.bases.deleteRecordLayoutChangeRequest.handler(({ input }) =>
+    proposeRecordLayout({ operation: "record_layout_delete", ...input }),
+  ),
+  restoreRecordLayoutChangeRequest: os.bases.restoreRecordLayoutChangeRequest.handler(({ input }) =>
+    proposeRecordLayout({ operation: "record_layout_restore", ...input }),
+  ),
   list: os.bases.list.handler(async ({ input }) =>
     input.status === "archived"
       ? listArchivedBases({ fields: input.fields })

@@ -71,6 +71,12 @@ export type BusabaseTaskClient = {
     | "list"
     | "listDeletedFields"
     | "listViews"
+    | "listRecordLayouts"
+    | "getRecordLayout"
+    | "createRecordLayoutChangeRequest"
+    | "updateRecordLayoutChangeRequest"
+    | "deleteRecordLayoutChangeRequest"
+    | "restoreRecordLayoutChangeRequest"
   >;
   readonly files: Pick<FullBusabaseClient["files"], "create">;
   readonly records: Pick<

@@ -356,7 +356,8 @@ export const isRecordLongField = (field: BaseFieldVO) =>
     "yaml",
     "ai_summary",
     "whiteboard",
-    // Its folder tree needs the full width of the record page.
+    "embed",
+    "attachment",
     "drive",
   ].includes(field.type);
 

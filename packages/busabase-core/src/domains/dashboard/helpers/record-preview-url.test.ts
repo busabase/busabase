@@ -3,13 +3,14 @@ import {
   PAGE_LOCAL_SEARCH_PARAMS,
 } from "openlib/ui/dashboard";
 import { describe, expect, it } from "vitest";
+import { recordShareUrl } from "../utils/share-url";
 import { mergeSearchIntoHref } from "./link-search";
 import {
   RECORD_PREVIEW_PARAM,
   readRecordPreviewId,
   writeRecordPreviewId,
 } from "./record-preview-url";
-import { SOURCE_VIEW_PARAM, withSourceView } from "./source-view-url";
+import { SOURCE_VIEW_PARAM, withRecordLayout, withSourceView } from "./source-view-url";
 
 describe("record preview URL", () => {
   it("reads the record named by ?record= and ignores a blank value", () => {
@@ -69,4 +70,36 @@ describe("source-view query ownership", () => {
       });
     }
   });
+});
+
+describe("record layout query ownership", () => {
+  const search = "space=tnl_1&lang=en&layout=rly_1&fromView=grid&record=rec_1";
+
+  it("retains a shared layout only for same-record links and strips it on close", () => {
+    const next = withRecordLayout(withSourceView("/base/a/rec_1/edit", "grid"), search);
+    const edit = mergeSpaLinkSearch(mergeSearchIntoHref(next, search), search);
+    expect(edit).toBe("/base/a/rec_1/edit?space=tnl_1&lang=en&fromView=grid&layout=rly_1");
+    expect(mergeSpaLinkSearch("/base/a/rec_2", search)).toBe("/base/a/rec_2?space=tnl_1&lang=en");
+    expect(mergeSearchIntoHref("/home", search)).toBe("/home?space=tnl_1&lang=en");
+    expect(writeRecordPreviewId(search, null)).toBe("space=tnl_1&lang=en&fromView=grid");
+    expect(writeRecordPreviewId(search, "rec_2")).not.toContain("layout=");
+  });
+
+  it("limits layout cleanup to Base navigation", () => {
+    expect(mergeSpaLinkSearch("/home", "layout=rly_1", "/base/a/rec_1")).toBe("/home");
+    expect(mergeSpaLinkSearch("/home", "layout=space", "/dashboard")).toBe("/home?layout=space");
+  });
+
+  it.each(["default", "rly_1"])(
+    "shares the selected layout %s on a clean canonical URL",
+    (layout) => {
+      const url = recordShareUrl(
+        `https://example.test/dashboard/acme/base/a/grid?${search}`,
+        "nod_a",
+        "rec_1",
+        layout,
+      );
+      expect(url).toBe(`https://example.test/dashboard/acme/base/nod_a/rec_1?layout=${layout}`);
+    },
+  );
 });

@@ -15,6 +15,7 @@ import type { gridGroupSummaryMessages as gridGroupSummary_gridGroupSummaryMessa
 import type { gridRowHeightMessages as gridRowHeight_gridRowHeightMessages } from "../grid-row-height";
 import type { inlineCellEditMessages as inlineCellEdit_inlineCellEditMessages } from "../inline-cell-edit";
 import type { recordFindMessages as recordFind_recordFindMessages } from "../record-find";
+import type { recordReadingMessages } from "../record-reading";
 import type { recordRevertMessages as recordRevert_recordRevertMessages } from "../record-revert";
 import type { relationFieldMessages as relationField_relationFieldMessages } from "../relation-field";
 import type {
@@ -26,6 +27,7 @@ import type { viewRecordHintMessages as viewRecordHints_viewRecordHintMessages }
 
 export const localeCopyDe: {
   "site-environment:siteEnvironmentMessages": (typeof siteEnvironment_siteEnvironmentMessages)["en"];
+  "record-reading:recordReadingMessages": (typeof recordReadingMessages)["en"];
   "record-revert:recordRevertMessages": (typeof recordRevert_recordRevertMessages)["en"];
   "grid-group-summary:gridGroupSummaryMessages": (typeof gridGroupSummary_gridGroupSummaryMessages)["en"];
   "folder-mode:folderModeMessages": (typeof folderMode_folderModeMessages)["en"];
@@ -124,6 +126,13 @@ export const localeCopyDe: {
     invalid:
       "Verwenden Sie einen eindeutigen Namen aus Buchstaben, Ziffern und Unterstrichen. Er darf nicht mit einer Ziffer beginnen oder einen reservierten Plattformnamen verwenden.",
     limit: "Du kannst bis zu 100 Einträge konfigurieren.",
+  },
+  "record-reading:recordReadingMessages": {
+    grid: "Raster",
+    list: "Liste",
+    search: "Dateien suchen…",
+    showAll: "Alle {count} Dateien anzeigen",
+    all: "Alle",
   },
   "record-revert:recordRevertMessages": {
     undoCreation: "Ursprünglichen Inhalt wiederherstellen",

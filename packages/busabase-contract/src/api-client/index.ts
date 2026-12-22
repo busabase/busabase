@@ -53,6 +53,7 @@ import type {
   DriveVO,
   ListAgentTasksDTO,
   NodeVO,
+  RecordLayoutVO,
   RecordRevertPreviewVO,
   RecordVO,
   SearchResponseVO,
@@ -330,6 +331,8 @@ export interface BusabaseDashboardApiClient {
   /** The current actor's favorited nodes (see `nodes.listFavorites`). */
   listFavoriteNodes: () => Promise<NodeVO[]>;
   listViews: (baseId: string) => Promise<ViewVO[]>;
+  listRecordLayouts: (baseId: string) => Promise<RecordLayoutVO[]>;
+  getRecordLayout: (baseId: string, layoutId: string) => Promise<RecordLayoutVO | null>;
   createBaseField: (
     baseId: string,
     payload: {
@@ -815,6 +818,8 @@ export const createBusabaseRestApiClient = (
     createBase: (payload) => client.bases.create(payload),
     createNodeChangeRequest: (payload) => client.nodes.createChangeRequest(payload),
     listViews: (baseId) => client.bases.listViews({ baseId, status: "active" }),
+    listRecordLayouts: (baseId) => client.bases.listRecordLayouts({ baseId }),
+    getRecordLayout: (baseId, layoutId) => client.bases.getRecordLayout({ baseId, layoutId }),
     createBaseField: (baseId, payload) => client.bases.createField({ baseId, ...payload }),
     createFieldChangeRequest: (baseId, payload) =>
       client.bases.fieldChangeRequest({ baseId, operation: "create", ...payload }),

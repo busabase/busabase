@@ -438,7 +438,11 @@ const cloudExtraRoutes = {
   spaceSkill: cloudSpaceSkillRoutes,
 };
 
-export const cloudContract = oc.prefix("/api/v1").router({
+export const cloudContract: ReturnType<
+  typeof oc.router<
+    Omit<typeof busabaseContractRoutes, "vault" | "embedLinks"> & typeof cloudExtraRoutes
+  >
+> = oc.prefix("/api/v1").router({
   ...cloudWorkbenchRoutes,
   ...cloudExtraRoutes,
 });
