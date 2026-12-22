@@ -1,6 +1,6 @@
 {
   "name": "busabase-mobile",
-  "version": "1.14.1",
+  "version": "1.15.0",
   "main": "expo-router/entry",
   "private": true,
   "scripts": {
