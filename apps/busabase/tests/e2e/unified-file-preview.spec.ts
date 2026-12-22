@@ -219,6 +219,7 @@ test("review a mixed delivery through one PreviewFile modal and keep every origi
   expect(savedRefs[0]?.assetId).toBeUndefined();
   const stored = await page.request.get(raw(primary));
   expect(hash(await stored.body())).toBe(hash(original));
+  await page.locator("[data-attachment-toggle]").click();
   await page
     .locator("[data-attachment-preview]")
     .getByRole("link", { name: primaryName, exact: true })

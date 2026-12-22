@@ -225,6 +225,7 @@ test("review uploaded Markdown, recover failures, switch attachments and downloa
   expect(hash(await storageRead.body())).toBe(hash(Buffer.from(body)));
   const dialog = page.getByTestId("attachment-preview-dialog");
   const surface = dialog.getByTestId("attachment-markdown-preview");
+  await page.locator("[data-attachment-toggle]").click();
   await page
     .locator("[data-attachment-preview]")
     .getByRole("link", { name: primary.fileName, exact: true })

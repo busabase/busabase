@@ -222,6 +222,7 @@ test("review TXT and source, recover reading, and download unchanged originals",
   const stored = await page.request.get(raw(primary));
   expect(stored.ok()).toBe(true);
   expect(digest(await stored.body())).toBe(digest(Buffer.from(text)));
+  await page.locator("[data-attachment-toggle]").click();
   const opener = page
     .locator("[data-attachment-preview]")
     .getByRole("link", { name: primaryName, exact: true });

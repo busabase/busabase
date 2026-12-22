@@ -207,7 +207,9 @@ test("all attachments remain accessible from grid overflow and wrapping record d
   await workspace.getByRole("link", { name: title, exact: true }).click();
   const detail = workspace.getByTestId("record-detail-dialog");
   const attachments = detail.locator("[data-attachment-preview]");
-  await expect(attachments.locator("a")).toHaveCount(10);
+  await expect(attachments.locator("[data-attachment-detail-item]")).toHaveCount(6);
+  await attachments.locator("[data-attachment-toggle]").click();
+  await expect(attachments.locator("[data-attachment-detail-item]")).toHaveCount(10);
 
   for (const viewport of [
     { width: 1500, height: 1000 },
@@ -233,10 +235,10 @@ test("all attachments remain accessible from grid overflow and wrapping record d
         }),
       )
       .toBe(true);
-    await attachments.locator("a").last().click();
+    await attachments.locator("[data-attachment-detail-item]").last().click();
     await expect(preview.getByRole("heading", { name: files[9]?.fileName })).toBeVisible();
     await page.keyboard.press("Escape");
-    await attachments.locator("a").last().scrollIntoViewIfNeeded();
+    await attachments.locator("[data-attachment-detail-item]").last().scrollIntoViewIfNeeded();
     await page.screenshot({
       path: testInfo.outputPath(`record-attachments-${viewport.width}.png`),
     });
@@ -268,6 +270,7 @@ test("all attachments remain accessible from grid overflow and wrapping record d
   await workspace.getByRole("link", { name: "View full content", exact: true }).click();
   await expect(detail).toBeVisible();
   await expect(attachments).toHaveAttribute("data-attachment-count", "100");
+  await attachments.locator("[data-attachment-toggle]").click();
   const last = attachments.getByRole("link", { name: manyFiles[99]?.fileName, exact: true });
   await last.scrollIntoViewIfNeeded();
   await expect(last).toBeVisible();
