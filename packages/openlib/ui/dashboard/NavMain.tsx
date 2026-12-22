@@ -706,7 +706,7 @@ function NavMainComponent({
     if (isExternalUrl(rowAction.href)) {
       window.open(rowAction.href, "_blank", "noopener,noreferrer");
     } else {
-      setLocation(mergeSearchIntoHref(rowAction.href, currentSearch));
+      setLocation(mergeSearchIntoHref(rowAction.href, currentSearch, location));
     }
   };
 
@@ -730,7 +730,7 @@ function NavMainComponent({
       if (isExternalUrl(action.url)) {
         window.open(action.url, "_blank", "noopener,noreferrer");
       } else {
-        setLocation(mergeSearchIntoHref(action.url, currentSearch));
+        setLocation(mergeSearchIntoHref(action.url, currentSearch, location));
       }
     }
   };

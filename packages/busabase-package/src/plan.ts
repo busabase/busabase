@@ -190,7 +190,7 @@ export const buildInstallPlan = (
   const newFolder = options.newFolder
     ? {
         slug: targetFolderSlug,
-        name: options.newFolder.name?.trim() ?? tree.manifest.name,
+        name: options.newFolder.name?.trim() ?? installFolderName(tree),
       }
     : undefined;
   if (newFolder && !newFolder.name) throw new Error("The folder name must not be empty.");
@@ -260,6 +260,10 @@ export const buildInstallPlan = (
     isTemplate,
   };
 };
+
+/** The name a newly created install folder gets: `content/_folder.json`'s, else the manifest's. */
+export const installFolderName = (tree: PackageTree): string =>
+  tree.rootFolder?.name ?? tree.manifest.name;
 
 /** Defense for CLI/internal plans as well as the server's validated DTOs. */
 export const assertInstallTargetSlug = (slug: string): void => {

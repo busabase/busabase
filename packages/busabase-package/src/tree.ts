@@ -145,10 +145,24 @@ export interface PackageRootSkill {
   files: PackageFileEntry[];
 }
 
+/**
+ * `content/_folder.json` — metadata for the folder the package installs AS, not a
+ * node inside it. Install names the new folder after it, uses its description,
+ * and puts its agent prompts on that folder; export writes the source folder's
+ * own name, description and prompts back here.
+ */
+export interface PackageRootFolder {
+  name?: string;
+  description: string;
+  agentPrompts?: CustomAgentPrompts;
+}
+
 export interface PackageTree {
   manifest: PackageManifest;
   /** Top-level nodes under `content/`. */
   nodes: PackageNode[];
+  /** Absent when `content/_folder.json` is. */
+  rootFolder?: PackageRootFolder;
   /**
    * Present when the package root carries a `SKILL.md` (§5.1). Absent for a
    * plain package — which is the majority and stays byte-identical.

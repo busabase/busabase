@@ -144,9 +144,23 @@ export const collectPackageTree = async (
     agentPromptsUnavailable: options.agentPromptsUnavailable ?? { value: false },
   };
   const nodes = await collectNodes(client, rest, collectOptions);
+  // The exported folder becomes the install folder, so its own name, description
+  // and prompts go to `content/_folder.json` — otherwise a re-export of an
+  // installed template would silently drop them.
+  const rootFolderPrompts =
+    root.type === "folder" ? await collectAgentPrompts(client, root, collectOptions) : undefined;
   const tree: PackageTree = {
     manifest: { ...options.manifest, format: PACKAGE_FORMAT },
     nodes,
+    ...(root.type === "folder"
+      ? {
+          rootFolder: {
+            name: root.name,
+            description: root.description ?? "",
+            ...(rootFolderPrompts ? { agentPrompts: rootFolderPrompts } : {}),
+          },
+        }
+      : {}),
     ...(skillSource
       ? { rootSkill: await collectRootSkill(client, skillSource, collectOptions) }
       : {}),
