@@ -87,3 +87,14 @@ describe("collecting a node's agent prompts", () => {
     expect(warnings[0]).toContain("no such route");
   });
 });
+
+describe("the exported folder itself", () => {
+  it("goes to rootFolder with its own prompts, so a re-export keeps them", async () => {
+    const { tree } = await collect(
+      stubClient(async ({ nodeId }) => ({ agentPrompts: nodeId === "nod-crm" ? PROMPTS : null })),
+    );
+
+    expect(tree.rootFolder).toEqual({ name: "CRM", description: "", agentPrompts: PROMPTS });
+    expect(tree.nodes.some((node) => node.agentPrompts)).toBe(false);
+  });
+});

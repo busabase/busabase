@@ -56,7 +56,7 @@ import {
   RECORD_REQUEST_MAX_BYTES,
   splitRecordRequests,
 } from "./install-bounds";
-import { assertInstallTargetSlug, type InstallPlan } from "./plan";
+import { assertInstallTargetSlug, type InstallPlan, installFolderName } from "./plan";
 import {
   buildRecordCreateLayers,
   type PlannedRecordCreate,
@@ -216,13 +216,14 @@ export const applyInstall = async (
       state.targetFolderNodeId = await createFolderNode(client, {
         parentNodeId: undefined,
         slug: plan.targetFolderSlug,
-        name: plan.newFolder?.name ?? plan.tree.manifest.name,
+        name: plan.newFolder?.name ?? installFolderName(plan.tree),
         // The real node-creation contract (filetree/contract.ts) takes a plain
         // string today, not iString — flatten here rather than widen that API
         // as a side effect of this change. The catalog card the user picked
         // this from still shows every declared locale; only the installed
         // Folder's own description is single-locale, for now.
-        description: iStringParse(plan.tree.manifest.description, "en"),
+        description:
+          plan.tree.rootFolder?.description || iStringParse(plan.tree.manifest.description, "en"),
         submittedBy: options.submittedBy,
         // Only a folder we just created is stamped. Installing into a folder the
         // user already had — or into the space root — must not claim it for this
@@ -232,6 +233,14 @@ export const applyInstall = async (
       });
       state.created.folders++;
       createdRootNodeIds.push(state.targetFolderNodeId);
+      // Only on a folder this install created: an existing target is the user's
+      // own folder, and its prompts are theirs.
+      await applyAgentPrompts(
+        client,
+        state.targetFolderNodeId,
+        { slug: plan.targetFolderSlug, agentPrompts: plan.tree.rootFolder?.agentPrompts },
+        state,
+      );
     }
     await createStructure(
       client,

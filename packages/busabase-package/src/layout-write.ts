@@ -173,6 +173,18 @@ export const renderPackageTree = (tree: PackageTree): PackageFiles => {
   files.set(PACKAGE_MANIFEST_FILENAME, serializeManifest(tree.manifest));
   renderRootSkill(tree.rootSkill, files);
   renderNodes(tree.nodes, `${PACKAGE_CONTENT_DIRNAME}/`, files);
+  if (tree.rootFolder) {
+    files.set(
+      `${PACKAGE_CONTENT_DIRNAME}/${PACKAGE_FOLDER_META_FILENAME}`,
+      toJsonFile(
+        compact({
+          name: tree.rootFolder.name,
+          description: tree.rootFolder.description || undefined,
+          agentPrompts: serializeAgentPrompts(tree.rootFolder.agentPrompts),
+        }),
+      ),
+    );
+  }
   renderDocAssets(tree.assets ?? [], files);
   return files;
 };

@@ -62,6 +62,7 @@ import {
   type PackageDocNode,
   type PackageFileEntry,
   type PackageNode,
+  type PackageRootFolder,
   type PackageRootSkill,
   type PackageTree,
   sortNodes,
@@ -237,6 +238,7 @@ export const readPackageTree = (
 
   const contentDir = `${root}${PACKAGE_CONTENT_DIRNAME}/`;
   const nodes = readNodes(files, contentDir);
+  const rootFolder = readRootFolder(files, contentDir);
   // readRootSkill's shape mirrors SKILL.md frontmatter, which we deliberately
   // keep single-locale (it is agent-dispatch text, not a translated display
   // string) — flatten here rather than widen the function to iString.
@@ -249,8 +251,25 @@ export const readPackageTree = (
   return {
     manifest,
     nodes,
+    ...(rootFolder ? { rootFolder } : {}),
     ...(rootSkill ? { rootSkill } : {}),
     assets: readDocAssets(files, root),
+  };
+};
+
+/**
+ * `content/_folder.json` describes the install folder itself. Its `slug` and
+ * `position` are ignored: the install target's slug comes from the manifest or the
+ * user, and a top-level folder has no siblings in the package to be ordered against.
+ */
+const readRootFolder = (files: PackageFiles, contentDir: string): PackageRootFolder | undefined => {
+  const metaPath = `${contentDir}${PACKAGE_FOLDER_META_FILENAME}`;
+  if (!files.has(metaPath)) return undefined;
+  const meta = zodParse(PackageFolderMetaSchema, parseJsonFile(files, metaPath), metaPath);
+  return {
+    ...(meta.name?.trim() ? { name: meta.name.trim() } : {}),
+    description: meta.description,
+    ...agentPromptsField(meta.agentPrompts),
   };
 };
 

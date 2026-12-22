@@ -1,7 +1,7 @@
 "use client";
 
 import type { LinkProps } from "wouter";
-import { useSearch, Link as WouterLink } from "wouter";
+import { useLocation, useSearch, Link as WouterLink } from "wouter";
 import { useAddDemoParam } from "./demo-client";
 
 /**
@@ -24,10 +24,13 @@ export const PAGE_LOCAL_SEARCH_PARAMS: readonly string[] = ["record", "fromView"
  * (if any) win over the current page's for the same key; everything else
  * from the current page except `PAGE_LOCAL_SEARCH_PARAMS` is preserved as-is.
  */
-export function mergeSearchIntoHref(href: string, currentSearch: string): string {
+export function mergeSearchIntoHref(href: string, currentSearch: string, currentPath = ""): string {
   if (!currentSearch) return href;
   const [path, hrefQuery] = href.split("?");
   const merged = new URLSearchParams(currentSearch);
+  // Record layouts belong to the open Base. Other dashboards use layout for
+  // their persistent workspace mode, which must follow their own navigation.
+  if (merged.has("record") || currentPath.startsWith("/base/")) merged.delete("layout");
   for (const key of PAGE_LOCAL_SEARCH_PARAMS) merged.delete(key);
   if (hrefQuery) {
     for (const [key, value] of new URLSearchParams(hrefQuery)) {
@@ -64,7 +67,8 @@ export function mergeSearchIntoHref(href: string, currentSearch: string): string
 export function SPALink({ href, ...props }: LinkProps & { href: string }) {
   const addDemoParam = useAddDemoParam();
   const currentSearch = useSearch();
-  const hrefWithSearch = mergeSearchIntoHref(href, currentSearch);
+  const [currentPath] = useLocation();
+  const hrefWithSearch = mergeSearchIntoHref(href, currentSearch, currentPath);
 
   return <WouterLink href={addDemoParam(hrefWithSearch)} {...props} />;
 }

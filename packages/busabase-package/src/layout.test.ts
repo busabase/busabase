@@ -212,6 +212,48 @@ const canonicalize = (tree: PackageTree): PackageTree => ({
   }),
 });
 
+describe("content/_folder.json (the install folder)", () => {
+  const PROMPTS = [
+    { key: "overview", label: "What needs me?", body: "List it.", intent: "read-only" as const },
+  ];
+
+  it("is read into rootFolder instead of being dropped", () => {
+    const files = renderPackageTree(buildFixture());
+    files.set(
+      "content/_folder.json",
+      text(JSON.stringify({ name: "Support Desk", description: "Desk", agentPrompts: PROMPTS })),
+    );
+    expect(readPackageTree(files).rootFolder).toEqual({
+      name: "Support Desk",
+      description: "Desk",
+      agentPrompts: PROMPTS,
+    });
+  });
+
+  it("round-trips byte-identically", () => {
+    const tree: PackageTree = {
+      ...buildFixture(),
+      rootFolder: { name: "Support Desk", description: "Desk", agentPrompts: PROMPTS },
+    };
+    const files = renderPackageTree(tree);
+    expect(files.has("content/_folder.json")).toBe(true);
+    expect(toText(renderPackageTree(readPackageTree(files)))).toEqual(toText(files));
+  });
+
+  it("is absent when the package has none", () => {
+    const files = renderPackageTree(buildFixture());
+    expect(files.has("content/_folder.json")).toBe(false);
+    expect(readPackageTree(files).rootFolder).toBeUndefined();
+  });
+
+  it("does not become a node", () => {
+    const files = renderPackageTree(buildFixture());
+    const before = readPackageTree(files).nodes;
+    files.set("content/_folder.json", text(JSON.stringify({ name: "Support Desk" })));
+    expect(readPackageTree(files).nodes).toEqual(before);
+  });
+});
+
 describe("layout round trip", () => {
   it("write → read reproduces the tree", () => {
     const original = buildFixture();

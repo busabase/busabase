@@ -436,6 +436,90 @@ describe("the prompts a package carries", () => {
   });
 });
 
+describe("content/_folder.json — the install folder itself", () => {
+  const PROMPTS = [{ key: "run-weekly", label: "Run this week's review", body: "Run it." }];
+  const treeWithRootFolder = (): PackageTree => ({
+    manifest: {
+      format: PACKAGE_FORMAT,
+      name: "my-package",
+      description: "From manifest",
+      tags: [],
+    },
+    nodes: [plainBase("contacts")],
+    rootFolder: { name: "My Desk", description: "From _folder.json", agentPrompts: PROMPTS },
+  });
+
+  it("names, describes and prompts the folder it creates", async () => {
+    const { calls, client } = createFakeServer();
+    const plan = buildInstallPlan(treeWithRootFolder(), {
+      targetFolder: undefined,
+      existingNodeSlugsByType: new Map(),
+    });
+    const result = await applyInstall(client, plan, { autoMerge: true });
+
+    expect(calls[0]?.input).toMatchObject({
+      operations: [
+        {
+          nodeType: "folder",
+          slug: "my-package",
+          name: "My Desk",
+          description: "From _folder.json",
+        },
+      ],
+    });
+    const promptCalls = calls.filter((entry) => entry.method === "nodes.updateAgentPrompts");
+    expect(promptCalls.map((entry) => entry.input)).toContainEqual({
+      nodeId: result.targetFolderNodeId,
+      agentPrompts: PROMPTS,
+    });
+    expect(result.warnings).toEqual([]);
+  });
+
+  it("keeps a name the user typed for the new folder", () => {
+    const plan = buildInstallPlan(
+      treeWithRootFolder(),
+      { targetFolder: undefined, existingNodeSlugsByType: new Map() },
+      { newFolder: { slug: "f-example", name: "Their name" } },
+    );
+    expect(plan.newFolder?.name).toBe("Their name");
+    const defaulted = buildInstallPlan(
+      treeWithRootFolder(),
+      { targetFolder: undefined, existingNodeSlugsByType: new Map() },
+      { newFolder: { slug: "f-example" } },
+    );
+    expect(defaulted.newFolder?.name).toBe("My Desk");
+  });
+
+  it("leaves the prompts of a folder the user already had alone", async () => {
+    const { calls, client } = createFakeServer();
+    const plan = buildInstallPlan(treeWithRootFolder(), {
+      targetFolder: { id: "nod_theirs", slug: "my-package", type: "folder", children: [] },
+      existingNodeSlugsByType: new Map([["folder", new Set(["my-package"])]]),
+    });
+    await applyInstall(client, plan, { autoMerge: true });
+
+    const promptTargets = calls
+      .filter((entry) => entry.method === "nodes.updateAgentPrompts")
+      .map((entry) => (entry.input as { nodeId: string }).nodeId);
+    expect(promptTargets).not.toContain("nod_theirs");
+  });
+
+  it("falls back to the manifest when the package has no _folder.json", async () => {
+    const { calls, client } = createFakeServer();
+    const { rootFolder: _omit, ...tree } = treeWithRootFolder();
+    const plan = buildInstallPlan(tree, {
+      targetFolder: undefined,
+      existingNodeSlugsByType: new Map(),
+    });
+    await applyInstall(client, plan, { autoMerge: true });
+
+    expect(calls[0]?.input).toMatchObject({
+      operations: [{ nodeType: "folder", name: "my-package", description: "From manifest" }],
+    });
+    expect(calls.some((entry) => entry.method === "nodes.updateAgentPrompts")).toBe(false);
+  });
+});
+
 describe("partial install diagnostics", () => {
   it("names the failed pass and the resources created before a runtime error", async () => {
     const { client } = createFakeServer();
