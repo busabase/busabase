@@ -341,6 +341,81 @@ describe("reads for large Bases", () => {
       await createAirAppRecords(client).readPage({ baseId: "bas_1", summary: false });
       expect(sentInput(calls.list)).toEqual({ baseId: "bas_1", limit: 50 });
     });
+
+    const declared = [
+      // The template's `appConfig.schema.bases` shape: field declarations, not slugs.
+      {
+        key: "contacts",
+        slug: "crm-contacts",
+        baseId: "bas_1",
+        fields: [{ slug: "name" }, { slug: "status" }, { slug: "name" }],
+      },
+      { key: "notes", slug: "crm-notes", baseId: "bas_2", fields: ["body"] },
+      { key: "empty", baseId: "bas_3", fields: [] },
+    ];
+
+    it("reads a declared Base with its declared fields, by id or slug", async () => {
+      const { client, calls } = fakeClient({});
+      const records = createAirAppRecords(client, { bases: declared });
+      await records.readPage({ baseId: "bas_1" });
+      await records.readPage({ baseId: "crm-notes", cursor: "cur_2" });
+      await records.readPage({ baseId: "bas_3" });
+      await records.readPage({ baseId: "bas_other" });
+      expect(calls.list.mock.calls.map(([input]) => input)).toEqual([
+        { baseId: "bas_1", limit: 50, fields: ["name", "status"] },
+        { baseId: "crm-notes", limit: 50, cursor: "cur_2", fields: ["body"] },
+        { baseId: "bas_3", limit: 50 },
+        { baseId: "bas_other", limit: 50 },
+      ]);
+    });
+
+    it("lets a call name its own fields, or ask for every one with null", async () => {
+      const { client, calls } = fakeClient({});
+      const records = createAirAppRecords(client, { bases: declared });
+      await records.readPage({ baseId: "bas_1", fields: ["status"] });
+      await records.readPage({ baseId: "bas_1", fields: null });
+      expect(calls.list.mock.calls.map(([input]) => input)).toEqual([
+        { baseId: "bas_1", limit: 50, fields: ["status"] },
+        { baseId: "bas_1", limit: 50 },
+      ]);
+    });
+
+    it("reads in full, from then on, a Base that lacks a declared field", async () => {
+      const unknownField = Object.assign(
+        new Error("Unknown field in fields: status. This Base has: name"),
+        { status: 400, code: "BAD_REQUEST" },
+      );
+      const { client, calls } = fakeClient({
+        list: (input) => {
+          if ((input as { fields?: unknown }).fields) throw unknownField;
+          return { records: [record("rec_1", { name: "Ada" })], nextCursor: null };
+        },
+      });
+      const records = createAirAppRecords(client, { bases: declared });
+      const page = await records.readPage({ baseId: "bas_1" });
+      await records.readPage({ baseId: "bas_1" });
+      expect(page.records.map((row) => row.fields)).toEqual([{ name: "Ada" }]);
+      expect(calls.list.mock.calls.map(([input]) => input)).toEqual([
+        { baseId: "bas_1", limit: 50, fields: ["name", "status"] },
+        { baseId: "bas_1", limit: 50 },
+        { baseId: "bas_1", limit: 50 },
+      ]);
+      // Fields the caller named are not second-guessed: their 400 is theirs.
+      await expect(records.readPage({ baseId: "bas_1", fields: ["status"] })).rejects.toBe(
+        unknownField,
+      );
+    });
+
+    it("takes the app-wide summary default unless the call says otherwise", async () => {
+      const { client, calls } = fakeClient({});
+      const records = createAirAppRecords(client, { summary: true });
+      await records.readPage({ baseId: "bas_1" });
+      await records.readPage({ baseId: "bas_1", summary: false });
+      expect(calls.list.mock.calls.map(([input]) => input)).toEqual([
+        { baseId: "bas_1", limit: 50, summary: true },
+        { baseId: "bas_1", limit: 50 },
+      ]);
+    });
   });
 
   describe("readNumberedPage", () => {
@@ -368,6 +443,19 @@ describe("reads for large Bases", () => {
         baseId: "bas_1",
         fields: ["name"],
       });
+      expect(listPage).toHaveBeenCalledWith({
+        baseId: "bas_1",
+        page: 1,
+        pageSize: 50,
+        fields: ["name"],
+      });
+    });
+
+    it("reads a declared Base with its declared fields", async () => {
+      const listPage = vi.fn(async () => pageOf([], 0));
+      await createAirAppRecords(clientWith({ listPage }), {
+        bases: [{ baseId: "bas_1", fields: ["name"] }],
+      }).readNumberedPage({ baseId: "bas_1" });
       expect(listPage).toHaveBeenCalledWith({
         baseId: "bas_1",
         page: 1,

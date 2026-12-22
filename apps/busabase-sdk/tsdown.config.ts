@@ -10,7 +10,37 @@ import { defineConfig } from "tsdown";
 // Unlike busabase-cli (a binary, `dts: false`), the SDK is a *library*: emit type
 // declarations so external TypeScript consumers get full autocomplete over the
 // bundled VO/DTO graph.
+/**
+ * Emit `import * as z from "zod"` instead of `import { z } from "zod"`.
+ *
+ * The bundled contract writes `import { z } from "zod"` (61 files). Rolldown
+ * keeps that form in dist, and it costs every browser consumer: `z` is zod's
+ * whole namespace re-exported as one value, and esbuild — what the AirApp
+ * template's `build:sdk` and most browser builds run — keeps a namespace used
+ * as a value whole, every locale included. Measured on the 1.14.0 dist with
+ * esbuild 0.28, minified: 724 KB, 264 KB of it zod locales nobody loads; the
+ * namespace import shakes to what is called. Same module, same members — the
+ * root of `zod` is `export * from "./v4/classic/external.js"` plus `z` itself —
+ * so only the bundle size changes.
+ *
+ * A `z` imported alongside other names cannot be rewritten this way; fail the
+ * build rather than quietly ship the large form again.
+ */
+const zodNamespaceImport = {
+  name: "busabase-sdk:zod-namespace-import",
+  renderChunk(code: string) {
+    const rewritten = code.replace(/^import \{ z \} from "zod";$/gm, 'import * as z from "zod";');
+    if (/^import \{[^}]*\bz\b[^}]*\} from "zod";$/m.test(rewritten)) {
+      throw new Error(
+        'busabase-sdk build: `z` is imported from "zod" together with other names; split it so it can become `import * as z from "zod"`.',
+      );
+    }
+    return rewritten === code ? null : { code: rewritten, map: null };
+  },
+};
+
 export default defineConfig({
+  plugins: [zodNamespaceImport],
   entry: {
     index: "src/index.ts",
     oauth: "src/oauth.ts",
