@@ -228,6 +228,8 @@ export type {
   GanttScale,
   GridRowHeight,
   LookupComputedVO,
+  RecordLayoutConfigVO,
+  RecordLayoutVO,
   RecordLinkVO,
   RecordRevertPreviewVO,
   RecordVO,
@@ -246,6 +248,7 @@ export type {
 export {
   ALWAYS_SET_FIELD_TYPES,
   CHECKBOX_VIEW_SUMMARY_FUNCTIONS,
+  canPinRecordLayoutField,
   FILLED_VIEW_SUMMARY_FUNCTIONS,
   GRID_ROW_HEIGHT_PRESETS,
   GRID_ROW_HEIGHTS,

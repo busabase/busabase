@@ -112,9 +112,10 @@ const renderDetail = (options: {
         ...record,
         base: {
           ...record.base,
-          fields: [record.base.fields[1], record.base.fields[0]].filter(
-            (item): item is BaseFieldVO => Boolean(item),
-          ),
+          fields: record.base.fields
+            .slice()
+            .reverse()
+            .map((item, position) => ({ ...item, position })),
         },
       }
     : options.required

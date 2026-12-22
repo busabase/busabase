@@ -505,14 +505,14 @@ describe("Record detail layout", () => {
     const markup = renderRecord("anonymous");
 
     expect(markup).toContain('class="min-w-0 w-full"');
-    expect(markup).not.toContain("max-w-[860px]");
+    expect(markup).not.toContain("max-w-[960px]");
     expect(markup).not.toContain("lg:grid-cols-[minmax(0,1fr)_auto]");
   });
 
   it("preserves the constrained dashboard layout for members", () => {
     const markup = renderRecord("member");
 
-    expect(markup).toContain("max-w-[860px]");
+    expect(markup).toContain("max-w-[960px]");
     expect(markup).toContain("lg:grid-cols-[minmax(0,1fr)_auto]");
   });
 });

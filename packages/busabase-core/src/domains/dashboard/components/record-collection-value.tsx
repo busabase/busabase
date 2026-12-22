@@ -4,6 +4,7 @@ import { List } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { fmt, useCoreLocale, useIString } from "../../../i18n";
 import { detailValuesMessages } from "../../../i18n/detail-values";
+import { isFileFieldType } from "../../base/field-types";
 import { getRelationRecordIds } from "../helpers/field";
 import { FieldValuePreview } from "./field-preview";
 import { DialogContent } from "./localized-dialog-content";
@@ -66,7 +67,12 @@ export function RecordCollectionValue({
       collectionTrailing={trailing}
     />
   );
-  if (count <= INLINE_COLLECTION_LIMIT) return preview(undefined, undefined, true);
+  // File results have their own paging and search. Supply every occurrence to their browser.
+  const fileLookup =
+    computed?.targetField &&
+    isFileFieldType(computed.targetField.type) &&
+    (field.options.lookup?.rollup ?? "values") === "values";
+  if (fileLookup || count <= INLINE_COLLECTION_LIMIT) return preview(undefined, undefined, true);
   const label = fmt(detailValuesMessages[locale].count, { count });
   return (
     <>

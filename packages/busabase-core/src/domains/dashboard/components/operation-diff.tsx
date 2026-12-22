@@ -1,3 +1,4 @@
+import { recordLayoutConfigSchema } from "busabase-contract/domains/base/contract/record-layout-schemas";
 import {
   getAutoShowNewFields,
   getGridRowHeight,
@@ -659,6 +660,57 @@ export function FieldOrderDiff({
   );
 }
 
+function RecordLayoutDiff({
+  changeRequest,
+  operation,
+}: {
+  changeRequest: ChangeRequestVO;
+  operation: OperationVO;
+}) {
+  const messages = useCoreI18n();
+  const copy = messages.recordView;
+  const fields = new Map(changeRequest.base?.fields.map((field) => [field.id, field]));
+  const describe = (data: Record<string, unknown> | null, label: string) => {
+    if (!data) return null;
+    const parsed = recordLayoutConfigSchema.safeParse(data.config);
+    if (!parsed.success) return null;
+    const config = parsed.data;
+    const names = (ids: string[]) =>
+      ids.map((id) => getFieldOrderName(fields.get(id), messages)).join(" → ");
+    return (
+      <section className="min-w-0 space-y-2 break-words rounded-md border border-border/60 p-3 text-sm">
+        <h4 className="font-medium text-muted-foreground">{label}</h4>
+        <p className="font-semibold">{String(data.name ?? "")}</p>
+        {data.description ? <p>{String(data.description)}</p> : null}
+        {config.pinnedFieldIds.length ? (
+          <p>
+            {copy.layoutPinned} · {names(config.pinnedFieldIds)}
+          </p>
+        ) : null}
+        {config.sections.map((section) => (
+          <div key={section.fieldIds[0]} className="border-t border-border/50 pt-2">
+            <p className="font-medium">
+              {section.title}
+              {section.collapsed ? ` (${copy.layoutCollapsed})` : ""}
+            </p>
+            <p>{names(section.fieldIds)}</p>
+          </div>
+        ))}
+      </section>
+    );
+  };
+  return (
+    <div className="mt-3 grid gap-3 md:grid-flow-col md:auto-cols-fr">
+      {operation.operation !== "record_layout_restore"
+        ? describe(operation.baseFields, messages.operationDiff.before)
+        : null}
+      {operation.operation !== "record_layout_delete"
+        ? describe(operation.headCommit.payload, messages.operationDiff.after)
+        : null}
+    </div>
+  );
+}
+
 export function OperationFieldChanges({
   changeRequest,
   fieldUsers,
@@ -677,6 +729,8 @@ export function OperationFieldChanges({
   operation: OperationVO;
 }) {
   const messages = useCoreI18n();
+  if (operation.operation.startsWith("record_layout_"))
+    return <RecordLayoutDiff changeRequest={changeRequest} operation={operation} />;
   if (isFieldReorderOperation(operation)) {
     return <FieldOrderDiff changeRequest={changeRequest} operation={operation} />;
   }

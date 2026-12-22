@@ -30,3 +30,22 @@ export function dashboardNodeShareUrl({
     ? canonical
     : canonical.replace(`${current.origin}/dashboard/`, `${current.origin}/`);
 }
+
+/** Share a concrete reading layout, including Default when the recipient prefers another. */
+export function recordShareUrl(
+  currentHref: string,
+  baseNodeId: string,
+  recordId: string,
+  layoutId: string,
+) {
+  const canonical = dashboardNodeShareUrl({
+    currentHref,
+    nodeType: "base",
+    nodeSlug: baseNodeId,
+    extraSegments: [recordId],
+  });
+  if (!canonical) return null;
+  const url = new URL(canonical);
+  url.searchParams.set("layout", layoutId);
+  return url.toString();
+}

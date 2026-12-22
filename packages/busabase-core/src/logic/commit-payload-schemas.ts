@@ -45,6 +45,7 @@ import {
   fieldHelpSchema,
   fieldTypeSchema,
 } from "busabase-contract/domains/base/contract/base-schemas";
+import { recordLayoutConfigSchema } from "busabase-contract/domains/base/contract/record-layout-schemas";
 import { FolderBodyFormatSchema } from "busabase-contract/domains/folder/types";
 import { NodeIconSchema } from "busabase-contract/types";
 import { iStringSchema } from "openlib/i18n/i-string";
@@ -90,6 +91,17 @@ const fieldOptions = z.record(z.string(), z.unknown());
 
 /** A view `config`; already validated by `viewConfigSchema` at input time. */
 const viewConfig = z.record(z.string(), z.unknown());
+
+const layoutSnapshot = {
+  name: z.string().trim().min(1),
+  description: z.string(),
+  config: recordLayoutConfigSchema,
+};
+const layoutPayload = z.looseObject({
+  ...layoutSnapshot,
+  layoutId: z.string().min(1),
+  before: z.object({ ...layoutSnapshot, updatedAt: z.iso.datetime() }).nullable(),
+});
 
 /**
  * `base_add_field` / `base_update_field` / `base_delete_field` /
@@ -236,6 +248,10 @@ export const COMMIT_PAYLOAD_SCHEMAS = {
   }),
   view_delete: z.looseObject({ ...viewSnapshot, slug: z.string() }),
   view_restore: z.looseObject({ ...viewSnapshot, slug: z.string() }),
+  record_layout_create: layoutPayload,
+  record_layout_update: layoutPayload,
+  record_layout_delete: layoutPayload,
+  record_layout_restore: layoutPayload,
 
   // ── Node tree ─────────────────────────────────────────────────────────────
   node_create: nodeCreatePayload,

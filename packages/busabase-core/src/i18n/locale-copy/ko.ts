@@ -15,6 +15,7 @@ import type { gridGroupSummaryMessages as gridGroupSummary_gridGroupSummaryMessa
 import type { gridRowHeightMessages as gridRowHeight_gridRowHeightMessages } from "../grid-row-height";
 import type { inlineCellEditMessages as inlineCellEdit_inlineCellEditMessages } from "../inline-cell-edit";
 import type { recordFindMessages as recordFind_recordFindMessages } from "../record-find";
+import type { recordReadingMessages } from "../record-reading";
 import type { recordRevertMessages as recordRevert_recordRevertMessages } from "../record-revert";
 import type { relationFieldMessages as relationField_relationFieldMessages } from "../relation-field";
 import type {
@@ -26,6 +27,7 @@ import type { viewRecordHintMessages as viewRecordHints_viewRecordHintMessages }
 
 export const localeCopyKo: {
   "site-environment:siteEnvironmentMessages": (typeof siteEnvironment_siteEnvironmentMessages)["en"];
+  "record-reading:recordReadingMessages": (typeof recordReadingMessages)["en"];
   "record-revert:recordRevertMessages": (typeof recordRevert_recordRevertMessages)["en"];
   "grid-group-summary:gridGroupSummaryMessages": (typeof gridGroupSummary_gridGroupSummaryMessages)["en"];
   "folder-mode:folderModeMessages": (typeof folderMode_folderModeMessages)["en"];
@@ -118,6 +120,13 @@ export const localeCopyKo: {
     invalid:
       "영문, 숫자, 밑줄로 된 고유한 이름을 사용하세요. 숫자로 시작하거나 플랫폼 예약 이름을 사용할 수 없습니다.",
     limit: "최대 100개의 항목을 설정할 수 있습니다.",
+  },
+  "record-reading:recordReadingMessages": {
+    grid: "그리드",
+    list: "목록",
+    search: "파일 이름 검색…",
+    showAll: "파일 {count}개 모두 표시",
+    all: "전체",
   },
   "record-revert:recordRevertMessages": {
     undoCreation: "생성 당시 내용으로 복원",

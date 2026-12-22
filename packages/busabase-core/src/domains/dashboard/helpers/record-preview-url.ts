@@ -16,6 +16,7 @@ export function readRecordPreviewId(search: string): string | null {
 
 export function writeRecordPreviewId(search: string, recordId: string | null): string {
   const params = new URLSearchParams(search);
+  if (!recordId || params.get(RECORD_PREVIEW_PARAM) !== recordId) params.delete("layout");
   if (recordId) params.set(RECORD_PREVIEW_PARAM, recordId);
   else params.delete(RECORD_PREVIEW_PARAM);
   return params.toString();

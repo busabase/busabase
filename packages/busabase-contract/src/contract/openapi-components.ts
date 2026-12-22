@@ -24,6 +24,11 @@ import {
   fieldOptionsSchema,
 } from "../domains/base/contract/base-schemas";
 import {
+  recordLayoutConfigSchema,
+  recordLayoutSchema,
+  recordLayoutSectionSchema,
+} from "../domains/base/contract/record-layout-schemas";
+import {
   listRecordsFilterSchema,
   listRecordsSortSchema,
   listRecordsValueFilterNodeSchema,
@@ -32,6 +37,7 @@ import {
 } from "../domains/base/contract/record-schemas";
 import {
   materializedBaseSchema,
+  materializedRecordLayoutSchema,
   materializedRecordSchema,
   materializedViewSchema,
 } from "../domains/base/contract/routes";
@@ -585,6 +591,9 @@ export const busabaseOpenApiCommonSchemas = {
   LocalizedFieldName: { strategy: "output", schema: optionsOf(fieldNameSchema)[1] as AnySchema },
   BaseReviewPolicy: { strategy: "output", schema: memberOf(baseSchema, "reviewPolicy") },
   Record: { strategy: "output", schema: recordSchema },
+  RecordLayout: { strategy: "output", schema: recordLayoutSchema },
+  RecordLayoutConfig: { strategy: "output", schema: recordLayoutConfigSchema },
+  RecordLayoutSection: { strategy: "output", schema: recordLayoutSectionSchema },
   View: { strategy: "output", schema: viewSchema },
   ViewConfig: { strategy: "output", schema: viewConfigSchema },
   ViewFilter: { strategy: "output", schema: viewFilterSchema },
@@ -626,6 +635,7 @@ export const busabaseOpenApiCommonSchemas = {
   // What a create that merged in the same call returns (the other branch of
   // each write's response is `PendingChangeRequest`).
   MaterializedBase: { strategy: "output", schema: materializedBaseSchema },
+  MaterializedRecordLayout: { strategy: "output", schema: materializedRecordLayoutSchema },
   MaterializedRecord: { strategy: "output", schema: materializedRecordSchema },
   MaterializedView: { strategy: "output", schema: materializedViewSchema },
   MaterializedDoc: { strategy: "output", schema: materializedDocSchema },

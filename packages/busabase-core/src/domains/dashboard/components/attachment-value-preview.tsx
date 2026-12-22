@@ -11,10 +11,11 @@ import {
 } from "../helpers/attachment-grid-layout";
 import { getAttachmentRefs, getSafeAttachmentUrl } from "../helpers/field";
 import { attachmentFileType } from "../utils/attachment-file-type";
-import { attachmentTextKind } from "../utils/text-attachment";
+import { canShowImageThumbnail } from "../utils/file-thumbnail";
 import { AttachmentFileIcon } from "./attachment-file-icon";
 import { AttachmentFileList } from "./attachment-file-list";
 import { AttachmentPreviewDialog } from "./attachment-preview-dialog";
+import { RecordAttachments } from "./record-attachments";
 
 type Attachment = ReturnType<typeof getAttachmentRefs>[number];
 
@@ -121,13 +122,15 @@ export function AttachmentValuePreview({
   resolveUrl: resolveUrlOverride,
   thumbnailOnly = false,
   presentation = "flow",
+  heading,
   rowHeight = 48,
   maxVisible,
 }: {
   value: unknown;
   compact?: boolean;
-  /** Grid previews fit the selected row; flow remains compatible with detail/cards. */
-  presentation?: "flow" | "grid";
+  /** Record details have their own browser. Grid and flow stay compact for table cells and cards. */
+  presentation?: "flow" | "grid" | "detail";
+  heading?: ReactNode;
   rowHeight?: number;
   /** Limit collapsed grid thumbnails while retaining every file in expansion. */
   maxVisible?: number;
@@ -187,7 +190,14 @@ export function AttachmentValuePreview({
     maxVisible,
   );
   const visible = grid ? entries.slice(0, layout.visible) : compact ? entries.slice(0, 3) : entries;
-  if (attachments.length === 0) return <span className="text-muted-foreground">-</span>;
+  if (attachments.length === 0)
+    return (
+      <>
+        {heading}
+        <span className="text-muted-foreground">-</span>
+      </>
+    );
+  const resolved = entries.map((entry) => ({ ...entry, url: resolveUrl(entry.item) }));
 
   const openAttachment = (
     event: MouseEvent<HTMLAnchorElement | HTMLButtonElement>,
@@ -204,6 +214,39 @@ export function AttachmentValuePreview({
     setSelectedKey(key);
     setOpen(true);
   };
+
+  const preview = (
+    <AttachmentPreviewDialog
+      entries={resolved}
+      selectedKey={selectedEntry?.key ?? null}
+      onSelect={setSelectedKey}
+      onOpenChange={setOpen}
+      open={open}
+      onCloseAutoFocus={(event) => {
+        event.preventDefault();
+        (opener.current?.isConnected
+          ? opener.current
+          : (expandTrigger.current ?? container.current)
+        )?.focus({
+          preventScroll: true,
+        });
+        openingFromExpanded.current = false;
+      }}
+    />
+  );
+
+  if (presentation === "detail") {
+    return (
+      <>
+        <RecordAttachments
+          heading={heading}
+          entries={resolved}
+          onSelect={(entry, event) => openAttachment(event, entry.key)}
+        />
+        {preview}
+      </>
+    );
+  }
 
   return (
     <>
@@ -240,7 +283,7 @@ export function AttachmentValuePreview({
               );
             }
             const url = resolveUrl(item);
-            if (url && !attachmentTextKind(item) && item.mimeType.startsWith("image/")) {
+            if (canShowImageThumbnail(item, url)) {
               return (
                 <AttachmentImage
                   item={item}
@@ -405,29 +448,13 @@ export function AttachmentValuePreview({
             <AttachmentFileList
               active={expanded}
               className="max-h-[min(24rem,60vh)]"
-              entries={entries.map((entry) => ({ ...entry, url: resolveUrl(entry.item) }))}
+              entries={resolved}
               onSelect={(entry, event) => openAttachment(event, entry.key)}
             />
           </PopoverContent>
         ) : null}
       </Popover>
-      <AttachmentPreviewDialog
-        entries={entries.map((entry) => ({ ...entry, url: resolveUrl(entry.item) }))}
-        selectedKey={selectedEntry?.key ?? null}
-        onSelect={setSelectedKey}
-        onOpenChange={setOpen}
-        open={open}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          (opener.current?.isConnected
-            ? opener.current
-            : (expandTrigger.current ?? container.current)
-          )?.focus({
-            preventScroll: true,
-          });
-          openingFromExpanded.current = false;
-        }}
-      />
+      {preview}
     </>
   );
 }

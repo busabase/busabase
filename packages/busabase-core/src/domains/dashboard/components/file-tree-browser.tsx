@@ -339,6 +339,25 @@ export const collectFolderPaths = (nodes: SkillTreeNode[]): string[] =>
     node.type === "folder" ? [node.path, ...collectFolderPaths(node.children)] : [],
   );
 
+/** How many files each folder holds, counting its subfolders' files too. */
+export const countFolderFiles = (
+  nodes: SkillTreeNode[],
+  counts = new Map<string, number>(),
+): Map<string, number> => {
+  for (const node of nodes) {
+    if (node.type !== "folder") continue;
+    countFolderFiles(node.children, counts);
+    counts.set(
+      node.path,
+      node.children.reduce(
+        (sum, child) => sum + (child.type === "folder" ? (counts.get(child.path) ?? 0) : 1),
+        0,
+      ),
+    );
+  }
+  return counts;
+};
+
 export const FILE_TREE_LANGUAGE_BY_EXTENSION: Record<string, string> = {
   ts: "typescript",
   tsx: "tsx",
@@ -621,6 +640,7 @@ interface DriveFileTreeContextType {
   renameFileLabel?: string;
   renameFolderLabel?: string;
   renderFileIcon?: (path: string) => ReactNode;
+  folderFileCounts?: ReadonlyMap<string, number>;
 }
 
 // oxlint-disable-next-line eslint(no-empty-function)
@@ -662,6 +682,11 @@ export interface DriveFileTreeProps {
    * passes each file's thumbnail. Return null to keep the glyph.
    */
   renderFileIcon?: (path: string) => ReactNode;
+  /**
+   * A number beside each folder name — a `drive` column's tree passes
+   * `countFolderFiles`, so a collapsed folder still says how much is inside.
+   */
+  folderFileCounts?: ReadonlyMap<string, number>;
   onExpandedChange?: (expanded: Set<string>) => void;
   children?: ReactNode;
 }
@@ -685,6 +710,7 @@ export function DriveFileTree({
   renameFileLabel,
   renameFolderLabel,
   renderFileIcon,
+  folderFileCounts,
   onExpandedChange,
   className,
   children,
@@ -711,6 +737,7 @@ export function DriveFileTree({
   const contextValue = useMemo(
     () => ({
       expandedPaths,
+      folderFileCounts,
       onDownloadFile,
       onDownloadFolder,
       onRemoveFile,
@@ -729,6 +756,7 @@ export function DriveFileTree({
     }),
     [
       expandedPaths,
+      folderFileCounts,
       onDownloadFile,
       onDownloadFolder,
       onRemoveFile,
@@ -799,6 +827,7 @@ export function DriveFileTreeFolder({
   const messages = useCoreI18n();
   const {
     expandedPaths,
+    folderFileCounts,
     togglePath,
     selectedPath,
     selectionMode,
@@ -810,6 +839,7 @@ export function DriveFileTreeFolder({
     onRenameFolder,
     renameFolderLabel,
   } = useContext(DriveFileTreeContext);
+  const fileCount = folderFileCounts?.get(path);
   const isExpanded = expandedPaths.has(path);
   const isSelected = selectedPath === path;
   const isChecked = selectedKeys.has(fileTreeSelectionKey("folder", path));
@@ -862,6 +892,16 @@ export function DriveFileTreeFolder({
             <span className={cn("truncate", isSelected && "font-medium text-foreground")}>
               {name}
             </span>
+            {fileCount === undefined ? null : (
+              // A visual summary only: the folder's name stays its accessible name.
+              <span
+                aria-hidden
+                className="shrink-0 font-sans text-muted-foreground text-xs tabular-nums"
+                data-folder-file-count={fileCount}
+              >
+                {fileCount}
+              </span>
+            )}
           </button>
         </CollapsibleTrigger>
         {hasActions ? (

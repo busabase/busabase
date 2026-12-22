@@ -3,7 +3,9 @@ import os from "node:os";
 import path from "node:path";
 import { createRouterClient } from "@orpc/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { runWithAnonymousContext, runWithBusabaseContext } from "../src/context";
 import { DEMO_BASES, DEMO_FOLDERS } from "../src/demo/dataset";
+import { setNodeShare } from "../src/logic/node-share";
 import { seedScenario } from "../src/logic/store";
 import { busabaseRouter } from "../src/router";
 
@@ -86,6 +88,275 @@ describe("Base-domain DB lifecycle — oRPC", () => {
     }
     return merged.record.id;
   };
+
+  describe("record layouts", () => {
+    const createLayoutBase = async (slug: string) => {
+      const base = await client.bases.create({
+        slug,
+        name: "Customers",
+        fields: [
+          { slug: "title", name: "Title", type: "text" },
+          { slug: "stage", name: "Stage", type: "text" },
+          { slug: "notes", name: "Notes", type: "longtext" },
+        ],
+        autoMerge: true,
+      });
+      if (!base.materialized) throw new Error("Expected materialized Base");
+      return base;
+    };
+
+    it("resolves slugs once and reviews, archives and restores a layout by stable ID", async () => {
+      const base = await createLayoutBase("layout-lifecycle");
+      const baseId = base.id;
+      const list = () => client.bases.listRecordLayouts({ baseId });
+      expect(await list()).toEqual([]);
+      const pending = await runWithBusabaseContext(
+        { actorId: "designer", isSpaceManager: false, permissionLevel: "changeRequest" },
+        () =>
+          client.bases.createRecordLayoutChangeRequest({
+            baseId,
+            name: "Sales",
+            config: {
+              pinnedFieldIds: ["stage"],
+              sections: [{ fieldIds: ["notes"], title: "History" }],
+            },
+            autoMerge: true,
+          }),
+      );
+      expect(pending.materialized).toBe(false);
+      expect(await list()).toEqual([]);
+      await approveAndMerge(pending.id);
+      const [layout] = await list();
+      expect(layout?.config).toEqual({
+        pinnedFieldIds: [base.fields[1]?.id],
+        hideEmptyFields: false,
+        sections: [{ fieldIds: [base.fields[2]?.id], title: "History", collapsed: false }],
+      });
+      if (!layout) throw new Error("Expected merged layout");
+      const target = { baseId, layoutId: layout.id };
+      const stale = await client.bases.updateRecordLayoutChangeRequest({
+        ...target,
+        name: "Old",
+        autoMerge: false,
+      });
+      if (stale.materialized) throw new Error("Expected a pending proposal");
+      expect(stale.primaryOperation?.baseFields).toMatchObject({
+        name: "Sales",
+        config: layout.config,
+      });
+      expect(
+        await client.bases.updateRecordLayoutChangeRequest({ ...target, name: "New" }),
+      ).toMatchObject({ materialized: true, id: layout.id, name: "New" });
+      await expect(approveAndMerge(stale.id)).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(await client.changeRequests.get({ changeRequestId: stale.id })).toMatchObject({
+        status: "conflict",
+        mergeSummary: { conflict: { reason: "record_layout_changed", layoutId: layout.id } },
+      });
+      expect(await client.bases.getRecordLayout(target)).toMatchObject({ name: "New" });
+      expect(await client.bases.getRecordLayout({ ...target, baseId: blogBaseId })).toBeNull();
+      expect(await client.bases.deleteRecordLayoutChangeRequest(target)).toMatchObject({
+        materialized: true,
+        status: "archived",
+      });
+      expect(await client.bases.getRecordLayout(target)).toBeNull();
+      expect(await client.bases.listRecordLayouts({ baseId, status: "archived" })).toHaveLength(1);
+      expect(await client.bases.restoreRecordLayoutChangeRequest(target)).toMatchObject({
+        materialized: true,
+        id: layout.id,
+        status: "active",
+      });
+    });
+
+    it("reviews a rename after a pinned field is deleted without rebinding its slug", async () => {
+      const base = await createLayoutBase("layout-rename");
+      const baseId = base.id;
+      const stage = base.fields[1];
+      if (!stage) throw new Error("Expected stage field");
+      const layout = await client.bases.createRecordLayoutChangeRequest({
+        baseId,
+        name: "Sales",
+        config: {
+          pinnedFieldIds: ["stage"],
+          hideEmptyFields: false,
+          sections: [{ title: "History", fieldIds: ["notes"], collapsed: true }],
+        },
+      });
+      if (!layout.materialized) throw new Error("Expected a merged layout");
+      const target = { baseId, layoutId: layout.id };
+      const explicit = await client.bases.updateRecordLayoutChangeRequest({
+        ...target,
+        config: layout.config,
+        autoMerge: false,
+      });
+      await client.bases.fieldChangeRequest({ baseId, operation: "delete", fieldId: stage.id });
+      await client.bases.fieldChangeRequest({
+        baseId,
+        operation: "create",
+        slug: "stage",
+        name: "Replacement",
+        type: "text",
+      });
+      await expect(approveAndMerge(explicit.id)).rejects.toMatchObject({ code: "CONFLICT" });
+
+      const rename = await client.bases.updateRecordLayoutChangeRequest({
+        ...target,
+        name: "Follow-up",
+        autoMerge: false,
+      });
+      if (rename.materialized) throw new Error("Expected a pending rename");
+      const config = { ...layout.config, pinnedFieldIds: [] };
+      expect(rename.primaryOperation?.baseFields).toMatchObject({ config: layout.config });
+      expect(rename.primaryOperation?.headCommit.payload.config).toEqual(config);
+      await approveAndMerge(rename.id);
+      expect(await client.bases.getRecordLayout(target)).toMatchObject({
+        name: "Follow-up",
+        config,
+      });
+    });
+
+    it("restores an archived layout after its section field disappears and a pin becomes long text", async () => {
+      const base = await createLayoutBase("layout-restore");
+      const baseId = base.id;
+      const [, stage, notes] = base.fields;
+      if (!stage || !notes) throw new Error("Expected stage and notes fields");
+      const layout = await client.bases.createRecordLayoutChangeRequest({
+        baseId,
+        name: "Sales",
+        config: {
+          pinnedFieldIds: ["stage"],
+          sections: [{ title: "History", fieldIds: ["notes"] }],
+        },
+      });
+      const target = { baseId, layoutId: layout.id };
+      await client.bases.deleteRecordLayoutChangeRequest(target);
+      await client.bases.fieldChangeRequest({ baseId, operation: "delete", fieldId: notes.id });
+      await client.bases.fieldChangeRequest({
+        baseId,
+        operation: "convert",
+        fieldId: stage.id,
+        newType: "longtext",
+      });
+      const restored = await client.bases.restoreRecordLayoutChangeRequest(target);
+      expect(restored).toMatchObject({
+        materialized: true,
+        status: "active",
+        config: {
+          pinnedFieldIds: [],
+          sections: [{ title: "", collapsed: false, fieldIds: [stage.id] }],
+        },
+      });
+    });
+
+    it("removes the new primary field when editing the description", async () => {
+      const base = await createLayoutBase("layout-primary");
+      const baseId = base.id;
+      const [title, stage, notes] = base.fields;
+      if (!title || !stage || !notes) throw new Error("Expected all three fields");
+      const layout = await client.bases.createRecordLayoutChangeRequest({
+        baseId,
+        name: "Sales",
+        config: { sections: [{ title: "History", fieldIds: ["stage", "notes"] }] },
+      });
+      await client.bases.fieldChangeRequest({
+        baseId,
+        operation: "reorder",
+        fieldIds: [stage.id, title.id, notes.id],
+      });
+      const updated = await client.bases.updateRecordLayoutChangeRequest({
+        baseId,
+        layoutId: layout.id,
+        description: "New title field",
+      });
+      expect(updated).toMatchObject({
+        materialized: true,
+        config: { sections: [{ title: "History", fieldIds: [notes.id] }] },
+      });
+    });
+
+    it("validates fields and duplicate names before materializing changes", async () => {
+      const base = await createLayoutBase("layout-validation");
+      const params = { baseId: base.id, name: "Sales" };
+      const propose = (pinnedFieldIds: string[]) =>
+        client.bases.createRecordLayoutChangeRequest({ ...params, config: { pinnedFieldIds } });
+      for (const fields of [
+        ["title"],
+        ["notes"],
+        ["missing"],
+        ["stage", base.fields[1]?.id ?? ""],
+      ]) {
+        await expect(propose(fields)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      }
+      const config = { pinnedFieldIds: ["stage"] };
+      const pending = await client.bases.createRecordLayoutChangeRequest({
+        ...params,
+        config,
+        autoMerge: false,
+      });
+      await propose(["stage"]);
+      await expect(approveAndMerge(pending.id)).rejects.toMatchObject({ code: "CONFLICT" });
+      await expect(propose(["stage"])).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(await client.bases.listRecordLayouts({ baseId: base.id })).toHaveLength(1);
+    });
+
+    it("does not apply a rejected proposal or silently rebind a deleted field by slug", async () => {
+      const base = await createLayoutBase("layout-review");
+      const baseId = base.id;
+      const stage = base.fields[1];
+      if (!stage) throw new Error("Expected stage field");
+      const propose = () =>
+        client.bases.createRecordLayoutChangeRequest({
+          baseId,
+          name: "Sales",
+          config: { pinnedFieldIds: ["stage"] },
+          autoMerge: false,
+        });
+      const rejected = await propose();
+      await client.changeRequests.review({ changeRequestIds: [rejected.id], verdict: "rejected" });
+      const result = await client.changeRequests.merge({ changeRequestIds: [rejected.id] });
+      expect(result.results[0]?.ok).toBe(false);
+      const stale = await propose();
+      await client.bases.fieldChangeRequest({ baseId, operation: "delete", fieldId: stage.id });
+      await client.bases.fieldChangeRequest({
+        baseId,
+        operation: "create",
+        slug: "stage",
+        name: "Replacement",
+        type: "text",
+      });
+      await expect(approveAndMerge(stale.id)).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(await client.bases.listRecordLayouts({ baseId })).toEqual([]);
+    });
+
+    it("allows only the specified layout on a shared Base and enforces read-only access", async () => {
+      const base = await createLayoutBase("layout-public");
+      const baseId = base.id;
+      const layout = await client.bases.createRecordLayoutChangeRequest({
+        baseId,
+        name: "Operations",
+        config: { pinnedFieldIds: ["stage"] },
+      });
+      const target = { baseId, layoutId: layout.id };
+      const asGuest = () => runWithAnonymousContext({}, () => client.bases.getRecordLayout(target));
+      expect(await asGuest()).toBeNull();
+      await setNodeShare(base.nodeId, { scope: "public", capability: "read" });
+      expect(await asGuest()).toMatchObject({ id: layout.id });
+      await runWithAnonymousContext({}, async () => {
+        await expect(client.bases.listRecordLayouts({ baseId })).rejects.toThrow(/anonymous/i);
+        await expect(client.bases.deleteRecordLayoutChangeRequest(target)).rejects.toThrow(
+          /anonymous/i,
+        );
+      });
+      await runWithBusabaseContext(
+        { actorId: "reader", isSpaceManager: false, permissionLevel: "read" },
+        async () => {
+          expect(await client.bases.listRecordLayouts({ baseId })).toHaveLength(1);
+          await expect(client.bases.deleteRecordLayoutChangeRequest(target)).rejects.toMatchObject({
+            code: "FORBIDDEN",
+          });
+        },
+      );
+    });
+  });
 
   // ── Bases (tables) ────────────────────────────────────────────────────────
   describe("bases.create", () => {

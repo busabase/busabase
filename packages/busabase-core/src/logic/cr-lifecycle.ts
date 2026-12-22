@@ -85,6 +85,7 @@ import {
   mergeBaseUpdateField,
   mergeRecordCreate as mergeRecordCreateBase,
   mergeRecordDelete as mergeRecordDeleteBase,
+  mergeRecordLayout,
   mergeRecordRestore,
   mergeRecordUpdates,
   mergeViewCreate as mergeViewCreateBase,
@@ -279,7 +280,8 @@ const changeRequestConflict = (message: string, data?: Record<string, unknown>) 
 // act on belongs in `conflict`, where the review page names the cause and
 // offers the exits.
 //
-// Three kinds qualify, all explicitly tagged:
+// Structural conflicts (node slug, record layout) and these record
+// conflicts qualify, all explicitly tagged:
 //
 //  - RECORD FIELD CONFLICT — the target's fields diverged from what the
 //    operation was based on and the 3-way merge could not reconcile them.
@@ -1428,6 +1430,10 @@ export const hydrateChangeRequests = async (
   const viewsById = new Map(viewRows.map((view) => [view.id, view]));
 
   const resolveBaseFields = (item: OperationPO): Record<string, unknown> | null => {
+    if (item.operation.startsWith("record_layout_")) {
+      const before = commitsById.get(item.headCommitId)?.payload.before;
+      return before && typeof before === "object" ? (before as Record<string, unknown>) : null;
+    }
     if (item.operation === "record_update" || item.operation === "record_delete") {
       const baseCommit = item.baseCommitId ? commitsById.get(item.baseCommitId) : undefined;
       return baseCommit ? baseCommit.payload : null;
@@ -2578,6 +2584,13 @@ export const reviseOperation = async (
     throw changeRequestNotFound(operation.changeRequestId);
   }
   await assertChangeRequestPermission(changeRequest.id, "changeRequest");
+  // The layout target and its version are part of the reviewed snapshot.
+  // A generic record revision must never be able to replace either.
+  if (operation.operation.startsWith("record_layout_")) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Submit a new record layout proposal to change its configuration.",
+    });
+  }
   // `conflict` is revisable: re-authoring is the escape hatch out of a 3-way
   // merge conflict (the revise re-baselines the op below so the next merge is clean).
   if (
@@ -3350,7 +3363,9 @@ export const AUTO_MERGE_REVIEWER_ID = "system:auto-merge";
 
 /** True when any operation is reviewable content (a record change). */
 const changeRequestHasContentOps = (operations: OperationPO[]): boolean =>
-  operations.some((op) => op.operation.startsWith("record_"));
+  operations.some(
+    (op) => op.operation.startsWith("record_") && !op.operation.startsWith("record_layout_"),
+  );
 
 /**
  * Approve `changeRequestId` as the system reviewer and merge it in one step — the
@@ -4137,7 +4152,11 @@ export const mergeChangeRequest = async (
       _mergeChangeRequest(changeRequestId, options),
     );
   } catch (err) {
-    if (isNodeSlugConflictError(err)) {
+    const staleLayout =
+      err instanceof ORPCError &&
+      err.code === "CONFLICT" &&
+      (err.data as { reason?: unknown } | undefined)?.reason === "record_layout_changed";
+    if (isNodeSlugConflictError(err) || staleLayout) {
       try {
         const db = await getDb();
         const timestamp = now();
@@ -4149,7 +4168,7 @@ export const mergeChangeRequest = async (
             status: "conflict",
             mergeSummary: {
               conflict: {
-                reason: "node_slug_conflict",
+                reason: staleLayout ? "record_layout_changed" : "node_slug_conflict",
                 detectedAt: timestamp.toISOString(),
                 ...conflictData,
               },
@@ -4160,6 +4179,7 @@ export const mergeChangeRequest = async (
             and(
               eq(busabaseChangeRequests.id, changeRequestId),
               eq(busabaseChangeRequests.spaceId, getContextSpaceId()),
+              staleLayout ? eq(busabaseChangeRequests.status, "approved") : undefined,
             ),
           );
       } catch {
@@ -4704,6 +4724,7 @@ const _mergeChangeRequest = async (
   const mergedRecordIds: string[] = [];
   const slugChanges: RestoredSlugChangeVO[] = [];
   const mergedViewIds: string[] = [];
+  const mergedLayoutIds: string[] = [];
   // Record ids attributable specifically to a record_create/record_variant
   // operation in THIS loop — as opposed to record_update/record_delete/
   // record_restore, which also push their (pre-existing) record id onto
@@ -4832,6 +4853,12 @@ const _mergeChangeRequest = async (
             newlyCreatedRecordIds.push(...ctx.mergedRecordIds.slice(beforeCount));
             break;
           }
+          case "record_layout_create":
+          case "record_layout_update":
+          case "record_layout_delete":
+          case "record_layout_restore":
+            mergedLayoutIds.push(await mergeRecordLayout(ctx, item, headCommit));
+            break;
           case "view_create":
             await mergeViewCreateBase(ctx, item, headCommit);
             break;
@@ -4921,6 +4948,7 @@ const _mergeChangeRequest = async (
           operationCount: operationKinds.length,
           recordIds: ctx.mergedRecordIds,
           viewIds: ctx.mergedViewIds,
+          ...(mergedLayoutIds.length ? { recordLayoutIds: mergedLayoutIds } : {}),
           ...(ctx.slugChanges.length > 0 ? { slugChanges: ctx.slugChanges } : {}),
         },
         updatedAt: timestamp,
@@ -4959,6 +4987,7 @@ const _mergeChangeRequest = async (
       operationCount: operationKinds.length,
       recordIds: mergedRecordIds,
       viewIds: mergedViewIds,
+      ...(mergedLayoutIds.length ? { recordLayoutIds: mergedLayoutIds } : {}),
       ...(slugChanges.length > 0 ? { slugChanges } : {}),
     },
   });

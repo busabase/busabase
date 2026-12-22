@@ -213,6 +213,10 @@ export const PROCEDURE_PERMISSION_POLICY: Record<string, ProcedurePermissionPoli
   "bases.lifecycleChangeRequest": node("changeRequest"),
   "records.changeRequest": node("changeRequest"),
   "views.changeRequest": node("changeRequest"),
+  "bases.createRecordLayoutChangeRequest": node("changeRequest"),
+  "bases.updateRecordLayoutChangeRequest": node("changeRequest"),
+  "bases.deleteRecordLayoutChangeRequest": node("changeRequest"),
+  "bases.restoreRecordLayoutChangeRequest": node("changeRequest"),
   // Unified content write for doc/whiteboard/workflow/html — replaces
   // `docs.createChangeRequest` (and `docs.updateBody`, below the write tier)
   // with one endpoint whose `autoMerge` is server-decided from the actor's
@@ -341,6 +345,8 @@ export const PROCEDURE_PERMISSION_POLICY: Record<string, ProcedurePermissionPoli
   "bases.get": node("read"),
   "bases.listDeletedFields": node("read"),
   "bases.listViews": node("read"),
+  "bases.listRecordLayouts": node("read"),
+  "bases.getRecordLayout": node("read"),
   "bases.previewFieldConversion": node("read"),
 
   "fileTrees.listFiles": node("read"),

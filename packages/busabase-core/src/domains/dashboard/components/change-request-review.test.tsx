@@ -229,6 +229,26 @@ const revisionEvent = {
 } as unknown as AuditEventVO;
 
 describe("Operation revise entry point", () => {
+  it("guides a stale record layout to resubmission without offering a raw payload editor", () => {
+    const layout = {
+      ...operation,
+      operation: "record_layout_update" as const,
+      targetRecordId: null,
+    };
+    const markup = renderReview(false, "member", {
+      changeRequest: {
+        ...changeRequest,
+        primaryOperation: layout,
+        operations: [layout],
+        status: "conflict",
+        mergeSummary: { conflict: { reason: "record_layout_changed" } },
+      },
+    });
+    expect(markup).toContain("This layout proposal is out of date");
+    expect(markup).toContain("submit a new proposal");
+    expect(markup).not.toContain(">Edit<");
+  });
+
   it("offers Edit on a revisable change request", () => {
     expect(renderReview(false)).toContain("Edit");
   });

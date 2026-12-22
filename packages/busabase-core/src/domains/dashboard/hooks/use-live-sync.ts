@@ -183,6 +183,10 @@ export function useBusabaseLiveSync({
       }
     };
     const invalidateBaseScope = (baseId: string, options?: LiveInvalidationFlushOptions) => {
+      invalidateQuery(
+        orpc.bases.listRecordLayouts.queryOptions({ input: { baseId } }).queryKey,
+        options,
+      );
       invalidateQuery(orpc.bases.listViews.queryOptions({ input: { baseId } }).queryKey, options);
       invalidateQuery(
         orpc.bases.listViews.queryOptions({ input: { baseId, status: "archived" } }).queryKey,
@@ -287,6 +291,7 @@ export function useBusabaseLiveSync({
         orpc.records.listChangeRequests.key(),
         RECORD_HISTORY_FALLBACK_KEY,
         orpc.bases.listViews.key(),
+        orpc.bases.listRecordLayouts.key(),
         orpc.bases.listDeletedFields.key(),
       ],
       settleQueuedInvalidations: () => {

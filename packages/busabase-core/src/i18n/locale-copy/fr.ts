@@ -15,6 +15,7 @@ import type { gridGroupSummaryMessages as gridGroupSummary_gridGroupSummaryMessa
 import type { gridRowHeightMessages as gridRowHeight_gridRowHeightMessages } from "../grid-row-height";
 import type { inlineCellEditMessages as inlineCellEdit_inlineCellEditMessages } from "../inline-cell-edit";
 import type { recordFindMessages as recordFind_recordFindMessages } from "../record-find";
+import type { recordReadingMessages } from "../record-reading";
 import type { recordRevertMessages as recordRevert_recordRevertMessages } from "../record-revert";
 import type { relationFieldMessages as relationField_relationFieldMessages } from "../relation-field";
 import type {
@@ -26,6 +27,7 @@ import type { viewRecordHintMessages as viewRecordHints_viewRecordHintMessages }
 
 export const localeCopyFr: {
   "site-environment:siteEnvironmentMessages": (typeof siteEnvironment_siteEnvironmentMessages)["en"];
+  "record-reading:recordReadingMessages": (typeof recordReadingMessages)["en"];
   "record-revert:recordRevertMessages": (typeof recordRevert_recordRevertMessages)["en"];
   "grid-group-summary:gridGroupSummaryMessages": (typeof gridGroupSummary_gridGroupSummaryMessages)["en"];
   "folder-mode:folderModeMessages": (typeof folderMode_folderModeMessages)["en"];
@@ -123,6 +125,13 @@ export const localeCopyFr: {
     invalid:
       "Utilisez un nom unique composé de lettres, de chiffres et de traits de soulignement. Il ne peut pas commencer par un chiffre ni être réservé à la plateforme.",
     limit: "Vous pouvez configurer jusqu’à 100 éléments.",
+  },
+  "record-reading:recordReadingMessages": {
+    grid: "Grille",
+    list: "Liste",
+    search: "Rechercher des fichiers…",
+    showAll: "Afficher les {count} fichiers",
+    all: "Tous",
   },
   "record-revert:recordRevertMessages": {
     undoCreation: "Restaurer le contenu initial",

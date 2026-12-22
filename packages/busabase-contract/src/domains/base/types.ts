@@ -7,6 +7,29 @@ import type { CommitVO, FieldType, LookupRollup, UserRefVO } from "../../types";
 import type { FieldHelp } from "./contract/base-schemas";
 import type { recordRevertPreviewSchema } from "./contract/record-schemas";
 
+export type { RecordLayoutConfigVO, RecordLayoutVO } from "./contract/record-layout-schemas";
+
+/** A compact property can appear alongside the record title. Collections use full rows. */
+const pinnableFieldTypes = new Set<FieldType>([
+  "text",
+  "number",
+  "date",
+  "checkbox",
+  "select",
+  "member",
+  "appUser",
+  "url",
+  "email",
+  "phone",
+  "created_time",
+  "updated_time",
+  "created_by",
+  "updated_by",
+  "auto_number",
+  "formula",
+]);
+export const canPinRecordLayoutField = (type: FieldType): boolean => pinnableFieldTypes.has(type);
+
 export interface AssetAttachmentRef extends AttachmentRef {
   attachmentId: string;
   assetId?: string;

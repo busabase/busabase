@@ -7,6 +7,7 @@ export function fieldDesignHref(baseSlug: string, search: string, originViewId?:
   params.delete("originViewId");
   params.delete("highlightField");
   params.delete(RECORD_PREVIEW_PARAM);
+  params.delete("layout");
   if (originViewId) params.set("originViewId", originViewId);
   const query = params.toString();
   return `/base/${baseSlug}/design${query ? `?${query}` : ""}`;
@@ -20,6 +21,7 @@ export function fieldRecordsHref(
   const params = new URLSearchParams(search);
   params.delete("originViewId");
   params.delete(RECORD_PREVIEW_PARAM);
+  params.delete("layout");
   const query = params.toString();
   return `/base/${baseSlug}${originView ? `/${originView.slug}` : ""}${query ? `?${query}` : ""}`;
 }

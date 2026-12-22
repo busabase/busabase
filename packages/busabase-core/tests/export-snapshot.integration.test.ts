@@ -62,7 +62,7 @@ describe("consistent SQL export — real PGlite and HTTP", () => {
     if (directory) await rm(directory, { recursive: true, force: true });
   });
 
-  it("streams all 35 tables after ALS exits, preserving tenant scope, columns and webhook policy", async () => {
+  it("streams every table after ALS exits, preserving tenant scope, columns and webhook policy", async () => {
     const sdk = createBusabaseClient({ baseUrl: host.origin, spaceId: "snapshot-a" });
     const stream = await sdk.dump.exportSnapshot({ limit: 1 });
     const events: ExportSnapshotEventVO[] = [];
@@ -156,7 +156,7 @@ describe("consistent SQL export — real PGlite and HTTP", () => {
     expect(wire).toContain('\\"__proto__\\"');
   });
 
-  it("isolates every one of the 35 tables, including singleton and parent-scoped children", async () => {
+  it("isolates all snapshot tables, including singleton and parent-scoped children", async () => {
     await seedAllSnapshotTables(db, "tenant-a", "tenant-a");
     await seedAllSnapshotTables(db, "tenant-b", "tenant-b");
     const stream = await runWithBusabaseContext(

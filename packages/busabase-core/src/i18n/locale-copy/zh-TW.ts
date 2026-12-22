@@ -15,6 +15,7 @@ import type { gridGroupSummaryMessages as gridGroupSummary_gridGroupSummaryMessa
 import type { gridRowHeightMessages as gridRowHeight_gridRowHeightMessages } from "../grid-row-height";
 import type { inlineCellEditMessages as inlineCellEdit_inlineCellEditMessages } from "../inline-cell-edit";
 import type { recordFindMessages as recordFind_recordFindMessages } from "../record-find";
+import type { recordReadingMessages } from "../record-reading";
 import type { recordRevertMessages as recordRevert_recordRevertMessages } from "../record-revert";
 import type { relationFieldMessages as relationField_relationFieldMessages } from "../relation-field";
 import type {
@@ -26,6 +27,7 @@ import type { viewRecordHintMessages as viewRecordHints_viewRecordHintMessages }
 
 export const localeCopyZhTW: {
   "site-environment:siteEnvironmentMessages": (typeof siteEnvironment_siteEnvironmentMessages)["en"];
+  "record-reading:recordReadingMessages": (typeof recordReadingMessages)["en"];
   "record-revert:recordRevertMessages": (typeof recordRevert_recordRevertMessages)["en"];
   "grid-group-summary:gridGroupSummaryMessages": (typeof gridGroupSummary_gridGroupSummaryMessages)["en"];
   "folder-mode:folderModeMessages": (typeof folderMode_folderModeMessages)["en"];
@@ -111,6 +113,13 @@ export const localeCopyZhTW: {
     runtimeDisabled: "此項目不允許執行階段使用，請選擇其他項目或移除此綁定。",
     invalid: "名稱必須唯一，只能包含英文字母、數字及底線，不能以數字開頭或使用平台保留名稱。",
     limit: "最多可以設定 100 個項目。",
+  },
+  "record-reading:recordReadingMessages": {
+    grid: "網格",
+    list: "清單",
+    search: "搜尋檔案名稱…",
+    showAll: "展開全部 {count} 個檔案",
+    all: "全部",
   },
   "record-revert:recordRevertMessages": {
     undoCreation: "還原到建立後的內容",

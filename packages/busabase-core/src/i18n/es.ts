@@ -1757,6 +1757,10 @@ export const dashboardEs: CoreI18nMessages = {
     recordUpdate: "Actualizar registro",
     recordDelete: "Eliminar registro",
     recordVariant: "Crear variante",
+    recordLayoutCreate: "Crear diseño",
+    recordLayoutUpdate: "Actualizar diseño",
+    recordLayoutDelete: "Archivar diseño",
+    recordLayoutRestore: "Restaurar diseño",
     viewCreate: "Crear vista",
     viewUpdate: "Actualizar vista",
     viewDelete: "Eliminar vista",
@@ -2433,6 +2437,9 @@ export const dashboardEs: CoreI18nMessages = {
       "No se puede fusionar — una fila de esta solicitud de cambio fue archivada",
     staleTargetDeletedTitle:
       "No se puede fusionar — una fila de esta solicitud de cambio fue eliminada",
+    layoutConflictTitle: "Esta propuesta de diseño ha quedado obsoleta",
+    layoutConflictHint:
+      "Cierra esta solicitud y envía otra propuesta con los campos y diseños actuales.",
     staleTargetRow: "La fila:",
     staleTargetUnknownRow: "Una fila que ya no está en esta base.",
     staleTargetHint:
@@ -2563,6 +2570,18 @@ export const dashboardEs: CoreI18nMessages = {
     upgradeForLargerFiles: "Mejora tu plan para subir archivos de hasta {limit}.",
   },
   recordView: {
+    layout: "Diseño de registro",
+    layoutDefault: "Predeterminado",
+    layoutExpandAll: "Expandir todo",
+    layoutCollapseAll: "Contraer todo",
+    layoutResetGroups: "Restablecer el estado de los grupos",
+    layoutPrompt:
+      "Revisa los campos y diseños de la Base y pregunta por la tarea. Crea o actualiza un diseño compartido. Fija hasta 8 campos breves bajo el título (se recomiendan 3 o 4, máximo 4 por fila). Deja los adjuntos en el cuerpo. Crea solo los grupos solicitados y muestra los demás campos, incluso vacíos, en el orden de la Base. Conserva los datos y devuelve el enlace de vista previa o revisión.",
+    layoutDesign: "Pedir un diseño al agente",
+    layoutMissing: "Diseño no disponible. Se muestra el predeterminado.",
+    layoutLoadError: "Error al cargar los diseños.",
+    layoutPinned: "Campos fijados",
+    layoutCollapsed: "Contraída",
     view: "Ver",
     edit: "Editar",
     recordNotFoundTitle: "Registro no encontrado",

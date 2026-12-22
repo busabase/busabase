@@ -41,3 +41,13 @@ export function withSourceView(path: string, viewSlug: string | null | undefined
   const next = params.toString();
   return next ? `${pathname}?${next}` : pathname;
 }
+
+/** Carry a link's temporary layout only between routes for the same record. */
+export function withRecordLayout(path: string, search: string): string {
+  const layout = new URLSearchParams(search).get("layout");
+  if (!layout) return path;
+  const [pathname, query] = path.split("?");
+  const params = new URLSearchParams(query);
+  params.set("layout", layout);
+  return `${pathname}?${params.toString()}`;
+}

@@ -15,6 +15,7 @@ import type { gridGroupSummaryMessages as gridGroupSummary_gridGroupSummaryMessa
 import type { gridRowHeightMessages as gridRowHeight_gridRowHeightMessages } from "../grid-row-height";
 import type { inlineCellEditMessages as inlineCellEdit_inlineCellEditMessages } from "../inline-cell-edit";
 import type { recordFindMessages as recordFind_recordFindMessages } from "../record-find";
+import type { recordReadingMessages } from "../record-reading";
 import type { recordRevertMessages as recordRevert_recordRevertMessages } from "../record-revert";
 import type { relationFieldMessages as relationField_relationFieldMessages } from "../relation-field";
 import type {
@@ -26,6 +27,7 @@ import type { viewRecordHintMessages as viewRecordHints_viewRecordHintMessages }
 
 export const localeCopyZhCN: {
   "site-environment:siteEnvironmentMessages": (typeof siteEnvironment_siteEnvironmentMessages)["en"];
+  "record-reading:recordReadingMessages": (typeof recordReadingMessages)["en"];
   "record-revert:recordRevertMessages": (typeof recordRevert_recordRevertMessages)["en"];
   "grid-group-summary:gridGroupSummaryMessages": (typeof gridGroupSummary_gridGroupSummaryMessages)["en"];
   "folder-mode:folderModeMessages": (typeof folderMode_folderModeMessages)["en"];
@@ -111,6 +113,13 @@ export const localeCopyZhCN: {
     runtimeDisabled: "此条目不允许运行时使用，请选择其他条目或移除此绑定。",
     invalid: "名称须唯一，只能包含字母、数字和下划线，不能以数字开头或使用平台保留名称。",
     limit: "最多可以配置 100 个条目。",
+  },
+  "record-reading:recordReadingMessages": {
+    grid: "网格",
+    list: "列表",
+    search: "搜索文件名…",
+    showAll: "展开全部 {count} 个文件",
+    all: "全部",
   },
   "record-revert:recordRevertMessages": {
     undoCreation: "还原到创建后的内容",

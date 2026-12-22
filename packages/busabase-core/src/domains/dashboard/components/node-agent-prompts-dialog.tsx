@@ -44,6 +44,7 @@ const scopeSubject = (nodeName: string, scope?: NodePromptScope): string => {
 
 export function NodeAgentPromptsDialog({
   open,
+  focusPrompt,
   onOpenChange,
   nodeId,
   nodeName,
@@ -55,6 +56,7 @@ export function NodeAgentPromptsDialog({
   orpc: orpcProp,
 }: {
   open: boolean;
+  focusPrompt?: { key: string; nonce: number };
   onOpenChange: (open: boolean) => void;
   nodeId: string;
   nodeName: string;
@@ -132,6 +134,7 @@ export function NodeAgentPromptsDialog({
   });
   return (
     <AgentPromptsDialog
+      focusPrompt={focusPrompt}
       open={open}
       onOpenChange={onOpenChange}
       subject={scopeSubject(nodeName, scope)}

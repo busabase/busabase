@@ -15,6 +15,7 @@ import type { gridGroupSummaryMessages as gridGroupSummary_gridGroupSummaryMessa
 import type { gridRowHeightMessages as gridRowHeight_gridRowHeightMessages } from "../grid-row-height";
 import type { inlineCellEditMessages as inlineCellEdit_inlineCellEditMessages } from "../inline-cell-edit";
 import type { recordFindMessages as recordFind_recordFindMessages } from "../record-find";
+import type { recordReadingMessages } from "../record-reading";
 import type { recordRevertMessages as recordRevert_recordRevertMessages } from "../record-revert";
 import type { relationFieldMessages as relationField_relationFieldMessages } from "../relation-field";
 import type {
@@ -26,6 +27,7 @@ import type { viewRecordHintMessages as viewRecordHints_viewRecordHintMessages }
 
 export const localeCopyJa: {
   "site-environment:siteEnvironmentMessages": (typeof siteEnvironment_siteEnvironmentMessages)["en"];
+  "record-reading:recordReadingMessages": (typeof recordReadingMessages)["en"];
   "record-revert:recordRevertMessages": (typeof recordRevert_recordRevertMessages)["en"];
   "grid-group-summary:gridGroupSummaryMessages": (typeof gridGroupSummary_gridGroupSummaryMessages)["en"];
   "folder-mode:folderModeMessages": (typeof folderMode_folderModeMessages)["en"];
@@ -119,6 +121,13 @@ export const localeCopyJa: {
     invalid:
       "名前は重複不可で、英数字とアンダースコアのみ使用できます。数字で始まる名前やプラットフォームの予約名は使用できません。",
     limit: "最大 100 個の項目を設定できます。",
+  },
+  "record-reading:recordReadingMessages": {
+    grid: "グリッド",
+    list: "リスト",
+    search: "ファイル名を検索…",
+    showAll: "全 {count} 件のファイルを表示",
+    all: "すべて",
   },
   "record-revert:recordRevertMessages": {
     undoCreation: "作成時の内容に復元",

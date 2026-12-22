@@ -16,6 +16,15 @@ import {
   previewFieldConversionOutputSchema,
 } from "./base-schemas";
 import {
+  createRecordLayoutInputSchema,
+  deleteRecordLayoutInputSchema,
+  getRecordLayoutInputSchema,
+  RECORD_LAYOUT_GUIDANCE,
+  recordLayoutSchema,
+  restoreRecordLayoutInputSchema,
+  updateRecordLayoutInputSchema,
+} from "./record-layout-schemas";
+import {
   countRecordsInputSchema,
   countRecordsResponseSchema,
   createBulkChangeRequestInputSchema,
@@ -50,8 +59,71 @@ import { viewChangeRequestInputSchema, viewSchema } from "./view-schemas";
 export const materializedBaseSchema = baseSchema.extend({ materialized: z.literal(true) });
 export const materializedRecordSchema = recordSchema.extend({ materialized: z.literal(true) });
 export const materializedViewSchema = viewSchema.extend({ materialized: z.literal(true) });
+export const materializedRecordLayoutSchema = recordLayoutSchema.extend({
+  materialized: z.literal(true),
+});
+const layoutChangeResult = z.union([materializedRecordLayoutSchema, pendingChangeRequestSchema]);
 
 export const baseContract = {
+  listRecordLayouts: oc
+    .route({
+      method: "GET",
+      path: "/bases/{baseId}/record-layouts",
+      tags: ["Record layouts"],
+      summary: "List named reading layouts in a Base",
+      description:
+        "The built-in default is generated from the Base fields. Use status=archived to find layouts for restoration.",
+    })
+    .input(listByStatusInputSchema.extend({ baseId: z.string().min(1) }))
+    .output(z.array(recordLayoutSchema)),
+  getRecordLayout: oc
+    .route({
+      method: "GET",
+      path: "/bases/{baseId}/record-layouts/{layoutId}",
+      tags: ["Record layouts"],
+      summary: "Get one active layout belonging to this Base",
+    })
+    .input(getRecordLayoutInputSchema)
+    .output(recordLayoutSchema.nullable()),
+  createRecordLayoutChangeRequest: oc
+    .route({
+      method: "POST",
+      path: "/bases/{baseId}/record-layouts/change-requests",
+      tags: ["Record layouts", "Change Requests"],
+      summary: "Create a named record layout",
+      description:
+        RECORD_LAYOUT_GUIDANCE +
+        " Use field IDs or slugs. Applied immediately with write access unless autoMerge is false, otherwise pending review.",
+    })
+    .input(createRecordLayoutInputSchema)
+    .output(layoutChangeResult),
+  updateRecordLayoutChangeRequest: oc
+    .route({
+      method: "POST",
+      path: "/bases/{baseId}/record-layouts/{layoutId}/update-change-requests",
+      tags: ["Record layouts", "Change Requests"],
+      summary: "Rename a record layout, edit its description or replace its config",
+    })
+    .input(updateRecordLayoutInputSchema)
+    .output(layoutChangeResult),
+  deleteRecordLayoutChangeRequest: oc
+    .route({
+      method: "POST",
+      path: "/bases/{baseId}/record-layouts/{layoutId}/delete-change-requests",
+      tags: ["Record layouts", "Change Requests"],
+      summary: "Archive a named record layout",
+    })
+    .input(deleteRecordLayoutInputSchema)
+    .output(layoutChangeResult),
+  restoreRecordLayoutChangeRequest: oc
+    .route({
+      method: "POST",
+      path: "/bases/{baseId}/record-layouts/{layoutId}/restore-change-requests",
+      tags: ["Record layouts", "Change Requests"],
+      summary: "Restore an archived record layout",
+    })
+    .input(restoreRecordLayoutInputSchema)
+    .output(layoutChangeResult),
   list: oc
     .route({
       method: "GET",

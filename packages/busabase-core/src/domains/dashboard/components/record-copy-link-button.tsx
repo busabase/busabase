@@ -4,8 +4,9 @@ import { Check, Link2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useCoreI18n } from "../../../i18n";
-import { dashboardNodeShareUrl } from "../utils/share-url";
+import { recordShareUrl } from "../utils/share-url";
 import { useIsAnonymousVisitor } from "../visitor-context";
+import { useRecordLayout } from "./record-layout";
 
 /**
  * One-click copy of the record's own page address — the same link the Share
@@ -21,6 +22,7 @@ export function RecordCopyLinkButton({
   recordId: string;
 }) {
   const messages = useCoreI18n();
+  const { layout, pending } = useRecordLayout();
   const isAnon = useIsAnonymousVisitor();
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -32,12 +34,7 @@ export function RecordCopyLinkButton({
   if (isAnon) return null;
 
   const copy = async () => {
-    const url = dashboardNodeShareUrl({
-      currentHref: window.location.href,
-      nodeType: "base",
-      nodeSlug: baseNodeId,
-      extraSegments: [recordId],
-    });
+    const url = recordShareUrl(window.location.href, baseNodeId, recordId, layout?.id ?? "default");
     if (!url) {
       toast.error(messages.share.failed);
       return;
@@ -45,7 +42,10 @@ export function RecordCopyLinkButton({
     try {
       await navigator.clipboard.writeText(url);
       setCopied(true);
-      toast.success(messages.share.linkCopied);
+      toast.success(messages.share.linkCopied, {
+        id: "record-link-copied",
+        position: "bottom-center",
+      });
     } catch {
       toast.error(messages.share.failed);
     }
@@ -54,6 +54,7 @@ export function RecordCopyLinkButton({
   const Icon = copied ? Check : Link2;
   return (
     <button
+      disabled={pending}
       aria-label={messages.share.copyLink}
       className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted/60 hover:text-foreground"
       data-testid="record-copy-link"

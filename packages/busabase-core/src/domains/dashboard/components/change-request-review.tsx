@@ -123,8 +123,8 @@ export const getChangeRequestConflict = (
 const STALE_TARGET_REASONS = new Set(["record_archived", "record_deleted"]);
 
 /**
- * Conflict banner shown on a `conflict` CR. Two shapes, because the two kinds
- * of refusal have different exits:
+ * Conflict banner shown on a `conflict` CR. The different causes have different exits:
+ *  - STALE LAYOUT — a fresh proposal must target the latest layout and schema.
  *
  *  - FIELD CONFLICT — names the colliding fields, and points at revise (which
  *    re-baselines the operation) or close.
@@ -142,6 +142,7 @@ export function ConflictDiffPanel({ changeRequest }: { changeRequest: ChangeRequ
     return null;
   }
 
+  const staleLayout = conflict?.reason === "record_layout_changed";
   if (conflict?.reason && STALE_TARGET_REASONS.has(conflict.reason)) {
     // Resolve the row through the SAME helper the operation list above uses, so
     // the banner and the list call the row by the same name.
@@ -176,7 +177,7 @@ export function ConflictDiffPanel({ changeRequest }: { changeRequest: ChangeRequ
     <section className="mt-5 max-w-4xl rounded-lg border border-rejected/35 bg-rejected/17 px-4 py-3 text-rejected-strong dark:text-rejected-soft">
       <div className="flex items-center gap-2 font-semibold text-sm">
         <X size={15} />
-        {messages.review.mergeConflictTitle}
+        {staleLayout ? messages.review.layoutConflictTitle : messages.review.mergeConflictTitle}
       </div>
       {conflict && conflict.fields.length > 0 ? (
         <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
@@ -193,7 +194,9 @@ export function ConflictDiffPanel({ changeRequest }: { changeRequest: ChangeRequ
           ))}
         </div>
       ) : null}
-      <p className="mt-2 text-xs leading-5">{messages.review.conflictResolveHint}</p>
+      <p className="mt-2 text-xs leading-5">
+        {staleLayout ? messages.review.layoutConflictHint : messages.review.conflictResolveHint}
+      </p>
     </section>
   );
 }
@@ -405,7 +408,11 @@ export function OperationReviewSection({
   const targetHref = getOperationTargetHref(changeRequest, operation);
   // An anonymous visitor may hold `submit` on a public share (enough to OPEN a
   // change request) but never enough to re-author someone else's operation.
-  const canRevise = !readOnly && !isAnonymous && isChangeRequestRevisable(changeRequest);
+  const canRevise =
+    !readOnly &&
+    !isAnonymous &&
+    !operation.operation.startsWith("record_layout_") &&
+    isChangeRequestRevisable(changeRequest);
   // A proposed `member` value has no record behind it yet, so the diff resolves
   // people from the REVIEWER's own roster. Fetched only when this operation's
   // Base actually has a people-typed field and this section is open — a reviewer
@@ -888,10 +895,16 @@ export function FinishReviewComposer({
   if (changeRequest.status === "conflict") {
     const conflict = getChangeRequestConflict(changeRequest);
     const isStaleTarget = Boolean(conflict?.reason && STALE_TARGET_REASONS.has(conflict.reason));
+    const hint =
+      conflict?.reason === "record_layout_changed"
+        ? messages.review.layoutConflictHint
+        : isStaleTarget
+          ? messages.review.staleTargetHint
+          : messages.review.conflictComposerHint;
     return (
       <div className="flex flex-col gap-2">
         <div className="rounded-md border border-rejected/35 bg-rejected/17 px-3 py-2 text-rejected-strong text-xs leading-5 dark:text-rejected-soft">
-          {isStaleTarget ? messages.review.staleTargetHint : messages.review.conflictComposerHint}
+          {hint}
         </div>
         <button
           className="flex w-full items-center justify-center gap-2 rounded-lg border border-border px-3 py-2.5 font-semibold text-sm transition-colors hover:bg-muted disabled:opacity-60"

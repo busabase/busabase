@@ -1,5 +1,12 @@
 import type { NodeTypeDefinition } from "../types";
 
+const viewTones = {
+  create: "border-indigo-200 bg-indigo-50 text-indigo-800",
+  update: "border-blue-200 bg-blue-50 text-blue-800",
+  archive: "border-rose-200 bg-rose-50 text-rose-800",
+  restore: "border-emerald-200 bg-emerald-50 text-emerald-800",
+} as const;
+
 /** Flagship type: structured records + views. Owns the record_* / view_* operations. */
 export const baseNodeType = {
   type: "base",
@@ -19,17 +26,29 @@ export const baseNodeType = {
       label: "Variant",
       tone: "border-violet-200 bg-violet-50 text-violet-800",
     },
+    { kind: "view_create", label: "Create view", tone: viewTones.create },
+    { kind: "view_update", label: "Update view", tone: viewTones.update },
+    { kind: "view_delete", label: "Delete view", tone: viewTones.archive },
+    { kind: "view_restore", label: "Restore view", tone: viewTones.restore },
     {
-      kind: "view_create",
-      label: "Create view",
-      tone: "border-indigo-200 bg-indigo-50 text-indigo-800",
+      kind: "record_layout_create",
+      label: "Create record layout",
+      tone: viewTones.create,
     },
-    { kind: "view_update", label: "Update view", tone: "border-blue-200 bg-blue-50 text-blue-800" },
-    { kind: "view_delete", label: "Delete view", tone: "border-rose-200 bg-rose-50 text-rose-800" },
     {
-      kind: "view_restore",
-      label: "Restore view",
-      tone: "border-emerald-200 bg-emerald-50 text-emerald-800",
+      kind: "record_layout_update",
+      label: "Update record layout",
+      tone: viewTones.update,
+    },
+    {
+      kind: "record_layout_delete",
+      label: "Archive record layout",
+      tone: viewTones.archive,
+    },
+    {
+      kind: "record_layout_restore",
+      label: "Restore record layout",
+      tone: viewTones.restore,
     },
     {
       kind: "base_add_field",

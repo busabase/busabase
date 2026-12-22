@@ -943,7 +943,7 @@ export function LookupFieldValue({
         <AttachmentValuePreview
           className={gridAttachments ? "flex-1" : undefined}
           compact={!showAllValues}
-          presentation={presentation}
+          presentation={showAllValues && !grid ? "detail" : presentation}
           rowHeight={rowHeight}
           value={values}
         />

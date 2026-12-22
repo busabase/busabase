@@ -169,7 +169,9 @@ export const changeRequestMergeBatchResultSchema = z.object({
   ),
 });
 
-export const busabaseContractRoutes = {
+// Keep route groups named so declaration emit can reference them without
+// expanding every schema in this contract and in the Cloud superset (TS7056).
+const workspaceRoutes = {
   auth: {
     verify: oc
       .route({
@@ -831,6 +833,9 @@ export const busabaseContractRoutes = {
     // which is truthy, and that used to publish this as a callable REST tool.)
     subscribe: oc.output(eventIterator(liveEventSchema)),
   },
+};
+
+const domainRoutes = {
   bases: baseContract,
   // Skills, Drives, and AirApps share one transport surface — they differ only
   // in seed files and entry file, which is a server-side config concern.
@@ -973,7 +978,14 @@ export const busabaseContractRoutes = {
   views: viewContract,
 };
 
-export const busabaseContract = oc.prefix("/api/v1").router(busabaseContractRoutes);
+export const busabaseContractRoutes: typeof workspaceRoutes & typeof domainRoutes = {
+  ...workspaceRoutes,
+  ...domainRoutes,
+};
+
+export const busabaseContract: ReturnType<typeof oc.router<typeof busabaseContractRoutes>> = oc
+  .prefix("/api/v1")
+  .router(busabaseContractRoutes);
 
 export type { AuthInfo, NodeOutput } from "./schemas";
 export type BusabaseContract = typeof busabaseContract;
@@ -985,10 +997,17 @@ export {
   createBaseFieldInputSchema,
   createBaseInputSchema,
   createChangeRequestInputSchema,
+  createRecordLayoutInputSchema,
   createViewInputSchema,
+  deleteRecordLayoutInputSchema,
   deleteViewInputSchema,
+  getRecordLayoutInputSchema,
   recordFieldFilterInputSchema,
+  recordLayoutConfigSchema,
+  recordLayoutSchema,
   recordSchema,
+  restoreRecordLayoutInputSchema,
+  updateRecordLayoutInputSchema,
   updateViewInputSchema,
   viewConfigSchema,
   viewFilterSchema,

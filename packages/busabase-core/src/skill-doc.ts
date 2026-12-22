@@ -11,6 +11,7 @@
  */
 
 /** Where a desktop install runs its local server. The bootstrap doc targets this host. */
+import { RECORD_LAYOUT_GUIDANCE } from "busabase-contract/domains/base/contract/record-layout-schemas";
 import { RECORD_PAGE_FIELD_GUIDANCE } from "busabase-contract/tasks";
 import { BUSABASE_ONBOARDING_INTRO, renderOnboardingNextSteps } from "./onboarding-copy";
 import { PLAYBOOK_RULE_SECTION_TITLE, renderPlaybookRuleMarkdown } from "./playbook-rule";
@@ -231,6 +232,7 @@ curl '${base}/api/v1/nodes/<slug>?type=<type>'${H}
 curl ${base}/api/v1/bases/<slug>${H}
 curl '${base}/api/v1/records/get?recordId=<recordId>'${H}
 curl ${base}/api/v1/bases/<baseId>/views${H}
+curl ${base}/api/v1/bases/<baseId>/record-layouts${H}
 curl ${base}/api/v1/change-requests/<changeRequestId>${H}
 \`\`\`
 
@@ -252,6 +254,9 @@ Quick reference — every path is relative to the base URL above; worked example
 | List Nodes | \`GET /api/v1/nodes\` | folders, Bases, Skills |
 | List ChangeRequests | \`GET /api/v1/change-requests\` | the review queue |
 | Create record CR | \`POST /api/v1/bases/:baseId/change-requests\` | propose one record change |
+| Read layouts | \`GET /api/v1/bases/:baseId/record-layouts\` | list shared layouts, append \`/:layoutId\` for one or \`?status=archived\` to find archived IDs |
+| Create layout | \`POST /api/v1/bases/:baseId/record-layouts/change-requests\` | Provide a name and config with pinnedFieldIds and ordered sections of title, collapsed and fieldIds. Use field IDs or slugs. ${RECORD_LAYOUT_GUIDANCE} |
+| Update, archive or restore layout | \`POST /api/v1/bases/:baseId/record-layouts/:layoutId/{update,delete,restore}-change-requests\` | updates replace the supplied config in full. To share a merged layout, set \`layout=<layoutId>\` on a record page URL. |
 | Bulk create records CR | \`POST /api/v1/bases/:baseId/records/bulk-change-request\` | propose many records (≤1000) as ONE CR |
 | Bulk update records CR | \`POST /api/v1/bases/:baseId/records/bulk-update-change-request\` | partially update many existing records (≤1000) as ONE atomic CR |
 | Create node CR | \`POST /api/v1/nodes/change-requests\` | propose folder / Skill structure changes (supports in-CR \`ref\`/\`parentNodeRef\`) |

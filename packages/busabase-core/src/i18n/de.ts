@@ -1777,6 +1777,10 @@ export const dashboardDe: CoreI18nMessages = {
     recordUpdate: "Datensatz aktualisieren",
     recordDelete: "Datensatz löschen",
     recordVariant: "Variante erstellen",
+    recordLayoutCreate: "Layout erstellen",
+    recordLayoutUpdate: "Layout ändern",
+    recordLayoutDelete: "Layout archivieren",
+    recordLayoutRestore: "Layout wiederherstellen",
     viewCreate: "Ansicht erstellen",
     viewUpdate: "Ansicht aktualisieren",
     viewDelete: "Ansicht löschen",
@@ -2456,6 +2460,9 @@ export const dashboardDe: CoreI18nMessages = {
       "Mergen nicht möglich — eine Zeile in diesem Change Request wurde archiviert",
     staleTargetDeletedTitle:
       "Mergen nicht möglich — eine Zeile in diesem Change Request wurde gelöscht",
+    layoutConflictTitle: "Dieser Layoutvorschlag ist veraltet",
+    layoutConflictHint:
+      "Schließe diese Anfrage und erstelle einen neuen Vorschlag mit den aktuellen Feldern und Layouts.",
     staleTargetRow: "Die Zeile:",
     staleTargetUnknownRow: "Eine Zeile, die es in dieser Base nicht mehr gibt.",
     staleTargetHint:
@@ -2581,6 +2588,18 @@ export const dashboardDe: CoreI18nMessages = {
     upgradeForLargerFiles: "Führen Sie ein Upgrade durch, um Dateien bis {limit} hochzuladen.",
   },
   recordView: {
+    layout: "Datensatzlayout",
+    layoutDefault: "Standard",
+    layoutExpandAll: "Alle aufklappen",
+    layoutCollapseAll: "Alle zuklappen",
+    layoutResetGroups: "Standardzustand wiederherstellen",
+    layoutPrompt:
+      "Prüfe Felder und Layouts der Base und frage nach der Aufgabe. Erstelle oder ändere ein gemeinsames Layout. Hefte unter dem Titel bis zu 8 kurze Felder an (empfohlen 3–4, höchstens 4 pro Zeile). Anhänge bleiben im Hauptteil. Erstelle nur gewünschte Gruppen. Zeige übrige Felder einschließlich leerer in der Reihenfolge der Base. Bewahre die Daten und sende den Vorschau- oder Prüflink.",
+    layoutDesign: "Layout vom Agenten entwerfen lassen",
+    layoutMissing: "Layout nicht verfügbar. Das Standardlayout wird angezeigt.",
+    layoutLoadError: "Layouts konnten nicht geladen werden.",
+    layoutPinned: "Angeheftete Felder",
+    layoutCollapsed: "Eingeklappt",
     view: "Ansehen",
     edit: "Bearbeiten",
     recordNotFoundTitle: "Datensatz nicht gefunden",

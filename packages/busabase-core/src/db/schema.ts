@@ -81,6 +81,10 @@ export const busabaseOperationKindEnum = pgEnum("busabase_operation_kind", [
   "base_archive",
   "base_restore",
   "record_restore",
+  "record_layout_create",
+  "record_layout_update",
+  "record_layout_delete",
+  "record_layout_restore",
 ]);
 export const busabaseChangeRequestStatusEnum = pgEnum("busabase_change_request_status", [
   "in_review",
