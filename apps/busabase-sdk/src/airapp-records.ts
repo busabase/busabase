@@ -32,6 +32,8 @@
  *
  * const records = createAirAppRecords(createBusabaseClient({ baseUrl: window.location.origin }), {
  *   appId: "busa-crm",
+ *   // Each read of a declared Base then asks for its declared fields only.
+ *   bases: appConfig.schema.bases,
  * });
  *
  * const { records: rows, nextCursor } = await records.readPage({ baseId, limit: 50, cursor });
@@ -100,12 +102,17 @@ export interface AirAppReadPageInput {
    * Only these fields, by slug — for a list that renders a few columns of a wide
    * Base. Values come back complete. A server older than the option ignores it
    * and returns every field.
+   *
+   * Omitted, a Base declared in {@link AirAppRecordsOptions.bases} is read with
+   * its declared fields. `null` reads every field.
    */
-  fields?: string[];
+  fields?: string[] | null;
   /**
    * Compact rows: the Base's field definitions are left out and any value over
-   * 4 KB comes back as a placeholder. Off unless asked for: a page that parses a
-   * long value (JSON kept in a text field), or writes a row back, needs the real one.
+   * 4 KB comes back as a placeholder. Off unless asked for, here or for the whole
+   * app with {@link AirAppRecordsOptions.summary}: a page that parses a long
+   * value (JSON kept in a text field), renders one, or writes a row back, needs
+   * the real one.
    */
   summary?: boolean;
 }
@@ -119,7 +126,7 @@ export interface AirAppNumberedPageInput {
   /** Only records containing this text, looked for in the whole Base. Blank means no search. */
   query?: string;
   /** Only these fields, by slug — see {@link AirAppReadPageInput.fields}. */
-  fields?: string[];
+  fields?: string[] | null;
 }
 
 /** One numbered page, and how much there is around it. */
@@ -215,12 +222,37 @@ export interface AirAppUpsertResult extends AirAppWriteResult {
   action: "create" | "update";
 }
 
+/** A Base as an app declares it: the template's `appConfig.schema.bases` entries fit. */
+export interface AirAppDeclaredBase {
+  /** The id the app reads the Base by. */
+  baseId?: string;
+  /** Matched too, for an app that reads its Bases by slug. */
+  slug?: string;
+  /** The fields the app uses, as slugs or as field declarations (`{ slug }`). */
+  fields?: ReadonlyArray<string | { slug?: string }>;
+}
+
 export interface AirAppRecordsOptions {
   /**
    * Recorded as `submittedBy` on creates and `author` on updates, so a reviewer
    * can see which app proposed the change. Omit to use the server's default.
    */
   appId?: string;
+  /**
+   * The Bases this app declared. A `readPage` or `readNumberedPage` of one of
+   * them that does not pass `fields` asks only for the declared fields, so a page
+   * no longer carries every other column of the Base, nor every other field's
+   * definition on every row. Values stay complete. A Base whose live schema lacks
+   * a declared field (an older copy, before the app's migration ran) is read in
+   * full instead, once the server says so.
+   */
+  bases?: ReadonlyArray<AirAppDeclaredBase>;
+  /**
+   * `summary` for every `readPage` that does not pass its own. Off by default,
+   * for the reasons on {@link AirAppReadPageInput.summary}; an app whose lists
+   * show short values only can turn it on here once.
+   */
+  summary?: boolean;
 }
 
 export interface AirAppRecords {
@@ -306,6 +338,35 @@ const isUncountable = (error: unknown): boolean =>
     messageOf(error),
   );
 
+/** The server's bound on `fields`. A longer declaration is not sent. */
+const MAX_OUTPUT_FIELDS = 200;
+
+/** The server's answer to a `fields` slug its Base does not have. */
+const isUnknownFields = (error: unknown): boolean =>
+  /\bUnknown fields? in fields\b/.test(messageOf(error));
+
+/** Base id or slug → the declared field slugs, for the Bases worth projecting. */
+const declaredFieldsByBase = (
+  bases: ReadonlyArray<AirAppDeclaredBase> | undefined,
+): Map<string, string[]> => {
+  const declared = new Map<string, string[]>();
+  for (const base of bases ?? []) {
+    const slugs = [
+      ...new Set(
+        (base.fields ?? []).flatMap((field) => {
+          const slug = typeof field === "string" ? field : field?.slug;
+          return typeof slug === "string" && slug ? [slug] : [];
+        }),
+      ),
+    ];
+    if (slugs.length === 0 || slugs.length > MAX_OUTPUT_FIELDS) continue;
+    for (const key of [base.baseId, base.slug]) {
+      if (key) declared.set(key, slugs);
+    }
+  }
+  return declared;
+};
+
 /** Ids per batched read — the server's own bound. */
 const READ_RECORDS_CHUNK = 100;
 /** Single-id reads in flight at once, against a server without the batched read. */
@@ -324,20 +385,48 @@ export function createAirAppRecords(
   options: AirAppRecordsOptions = {},
 ): AirAppRecords {
   const { appId } = options;
+  const declaredFields = declaredFieldsByBase(options.bases);
+  // Bases whose live schema rejected their declared fields; read in full from then on.
+  const fullReadBases = new Set<string>();
+
+  /**
+   * Run a read with the fields to project, falling back to every field when they
+   * came from the declaration and the Base does not have one of them. Fields the
+   * caller named are the caller's: that 400 is theirs to see.
+   */
+  const withOutputFields = async <T>(
+    baseId: string,
+    requested: string[] | null | undefined,
+    read: (fields: string[] | undefined) => Promise<T>,
+  ): Promise<T> => {
+    if (requested !== undefined) return read(requested ?? undefined);
+    const declared = fullReadBases.has(baseId) ? undefined : declaredFields.get(baseId);
+    if (!declared) return read(undefined);
+    try {
+      return await read(declared);
+    } catch (error) {
+      if (!isUnknownFields(error)) throw error;
+      fullReadBases.add(baseId);
+      return read(undefined);
+    }
+  };
 
   const readPage: AirAppRecords["readPage"] = async (input) => {
-    const result = (await client.records.list({
-      baseId: input.baseId,
-      // 50 = `AIRAPP_DEFAULT_READ_LIMIT`, the documented interactive budget. Not
-      // imported: that lives in the checker, which has no business in a browser bundle.
-      limit: input.limit ?? 50,
-      ...(input.cursor ? { cursor: input.cursor } : {}),
-      ...(input.filters ? { filters: input.filters } : {}),
-      ...(input.valueFilters ? { valueFilters: input.valueFilters } : {}),
-      ...(input.sort ? { sort: input.sort } : {}),
-      ...(input.fields ? { fields: input.fields } : {}),
-      ...(input.summary ? { summary: true } : {}),
-    })) as unknown;
+    const summary = input.summary ?? options.summary;
+    const result = (await withOutputFields(input.baseId, input.fields, (fields) =>
+      client.records.list({
+        baseId: input.baseId,
+        // 50 = `AIRAPP_DEFAULT_READ_LIMIT`, the documented interactive budget. Not
+        // imported: that lives in the checker, which has no business in a browser bundle.
+        limit: input.limit ?? 50,
+        ...(input.cursor ? { cursor: input.cursor } : {}),
+        ...(input.filters ? { filters: input.filters } : {}),
+        ...(input.valueFilters ? { valueFilters: input.valueFilters } : {}),
+        ...(input.sort ? { sort: input.sort } : {}),
+        ...(fields ? { fields } : {}),
+        ...(summary ? { summary: true } : {}),
+      }),
+    )) as unknown;
     // A server from before `/records` was paginated answered a bare array — and
     // ignored `baseId` while doing it, returning the whole space. Keep only this
     // Base's rows so an old deployment shows less, never someone else's data.
@@ -383,13 +472,15 @@ export function createAirAppRecords(
     const query = input.query?.trim() ?? "";
     try {
       if (query && !(await canSearch(listPage, input.baseId))) return null;
-      const result = await listPage({
-        baseId: input.baseId,
-        page: input.page ?? 1,
-        pageSize: input.pageSize ?? 50,
-        ...(query ? { find: { query } as ListRecordsPageInput["find"] } : {}),
-        ...(input.fields ? { fields: input.fields } : {}),
-      });
+      const result = await withOutputFields(input.baseId, input.fields, (fields) =>
+        listPage({
+          baseId: input.baseId,
+          page: input.page ?? 1,
+          pageSize: input.pageSize ?? 50,
+          ...(query ? { find: { query } as ListRecordsPageInput["find"] } : {}),
+          ...(fields ? { fields } : {}),
+        }),
+      );
       return {
         records: result.records.map(withFields),
         page: result.page,

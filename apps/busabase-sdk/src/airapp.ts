@@ -66,6 +66,7 @@ export {
   type AirAppCountByInput,
   type AirAppCounts,
   type AirAppCreateRecordInput,
+  type AirAppDeclaredBase,
   type AirAppFindRecordInput,
   type AirAppNumberedPage,
   type AirAppNumberedPageInput,
