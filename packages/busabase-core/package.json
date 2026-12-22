@@ -1,7 +1,7 @@
 {
   "name": "busabase-core",
   "description": "Shared Busabase open-core protocol, local store, API helpers, and dashboard components.",
-  "version": "1.14.0",
+  "version": "1.14.1",
   "private": true,
   "type": "module",
   "exports": {
@@ -252,6 +252,14 @@
     "./domains/templates/utils/pagination": {
       "types": "./src/domains/templates/utils/pagination.ts",
       "default": "./src/domains/templates/utils/pagination.ts"
+    },
+    "./domains/templates/utils/search": {
+      "types": "./src/domains/templates/utils/search.ts",
+      "default": "./src/domains/templates/utils/search.ts"
+    },
+    "./domains/templates/components/template-catalog-agent-prompt": {
+      "types": "./src/domains/templates/components/template-catalog-agent-prompt.tsx",
+      "default": "./src/domains/templates/components/template-catalog-agent-prompt.tsx"
     },
     "./domains/dashboard/components/share-qr-code": {
       "types": "./src/domains/dashboard/components/share-qr-code.tsx",
