@@ -843,3 +843,38 @@ describe("untranslated locales", () => {
     expect(text).not.toContain("/ja/");
   });
 });
+
+describe("transformText", () => {
+  const page = "Acme docs.\n\n```sh\nAcme run\n```\n\nSend `Acme-Key` to Acme.";
+  const routes = createLlmsRoutes({
+    baseUrl: BASE_URL,
+    intro: "# Acme",
+    fullIntro: "# Acme full",
+    docsSource: loader({
+      baseUrl: "/docs",
+      source: {
+        files: [
+          {
+            type: "page",
+            path: "index.mdx",
+            data: { title: "About Acme", getText: async () => page },
+          },
+        ],
+      },
+    }),
+    transformText: (text) => text.replaceAll("Acme", "Nova"),
+  });
+
+  it("rewrites the brand text, the docs index and page prose, and leaves code as written", async () => {
+    const index = await (await routes.llmsTxt()).text();
+    expect(index).toContain("# Nova");
+    expect(index).toContain("[About Nova](/docs)");
+
+    const prose = "Nova docs.\n\n```sh\nAcme run\n```\n\nSend `Acme-Key` to Nova.";
+    const full = await (await routes.llmsFullTxt()).text();
+    expect(full).toContain("# Nova full");
+    expect(full).toContain(prose);
+    const single = await (await routes.docMarkdown(Promise.resolve({ slug: [] }))).text();
+    expect(single).toContain(prose);
+  });
+});

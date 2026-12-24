@@ -3,6 +3,8 @@ import {
   IntegrationProviderManifestSchema,
   type McpHeaderTokenProvider,
   McpHeaderTokenProviderSchema,
+  type McpSecretLinkProvider,
+  McpSecretLinkProviderSchema,
 } from "../types/provider";
 
 /**
@@ -1204,7 +1206,52 @@ export const MCP_HEADER_TOKEN_PROVIDERS: readonly McpHeaderTokenProvider[] = Obj
       tokenPrefix: "Bearer ",
       tokenHint: "A Stripe restricted key (rk_live_… or rk_test_…)",
     },
+    {
+      providerKey: "tencent-docs-mcp",
+      displayName: "腾讯文档",
+      description: "Tencent Docs: documents and sheets (the token needs a 超级会员 account).",
+      docsUrl: "https://docs.qq.com/open/document/mcp/get-token/",
+      mcpServerUrl: "https://docs.qq.com/openapi/mcp",
+      headerName: "Authorization",
+      // Tencent's published config puts the token in without "Bearer ".
+      sendTokenAsIs: true,
+      tokenHint: "腾讯文档 MCP token（空间菜单 → 使用 MCP → 获取 token）",
+    },
   ].map((provider) => Object.freeze(McpHeaderTokenProviderSchema.parse(provider))),
+);
+
+export const MCP_SECRET_LINK_PROVIDERS: readonly McpSecretLinkProvider[] = Object.freeze(
+  [
+    {
+      providerKey: "dingtalk-mcp",
+      displayName: "钉钉",
+      description: "DingTalk: AI tables, docs, calendar, to-dos and bot messages.",
+      docsUrl: "https://mcp.dingtalk.com",
+      linkPrefix: "https://mcp-gw.dingtalk.com/server/",
+      keyParameter: "key",
+    },
+    {
+      providerKey: "wecom-mcp",
+      displayName: "企业微信",
+      description: "WeCom: messages, docs, meetings, to-dos and contacts.",
+      docsUrl: "https://developer.work.weixin.qq.com/document/path/101763",
+      linkPrefix: "https://qyapi.weixin.qq.com/mcp/",
+      keyParameter: "apikey",
+      servicePattern: "/bot/([a-z]+)$",
+      // Its v2 endpoints list tools for any key (probed 2026-12-24); a wrong
+      // one is refused only by a call, as errcode 850001 in a normal result.
+      keyCheck: {
+        errorCodes: [850001],
+        probes: [
+          { tool: "message_aibot_sessions_list", arguments: {} },
+          { tool: "todo_list", arguments: {} },
+          { tool: "meeting_list", arguments: {} },
+          { tool: "contact_users_search", arguments: {} },
+          { tool: "doc_search", arguments: { keywords: "Busabase" } },
+        ],
+      },
+    },
+  ].map((provider) => Object.freeze(McpSecretLinkProviderSchema.parse(provider))),
 );
 
 const oauthByKey = new Map(MCP_OAUTH_PROVIDERS.map((manifest) => [manifest.providerKey, manifest]));
@@ -1222,3 +1269,10 @@ export const getMcpOauthProvider = (providerKey: string): IntegrationProviderMan
 
 export const findMcpHeaderTokenProvider = (providerKey: string) =>
   headerByKey.get(providerKey) ?? null;
+
+const linkByKey = new Map(
+  MCP_SECRET_LINK_PROVIDERS.map((provider) => [provider.providerKey, provider]),
+);
+
+export const findMcpSecretLinkProvider = (providerKey: string) =>
+  linkByKey.get(providerKey) ?? null;
