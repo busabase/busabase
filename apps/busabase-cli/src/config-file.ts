@@ -102,7 +102,7 @@ export function readEnvFileAt(path: string): Record<string, string> {
 }
 
 /**
- * Write a `KEY=value` file `0600` (owner-only), creating parent directories `0700`.
+ * Write a file `0600` (owner-only), creating parent directories `0700`.
  *
  * The file is born `0600` (`open(2)` with a mode), and an existing looser file is
  * tightened with `fchmod` BEFORE the new secret is written. A `chmod` after the
@@ -111,11 +111,8 @@ export function readEnvFileAt(path: string): Record<string, string> {
  * window keeps working after the chmod. Writing through the descriptor (rather than
  * temp-file + rename) keeps a symlinked or hard-linked `.env` pointing where it did.
  */
-function writeEnvFileAt(path: string, data: Record<string, string>): void {
+export function writePrivateFile(path: string, text: string): void {
   mkdirSync(join(path, ".."), { recursive: true, mode: 0o700 });
-  const body = Object.entries(data)
-    .map(([key, value]) => `${key}=${value}`)
-    .join("\n");
   const fd = openSync(path, "w", 0o600);
   try {
     // Only a filesystem without POSIX modes (Windows, some network mounts) may refuse.
@@ -126,10 +123,18 @@ function writeEnvFileAt(path: string, data: Record<string, string>): void {
         throw error;
       }
     }
-    if (body) writeSync(fd, `${body}\n`);
+    if (text) writeSync(fd, text);
   } finally {
     closeSync(fd);
   }
+}
+
+/** Write a `KEY=value` file, owner-only. */
+function writeEnvFileAt(path: string, data: Record<string, string>): void {
+  const body = Object.entries(data)
+    .map(([key, value]) => `${key}=${value}`)
+    .join("\n");
+  writePrivateFile(path, body ? `${body}\n` : "");
 }
 
 // ── config.json (settings, non-secret) ───────────────────────────────────────

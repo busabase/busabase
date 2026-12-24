@@ -2021,6 +2021,13 @@ Default target when neither is present: ${skillsDirDefaultHint()}`,
     .addOption(new Option("--remove", "delete this space's skill from this machine"))
     .addOption(
       new Option(
+        "--set-name <name>",
+        "name a brand-new space first: what people type after `/` (needs --set-display-name)",
+      ),
+    )
+    .addOption(new Option("--set-display-name <name>", "with --set-name: what the space is called"))
+    .addOption(
+      new Option(
         "--forget",
         "delete every space index skill older busabase-cli versions generated, project folders included (no sign-in needed)",
       ),
@@ -2037,6 +2044,10 @@ since removed it is deleted here.
   busabase-cli skill space                     # the space this CLI targets
   busabase-cli skill space --space "Vika Team" # another of this account's spaces
   busabase-cli skill space --remove            # delete it from this machine
+  busabase-cli skill space --set-name chayan --set-display-name 茶颜   # a new space, once
+
+--set-name works once, for the space your sign-up created, within 24 hours, by its
+owner. After that an admin names it in the web app.
   busabase-cli space overview                  # what the skill reads when it is used
 
 Writes <dir>/<name>/SKILL.md: a POINTER naming the space and the server — never
@@ -2056,6 +2067,14 @@ same-named file without it is never overwritten without --force.`,
       const config = resolveConfig(opts);
       const explicitDir = dir ?? (opts.dir as string | undefined);
       const env = spaceSkillEnv();
+      const setName = opts.setName as string | undefined;
+      const setDisplayName = opts.setDisplayName as string | undefined;
+      if ((setName === undefined) !== (setDisplayName === undefined)) {
+        throw new Error("--set-name and --set-display-name go together.");
+      }
+      if (setName !== undefined && (opts.remove || opts.forget)) {
+        throw new Error("--set-name cannot be combined with --remove or --forget.");
+      }
       if (opts.forget) {
         // Local only: no credential, no server — works signed out or offline.
         state.config = config;
@@ -2081,11 +2100,22 @@ same-named file without it is never overwritten without --force.`,
       if (refreshedToken) config.apiKey = refreshedToken;
       state.config = config;
       assertCredentialNotExpired(config.apiKey);
-      const { space, client } = await resolveTargetSpace(
+      const target = await resolveTargetSpace(
         createBusabaseClient(config),
         config,
         opts.space as string | undefined,
       );
+      const { client } = target;
+      let { space } = target;
+      if (setName !== undefined && setDisplayName !== undefined) {
+        // Pinned to the resolved space, so the server never has to guess which one is meant.
+        const pinned = createBusabaseClient({ ...config, spaceId: space.id });
+        const named = await pinned.spaceSkill.nameNew({
+          name: setName,
+          displayName: setDisplayName,
+        });
+        space = { ...space, name: named.spaceName };
+      }
       const spaceSummary = { id: space.id, name: space.name, slug: space.slug };
       const searchDirs = searchSpaceSkillDirs({
         ...env,
@@ -2442,11 +2472,9 @@ Requires API key level: manage`,
     .option("--oauth", "legacy same-machine OAuth callback flow")
     .option("--no-browser", "print the sign-in URL instead of opening a browser")
     .option("--refresh", "rotate the saved OAuth token set (no browser, no re-login)")
-    .option(
-      "--no-wait",
-      "start a device sign-in and return verification_url + resume_code at once (for agents)",
-    )
-    .option("--resume-code <code>", "finish a device sign-in started earlier with --no-wait")
+    .option("--no-wait", "start a device sign-in and return verification_url at once (for agents)")
+    .option("--resume", "finish the device sign-in --no-wait started on this machine")
+    .option("--resume-code <code>", "older spelling of --resume; takes the resume_code value")
     .addHelpText(
       "after",
       `
@@ -2469,8 +2497,8 @@ The flags below skip the menu (handy for scripts / CI):
   busabase-cli login --base-url http://localhost:15419 # connect to a local server (no auth)
   busabase-cli login --refresh                         # rotate the OAuth token set (auto-runs too)
   busabase-cli login --profile work                    # add a SECOND account, then switch to it
-  busabase-cli login --no-wait --output json           # agent: URL + resume code, returns at once
-  busabase-cli login --resume-code <code>              # agent: finish after the user authorized
+  busabase-cli login --no-wait --output json           # agent: returns the URL at once
+  busabase-cli login --resume                          # agent: finish after the user authorized
 
 Login never blocks on a Space question, interactive or not: with more than one Space it always
 accepts the server-resolved default (the one you were most recently active in) and prints the
@@ -2481,7 +2509,7 @@ a harness that only relays a turn's final message will drop it — the user neve
 sees the URL and login silently times out. Use the two-turn flow instead: run
 \`--no-wait --output json\` now, send verification_url to the user as your final
 message (verbatim — never re-encode or re-wrap it; \`busabase-cli qrcode\` renders
-it scannable), end the turn, then run \`--resume-code <code>\` after they confirm.
+it scannable), end the turn, then run \`login --resume\` after they confirm.
 Do not restart login after showing the URL — a restart invalidates it.`,
     )
     .action(async (_opts: OptionValues, cmd: Command) => {
@@ -2501,7 +2529,9 @@ Do not restart login after showing the URL — a restart invalidates it.`,
             // (same `wait` attribute). Login has no --wait behavior of its own,
             // so `wait === false` means exactly "the user passed --no-wait".
             noWait: opts.wait === false,
+            resume: Boolean(opts.resume),
             resumeCode: opts.resumeCode as string | undefined,
+            baseUrlGiven: cmd.getOptionValueSourceWithGlobals("baseUrl") === "cli",
             profile: opts.profile as string | undefined,
           });
       // Only after a successful sign-in: preserve the account already on disk as

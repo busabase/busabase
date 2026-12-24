@@ -78,7 +78,8 @@ export function buildSpaceSkillDescription(input: SpaceSkillPointerInput): strin
   const space = safeLabel(spaceIndexLabel(input.space), input.space.id);
   const displayName = safeLabel(skill.displayName, skill.name);
   const summary = safeSummary(skill.description);
-  const text = `${displayName}: the user's Busabase workspace "${space}"${summary ? ` — ${summary.replace(/[.。]$/u, "")}` : ""}. Use it when the user types /${skill.name}, says "${displayName}" or "${space}", or asks to look up, record or update anything kept there, in any language. It reads and writes that workspace live through busabase-cli.`;
+  const said = displayName === space ? `"${space}"` : `"${displayName}" or "${space}"`;
+  const text = `${displayName}: the user's Busabase workspace "${space}"${summary ? ` — ${summary.replace(/[.。]$/u, "")}` : ""}. Use it when the user types /${skill.name}, says ${said}, or asks to look up, record or update anything kept there, in any language. It reads and writes that workspace live through busabase-cli.`;
   return clip(text, SPACE_SKILL_DESCRIPTION_LIMIT);
 }
 
@@ -138,7 +139,7 @@ the user's other spaces are never touched (\`busabase-cli\` below is short for
 
 - **Not signed in, or the sign-in expired:** run
   \`${BUSABASE_CLI} login --no-wait --base-url ${base} --space-id ${id}\` and give the user the
-  link it returns; finish with the \`--resume-code\` it prints once they approve.
+  link it returns; once they approve, finish with \`${BUSABASE_CLI} login --resume\`.
 - **Forbidden / not a member:** the user is not (or no longer) in this space. Tell them; an admin
   of "${label}" can let them back in.
 - **The skill changed:** the space's admins own its name and wording. Refresh this file with

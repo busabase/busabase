@@ -7,7 +7,15 @@
  * local HTTP server. Nothing is mocked inside the CLI.
  */
 import { execFile, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -137,21 +145,39 @@ const turn1Ms = Date.now() - t0;
 const out1 = turn1.status === 0 ? JSON.parse(turn1.stdout) : {};
 check("A", "A1 第1轮退出码 0", turn1.status === 0);
 check("A", "A2 第1轮立即返回(不阻塞)", turn1Ms < 5000, `${turn1Ms}ms  (阻塞版会等到 900s 超时)`);
+// The CLI only appends this machine's device hints; what the server sent stays byte for byte.
 check(
   "A",
-  "A3 verification_url 逐字节原样",
-  out1.verification_url === "https://busabase.com/device?user_code=WXYZ7890&next=%2Fok+x",
+  "A3 verification_url 原样保留服务器给的部分",
+  out1.verification_url?.startsWith("https://busabase.com/device?user_code=WXYZ7890&next=%2Fok+x"),
 );
-check("A", "A4 返回 resume_code", Boolean(out1.resume_code), out1.resume_code);
+check(
+  "A",
+  "A4 输出里没有真正的 device code",
+  out1.resume_code === "pending" &&
+    Boolean(deviceCodeIssued) &&
+    !`${turn1.stdout}${turn1.stderr}`.includes(deviceCodeIssued),
+);
 check(
   "A",
   "A5 返回 user_code / expires_in",
   out1.user_code === "WXYZ7890" && out1.expires_in === "900",
 );
-check("A", "A6 hint 含精确续期命令", out1.hint?.includes(`--resume-code ${out1.resume_code}`));
+check("A", "A6 hint 含精确续期命令", out1.hint?.includes("--resume`"));
 check("A", "A7 hint 要求结束本轮", out1.hint?.includes("END THIS TURN"));
 check("A", "A8 hint 警告勿重启登录", out1.hint?.toLowerCase().includes("invalidates this link"));
-check("A", "A9 第1轮不写任何凭证", !existsSync(join(home, ".busabase", ".env")));
+const envPath = join(home, ".busabase", ".env");
+check(
+  "A",
+  "A9 第1轮不写任何凭证",
+  !existsSync(envPath) || !readFileSync(envPath, "utf8").includes("BUSABASE_API_KEY"),
+);
+const pendingPath = join(home, ".busabase", "pending-login.json");
+check(
+  "A",
+  "A15 待完成的登录只存在本机且仅本人可读",
+  existsSync(pendingPath) && (statSync(pendingPath).mode & 0o777) === 0o600,
+);
 approved = true; // 用户在两轮之间授权
 const turn2 = await cli([
   "login",
@@ -181,11 +207,24 @@ check(
   codeReqs === 1,
   `device/code 请求数=${codeReqs}(重启会作废用户链接)`,
 );
+check("A", "A16 登录完成后清掉待完成的登录", !existsSync(pendingPath));
 check(
   "A",
   "A14 登录后普通命令可用",
   (await cli(["bases", "list", "--base-url", base, "--output", "json"])).status === 0,
 );
+
+// The current spelling, end to end: no code on the command line and no --base-url either.
+rmSync(join(home, ".busabase"), { recursive: true, force: true });
+await cli(["login", "--no-wait", "--output", "json", "--base-url", base]);
+const resumed = await cli(["login", "--resume", "--output", "json"]);
+check(
+  "A",
+  "A17 login --resume 不带任何码也能完成登录",
+  resumed.status === 0 && readFileSync(envPath, "utf8").includes("BUSABASE_API_KEY=sk_matrix_test"),
+);
+const nothingWaiting = await cli(["login", "--resume", "--output", "json"]);
+check("A", "A18 没有待完成的登录时明确报错", nothingWaiting.status !== 0);
 
 // ══ B. 错误信封 hint ══
 section("B. 错误信封 hint (Error envelope hint)");
@@ -198,7 +237,7 @@ check("B", "B3 hint 自动带上非默认 --base-url", env401.hint.includes(`--b
 check(
   "B",
   "B4 hint 指向两轮制而非阻塞式",
-  env401.hint.includes("--no-wait") && env401.hint.includes("--resume-code"),
+  env401.hint.includes("--no-wait") && env401.hint.includes("--resume`"),
 );
 check("B", "B5 hint 含 opaque-string 规则", env401.hint.includes("opaque string"));
 const e403 = await cli([
@@ -381,7 +420,7 @@ check(
 check(
   "D",
   "D8 login help 新增两轮制说明",
-  help.stdout.includes("--no-wait") && help.stdout.includes("--resume-code"),
+  help.stdout.includes("--no-wait") && help.stdout.includes("--resume "),
 );
 
 // ══ E. 非 TTY 阻塞模式兜底提示 ══
@@ -406,7 +445,7 @@ check("E", "E1 非 TTY 下打出 [AI agent] 引导", blockingStderr.includes("[A
 check(
   "E",
   "E2 引导指向 --no-wait 两轮制",
-  blockingStderr.includes("--no-wait") && blockingStderr.includes("--resume-code"),
+  blockingStderr.includes("--no-wait") && blockingStderr.includes("--resume`"),
 );
 check("E", "E3 引导带上当前 --base-url", blockingStderr.includes(`--base-url ${base}`));
 check(

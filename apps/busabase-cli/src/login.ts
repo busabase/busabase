@@ -7,6 +7,12 @@ import { createInterface } from "node:readline/promises";
 import { BUSABASE_CLI_CLIENT_ID } from "busabase-contract/auth/device-authorization";
 import { DEFAULT_BASE_URL, normalizeBaseUrl } from "busabase-sdk";
 import { activeCredentialPath, loadDotEnvFile, writeDotEnvFile } from "./config-file.js";
+import {
+  clearPendingLogin,
+  PENDING_RESUME_CODE,
+  readPendingLogin,
+  savePendingLogin,
+} from "./pending-login.js";
 
 /**
  * `busabase-cli login` — sign in and persist credentials to `~/.busabase/.env`, so
@@ -29,8 +35,8 @@ import { activeCredentialPath, loadDotEnvFile, writeDotEnvFile } from "./config-
  * key instead of accumulating one per login.
  *
  * Device authorization additionally splits into a **two-turn agent flow**:
- * `--no-wait` starts it and returns the verification URL plus a resume code at
- * once (no blocking, no credential written), and `--resume-code <code>` finishes
+ * `--no-wait` starts it and returns the verification URL at once (no blocking, no
+ * credential written; the device code waits in `pending-login.ts`), and `--resume` finishes
  * it in a later invocation. This exists because many agent harnesses only relay
  * a turn's FINAL message — a URL printed mid-command while this process blocks
  * polling never reaches the user, so the blocking flow silently times out.
@@ -49,6 +55,8 @@ const DEFAULT_LOCAL_URL = "http://localhost:15419";
 
 export interface LoginOptions {
   baseUrl: string;
+  /** The user passed `--base-url` themselves (it was not defaulted or read from a file). */
+  baseUrlGiven?: boolean;
   /** Global `--api-key`; when present, login runs the non-interactive API-key path. */
   apiKey?: string;
   spaceId?: string;
@@ -58,9 +66,11 @@ export interface LoginOptions {
   oauth?: boolean;
   /** `--no-browser` sets this false: print the URL instead of opening a browser. */
   browser: boolean;
-  /** `--no-wait`: start a device sign-in and return immediately with a resume code. */
+  /** `--no-wait`: start a device sign-in, save it on this machine, and return at once. */
   noWait?: boolean;
-  /** `--resume-code <code>`: finish a device sign-in started earlier with `--no-wait`. */
+  /** `--resume`: finish the device sign-in `--no-wait` saved on this machine. */
+  resume?: boolean;
+  /** `--resume-code <code>`: the older spelling; `pending` means the saved one. */
   resumeCode?: string;
   /** Active `--profile`, echoed into agent-facing resume/recovery commands only. */
   profile?: string;
@@ -207,7 +217,7 @@ export const deviceNameFromHostname = (raw: string): string => {
 
 /**
  * The saved device id, or a fresh one persisted now — so `--no-wait` and the
- * later `--resume-code` turn (and every future login) send the same value.
+ * later `--resume` turn (and every future login) send the same value.
  */
 function ensureDeviceId(): string {
   const saved = loadDotEnvFile()[DEVICE_ID_KEY];
@@ -454,7 +464,7 @@ async function requestDeviceAuthorization(baseUrl: string): Promise<DeviceAuthor
   }
   // Tell the server which device this is, so it can replace this device's
   // previous login key. Persisted before the URL is built, so the `--no-wait`
-  // and `--resume-code` turns share one id.
+  // and `--resume` turns share one id.
   const deviceHints = resolveDeviceHints();
   return {
     deviceCode: code.device_code,
@@ -469,9 +479,12 @@ async function requestDeviceAuthorization(baseUrl: string): Promise<DeviceAuthor
   };
 }
 
+/** The server could not be reached; the sign-in itself may still be approved and finished. */
+class DeviceNetworkError extends Error {}
+
 /**
  * Step 2 of RFC 8628: poll until the user approves, then finalize into an API
- * key. Callable on its own for `--resume-code` (the device code outlives this
+ * key. Callable on its own for `--resume` (the device code outlives this
  * process server-side, so resuming needs no new endpoint). `restartCommand`
  * names the exact command to rerun once a code has expired — a resumed sign-in
  * must not tell the user to plain "run login" and silently drop their flags.
@@ -480,6 +493,8 @@ async function pollDeviceApiKey(
   baseUrl: string,
   auth: Pick<DeviceAuthorization, "deviceCode" | "intervalSeconds" | "expiresInSeconds">,
   restartCommand: string,
+  /** Where a dropped connection should pick up again; the code itself is still good. */
+  retryCommand = restartCommand,
 ): Promise<{ token: string; apiKeyExpiresAt?: string }> {
   const origin = new URL(baseUrl).origin;
   const deadline = Date.now() + auth.expiresInSeconds * 1000;
@@ -510,8 +525,8 @@ async function pollDeviceApiKey(
     } catch {
       consecutiveNetworkFailures += 1;
       if (consecutiveNetworkFailures >= 3) {
-        throw new Error(
-          `Device sign-in lost its network connection. Check connectivity and run \`${restartCommand}\` again.`,
+        throw new DeviceNetworkError(
+          `Device sign-in lost its network connection. Check connectivity and run \`${retryCommand}\` again.`,
         );
       }
       continue;
@@ -602,11 +617,78 @@ async function deviceLogin(
       `[AI agent] This command blocks (up to ${Math.round(auth.expiresInSeconds / 60)} minutes) until the user approves in a browser. ` +
         "If your harness only delivers a turn's final message, the user will never see the URL above. Instead run " +
         `\`${buildLoginCommand(baseUrl, profile, "--no-wait --output json")}\`, send verification_url to the user as your final message, ` +
-        "end the turn, and finish later with `--resume-code`. Do not restart login after showing the URL — a restart invalidates it.",
+        "end the turn, and finish later with `--resume`. Do not restart login after showing the URL — a restart invalidates it.",
     );
   }
   say("Waiting for authorization…");
   return pollDeviceApiKey(baseUrl, auth, buildLoginCommand(baseUrl, profile, ""));
+}
+
+/**
+ * Turn 2: re-enter the poll loop with the code `--no-wait` saved here, or with an explicit
+ * `--resume-code` value from an older flow. A saved code goes only to the server that issued it.
+ * It is dropped once the sign-in is over, whichever way; a lost connection is not over, so the
+ * same command can be run again.
+ */
+async function resumeDeviceLogin(
+  requestedBaseUrl: string,
+  options: LoginOptions,
+): Promise<{ baseUrl: string; token: string; apiKeyExpiresAt?: string }> {
+  const { profile, resumeCode } = options;
+  if (resumeCode && resumeCode !== PENDING_RESUME_CODE) {
+    say("Resuming device sign-in…");
+    const result = await pollDeviceApiKey(
+      requestedBaseUrl,
+      {
+        deviceCode: resumeCode,
+        intervalSeconds: 5,
+        expiresInSeconds: DEVICE_CODE_TTL_SECONDS,
+      },
+      buildLoginCommand(requestedBaseUrl, profile, "--no-wait"),
+    );
+    return { baseUrl: requestedBaseUrl, ...result };
+  }
+
+  const pending = readPendingLogin(profile);
+  if (!pending) {
+    throw new Error(
+      `No sign-in is waiting on this machine${profile ? ` for profile "${profile}"` : ""}. ` +
+        `Run \`${buildLoginCommand(requestedBaseUrl, profile, "--no-wait")}\` to start one.`,
+    );
+  }
+  const { baseUrl } = pending;
+  if (options.baseUrlGiven && requestedBaseUrl !== baseUrl) {
+    throw new Error(
+      `The sign-in waiting on this machine is for ${baseUrl}, not ${requestedBaseUrl}. ` +
+        `Finish it with \`${buildLoginCommand(baseUrl, profile, "--resume")}\`, or start one for ` +
+        `the other server with \`${buildLoginCommand(requestedBaseUrl, profile, "--no-wait")}\`.`,
+    );
+  }
+  const restart = buildLoginCommand(baseUrl, profile, "--no-wait");
+  const remainingSeconds = Math.floor((pending.expiresAt - Date.now()) / 1000);
+  if (remainingSeconds <= 0) {
+    clearPendingLogin(profile);
+    throw new Error(`The device code expired. Run \`${restart}\` to request a new one.`);
+  }
+
+  say("Resuming device sign-in…");
+  try {
+    const result = await pollDeviceApiKey(
+      baseUrl,
+      {
+        deviceCode: pending.deviceCode,
+        intervalSeconds: pending.intervalSeconds,
+        expiresInSeconds: remainingSeconds,
+      },
+      restart,
+      buildLoginCommand(baseUrl, profile, "--resume"),
+    );
+    clearPendingLogin(profile);
+    return { baseUrl, ...result };
+  } catch (error) {
+    if (!(error instanceof DeviceNetworkError)) clearPendingLogin(profile);
+    throw error;
+  }
 }
 
 /** Exchange a rotating refresh token for a new OAuth token set. */
@@ -718,9 +800,9 @@ export function authRecoveryHint(
     );
   }
   const start = buildLoginCommand(baseUrl, profile, "--no-wait --output json");
-  const resume = buildLoginCommand(baseUrl, profile, "--resume-code <resume_code>");
+  const resume = buildLoginCommand(baseUrl, profile, "--resume");
   return (
-    `Run \`${start}\` to get verification_url and resume_code. Show verification_url to the user ` +
+    `Run \`${start}\` to get verification_url. Show verification_url to the user ` +
     "EXACTLY as returned (an opaque string — never re-encode, trim, or re-wrap it) and end this " +
     `turn so they can approve it on any device. After they confirm, run \`${resume}\` to finish ` +
     "signing in, then retry this command. Do not restart login after showing the URL — a restart " +
@@ -789,23 +871,33 @@ export async function runLogin(options: LoginOptions): Promise<Record<string, st
   if (options.noWait && apiKey) {
     throw new Error("--no-wait starts a device sign-in and cannot be combined with --api-key.");
   }
-  if (options.noWait && options.resumeCode) {
+  if (options.noWait && (options.resume || options.resumeCode)) {
     throw new Error(
-      "--no-wait and --resume-code are the two halves of one sign-in — pass one, not both.",
+      "--no-wait and --resume are the two halves of one sign-in — pass one, not both.",
     );
   }
 
   // Turn 1 of the two-turn agent flow: start device authorization and hand back
-  // the verification URL plus a resume code, WITHOUT blocking and WITHOUT
-  // writing any credential. Turn 2 is `--resume-code` below.
+  // the verification URL, WITHOUT blocking and WITHOUT writing any credential. The
+  // device code stays on this machine (see pending-login.ts). Turn 2 is `--resume` below.
   if (options.noWait) {
     const auth = await requestDeviceAuthorization(baseUrl);
-    const resume = buildLoginCommand(baseUrl, options.profile, `--resume-code ${auth.deviceCode}`);
+    savePendingLogin(
+      {
+        baseUrl,
+        deviceCode: auth.deviceCode,
+        intervalSeconds: auth.intervalSeconds,
+        expiresAt: Date.now() + auth.expiresInSeconds * 1000,
+      },
+      options.profile,
+    );
+    const resume = buildLoginCommand(baseUrl, options.profile, "--resume");
     return {
       status: "authorization pending",
       verification_url: auth.verificationUrl,
       user_code: auth.userCode,
-      resume_code: auth.deviceCode,
+      // Not the device code: guides that say `--resume-code <resume_code>` still work with it.
+      resume_code: PENDING_RESUME_CODE,
       expires_in: String(auth.expiresInSeconds),
       hint:
         "Show verification_url to the user EXACTLY as returned — it is an opaque string; never " +
@@ -818,7 +910,7 @@ export async function runLogin(options: LoginOptions): Promise<Record<string, st
 
   // Flags are express lanes; otherwise the interactive menu picks base URL + method.
   let method: LoginTarget["method"] | "device-resume";
-  if (options.resumeCode) {
+  if (options.resume || options.resumeCode) {
     method = "device-resume";
   } else if (apiKey) {
     method = "api-key";
@@ -866,16 +958,8 @@ export async function runLogin(options: LoginOptions): Promise<Record<string, st
   } else if (method === "device-resume") {
     // Turn 2: the device code from `--no-wait` is still pending server-side —
     // re-enter the poll loop with it, then persist exactly like a fresh login.
-    say("Resuming device sign-in…");
-    const result = await pollDeviceApiKey(
-      baseUrl,
-      {
-        deviceCode: options.resumeCode ?? "",
-        intervalSeconds: 5,
-        expiresInSeconds: DEVICE_CODE_TTL_SECONDS,
-      },
-      buildLoginCommand(baseUrl, options.profile, "--no-wait"),
-    );
+    const result = await resumeDeviceLogin(baseUrl, options);
+    baseUrl = result.baseUrl;
     token = result.token;
     apiKeyExpiresAt = result.apiKeyExpiresAt;
   } else if (method === "loopback-oauth") {
