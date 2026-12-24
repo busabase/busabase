@@ -1,7 +1,7 @@
 {
   "name": "busabase-core",
   "description": "Shared Busabase open-core protocol, local store, API helpers, and dashboard components.",
-  "version": "1.15.0",
+  "version": "1.16.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -540,6 +540,10 @@
     "./router-demo": {
       "types": "./src/router-demo.ts",
       "default": "./src/router-demo.ts"
+    },
+    "./domains/assets/utils/content-kind": {
+      "types": "./src/domains/assets/utils/content-kind.ts",
+      "default": "./src/domains/assets/utils/content-kind.ts"
     },
     "./skill-doc": {
       "types": "./src/skill-doc.ts",
