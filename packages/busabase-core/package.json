@@ -1,7 +1,7 @@
 {
   "name": "busabase-core",
   "description": "Shared Busabase open-core protocol, local store, API helpers, and dashboard components.",
-  "version": "1.16.0",
+  "version": "1.17.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -357,6 +357,10 @@
       "types": "./src/domains/dashboard/components/create-node-modal.tsx",
       "default": "./src/domains/dashboard/components/create-node-modal.tsx"
     },
+    "./dashboard/agent-install-prompt": {
+      "types": "./src/domains/dashboard/helpers/agent-install-prompt.ts",
+      "default": "./src/domains/dashboard/helpers/agent-install-prompt.ts"
+    },
     "./dashboard/install-from-github-modal": {
       "types": "./src/domains/dashboard/components/install-from-github-modal.tsx",
       "default": "./src/domains/dashboard/components/install-from-github-modal.tsx"
@@ -444,6 +448,30 @@
     "./base/field-types": {
       "types": "./src/domains/base/field-types.ts",
       "default": "./src/domains/base/field-types.ts"
+    },
+    "./base/choice-colors": {
+      "types": "./src/domains/base/utils/choice-colors.ts",
+      "default": "./src/domains/base/utils/choice-colors.ts"
+    },
+    "./base/relation-record-ids": {
+      "types": "./src/domains/base/utils/relation-record-ids.ts",
+      "default": "./src/domains/base/utils/relation-record-ids.ts"
+    },
+    "./dashboard/html": {
+      "types": "./src/domains/dashboard/helpers/html.ts",
+      "default": "./src/domains/dashboard/helpers/html.ts"
+    },
+    "./dashboard/field": {
+      "types": "./src/domains/dashboard/helpers/field.ts",
+      "default": "./src/domains/dashboard/helpers/field.ts"
+    },
+    "./dashboard/lookup": {
+      "types": "./src/domains/dashboard/helpers/lookup.ts",
+      "default": "./src/domains/dashboard/helpers/lookup.ts"
+    },
+    "./dashboard/use-linked-records": {
+      "types": "./src/domains/dashboard/hooks/use-linked-records.ts",
+      "default": "./src/domains/dashboard/hooks/use-linked-records.ts"
     },
     "./dashboard/activity-events": {
       "types": "./src/domains/dashboard/helpers/activity-events.ts",
@@ -702,6 +730,7 @@
     "qrcode": "^1.5.4",
     "quickjs-emscripten": "^0.32.0",
     "react": "^19.2.7",
+    "react-colorful": "^5.9.0",
     "react-day-picker": "^10.0.1",
     "react-easy-crop": "^5.5.6",
     "sandock": "^2.2.7",
