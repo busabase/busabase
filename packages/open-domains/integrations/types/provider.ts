@@ -73,6 +73,8 @@ export const McpHeaderTokenProviderSchema = z.object({
   headerName: z.string().min(1),
   /** Prefixed to a pasted value that does not already carry it. */
   tokenPrefix: z.string().optional(),
+  /** Send the pasted value untouched: no `Bearer ` is added to `Authorization`. */
+  sendTokenAsIs: z.boolean().optional(),
   /** What to paste, e.g. "A Stripe restricted key (rk_live_… or rk_test_…)". */
   tokenHint: z.string().optional(),
   /**
@@ -87,3 +89,39 @@ export const McpHeaderTokenProviderSchema = z.object({
 });
 
 export type McpHeaderTokenProvider = z.infer<typeof McpHeaderTokenProviderSchema>;
+
+/**
+ * A remote MCP server a person connects by pasting the private link the
+ * provider gave them (DingTalk, WeCom). The link carries its own key, so the
+ * whole of it is a credential: stored encrypted and never returned.
+ */
+export const McpSecretLinkProviderSchema = z.object({
+  providerKey: z.string().min(1),
+  displayName: z.string().min(1),
+  description: z.string().optional(),
+  docsUrl: z.string().url().optional(),
+  /** A pasted link must start with this, so a preset never carries another server's link. */
+  linkPrefix: z.string().url(),
+  /** The query parameter carrying the key; a link without it is refused before any request. */
+  keyParameter: z.string().min(1),
+  /**
+   * For a gateway that serves one link per service: a regular expression on the
+   * link's path whose first group names the service (WeCom's `doc`, `todo`).
+   */
+  servicePattern: z.string().optional(),
+  /**
+   * For a gateway that answers `tools/list` for any key and refuses only real
+   * calls: read-only tools that are safe to call to prove a new link works, and
+   * the `errcode` values in a tool result that mean the key is not accepted.
+   */
+  keyCheck: z
+    .object({
+      errorCodes: z.array(z.number().int()).min(1),
+      probes: z.array(
+        z.object({ tool: z.string().min(1), arguments: z.record(z.string(), z.unknown()) }),
+      ),
+    })
+    .optional(),
+});
+
+export type McpSecretLinkProvider = z.infer<typeof McpSecretLinkProviderSchema>;

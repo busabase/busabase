@@ -54,6 +54,9 @@ export interface LlmsRoutesOptions<C extends LoaderConfig = LoaderConfig> {
   docsCanonicalMetadata?: boolean;
   /** Point generated documentation entries directly at readable Markdown. HTML links stay the default. */
   docsIndexLinks?: "html" | "markdown";
+  /** Rewrites the served prose, e.g. to a white-label product name. Same option as the docs pages:
+   * code is left as written. */
+  transformText?: (text: string) => string;
 }
 
 export interface LlmsRoutes {
@@ -76,6 +79,15 @@ const MARKDOWN_HEADERS = { "Content-Type": "text/markdown; charset=utf-8" } as c
 
 const resolveText = (text: LlmsText | undefined, baseUrl: string): string =>
   typeof text === "function" ? text(baseUrl) : (text ?? "");
+
+/** Apply `transform` to Markdown prose, never to fenced or inline code. */
+const transformProse = (markdown: string, transform?: (text: string) => string): string =>
+  transform
+    ? markdown
+        .split(/(```[\s\S]*?```|`[^`\n]+`)/g)
+        .map((part, i) => (i % 2 ? part : transform(part)))
+        .join("")
+    : markdown;
 
 /** `a` and `b` with one blank line between them; either may be empty. */
 const joinBlocks = (a: string, b: string): string => (a ? appendLlmsIndex(a, b) : b);
@@ -344,6 +356,7 @@ export const createLlmsRoutes = <C extends LoaderConfig>({
   docsErrorMode = "omit",
   docsCanonicalMetadata = false,
   docsIndexLinks = "html",
+  transformText,
 }: LlmsRoutesOptions<C>): LlmsRoutes => {
   const baseUrl = rawBaseUrl.replace(/\/+$/, "");
   const canonicalUrls = docsCanonicalMetadata
@@ -374,8 +387,11 @@ export const createLlmsRoutes = <C extends LoaderConfig>({
       language: owner.locale ?? defaultLanguage,
     };
   };
-  const renderDocText = (page: Page) =>
-    getLlmsDocText(page, docsTitleFallback, docsErrorMode === "fail");
+  const renderDocText = async (page: Page) =>
+    transformProse(
+      await getLlmsDocText(page, docsTitleFallback, docsErrorMode === "fail"),
+      transformText,
+    );
   const docText = (page: Page) => renderDocText(docRepresentation(page).page);
 
   const withContentIndex = (text: string) =>
@@ -436,7 +452,9 @@ export const createLlmsRoutes = <C extends LoaderConfig>({
         : "";
       if (docsIndex instanceof Response) return docsIndex;
       const docsSection = docsIndex ? `## ${docsHeading}\n\n${docsIndex}` : "";
-      return respond(joinBlocks(resolveText(intro, baseUrl), docsSection));
+      return respond(
+        transformProse(joinBlocks(resolveText(intro, baseUrl), docsSection), transformText),
+      );
     },
     llmsFullTxt: async () => {
       const docsText = docsSource
@@ -454,7 +472,9 @@ export const createLlmsRoutes = <C extends LoaderConfig>({
           )
         : "";
       if (docsText instanceof Response) return docsText;
-      return respond(joinBlocks(resolveText(fullIntro, baseUrl), docsText));
+      return respond(
+        joinBlocks(transformProse(resolveText(fullIntro, baseUrl), transformText), docsText),
+      );
     },
   };
 };

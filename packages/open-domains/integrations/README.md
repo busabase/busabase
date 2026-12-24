@@ -10,7 +10,7 @@ in the host app.
 
 | Path | What it does |
 | --- | --- |
-| `types/provider.ts` | `IntegrationProviderManifest` (an OAuth provider) and `McpHeaderTokenProvider` (a server you paste a token for, including official services that expect it as a query parameter). |
+| `types/provider.ts` | `IntegrationProviderManifest` (an OAuth provider), `McpHeaderTokenProvider` (a server you paste a token for, including official services that expect it as a query parameter) and `McpSecretLinkProvider` (a vendor that hands each user a private MCP link). |
 | `data/mcp-providers.ts` | The reviewed provider catalog. Adding an integration is usually one entry here. |
 | `logic/oauth-discovery.ts` | Turns a manifest that only names its MCP server (or a typed-in URL) into a full one, from the server's published OAuth metadata. |
 | `logic/oauth-client-registration.ts` | The app the host registers with a provider: dynamic registration (RFC 7591), a client named by the manifest, or one from `<PREFIX>_<PROVIDER>_CLIENT_ID/SECRET`. |
@@ -20,6 +20,7 @@ in the host app.
 | `logic/manifest.ts` | Manifest helpers: the OAuth descriptor, the RFC 9207 issuer check. |
 | `logic/mcp-client.ts` | MCP sessions: Streamable HTTP with an HTTP+SSE fallback, paginated tool listing, calls that refuse tools the server does not list. |
 | `utils/connection-config.ts` | Per-connection settings a provider asks for (Supabase's project). |
+| `utils/secret-link.ts` | Private MCP links: parse what the person pasted, strip the secret from anything shown, recognise a rejected key in a tool result. |
 
 ## Email mailboxes (IMAP/SMTP)
 
@@ -91,7 +92,16 @@ Rules for host apps:
    `MCP_HEADER_TOKEN_PROVIDERS` (Busabase Cloud offers these; Buda does not yet).
    Set `tokenQueryParameter` when the official MCP expects the credential in the
    endpoint query string. The credential remains encrypted and is appended only
-   while opening the MCP session.
+   while opening the MCP session. Set `sendTokenAsIs` when the header must carry the
+   raw token, without `Bearer ` (Tencent Docs).
+6. A vendor that gives each user a URL with the key inside (DingTalk, WeCom smart
+   bots) goes in `MCP_SECRET_LINK_PROVIDERS` (Busabase Cloud offers these; Buda does
+   not yet). Name the official `linkPrefix`; only links under it are accepted. The
+   host must treat the whole link as a secret: encrypt it, store and return only
+   what `redactSecretUrl` gives, and pass errors through `scrubUrlSecrets`, because
+   gateways echo the query back. If the server lists tools for any key, add
+   `keyCheck` with read-only probes and the result error codes that mean the key was
+   rejected.
 
 ## Rules for host apps
 
