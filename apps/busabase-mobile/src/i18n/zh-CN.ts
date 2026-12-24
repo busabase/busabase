@@ -1,3 +1,4 @@
+import { recordViewZhCN, statusLabelsZhCN } from "./record-view";
 import type { CoreMessages } from "./types";
 
 // Simplified Chinese. Keep the key shape identical to `en`.
@@ -590,6 +591,8 @@ export const zhCN: CoreMessages = {
     disconnectTitle: "要断开此设备吗？",
     disconnect: "断开连接",
   },
+  recordView: recordViewZhCN,
+  status: statusLabelsZhCN,
   dateField: {
     timeZoneHint: "时区：{zone}",
     enteredAs: "录入时为 {value}",

@@ -2,7 +2,7 @@ import type { RecordVO } from "busabase-contract/types";
 import { getRecordTitle } from "busabase-core/dashboard/change-request";
 import { StyleSheet, View } from "react-native";
 import { NativeRow } from "~/components/native-screen";
-import { getStatusLabel } from "~/domains/review/components/StatusBadge";
+import { useStatusLabel } from "~/domains/review/components/StatusBadge";
 import { formatListTime } from "~/lib/format";
 import { useTokens } from "~/theme/use-tokens";
 
@@ -17,13 +17,14 @@ interface RecordCardProps {
 // ChangeRequestCard.tsx for the same fix and its web-parity rationale).
 export function RecordCard({ record, onPress, last }: RecordCardProps) {
   const tokens = useTokens();
+  const statusLabel = useStatusLabel();
   const statusColor = record.status === "active" ? tokens.success : tokens.destructive;
   const title = getRecordTitle(record);
 
   return (
     <NativeRow
       title={title}
-      subtitle={`${record.base.name} · ${getStatusLabel(record.status)}`}
+      subtitle={`${record.base.name} · ${statusLabel(record.status)}`}
       meta={formatListTime(record.updatedAt)}
       leading={<View style={[styles.statusDot, { backgroundColor: statusColor }]} />}
       last={last}

@@ -8,7 +8,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { formatListTime } from "~/lib/format";
 import { mobile, typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
-import { getStatusLabel } from "./StatusBadge";
+import { useStatusLabel } from "./StatusBadge";
 
 interface ChangeRequestCardProps {
   changeRequest: ChangeRequestVO;
@@ -27,7 +27,7 @@ export function ChangeRequestCard({ changeRequest, onPress, last }: ChangeReques
   const scopeName = getChangeRequestScopeName(changeRequest);
   const operationSummary = getChangeRequestSummary(changeRequest);
   const title = getChangeRequestTitle(changeRequest);
-  const statusLabel = getStatusLabel(changeRequest.status);
+  const statusLabel = useStatusLabel()(changeRequest.status);
   const statusColor =
     changeRequest.status === "approved" || changeRequest.status === "merged"
       ? tokens.merged.base

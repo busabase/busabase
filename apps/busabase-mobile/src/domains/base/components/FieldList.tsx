@@ -1,7 +1,8 @@
-import type { BaseFieldVO, UserRefVO } from "busabase-contract/types";
+import type { BaseFieldVO, LookupComputedVO, UserRefVO } from "busabase-contract/types";
 import { iStringParse } from "openlib/i18n/i-string";
 import { StyleSheet, Text, View } from "react-native";
 import { NativeRow } from "~/components/native-screen";
+import { useI18n } from "~/i18n";
 import { typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
 import { getFieldTypeLabel } from "../utils/field-type-label";
@@ -12,6 +13,8 @@ interface FieldListProps {
   definitions?: BaseFieldVO[];
   /** `RecordVO.fieldUsers` — lets people-typed cells render names, not ids. */
   fieldUsers?: Record<string, UserRefVO>;
+  /** `RecordVO.computedFields` — what each `lookup` cell resolved to. */
+  computedFields?: Record<string, LookupComputedVO>;
   /** Highlight values as proposed (new) values in a change request diff. */
   highlight?: boolean;
   interactive?: boolean;
@@ -23,12 +26,14 @@ export function FieldList({
   fields,
   definitions = [],
   fieldUsers,
+  computedFields,
   highlight,
   interactive = true,
   limitToDefinitions,
   variant = "rows",
 }: FieldListProps) {
   const tokens = useTokens();
+  const { t } = useI18n();
   const definitionBySlug = new Map(definitions.map((definition) => [definition.slug, definition]));
   const orderedSlugs = [
     ...definitions.map((definition) => definition.slug).filter((slug) => slug in fields),
@@ -42,11 +47,11 @@ export function FieldList({
     if (variant === "compact" || variant === "grouped") {
       return (
         <Text style={[typography.small, { color: tokens.mutedForeground }]}>
-          No field values to display.
+          {t.recordView.noFieldValues}
         </Text>
       );
     }
-    return <NativeRow title="No field values" subtitle="There are no values to display." last />;
+    return <NativeRow title={t.recordView.noFieldValues} last />;
   }
 
   if (variant === "compact") {
@@ -68,6 +73,7 @@ export function FieldList({
                 <FieldValue
                   field={field}
                   fieldUsers={fieldUsers}
+                  computed={computedFields?.[slug]}
                   value={fields[slug]}
                   highlight={highlight}
                   interactive={interactive}
@@ -107,6 +113,7 @@ export function FieldList({
               <FieldValue
                 field={field}
                 fieldUsers={fieldUsers}
+                computed={computedFields?.[slug]}
                 value={fields[slug]}
                 highlight={highlight}
                 interactive={interactive}
@@ -130,11 +137,12 @@ export function FieldList({
             title={label}
             subtitle={field ? getFieldTypeLabel(field.type) : slug}
             last={index === items.length - 1}
-            meta={highlight ? "Proposed" : undefined}
+            meta={highlight ? t.recordView.proposed : undefined}
           >
             <FieldValue
               field={field}
               fieldUsers={fieldUsers}
+              computed={computedFields?.[slug]}
               value={fields[slug]}
               highlight={highlight}
               interactive={interactive}

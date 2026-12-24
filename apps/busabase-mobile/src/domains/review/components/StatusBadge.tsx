@@ -7,6 +7,7 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
+import { useI18n } from "~/i18n";
 import { radius, typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
 
@@ -24,10 +25,18 @@ const labelByStatus: Record<BadgeStatus, string> = {
   archived: "Archived",
 };
 
+/** English label — for non-UI uses (logs, accessibility fallbacks). */
 export const getStatusLabel = (status: BadgeStatus) => labelByStatus[status];
+
+/** The status label in the app's language. */
+export function useStatusLabel() {
+  const { t } = useI18n();
+  return (status: BadgeStatus) => t.status[status] ?? labelByStatus[status];
+}
 
 export function StatusBadge({ status, compact }: { status: BadgeStatus; compact?: boolean }) {
   const tokens = useTokens();
+  const statusLabel = useStatusLabel();
   const reducedMotion = useReducedMotion();
   const flip = useSharedValue(1);
   const previousStatus = useRef(status);
@@ -65,7 +74,7 @@ export function StatusBadge({ status, compact }: { status: BadgeStatus; compact?
         animatedStyle,
       ]}
     >
-      <Text style={[typography.caption, { color: cha.text }]}>{getStatusLabel(status)}</Text>
+      <Text style={[typography.caption, { color: cha.text }]}>{statusLabel(status)}</Text>
     </Animated.View>
   );
 }

@@ -1,6 +1,7 @@
 import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ChangeRequestVO } from "busabase-contract/types";
 import { getChangeRequestTitle, getRecordTitle } from "busabase-core/dashboard/change-request";
+import { formatMemberChipLabel } from "busabase-core/dashboard/format";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import {
   ArrowLeft,
@@ -27,15 +28,18 @@ import {
 } from "~/components/native-screen";
 import { Button } from "~/components/ui/Button";
 import { FieldList } from "~/domains/base/components/FieldList";
+import { LinkedRecordsProvider } from "~/domains/base/hooks/use-linked-record-titles";
 import { pendingChangeRequestId } from "~/domains/base/utils/change-request-result";
+import { collectRelationRecordIds } from "~/domains/base/utils/relation-ids";
 import { CommentsSection } from "~/domains/review/components/CommentsSection";
-import { getStatusLabel, StatusBadge } from "~/domains/review/components/StatusBadge";
+import { StatusBadge, useStatusLabel } from "~/domains/review/components/StatusBadge";
 import { SUBMITTED_BY } from "~/domains/review/utils/submitted-by";
 import { ConnectionGuard } from "~/domains/workspace/components/ConnectionGuard";
 import { DrawerScaffold } from "~/domains/workspace/components/DrawerScaffold";
 import { useCurrentWorkspaceScope } from "~/domains/workspace/hooks/use-current-workspace-scope";
 import { useMobileQueryRecovery } from "~/domains/workspace/hooks/use-mobile-query-recovery";
 import { invalidateWorkspaceWrite } from "~/domains/workspace/utils/invalidate-workspace-write";
+import { fmt, useI18n } from "~/i18n";
 import { formatDate, shortId } from "~/lib/format";
 import { mobile, radius } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
@@ -51,6 +55,8 @@ function RecordDetailContent() {
   const params = useLocalSearchParams<{ id?: string }>();
   const router = useRouter();
   const tokens = useTokens();
+  const { t } = useI18n();
+  const statusLabel = useStatusLabel();
   const buda = useBusabaseOrpc();
   const currentScope = useCurrentWorkspaceScope(buda?.scopeKey);
   const queryClient = useQueryClient();
@@ -96,7 +102,7 @@ function RecordDetailContent() {
       workspace.client.records.changeRequest({
         operation: "delete",
         recordId: id,
-        message: "Delete record",
+        message: t.recordView.deleteRecord,
         submittedBy: SUBMITTED_BY,
       }),
     onSuccess: (outcome, { workspace }) => {
@@ -117,7 +123,7 @@ function RecordDetailContent() {
   const headerLeading = (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="Go back"
+      accessibilityLabel={t.recordView.goBack}
       hitSlop={mobile.hitSlop}
       style={[styles.backButton, { backgroundColor: tokens.primaryMuted }]}
       onPress={() => (router.canGoBack() ? router.back() : router.replace("/drawer/records"))}
@@ -128,15 +134,19 @@ function RecordDetailContent() {
 
   if (recordQuery.isLoading) {
     return (
-      <DrawerScaffold title="Record" headerLeading={headerLeading}>
-        <NativeLoadingState label="Loading record" />
+      <DrawerScaffold title={t.recordView.title} headerLeading={headerLeading}>
+        <NativeLoadingState label={t.recordView.loading} />
       </DrawerScaffold>
     );
   }
 
   if (recordQuery.error && !record) {
     return (
-      <DrawerScaffold title="Record" subtitle={shortId(recordId)} headerLeading={headerLeading}>
+      <DrawerScaffold
+        title={t.recordView.title}
+        subtitle={shortId(recordId)}
+        headerLeading={headerLeading}
+      >
         <NativeErrorState
           message={recordQuery.error.message}
           onRetry={() => void recordQuery.refetch()}
@@ -147,10 +157,14 @@ function RecordDetailContent() {
 
   if (!record) {
     return (
-      <DrawerScaffold title="Record" subtitle={shortId(recordId)} headerLeading={headerLeading}>
+      <DrawerScaffold
+        title={t.recordView.title}
+        subtitle={shortId(recordId)}
+        headerLeading={headerLeading}
+      >
         <NativeEmptyState
-          title="Record not found"
-          description="This canonical record is no longer available."
+          title={t.recordView.notFoundTitle}
+          description={t.recordView.notFoundDescription}
         />
       </DrawerScaffold>
     );
@@ -165,6 +179,7 @@ function RecordDetailContent() {
     (field, index) => index < 7 || field.required,
   );
   const hiddenFieldCount = detailDefinitions.length - initialDefinitions.length;
+  const linkedRecordIds = collectRelationRecordIds([record.headCommit.payload], detailDefinitions);
   const visibleDefinitions = fieldsExpanded ? detailDefinitions : initialDefinitions;
 
   return (
@@ -176,7 +191,7 @@ function RecordDetailContent() {
       headerAction={
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Open record actions"
+          accessibilityLabel={t.recordView.openActions}
           hitSlop={mobile.hitSlop}
           style={[styles.moreButton, { backgroundColor: tokens.primaryMuted }]}
           onPress={() => setActionsSheetOpen(true)}
@@ -193,7 +208,7 @@ function RecordDetailContent() {
             />
           ) : null}
           <Button
-            label="Edit record"
+            label={t.recordView.editRecord}
             variant="secondary"
             fullWidth
             leadingIcon={<Pencil size={18} color={tokens.foreground} />}
@@ -204,25 +219,35 @@ function RecordDetailContent() {
         </NativeActionBar>
       }
     >
-      <NativeSection title="Status">
+      <NativeSection title={t.recordView.statusSection}>
         <NativeRow
-          title={getStatusLabel(record.status)}
-          subtitle={`Commit ${shortId(record.headCommitId)} · by ${record.createdBy}`}
+          title={statusLabel(record.status)}
+          subtitle={fmt(t.recordView.commitBy, {
+            commit: shortId(record.headCommitId),
+            name: formatMemberChipLabel(record.createdByUser, record.createdBy),
+          })}
           last
         />
       </NativeSection>
 
-      <NativeSection title="Fields">
-        <FieldList
-          fields={detailFields}
-          definitions={visibleDefinitions}
-          fieldUsers={record.fieldUsers}
-          limitToDefinitions
-          variant="grouped"
-        />
+      <NativeSection title={t.recordView.fieldsSection}>
+        <LinkedRecordsProvider ids={linkedRecordIds}>
+          <FieldList
+            fields={detailFields}
+            definitions={visibleDefinitions}
+            fieldUsers={record.fieldUsers}
+            computedFields={record.computedFields}
+            limitToDefinitions
+            variant="grouped"
+          />
+        </LinkedRecordsProvider>
         {hiddenFieldCount > 0 ? (
           <NativeRow
-            title={fieldsExpanded ? "Show fewer fields" : `Show ${hiddenFieldCount} more fields`}
+            title={
+              fieldsExpanded
+                ? t.recordView.showFewerFields
+                : fmt(t.recordView.showMoreFields, { count: hiddenFieldCount })
+            }
             leading={
               fieldsExpanded ? (
                 <ChevronUp size={18} color={tokens.mutedForeground} />
@@ -236,10 +261,10 @@ function RecordDetailContent() {
         ) : null}
       </NativeSection>
 
-      <NativeSection title="Review history">
+      <NativeSection title={t.recordView.reviewHistorySection}>
         {history.length === 0 ? (
           <NativeRow
-            title="No change requests"
+            title={t.recordView.noChangeRequests}
             leading={<GitPullRequest size={18} color={tokens.mutedForeground} />}
           />
         ) : (
@@ -259,7 +284,7 @@ function RecordDetailContent() {
           ))
         )}
         <NativeRow
-          title="See all activity"
+          title={t.recordView.seeAllActivity}
           trailing={<ChevronRight size={18} color={tokens.mutedForeground} />}
           last
           onPress={openActivity}
@@ -270,13 +295,13 @@ function RecordDetailContent() {
 
       <NativeBottomSheet
         visible={actionsSheetOpen}
-        title="Record actions"
+        title={t.recordView.actionsTitle}
         showCloseButton
         onClose={() => setActionsSheetOpen(false)}
         footer={
           <NativeActionBar>
             <Button
-              label="Create delete change request"
+              label={t.recordView.createDeleteChangeRequest}
               variant="destructive"
               loading={deleteMutation.isPending}
               fullWidth
@@ -292,8 +317,8 @@ function RecordDetailContent() {
 
       <NativeBottomSheet
         visible={deleteSheetOpen}
-        title="Delete record?"
-        description="This creates a delete change request. The canonical record changes only after the request is reviewed and merged."
+        title={t.recordView.deleteConfirmTitle}
+        description={t.recordView.deleteConfirmDescription}
         showCloseButton
         onClose={() => setDeleteSheetOpen(false)}
         footer={
@@ -305,7 +330,7 @@ function RecordDetailContent() {
               />
             ) : null}
             <Button
-              label="Create delete change request"
+              label={t.recordView.createDeleteChangeRequest}
               variant="destructive"
               loading={deleteMutation.isPending}
               fullWidth
@@ -315,7 +340,7 @@ function RecordDetailContent() {
               }}
             />
             <Button
-              label="Cancel"
+              label={t.common.cancel}
               variant="ghost"
               disabled={deleteMutation.isPending}
               fullWidth

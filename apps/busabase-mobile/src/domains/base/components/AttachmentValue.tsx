@@ -1,7 +1,7 @@
 import type { AssetAttachmentRef } from "busabase-contract/types";
 import { driveEntryPath } from "busabase-core/base/drive-field-value";
 import { fileTreeFileName, fileTreeParentPath } from "busabase-core/dashboard/file-tree-files";
-import { ExternalLink, FileText } from "lucide-react-native";
+import { ChevronDown, ChevronUp, ExternalLink, FileText } from "lucide-react-native";
 import { useState } from "react";
 import { Image, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import {
@@ -12,13 +12,9 @@ import {
 } from "~/components/native-screen";
 import { Button } from "~/components/ui/Button";
 import { useConnection } from "~/connection/connection-store";
-import { useI18n } from "~/i18n";
-import {
-  getAttachmentKindLabel,
-  getAttachmentRefs,
-  isImageRef,
-  resolveAttachmentUrl,
-} from "~/lib/attachment";
+import { useAttachmentKindLabel } from "~/domains/base/hooks/use-attachment-kind-label";
+import { fmt, useI18n } from "~/i18n";
+import { getAttachmentRefs, isImageRef, resolveAttachmentUrl } from "~/lib/attachment";
 import { radius, typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
 
@@ -38,8 +34,10 @@ interface AttachmentValueProps {
 export function AttachmentValue({ value, interactive, drive = false }: AttachmentValueProps) {
   const tokens = useTokens();
   const { t } = useI18n();
+  const kindLabel = useAttachmentKindLabel();
   const { state } = useConnection();
   const [selectedRef, setSelectedRef] = useState<AssetAttachmentRef | null>(null);
+  const [showAllFiles, setShowAllFiles] = useState(false);
   const serverUrl = state.status === "connected" ? state.connection.serverUrl : null;
   const refs = getAttachmentRefs(value);
   const selectedUrl = selectedRef ? resolveAttachmentUrl(serverUrl, selectedRef.url) : null;
@@ -54,6 +52,17 @@ export function AttachmentValue({ value, interactive, drive = false }: Attachmen
         driveEntryPath(left).localeCompare(driveEntryPath(right), undefined, { numeric: true }),
       )
     : refs.filter((ref) => !isImageRef(ref));
+  // Fold a long list like the web record panel does (`RECORD_FILES_LIST_LIMIT`):
+  // the first files, then "Show all N files" — images keep their place first.
+  // A dense cell (table, gallery) shows a short summary and "+N" instead, so one
+  // record with many files does not stretch its whole row.
+  const limit = interactive ? FILES_LIST_LIMIT : COMPACT_FILES_LIMIT;
+  const folded = refs.length > limit && !(interactive && showAllFiles);
+  const visibleImages = folded ? images.slice(0, limit) : images;
+  const visibleOthers = folded
+    ? others.slice(0, Math.max(0, limit - visibleImages.length))
+    : others;
+  const hiddenCount = refs.length - visibleImages.length - visibleOthers.length;
   const open = (ref: AssetAttachmentRef) =>
     void Linking.openURL(resolveAttachmentUrl(serverUrl, ref.url)).catch(() => undefined);
   const selectedFolder =
@@ -89,14 +98,17 @@ export function AttachmentValue({ value, interactive, drive = false }: Attachmen
   return (
     <>
       <View style={styles.attachmentList}>
-        {images.length > 0 ? (
+        {visibleImages.length > 0 ? (
           <View style={styles.attachmentImages}>
-            {images.map((ref) => (
+            {visibleImages.map((ref) => (
               <View key={ref.id}>
                 {interactive ? (
                   <Pressable
                     accessibilityRole="imagebutton"
-                    accessibilityLabel={`View ${getAttachmentKindLabel(ref)} ${ref.fileName}`}
+                    accessibilityLabel={fmt(t.recordView.viewFile, {
+                      kind: kindLabel(ref),
+                      name: ref.fileName,
+                    })}
                     onPress={() => setSelectedRef(ref)}
                   >
                     <Image
@@ -116,9 +128,9 @@ export function AttachmentValue({ value, interactive, drive = false }: Attachmen
             ))}
           </View>
         ) : null}
-        {others.length > 0 ? (
+        {visibleOthers.length > 0 ? (
           <View style={styles.attachmentRows}>
-            {others.map((ref) => (
+            {visibleOthers.map((ref) => (
               <View
                 key={ref.id}
                 style={[
@@ -129,7 +141,10 @@ export function AttachmentValue({ value, interactive, drive = false }: Attachmen
                 {interactive ? (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={`View ${getAttachmentKindLabel(ref)} ${drive ? driveEntryPath(ref) : ref.fileName}`}
+                    accessibilityLabel={fmt(t.recordView.viewFile, {
+                      kind: kindLabel(ref),
+                      name: drive ? driveEntryPath(ref) : ref.fileName,
+                    })}
                     style={styles.fileAction}
                     onPress={() => setSelectedRef(ref)}
                   >
@@ -146,24 +161,53 @@ export function AttachmentValue({ value, interactive, drive = false }: Attachmen
             ))}
           </View>
         ) : null}
+        {!interactive && hiddenCount > 0 ? (
+          <Text style={[typography.small, { color: tokens.mutedForeground }]}>
+            {`+${hiddenCount}`}
+          </Text>
+        ) : null}
+        {interactive && refs.length > FILES_LIST_LIMIT ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: showAllFiles }}
+            onPress={() => setShowAllFiles((current) => !current)}
+            style={({ pressed }) => [styles.foldToggle, pressed ? { opacity: 0.6 } : null]}
+          >
+            {showAllFiles ? (
+              <ChevronUp size={16} color={tokens.mutedForeground} />
+            ) : (
+              <ChevronDown size={16} color={tokens.mutedForeground} />
+            )}
+            <Text style={[typography.small, { color: tokens.mutedForeground }]}>
+              {showAllFiles
+                ? t.recordView.showFewerFiles
+                : fmt(t.recordView.showAllFiles, { count: refs.length })}
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
 
       <NativeBottomSheet
         visible={!!selectedRef}
         title={selectedRef?.fileName}
-        description={selectedRef ? getAttachmentKindLabel(selectedRef) : undefined}
+        description={selectedRef ? kindLabel(selectedRef) : undefined}
         showCloseButton
         onClose={() => setSelectedRef(null)}
         footer={
           selectedRef ? (
             <NativeActionBar>
               <Button
-                label="Open file"
+                label={t.recordView.openFile}
                 fullWidth
                 leadingIcon={<ExternalLink size={18} color={tokens.primaryForeground} />}
                 onPress={() => open(selectedRef)}
               />
-              <Button label="Done" variant="ghost" fullWidth onPress={() => setSelectedRef(null)} />
+              <Button
+                label={t.recordView.doneViewingFile}
+                variant="ghost"
+                fullWidth
+                onPress={() => setSelectedRef(null)}
+              />
             </NativeActionBar>
           ) : undefined
         }
@@ -176,14 +220,14 @@ export function AttachmentValue({ value, interactive, drive = false }: Attachmen
           />
         ) : null}
         {selectedRef ? (
-          <NativeSection title="File">
-            <NativeRow title="Name" subtitle={selectedRef.fileName} />
+          <NativeSection title={t.recordView.fileSection}>
+            <NativeRow title={t.recordView.fileName} subtitle={selectedRef.fileName} />
             {drive ? (
               <NativeRow title={t.driveField.folder} subtitle={selectedFolder || t.fileTree.root} />
             ) : null}
             <NativeRow
-              title="Type"
-              subtitle={selectedRef.mimeType || getAttachmentKindLabel(selectedRef)}
+              title={t.recordView.fileType}
+              subtitle={selectedRef.mimeType || kindLabel(selectedRef)}
               last
             />
           </NativeSection>
@@ -193,8 +237,18 @@ export function AttachmentValue({ value, interactive, drive = false }: Attachmen
   );
 }
 
+const FILES_LIST_LIMIT = 6;
+const COMPACT_FILES_LIMIT = 2;
+
 const styles = StyleSheet.create({
   attachmentList: { gap: 8 },
+  foldToggle: {
+    alignItems: "center",
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    gap: 4,
+    paddingVertical: 4,
+  },
   attachmentImages: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   attachmentThumb: {
     width: 64,

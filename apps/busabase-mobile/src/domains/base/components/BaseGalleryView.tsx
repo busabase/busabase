@@ -5,10 +5,13 @@ import { iStringParse } from "openlib/i18n/i-string";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { NativeEmptyState } from "~/components/native-screen";
 import { useConnection } from "~/connection/connection-store";
+import { useI18n } from "~/i18n";
 import { getAttachmentRefs, isImageRef, resolveAttachmentUrl } from "~/lib/attachment";
 import { radius, spacing, typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
 import type { BaseDetailController } from "../hooks/use-base-detail-controller";
+import { LinkedRecordsProvider } from "../hooks/use-linked-record-titles";
+import { collectRelationRecordIds } from "../utils/relation-ids";
 import { FieldValue } from "./FieldValue";
 
 /** Web's card wall uses CSS `auto-fill`; RN has no equivalent, so a fixed
@@ -80,6 +83,8 @@ function GalleryCard({ record, bodyFields, coverField, showFieldLabels, onPress 
             ) : null}
             <FieldValue
               field={field}
+              fieldUsers={record.fieldUsers}
+              computed={record.computedFields?.[field.slug]}
               value={record.headCommit.payload[field.slug]}
               interactive={false}
             />
@@ -105,34 +110,41 @@ export function BaseGalleryView({ base, activeView, fields, records, onOpenRecor
   const showFieldLabels = config?.showFieldLabels ?? false;
   const bodyFields = fields.filter((field) => field.slug !== coverField?.slug);
   const columns = COLUMNS_BY_SIZE[cardSize];
+  const { t } = useI18n();
+  const linkedRecordIds = collectRelationRecordIds(
+    records.map((record) => record.headCommit.payload),
+    bodyFields,
+  );
 
   if (records.length === 0) {
-    return <NativeEmptyState title="No records" />;
+    return <NativeEmptyState title={t.recordView.noRecords} />;
   }
 
   return (
-    <View style={styles.grid}>
-      {chunk(records, columns).map((row) => (
-        <View key={row[0]?.id ?? "row"} style={styles.row}>
-          {row.map((record) => (
-            <GalleryCard
-              key={record.id}
-              record={record}
-              bodyFields={bodyFields}
-              coverField={coverField}
-              showFieldLabels={showFieldLabels}
-              onPress={() => onOpenRecord(record.id)}
-            />
-          ))}
-          {row.length < columns
-            ? Array.from({ length: columns - row.length }).map((_, index) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: fixed-length filler, never reordered
-                <View key={index} style={styles.card} />
-              ))
-            : null}
-        </View>
-      ))}
-    </View>
+    <LinkedRecordsProvider ids={linkedRecordIds}>
+      <View style={styles.grid}>
+        {chunk(records, columns).map((row) => (
+          <View key={row[0]?.id ?? "row"} style={styles.row}>
+            {row.map((record) => (
+              <GalleryCard
+                key={record.id}
+                record={record}
+                bodyFields={bodyFields}
+                coverField={coverField}
+                showFieldLabels={showFieldLabels}
+                onPress={() => onOpenRecord(record.id)}
+              />
+            ))}
+            {row.length < columns
+              ? Array.from({ length: columns - row.length }).map((_, index) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: fixed-length filler, never reordered
+                  <View key={index} style={styles.card} />
+                ))
+              : null}
+          </View>
+        ))}
+      </View>
+    </LinkedRecordsProvider>
   );
 }
 

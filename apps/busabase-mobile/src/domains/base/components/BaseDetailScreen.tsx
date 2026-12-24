@@ -11,6 +11,7 @@ import {
 import { Button } from "~/components/ui/Button";
 import { ConnectionGuard } from "~/domains/workspace/components/ConnectionGuard";
 import { DrawerScaffold } from "~/domains/workspace/components/DrawerScaffold";
+import { useI18n } from "~/i18n";
 import { mobile, radius } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
 import { type BaseDisplayMode, useBaseDetailController } from "../hooks/use-base-detail-controller";
@@ -21,17 +22,13 @@ import { BaseRecordList } from "./BaseRecordList";
 import { BaseRecordTable } from "./BaseRecordTable";
 import { BaseViewSelector } from "./BaseViewSelector";
 
-const DISPLAY_OPTIONS = [
-  { value: "list" as const, label: "List", Icon: List },
-  { value: "table" as const, label: "Table", Icon: Table2 },
-];
-
 function BaseDetailContent() {
   const params = useLocalSearchParams<{ slug?: string }>();
   const slug = typeof params.slug === "string" ? params.slug : "";
   const router = useRouter();
   const tokens = useTokens();
   const controller = useBaseDetailController(slug);
+  const { t } = useI18n();
   const viewType = controller.activeView?.type ?? "table";
 
   const openRecord = (id: string) => router.push({ pathname: "/records/[id]", params: { id } });
@@ -54,7 +51,7 @@ function BaseDetailContent() {
         controller.base ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Open base actions"
+            accessibilityLabel={t.recordView.openBaseActions}
             hitSlop={mobile.hitSlop}
             style={[styles.moreButton, { backgroundColor: tokens.primaryMuted }]}
             onPress={() => controller.setActionsOpen(true)}
@@ -67,7 +64,7 @@ function BaseDetailContent() {
         controller.base ? (
           <NativeActionBar>
             <Button
-              label="New record"
+              label={t.recordView.newRecord}
               fullWidth
               leadingIcon={<Plus size={18} color={tokens.primaryForeground} />}
               onPress={openNewRecord}
@@ -76,12 +73,15 @@ function BaseDetailContent() {
         ) : undefined
       }
     >
-      {controller.loading ? <NativeLoadingState label="Loading base" /> : null}
+      {controller.loading ? <NativeLoadingState label={t.recordView.loadingBase} /> : null}
       {controller.error ? (
         <NativeErrorState message={controller.error.message} onRetry={controller.refresh} />
       ) : null}
       {!controller.loading && !controller.error && !controller.base ? (
-        <NativeEmptyState title="Base not found" description="This base is not available." />
+        <NativeEmptyState
+          title={t.recordView.baseNotFoundTitle}
+          description={t.recordView.baseNotFoundDescription}
+        />
       ) : null}
 
       {controller.base ? (
@@ -104,7 +104,10 @@ function BaseDetailContent() {
           {viewType !== "gallery" && viewType !== "calendar" ? (
             <NativeSegmentedControl<BaseDisplayMode>
               value={controller.displayMode}
-              options={DISPLAY_OPTIONS}
+              options={[
+                { value: "list" as const, label: t.recordView.listMode, Icon: List },
+                { value: "table" as const, label: t.recordView.tableMode, Icon: Table2 },
+              ]}
               onChange={controller.setDisplayMode}
             />
           ) : null}
@@ -117,7 +120,7 @@ function BaseDetailContent() {
               onOpenRecord={openRecord}
             />
           ) : controller.records.length === 0 ? (
-            <NativeEmptyState title="No records" />
+            <NativeEmptyState title={t.recordView.noRecords} />
           ) : viewType === "gallery" ? (
             <BaseGalleryView
               base={controller.base}
@@ -145,7 +148,7 @@ function BaseDetailContent() {
           {viewType !== "calendar" && controller.recordsQuery.hasNextPage ? (
             <NativeActionBar>
               <Button
-                label="Load more records"
+                label={t.recordView.loadMoreRecords}
                 variant="secondary"
                 loading={controller.recordsQuery.isFetchingNextPage}
                 fullWidth

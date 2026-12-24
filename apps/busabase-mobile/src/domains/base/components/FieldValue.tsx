@@ -1,7 +1,11 @@
-import type { BaseFieldVO, UserRefVO } from "busabase-contract/types";
+import type { BaseFieldVO, LookupComputedVO, UserRefVO } from "busabase-contract/types";
+import { choiceUsesDarkText, getChoicePreset } from "busabase-core/base/choice-colors";
 import { describeDateFieldValue, getDateFieldOptions } from "busabase-core/base/date-value";
 import { getMemberIds, isFileFieldType, isPeopleFieldType } from "busabase-core/base/field-types";
-import { formatMemberChipLabel } from "busabase-core/dashboard/format";
+import { getFieldChipEntries, getFieldPreviewText } from "busabase-core/dashboard/field";
+import { formatMemberChipLabel, isFormerMember } from "busabase-core/dashboard/format";
+import { stripHtmlTags } from "busabase-core/dashboard/html";
+import { lookupDisplayField, lookupItemValue } from "busabase-core/dashboard/lookup";
 import { useState } from "react";
 import { Image, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { CollapsedMarkdown } from "~/components/MarkdownView";
@@ -10,8 +14,13 @@ import { fmt, useI18n } from "~/i18n";
 import { radius, typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
 import { AttachmentValue } from "./AttachmentValue";
+import { HtmlFieldValue } from "./HtmlFieldValue";
+import { RelationFieldValue } from "./RelationFieldValue";
 
-const LONG_TEXT_TYPES = new Set(["longtext", "markdown", "html", "ai_summary"]);
+const LONG_TEXT_TYPES = new Set(["longtext", "markdown", "ai_summary"]);
+// Types whose text the web formats from the field's options (currency, formula
+// output, lookup rollups) rather than printing the raw value.
+const FORMATTED_TEXT_TYPES = new Set(["number", "formula", "lookup"]);
 const LONG_TEXT_THRESHOLD = 180;
 const COLLAPSED_LINES = 4;
 
@@ -28,28 +37,8 @@ interface FieldValueProps {
   highlight?: boolean;
   /** Disable nested controls when the value is rendered inside a tappable row. */
   interactive?: boolean;
-}
-
-function getChipLabels(field: BaseFieldVO | undefined, value: unknown): string[] {
-  if (!field) {
-    return [];
-  }
-  if (field.type === "select") {
-    const choiceId = typeof value === "string" ? value : "";
-    const label = field.options.choices?.find((choice) => choice.id === choiceId)?.name ?? choiceId;
-    return label ? [label] : [];
-  }
-  if ((field.type === "multiselect" || field.type === "ai_tags") && Array.isArray(value)) {
-    return value
-      .map((item) => {
-        if (typeof item !== "string") {
-          return "";
-        }
-        return field.options.choices?.find((choice) => choice.id === item)?.name ?? item;
-      })
-      .filter(Boolean);
-  }
-  return [];
+  /** `RecordVO.computedFields[slug]` for a `lookup` cell: its target field and status. */
+  computed?: LookupComputedVO;
 }
 
 function getLinkHref(field: BaseFieldVO | undefined, value: unknown): string | null {
@@ -74,8 +63,10 @@ export function FieldValue({
   fieldUsers,
   highlight,
   interactive = true,
+  computed,
 }: FieldValueProps) {
   const tokens = useTokens();
+  const { t, locale } = useI18n();
   const [expanded, setExpanded] = useState(false);
 
   // People render as named chips, never as the raw ids `stringifyFieldValue`
@@ -94,6 +85,30 @@ export function FieldValue({
     );
   }
 
+  if (field?.type === "relation") {
+    return <RelationFieldValue value={value} interactive={interactive} />;
+  }
+
+  if (field?.type === "lookup" && computed) {
+    return (
+      <LookupValue
+        field={field}
+        computed={computed}
+        fieldUsers={fieldUsers}
+        interactive={interactive}
+      />
+    );
+  }
+
+  if (field?.type === "html" && typeof value === "string" && value.trim()) {
+    if (interactive) return <HtmlFieldValue html={value} />;
+    return (
+      <Text numberOfLines={1} style={[typography.body, { color: tokens.foreground }]}>
+        {stripHtmlTags(value) || "-"}
+      </Text>
+    );
+  }
+
   if (field && isFileFieldType(field.type)) {
     return (
       <AttachmentValue value={value} interactive={interactive} drive={field.type === "drive"} />
@@ -104,7 +119,7 @@ export function FieldValue({
     const checked = value === true || value === "true";
     return (
       <Text style={[typography.body, { color: checked ? tokens.success : tokens.mutedForeground }]}>
-        {checked ? "Yes" : "No"}
+        {checked ? t.common.yes : t.common.no}
       </Text>
     );
   }
@@ -114,17 +129,12 @@ export function FieldValue({
     return <DateValue field={field} value={value} highlight={highlight} compact={!interactive} />;
   }
 
-  const chips = getChipLabels(field, value);
+  const chips = field ? getFieldChipEntries(field, value) : [];
   if (chips.length > 0) {
     return (
       <View style={styles.chips}>
-        {chips.map((chip) => (
-          <View
-            key={chip}
-            style={[styles.chip, { backgroundColor: tokens.muted, borderColor: tokens.border }]}
-          >
-            <Text style={[typography.small, { color: tokens.foreground }]}>{chip}</Text>
-          </View>
+        {chips.map((chip, index) => (
+          <ChoiceChip key={`${chip.label}-${index}`} label={chip.label} color={chip.color} />
         ))}
       </View>
     );
@@ -151,7 +161,10 @@ export function FieldValue({
     );
   }
 
-  const text = stringifyFieldValue(value);
+  const text =
+    field && FORMATTED_TEXT_TYPES.has(field.type)
+      ? getFieldPreviewText(field, value, undefined, locale)
+      : stringifyFieldValue(value);
   if (!text) {
     return <Text style={[typography.body, { color: tokens.mutedForeground }]}>-</Text>;
   }
@@ -194,7 +207,7 @@ export function FieldValue({
         onPress={() => setExpanded((current) => !current)}
         style={[typography.small, styles.expandText, { color: tokens.primary }]}
       >
-        {expanded ? "Show less" : "Show more"}
+        {expanded ? t.recordView.showLess : t.recordView.showMore}
       </Text>
     </View>
   );
@@ -265,6 +278,94 @@ function DateValue({
 }
 
 /** Initials for the avatar bubble — mirrors the web chip's `initialsFor`. */
+/**
+ * A select / multiselect option, in its color — the same HEX the web badge uses
+ * (`getChoicePreset` also maps older named colors to their preset), with black or
+ * white text picked by the shared contrast rule. No color → the neutral chip.
+ */
+function ChoiceChip({ label, color }: { label: string; color?: string }) {
+  const tokens = useTokens();
+  const hex = getChoicePreset(color);
+  return (
+    <View
+      style={[
+        styles.chip,
+        hex
+          ? { backgroundColor: hex, borderColor: hex }
+          : { backgroundColor: tokens.muted, borderColor: tokens.border },
+      ]}
+    >
+      <Text
+        numberOfLines={1}
+        style={[
+          typography.small,
+          { color: hex ? (choiceUsesDarkText(hex) ? "#000000" : "#FFFFFF") : tokens.foreground },
+        ]}
+      >
+        {label}
+      </Text>
+    </View>
+  );
+}
+
+/**
+ * A `lookup` cell rendered through the field it looks up (`computed.targetField`),
+ * so a looked-up select keeps its colored chip, a member its name and a relation
+ * its title — not the raw ids the payload carries.
+ */
+function LookupValue({
+  field,
+  computed,
+  fieldUsers,
+  interactive,
+}: {
+  field: BaseFieldVO;
+  computed: LookupComputedVO;
+  fieldUsers?: Record<string, UserRefVO>;
+  interactive: boolean;
+}) {
+  const tokens = useTokens();
+  const { t, locale } = useI18n();
+  if (computed.status === "invalid" || computed.status === "inaccessible") {
+    return (
+      <Text style={[typography.body, { color: tokens.mutedForeground }]}>
+        {t.recordView.lookupUnavailable}
+      </Text>
+    );
+  }
+  const values = (Array.isArray(computed.value) ? computed.value : [computed.value]).filter(
+    (item) => item !== null && item !== undefined && item !== "",
+  );
+  if (computed.status === "empty" || computed.status === "unlinked" || values.length === 0) {
+    return <Text style={[typography.body, { color: tokens.mutedForeground }]}>—</Text>;
+  }
+  const rollup = field.options.lookup?.rollup ?? "values";
+  const target = computed.targetField;
+  if (!target) {
+    return (
+      <Text style={[typography.body, { color: tokens.foreground }]}>
+        {getFieldPreviewText(field, computed.value, undefined, locale) || "-"}
+      </Text>
+    );
+  }
+  const displayField = lookupDisplayField(target, rollup);
+  return (
+    <View style={styles.lookupValues}>
+      {values.map((item, index) => (
+        <FieldValue
+          // Lookup items are positional; they have no identity of their own.
+          // biome-ignore lint/suspicious/noArrayIndexKey: see above
+          key={index}
+          field={displayField}
+          fieldUsers={fieldUsers}
+          interactive={interactive}
+          value={rollup === "values" ? lookupItemValue(displayField, item) : item}
+        />
+      ))}
+    </View>
+  );
+}
+
 const memberInitials = (label: string) => {
   const clean = label.replace(/[^a-zA-Z0-9]+/g, " ").trim();
   if (!clean) return "?";
@@ -274,12 +375,23 @@ const memberInitials = (label: string) => {
 
 function MemberChip({ id, user }: { id: string; user?: UserRefVO }) {
   const tokens = useTokens();
+  const { t } = useI18n();
   // Same label rule as the web chip (`formatMemberChipLabel`), imported rather
   // than re-implemented so the two platforms can never disagree about who a
   // given id is.
   const label = formatMemberChipLabel(user, id);
+  // Someone who left the space keeps their chip, greyed out — same rule as the web chip.
+  const former = isFormerMember(user);
   return (
-    <View style={[styles.memberChip, { backgroundColor: tokens.card, borderColor: tokens.border }]}>
+    <View
+      accessibilityLabel={former ? `${label}, ${t.recordView.formerMember}` : undefined}
+      accessibilityState={former ? { disabled: true } : undefined}
+      style={[
+        styles.memberChip,
+        { backgroundColor: tokens.card, borderColor: tokens.border },
+        former ? styles.memberChipFormer : null,
+      ]}
+    >
       {user?.image ? (
         <Image source={{ uri: user.image }} style={styles.memberAvatar} />
       ) : (
@@ -289,7 +401,10 @@ function MemberChip({ id, user }: { id: string; user?: UserRefVO }) {
           </Text>
         </View>
       )}
-      <Text numberOfLines={1} style={[typography.small, { color: tokens.foreground }]}>
+      <Text
+        numberOfLines={1}
+        style={[typography.small, { color: former ? tokens.mutedForeground : tokens.foreground }]}
+      >
         {label}
       </Text>
     </View>
@@ -314,6 +429,8 @@ const styles = StyleSheet.create({
     paddingRight: 10,
     paddingVertical: 3,
   },
+  memberChipFormer: { borderStyle: "dashed", opacity: 0.7 },
+  lookupValues: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   memberAvatar: {
     alignItems: "center",
     borderRadius: radius.full,
