@@ -182,7 +182,7 @@ const busabaseRouterImpl: EnhancedRouter<
     search: busabase.playbooks.search.handler(async ({ input }) => searchPlaybooks(input)),
     get: busabase.playbooks.get.handler(async ({ input }) => getPlaybook(input)),
     list: busabase.playbooks.list.handler(async ({ input }) =>
-      listPlaybooks(input, { withUsage: true }),
+      listPlaybooks(input, { withUsage: true, withIntegrations: true }),
     ),
   },
   embedLinks: embedLinksRouter,

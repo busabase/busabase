@@ -255,6 +255,37 @@ describe("record layout selection", () => {
     expect(document.querySelector("[data-record-pinned]")).toBeNull();
   });
 
+  it.each([
+    { locale: "zh-CN", type: "text", value: "A023", title: "A023", empty: false },
+    { locale: "zh-CN", type: "text", value: "   ", title: "-", empty: true },
+    { locale: "zh-CN", type: "number", value: 0, title: "0", empty: false },
+    { locale: "en", type: "checkbox", value: null, title: "-", empty: true },
+    { locale: "en", type: "text", value: "-", title: "-", empty: false },
+  ] as const)("labels the $type heading for $value", ({ locale, type, value, title, empty }) => {
+    const [name, notes] = record.base.fields;
+    if (!name || !notes) throw new Error("Expected both customer fields");
+    const primary = {
+      ...name,
+      type,
+      position: 0,
+      name: { en: "Customer ID", "zh-CN": "客户编号" },
+    };
+    renderDialog(locale, "member", {
+      record: {
+        ...record,
+        base: { ...record.base, fields: [{ ...notes, position: 1 }, primary] },
+        headCommit: { ...record.headCommit, payload: { name: value } },
+      },
+    });
+
+    const label = primary.name[locale];
+    const heading = screen.getByRole("heading", { level: 1, name: title, description: label });
+    expect(heading.parentElement?.previousElementSibling?.textContent).toBe(label);
+    expect(heading.classList.contains("text-muted-foreground")).toBe(empty);
+    expect(heading.className).toContain(empty ? "font-normal" : "font-semibold");
+    expect(document.querySelector('[data-record-field-slug="name"]')).toBeNull();
+  });
+
   it("separates ordinary field labels from their values", async () => {
     const dialog = renderDialog();
 
@@ -272,7 +303,7 @@ describe("record layout selection", () => {
     expect(value?.className).toContain("font-normal");
     expect(value?.className).toContain("text-foreground");
     expect(row.className).toContain("items-center");
-    expect(row.className).toContain("hover:bg-accent");
+    expect(row.className).toContain("hover:bg-muted/25");
     expect(label?.querySelector('[data-testid="cell-agent-prompts-notes"]')?.className).toContain(
       "size-4",
     );

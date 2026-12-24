@@ -22,27 +22,10 @@ import { createSingleFlightQueryInvalidator } from "../helpers/single-flight-que
 
 type BusabaseLiveEvent = z.infer<typeof liveEventSchema>;
 
-const isExpectedLiveClose = (error: unknown, signal: AbortSignal) => {
-  if (signal.aborted) {
-    return true;
-  }
-
-  if (!(error instanceof Error)) {
-    return false;
-  }
-
-  return (
-    error.name === "AbortError" ||
-    error.name === "ResponseAborted" ||
-    error.message === "Connection closed." ||
-    error.message === "Connection closed" ||
-    error.message.toLowerCase().includes("aborted")
-  );
-};
-
 interface UseBusabaseLiveSyncOptions {
   /** Retained for API compatibility; reconciliation discovers active Base queries itself. */
   activeBaseId?: string | null;
+  memberAccessQueryKey?: QueryKey;
   listKeys: {
     archivedBases: QueryKey;
     archivedNodes: QueryKey;
@@ -137,6 +120,7 @@ const notifyPendingReview = (title: string, body: string) => {
 
 export function useBusabaseLiveSync({
   listKeys,
+  memberAccessQueryKey,
   orpc,
   queryClient,
   enabled = true,
@@ -201,7 +185,7 @@ export function useBusabaseLiveSync({
       );
     };
 
-    const keyForTarget = (target: LiveInvalidationTarget): QueryKey => {
+    const keyForTarget = (target: LiveInvalidationTarget): QueryKey | undefined => {
       switch (target) {
         case "archivedBases":
           return stableListKeys.archivedBases;
@@ -219,6 +203,8 @@ export function useBusabaseLiveSync({
           return stableListKeys.changeRequestsPaged;
         case "inboxSnapshot":
           return stableListKeys.inboxSnapshot;
+        case "memberAccess":
+          return memberAccessQueryKey;
         case "nodeDetail":
           return stableListKeys.nodeDetail;
         case "nodeRouteState":
@@ -242,6 +228,11 @@ export function useBusabaseLiveSync({
       queryClient,
       stableListKeys.inboxSnapshot,
     );
+    // A permission change can land while the panel's first read is in flight.
+    // Join it and schedule a trailing read so the older snapshot cannot win.
+    const memberAccessInvalidator = memberAccessQueryKey
+      ? createSingleFlightQueryInvalidator(queryClient, memberAccessQueryKey)
+      : undefined;
 
     const flushInvalidations = (
       batch: LiveInvalidationBatch,
@@ -257,6 +248,10 @@ export function useBusabaseLiveSync({
           );
           continue;
         }
+        if (target === "memberAccess" && options?.refetchType !== "none") {
+          memberAccessInvalidator?.request();
+          continue;
+        }
         if (target === "inboxSnapshot") {
           // The single-flight path always fetches. During a stale-only settle,
           // mark the snapshot invalid so its next mount converges without
@@ -268,7 +263,8 @@ export function useBusabaseLiveSync({
           }
           continue;
         }
-        invalidateQuery(keyForTarget(target), options);
+        const key = keyForTarget(target);
+        if (key) invalidateQuery(key, options);
         if (target === "bases") {
           invalidateQuery(stableListKeys.baseDetail, options);
         }
@@ -288,6 +284,7 @@ export function useBusabaseLiveSync({
       queryClient,
       workspaceQueryKeys: [
         ...Object.values(stableListKeys),
+        ...(memberAccessQueryKey ? [memberAccessQueryKey] : []),
         orpc.records.listChangeRequests.key(),
         RECORD_HISTORY_FALLBACK_KEY,
         orpc.bases.listViews.key(),
@@ -332,13 +329,10 @@ export function useBusabaseLiveSync({
         orpc.live.subscribe.call(undefined, { signal: controller.signal }),
         {
           onEvent: handleEvent,
-          onError: (error) => {
-            if (!cancelled && !isExpectedLiveClose(error, controller.signal)) {
-              retryTimer = setTimeout(connect, 3000);
-            }
-          },
-          onSuccess: () => {
-            if (!cancelled) {
+          onFinish: () => {
+            // Remote disconnects can also surface as AbortError. Only suppress
+            // reconnects when this effect actually shut down the stream.
+            if (!cancelled && !controller.signal.aborted) {
               retryTimer = setTimeout(connect, 3000);
             }
           },
@@ -383,6 +377,7 @@ export function useBusabaseLiveSync({
       invalidationBatcher.cancel();
       metadataInvalidationBatcher.cancel();
       inboxSnapshotInvalidator.cancel();
+      memberAccessInvalidator?.cancel();
       reconciliationScheduler.cancel();
       abortController?.abort();
       void unsubscribe?.().catch(() => undefined);
@@ -395,6 +390,7 @@ export function useBusabaseLiveSync({
     orpc,
     queryClient,
     stableListKeys,
+    memberAccessQueryKey,
     currentUserId,
     notificationTitle,
     notificationBody,

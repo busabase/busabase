@@ -46,6 +46,10 @@ import { publishNodeAclUpdated } from "./live-events";
 
 export type NodeVisibility = "private" | "workspace" | "public";
 
+/** The host changed the visibility default for the entire workspace tree. */
+export const publishSpaceVisibilityUpdated = (spaceId: string, actorId: string) =>
+  publishNodeAclUpdated({ spaceId, actorId, nodeId: rootNodeIdForSpace(spaceId), baseId: null });
+
 /** Workspace-wide mutation gate shared by CR lifecycle and direct writes. */
 export function assertWorkspacePermission(required: ApiKeyPermissionLevel): void {
   const level = getContextPermissionLevel();

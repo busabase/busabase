@@ -13,6 +13,7 @@
 /** Where a desktop install runs its local server. The bootstrap doc targets this host. */
 import { RECORD_LAYOUT_GUIDANCE } from "busabase-contract/domains/base/contract/record-layout-schemas";
 import { RECORD_PAGE_FIELD_GUIDANCE } from "busabase-contract/tasks";
+import { ATTACHMENT_TEXT_RULE_MARKDOWN } from "./attachment-text-rule";
 import { BUSABASE_ONBOARDING_INTRO, renderOnboardingNextSteps } from "./onboarding-copy";
 import { PLAYBOOK_RULE_SECTION_TITLE, renderPlaybookRuleMarkdown } from "./playbook-rule";
 import { SPACE_SKILL_RULE_MARKDOWN, SPACE_SKILL_SECTION_TITLE } from "./space-skill-rule";
@@ -248,8 +249,8 @@ Quick reference — every path is relative to the base URL above; worked example
 
 | Operation | Endpoint | Purpose |
 | --- | --- | --- |
-| Find a playbook | \`POST /api/v1/playbooks/search\` | skills + custom prompts that fit the job — after reading space instructions |
-| Read a playbook | \`GET /api/v1/playbooks/:kind/:nodeId\` | a prompt (\`?key=\`) or a skill's \`SKILL.md\` |
+| Find a playbook | \`POST /api/v1/playbooks/search\` | skills + custom prompts that fit the job, plus matching connected integrations — after reading space instructions |
+| Read a playbook | \`GET /api/v1/playbooks/:kind/:nodeId\` | a prompt (\`?key=\`) or a skill's \`SKILL.md\` (with its \`requiredIntegrations\`) |
 | List Bases | \`GET /api/v1/bases\` | tables in this workspace |
 | List Nodes | \`GET /api/v1/nodes\` | folders, Bases, Skills |
 | List ChangeRequests | \`GET /api/v1/change-requests\` | the review queue |
@@ -445,6 +446,17 @@ ${BUSABASE_CLI} assets upload --file ./cover.svg --context record-field --output
 # {"cover_image":[{"id":"...","assetId":"...","attachmentId":"...","url":"...","fileName":"cover.svg","mimeType":"image/svg+xml","size":1234}]}
 \`\`\`
 
+${ATTACHMENT_TEXT_RULE_MARKDOWN}
+
+\`\`\`bash
+# Upload, reference the output in the record, extract locally, then hand the text back:
+${BUSABASE_CLI} assets put-text --asset-id <assetId> --file ./extracted.txt
+# OCR found no text at all: grep then counts the file as unsearchable instead of missing.
+${BUSABASE_CLI} assets put-text --asset-id <assetId> --none
+# Prove it with a phrase from the file:
+${BUSABASE_CLI} assets grep --asset-ids <assetId> --pattern "<phrase from the file>" --output json
+\`\`\`
+
 No CLI? Same three-call flow in raw curl — request a URL, PUT the bytes, confirm:
 
 \`\`\`bash
@@ -481,8 +493,10 @@ same values you sent in step 1/3 (\`size\` = \`sizeBytes\`):
 
 Search inside Drive files (any size, any format) and read exact line ranges — Busabase
 stores/indexes/searches text but never generates it. Text-kind files (csv/log/md/json/…) are
-searchable immediately with zero setup. Binary files (PDF/docx/images/…) need an agent to supply
-their text once via \`putText\` — run your own extractor, then hand the result back:
+searchable immediately with zero setup. Binary files (PDF/docx/images/…) need the Agent to supply
+their text once via \`putText\`. The upload workflow above covers files you upload yourself; for a
+file already in the Space, run the extractor that best fits the file and environment, then hand the
+result back:
 
 \`\`\`bash
 # Search every text-bearing asset in a Space (real file + line + column numbers):
@@ -711,7 +725,9 @@ ${
    information the user explicitly asked to verify. Query the specific operation or target before
    retrying an uncertain write. Keep needed pre-write reads, version checks, and upload confirmations.
    Check attachment references and needed metadata; do not download files or add extra hash verification by
-   default, including historical attachments when appending files.
+   default, including historical attachments when appending files. The exception is a document you just
+   uploaded: once its record references it, extract the text from your local copy and hand it back to its
+   \`assetId\` (see the upload steps). Do not download unrelated or historical attachments just to extract them.
 
 ## Write for the reviewer — readability rules
 

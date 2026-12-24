@@ -158,6 +158,102 @@ describe("PlaybooksView", () => {
     expect(screen.getByTestId("prompts-dialog").textContent).toBe("nod_visits:Visits");
   });
 
+  it("hides the Integrations tab on a host without Integrations", async () => {
+    const { orpc } = stubOrpc({
+      list: async () => ({ items: [rootSkill], total: 1, truncated: false }),
+    });
+    renderView(orpc);
+    await screen.findByTestId("playbooks-catalog");
+    expect(screen.queryByRole("button", { name: /^Integrations/ })).toBeNull();
+  });
+
+  it("lists integrations with the skills that need them, and links what is missing to Settings", async () => {
+    const { orpc } = stubOrpc({
+      list: async () => ({
+        items: [rootSkill, salesSkill, visitPrompt],
+        total: 3,
+        truncated: false,
+        integrations: {
+          items: [
+            {
+              key: "personal:linear",
+              provider: "linear",
+              name: "Linear",
+              status: "ready",
+              integration: {
+                slug: "linear",
+                name: "Linear",
+                provider: "linear",
+                description: "Find, create and update issues, projects and comments.",
+                scope: "personal",
+                status: "active",
+                statusMessage: null,
+                canCall: true,
+              },
+              skills: [
+                {
+                  nodeId: "nod_weekly",
+                  nodeType: "skill",
+                  nodeSlug: "weekly-report",
+                  name: "Weekly Report",
+                  path: ["Sales"],
+                },
+              ],
+            },
+            {
+              key: "missing:github",
+              provider: "github",
+              name: "GitHub",
+              status: "not_connected",
+              integration: null,
+              skills: [
+                {
+                  nodeId: "nod_root_skill",
+                  nodeType: "skill",
+                  nodeSlug: "onboarding",
+                  name: "Onboarding",
+                  path: [],
+                },
+              ],
+            },
+          ],
+          settingsUrls: {
+            personal: "/dashboard?settings=account&tab=integrations",
+            space: "/dashboard?settings=space&tab=space-integrations",
+          },
+        },
+      }),
+    });
+    renderView(orpc);
+    await screen.findByTestId("playbooks-catalog");
+
+    // "All" keeps counting playbooks only; the tab carries its own count.
+    expect(screen.getByRole("button", { name: /^All/ }).textContent).toBe("All3");
+    const tab = screen.getByRole("button", { name: /^Integrations/ });
+    expect(tab.textContent).toBe("Integrations2");
+    fireEvent.click(tab);
+
+    const panel = await screen.findByTestId("playbooks-integrations");
+    const connected = within(panel).getByTestId("playbooks-integrations-connected");
+    expect(within(connected).getByText("Linear")).toBeTruthy();
+    expect(within(connected).getByText("Personal")).toBeTruthy();
+    expect(within(connected).getByText("Ready")).toBeTruthy();
+    expect(
+      within(connected).getByRole("link", { name: "Weekly Report" }).getAttribute("href"),
+    ).toBe("/skill/weekly-report");
+    // Ready needs no action.
+    expect(within(connected).queryByRole("link", { name: "Connect" })).toBeNull();
+
+    const missing = within(panel).getByTestId("playbooks-integrations-missing");
+    expect(within(missing).getByText("GitHub")).toBeTruthy();
+    expect(within(missing).getByText("Not connected")).toBeTruthy();
+    expect(within(missing).getByRole("link", { name: "Onboarding" })).toBeTruthy();
+    const connect = within(missing).getByRole("link", { name: "Connect" });
+    expect(connect.getAttribute("href")).toContain("settings=account&tab=integrations");
+    // The playbook catalog is not shown under this tab.
+    expect(screen.queryByTestId("playbooks-catalog")).toBeNull();
+  });
+
   it("runs the real search with the typed sentence and shows ranked results with why they matched", async () => {
     const search = vi.fn(
       async (_input: { queries: string[]; locale?: string }): Promise<PlaybookSearchResultVO> => ({

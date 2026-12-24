@@ -118,6 +118,9 @@ import { NodeRouteStateVOSchema } from "./node-route-state-schemas";
 import {
   PlaybookAttributionVOSchema,
   PlaybookGetVOSchema,
+  PlaybookIntegrationSearchItemVOSchema,
+  PlaybookIntegrationVOSchema,
+  PlaybookRequiredIntegrationVOSchema,
   PlaybookSearchItemVOSchema,
 } from "./playbook-schemas";
 import {
@@ -696,6 +699,12 @@ export const busabaseOpenApiCommonSchemas = {
   GrepMatchOwner: { strategy: "output", schema: GrepMatchOwnerVOSchema },
   PlaybookSearchItem: { strategy: "output", schema: PlaybookSearchItemVOSchema },
   Playbook: { strategy: "output", schema: PlaybookGetVOSchema },
+  PlaybookIntegration: { strategy: "output", schema: PlaybookIntegrationVOSchema },
+  PlaybookIntegrationSearchItem: {
+    strategy: "output",
+    schema: PlaybookIntegrationSearchItemVOSchema,
+  },
+  PlaybookRequiredIntegration: { strategy: "output", schema: PlaybookRequiredIntegrationVOSchema },
   // Assets
   Asset: { strategy: "output", schema: AssetVOSchema },
   AssetDetail: { strategy: "output", schema: AssetDetailVOSchema },

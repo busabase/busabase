@@ -199,6 +199,19 @@
   line-height: 1.6;
 }
 
+/* Crepe fades the already subtle theme border to 20% opacity. Keep column
+ * sizing with ProseMirror so reading and editing use the same grid. */
+.milkdown .ProseMirror .milkdown-table-block :is(th, td) {
+  border-color: var(--border);
+  padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 3);
+  vertical-align: top;
+}
+
+.milkdown .ProseMirror .milkdown-table-block th {
+  background-color: var(--muted);
+  font-weight: var(--font-weight-semibold, 600);
+}
+
 /* Crepe's blockquote already has a left accent bar (see reset.css); give it
  * the same italic + muted-text treatment used for quotes everywhere else in
  * the app (e.g. the Tailwind Typography `prose` scale) instead of plain body

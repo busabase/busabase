@@ -4,7 +4,10 @@ import type {
   createSkillChangeRequestInputSchema,
   createSkillInputSchema,
 } from "busabase-contract/domains/skill/contract";
-import { SkillFrontmatterSchema } from "busabase-contract/domains/skill/frontmatter";
+import {
+  parseSkillIntegrations,
+  SkillFrontmatterSchema,
+} from "busabase-contract/domains/skill/frontmatter";
 import type { ChangeRequestVO, SkillVO } from "busabase-contract/types";
 import { parseFrontmatter } from "busabase-package/frontmatter";
 import { eq } from "drizzle-orm";
@@ -77,6 +80,23 @@ export const readSkillFrontmatter = (
     return parsed.success ? { name: parsed.data.name, description: parsed.data.description } : null;
   } catch {
     return null;
+  }
+};
+
+/**
+ * The integrations `SKILL.md` declares in `metadata.integrations` (see
+ * `parseSkillIntegrations`). Read from the raw frontmatter rather than through
+ * `SkillFrontmatterSchema`, so a skill whose frontmatter lacks a `name` still
+ * reports what it needs. No frontmatter, unparseable YAML, or a value that is
+ * not a string: `[]`. Never throws.
+ */
+export const readSkillDeclaredIntegrations = (text: string | null): string[] => {
+  if (text === null) return [];
+  try {
+    const data = parseFrontmatter(text, SKILL_ENTRY_FILE).data as { metadata?: unknown } | null;
+    return parseSkillIntegrations(data?.metadata);
+  } catch {
+    return [];
   }
 };
 

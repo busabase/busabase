@@ -299,6 +299,8 @@ interface BusabaseDashboardProps {
    * single space) leaves the default.
    */
   cacheSpaceKey?: string;
+  /** Host-owned, space-scoped permission summaries outside the core nodes query family. */
+  memberAccessQueryKey?: QueryKey;
   /**
    * Options threaded into the internally-built oRPC clients (e.g. the cloud's
    * per-request `x-busabase-space` header naming the active space so the
@@ -470,6 +472,7 @@ export function BusabaseDashboard({
 function BusabaseDashboardContent({
   apiBasePath = "/api/rpc",
   cacheSpaceKey = "local",
+  memberAccessQueryKey,
   apiClientOptions,
   apiClient,
   agentIntegration,
@@ -843,6 +846,7 @@ function BusabaseDashboardContent({
   }, [cacheSpaceKey, loadedDetailNode, nodeActivityRoute, nodeTree]);
   useBusabaseLiveSync({
     activeBaseId: activeBase?.id,
+    memberAccessQueryKey,
     listKeys,
     orpc,
     queryClient,

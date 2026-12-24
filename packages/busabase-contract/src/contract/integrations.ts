@@ -2,10 +2,11 @@ import { oc } from "@orpc/contract";
 import { z } from "zod";
 
 /**
- * Integrations — external tools (Notion, Linear, Sentry, any remote MCP server)
- * a person or a space connected once in Busabase, which any agent holding a
- * Busabase credential can then use. Busabase keeps the provider's token and
- * makes the call; the agent never sees it. Cloud only (see the Integrations
+ * Integrations — external tools (Notion, Linear, Sentry, any remote MCP server,
+ * or a mailbox over IMAP/SMTP) a person or a space connected once in Busabase,
+ * which any agent holding a Busabase credential can then use. Busabase keeps
+ * the provider's token (or the mailbox's app password) and makes the call; the
+ * agent never sees it. Cloud only (see the Integrations
  * spec in the Busabase Cloud app).
  *
  * Pure zod, no logic / db imports — the Cloud server mounts these exact
@@ -16,7 +17,8 @@ import { z } from "zod";
 export const IntegrationScopeSchema = z.enum(["personal", "space"]);
 export type IntegrationScope = z.infer<typeof IntegrationScopeSchema>;
 
-export const IntegrationAuthTypeSchema = z.enum(["oauth", "headers", "none"]);
+/** `email`: a mailbox signed in with its address and app password (授权码); Busabase runs its tools itself. */
+export const IntegrationAuthTypeSchema = z.enum(["oauth", "headers", "none", "email"]);
 export type IntegrationAuthType = z.infer<typeof IntegrationAuthTypeSchema>;
 
 /**
@@ -57,8 +59,8 @@ export const AvailableIntegrationVOSchema = z.object({
   provider: z.string(),
   name: z.string(),
   description: z.string(),
-  /** `oauth`: the person approves access at the provider. `headers`: the person pastes a token into Busabase. */
-  signIn: z.enum(["oauth", "headers"]),
+  /** `oauth`: the person approves access at the provider. `headers`: the person pastes a token into Busabase. `email`: the person enters a mailbox address and its app password (授权码) into Busabase. */
+  signIn: z.enum(["oauth", "headers", "email"]),
 });
 export type AvailableIntegrationVO = z.infer<typeof AvailableIntegrationVOSchema>;
 
@@ -73,24 +75,155 @@ export type ListAgentIntegrationsVO = z.infer<typeof ListAgentIntegrationsVOSche
 
 export const IntegrationToolVOSchema = z.object({
   name: z.string(),
+  /** With `detail: "summary"`, only its first line. */
   description: z.string().nullable(),
-  /** The tool's JSON Schema for `arguments`, as the provider published it. */
-  inputSchema: z.record(z.string(), z.unknown()),
+  /**
+   * The tool's JSON Schema for `arguments`, as the provider published it.
+   * Left out with `detail: "summary"`; always present otherwise.
+   */
+  inputSchema: z.record(z.string(), z.unknown()).optional(),
   readOnly: z.boolean().nullable(),
 });
 export type IntegrationToolVO = z.infer<typeof IntegrationToolVOSchema>;
 
+/** `full` (the default): every tool with its input schema. `summary`: name and the first line of its description, no schema. */
+export const IntegrationToolsDetailSchema = z.enum(["full", "summary"]);
+export type IntegrationToolsDetail = z.infer<typeof IntegrationToolsDetailSchema>;
+
 export const ListIntegrationToolsInputSchema = z.object({
   slug: IntegrationSlugSchema,
   scope: IntegrationScopeSchema.optional(),
+  tool: z
+    .string()
+    .trim()
+    .min(1)
+    .max(256)
+    .optional()
+    .describe(
+      "Return only this tool, with its full input schema. Unknown: 404 naming the closest tool names.",
+    ),
+  detail: IntegrationToolsDetailSchema.optional().describe(
+    '"summary": every tool\'s name and the first line of its description, without input schemas — to pick one before reading it with `tool`. Default "full".',
+  ),
 });
 export type ListIntegrationToolsInput = z.infer<typeof ListIntegrationToolsInputSchema>;
 
 export const ListIntegrationToolsVOSchema = z.object({
   integration: AgentIntegrationVOSchema,
   tools: z.array(IntegrationToolVOSchema),
+  /**
+   * The detail the server applied. Absent from servers older than `tool` /
+   * `detail`, which ignore both and return every tool in full — a client can
+   * then filter itself (see `selectIntegrationTools`).
+   */
+  detail: IntegrationToolsDetailSchema.optional(),
+  /** Tools the integration has in total, before `tool` narrowed the list. */
+  total: z.number().int().optional(),
 });
 export type ListIntegrationToolsVO = z.infer<typeof ListIntegrationToolsVOSchema>;
+
+/** First non-empty line of a tool description, trimmed; null when there is none. */
+export const summarizeToolDescription = (description: string | null | undefined): string | null => {
+  const line = description
+    ?.split(/\r?\n/)
+    .map((part) => part.trim())
+    .find(Boolean);
+  return line ?? null;
+};
+
+const editDistance = (a: string, b: string): number => {
+  const previous = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i += 1) {
+    let diagonal = previous[0] as number;
+    previous[0] = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      const above = previous[j] as number;
+      previous[j] = Math.min(
+        above + 1,
+        (previous[j - 1] as number) + 1,
+        diagonal + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+      diagonal = above;
+    }
+  }
+  return previous[b.length] as number;
+};
+
+/**
+ * Up to `max` tool names close to `wanted`: containing it (or contained in it),
+ * sharing a word (`list_issues` ~ `issues_search`), or a few typos away.
+ * Closest first. Empty when nothing is close — never the whole list.
+ */
+export const closeToolNames = (wanted: string, names: readonly string[], max = 5): string[] => {
+  const target = wanted.trim().toLowerCase();
+  const words = new Set(target.split(/[^a-z0-9]+/).filter((word) => word.length > 2));
+  const scored: { name: string; score: number }[] = [];
+  for (const name of names) {
+    const lower = name.toLowerCase();
+    const distance = editDistance(target, lower);
+    let score = Number.POSITIVE_INFINITY;
+    if (lower.includes(target) || target.includes(lower)) score = 0;
+    else if (distance <= Math.max(2, Math.floor(target.length / 4))) score = distance;
+    else if (lower.split(/[^a-z0-9]+/).some((word) => words.has(word))) score = 10 + distance;
+    if (Number.isFinite(score)) scored.push({ name, score });
+  }
+  return scored
+    .sort((a, b) => a.score - b.score || a.name.localeCompare(b.name))
+    .slice(0, max)
+    .map((entry) => entry.name);
+};
+
+/**
+ * Apply `tool` / `detail` to a full tool list. Shared by the server and by the
+ * CLI, which applies it itself when an older server ignored both parameters.
+ * `missing` means `tool` named no tool; `closeNames` are the nearest ones.
+ */
+export const selectIntegrationTools = <T extends IntegrationToolVO>(
+  tools: readonly T[],
+  options: { tool?: string; detail?: IntegrationToolsDetail },
+):
+  | { missing: false; tools: IntegrationToolVO[]; total: number }
+  | { missing: true; closeNames: string[]; total: number } => {
+  const total = tools.length;
+  const wanted = options.tool?.trim();
+  if (wanted) {
+    const match = tools.find((tool) => tool.name === wanted);
+    if (!match) {
+      return {
+        missing: true,
+        closeNames: closeToolNames(
+          wanted,
+          tools.map((tool) => tool.name),
+        ),
+        total,
+      };
+    }
+    // One named tool is read to be called: always in full.
+    return { missing: false, tools: [{ ...match }], total };
+  }
+  if (options.detail === "summary") {
+    return {
+      missing: false,
+      tools: tools.map((tool) => ({
+        name: tool.name,
+        description: summarizeToolDescription(tool.description),
+        readOnly: tool.readOnly,
+      })),
+      total,
+    };
+  }
+  return { missing: false, tools: [...tools], total };
+};
+
+/** The 404 message for a `tool` the integration does not have. */
+export const missingToolMessage = (
+  integrationName: string,
+  tool: string,
+  closeNames: readonly string[],
+): string =>
+  `${integrationName} has no tool named "${tool}".${
+    closeNames.length > 0 ? ` Closest: ${closeNames.map((name) => `"${name}"`).join(", ")}.` : ""
+  } List them all with integrations tools and detail "summary".`;
 
 export const CallIntegrationToolInputSchema = z.object({
   slug: IntegrationSlugSchema,
@@ -171,7 +304,7 @@ export const cloudIntegrationsRoutes = {
       path: "/integrations",
       tags: ["Integrations"],
       summary: "List the external tools this credential can use through Busabase",
-      description: `Tools (Notion, Linear, Sentry, any remote MCP server) the person or the space connected in Busabase. Use \`integrations tools\` to see what each one can do and \`integrations call\` to use it: Busabase holds the provider's token and makes the call, so you never need one. \`available\` lists ready-made ones not connected yet: to add one, call \`integrations connect\` and give the person its link. ${SCOPE_NOTE}`,
+      description: `Tools (Notion, Linear, Sentry, any remote MCP server, a mailbox) the person or the space connected in Busabase. Use \`integrations tools\` to see what each one can do and \`integrations call\` to use it: Busabase holds the provider's token and makes the call, so you never need one. \`available\` lists ready-made ones not connected yet: to add one, call \`integrations connect\` and give the person its link. ${SCOPE_NOTE}`,
       successDescription: "Connected integrations, personal first.",
       spec: securedOperation,
     })
@@ -183,7 +316,7 @@ export const cloudIntegrationsRoutes = {
       path: "/integrations/{slug}/tools",
       tags: ["Integrations"],
       summary: "List one integration's tools",
-      description: `Asks the provider for its current tool list, with each tool's input JSON Schema. ${SCOPE_NOTE}`,
+      description: `Asks the provider for its current tool list, with each tool's input JSON Schema. A provider can publish dozens of tools: pass \`detail: "summary"\` for names and one-line descriptions only, then \`tool\` to read the one you need in full (an unknown \`tool\` is a 404 naming the closest ones). ${SCOPE_NOTE}`,
       successDescription: "The integration and its tools.",
       spec: securedOperation,
     })
@@ -210,7 +343,7 @@ export const cloudIntegrationsRoutes = {
       tags: ["Integrations"],
       summary: "Get a link the person opens to connect (or reconnect) an integration",
       description:
-        "Use when the person wants something from a tool that is not connected yet, or that needs reconnecting. Returns `connectUrl`: a Busabase page, valid for 30 minutes and only for the person behind this credential, where they sign in to the provider (OAuth) or paste its token. Give them the link as it is and never ask for a password or token in the conversation. Once they say they are done, check `integrations list` (or poll it) and continue with `slug`. `status: connected` means it already works. `scope: space` shares it with the space in `x-busabase-space` and needs a space owner or admin. Needs a `write`-level or higher API key.",
+        "Use when the person wants something from a tool that is not connected yet, or that needs reconnecting. Returns `connectUrl`: a Busabase page, valid for 30 minutes and only for the person behind this credential, where they sign in to the provider (OAuth), paste its token, or enter a mailbox's address and app password. Give them the link as it is and never ask for a password or token in the conversation. Once they say they are done, check `integrations list` (or poll it) and continue with `slug`. `status: connected` means it already works. `scope: space` shares it with the space in `x-busabase-space` and needs a space owner or admin. Needs a `write`-level or higher API key.",
       successDescription: "A connect link, or that it is already connected.",
       spec: securedOperation,
     })

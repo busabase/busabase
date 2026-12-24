@@ -19,6 +19,7 @@ export type LiveInvalidationTarget =
   | "changeRequests"
   | "changeRequestsPaged"
   | "inboxSnapshot"
+  | "memberAccess"
   | "nodeDetail"
   | "nodeRouteState"
   | "nodes"
@@ -64,6 +65,7 @@ export const classifyLiveInvalidation = (event: BusabaseLiveEvent): LiveInvalida
     // Only access changes invalidate derived cells across the workspace.
     // Ordinary rich-node saves must not trigger full-table record queries.
     if (event.reason === "acl") {
+      targets.add("memberAccess");
       targets.add("bases");
       targets.add("archivedBases");
       targets.add("records");
@@ -92,6 +94,8 @@ export const classifyLiveInvalidation = (event: BusabaseLiveEvent): LiveInvalida
       event.operationCount === materializedOperationCount;
 
     if (event.nodeIds.length > 0) {
+      // Moving a folder can change the restrictions on all descendants.
+      targets.add("memberAccess");
       targets.add("nodes");
       targets.add("nodeDetail");
       targets.add("nodeRouteState");

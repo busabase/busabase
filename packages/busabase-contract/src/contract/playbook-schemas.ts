@@ -16,6 +16,7 @@
  * and the RN oRPC client's type graph).
  */
 import { z } from "zod";
+import { IntegrationScopeSchema, IntegrationStatusSchema } from "./integrations";
 
 /** Named so a limit change has exactly one place to edit, and error messages can cite it. */
 export const PLAYBOOK_SEARCH_LIMITS = {
@@ -31,6 +32,8 @@ export const PLAYBOOK_SEARCH_LIMITS = {
   browseLimit: 30,
   /** How much of a prompt body (per locale) is matched against. */
   bodyPrefixChars: 500,
+  /** Most connected integrations the `integrations` section of a search returns. */
+  maxIntegrations: 5,
 } as const;
 
 export const PlaybookKindSchema = z.enum(["skill", "prompt"]);
@@ -115,6 +118,118 @@ const playbookLocationShape = {
   path: z.array(z.string()),
 };
 
+// ── Integrations, as playbooks report them ───────────────────────────────────
+
+/**
+ * One integration (Linear, Notion, a mailbox, any remote MCP server) connected
+ * in Busabase and visible to the caller — the same rows `integrations list`
+ * returns for this credential. Never carries a credential. Busabase Cloud only:
+ * core has no integration tables, the host supplies these.
+ */
+export const PlaybookIntegrationVOSchema = z.object({
+  /** What `integrations tools` / `integrations call` take. */
+  slug: z.string(),
+  name: z.string(),
+  /** The ready-made provider it was connected from (`linear`, `notion`, `qq-mail`); null for a server connected by URL. */
+  provider: z.string().nullable(),
+  /** The ready-made provider's one-line description; null for a server connected by URL. */
+  description: z.string().nullable(),
+  scope: IntegrationScopeSchema,
+  status: IntegrationStatusSchema,
+  /** Set when `status` is not `active`: what is wrong and who can fix it. */
+  statusMessage: z.string().nullable(),
+  /** Whether the credential making this request may call its tools. */
+  canCall: z.boolean(),
+});
+export type PlaybookIntegrationVO = z.infer<typeof PlaybookIntegrationVOSchema>;
+
+/** A ready-made provider the host can connect (`integrations connect --provider <provider>`). */
+export const PlaybookIntegrationProviderVOSchema = z.object({
+  provider: z.string(),
+  name: z.string(),
+  description: z.string(),
+});
+export type PlaybookIntegrationProviderVO = z.infer<typeof PlaybookIntegrationProviderVOSchema>;
+
+/**
+ * Everything the host knows about integrations for this caller, in one read:
+ * what is connected and visible, which ready-made providers exist, and where a
+ * person connects one. Database and catalog only — never a call to a provider.
+ * The shape the host hook returns; not itself an API response.
+ */
+export const PlaybookIntegrationsSnapshotSchema = z.object({
+  connected: z.array(PlaybookIntegrationVOSchema),
+  catalog: z.array(PlaybookIntegrationProviderVOSchema),
+  /** Settings pages where a person connects one, e.g. `/dashboard?settings=account&tab=integrations`. */
+  settingsUrls: z.object({ personal: z.string(), space: z.string() }),
+});
+export type PlaybookIntegrationsSnapshot = z.infer<typeof PlaybookIntegrationsSnapshotSchema>;
+
+/**
+ * Whether integrations were looked at.
+ * - `searched`: yes; an empty list means nothing connected matched.
+ * - `unsupported`: this Busabase host has no Integrations (open source, Desktop,
+ *   a server from before them) — an empty list says nothing about what the user
+ *   has connected elsewhere.
+ * - `error`: the host could not read them this time; try again, and don't read
+ *   it as "not connected".
+ */
+export const PlaybookIntegrationsCoverageSchema = z.enum(["searched", "unsupported", "error"]);
+export type PlaybookIntegrationsCoverage = z.infer<typeof PlaybookIntegrationsCoverageSchema>;
+
+export const PlaybookIntegrationMatchFieldSchema = z.enum([
+  "name",
+  "slug",
+  "provider",
+  "description",
+]);
+export type PlaybookIntegrationMatchField = z.infer<typeof PlaybookIntegrationMatchFieldSchema>;
+
+export const PlaybookIntegrationSearchItemVOSchema = PlaybookIntegrationVOSchema.extend({
+  matchedOn: z.array(PlaybookIntegrationMatchFieldSchema),
+});
+export type PlaybookIntegrationSearchItemVO = z.infer<typeof PlaybookIntegrationSearchItemVOSchema>;
+
+/**
+ * - `ready`: connected, active, and this credential may call it.
+ * - `needs_attention`: connected, but not usable yet — it needs (re)connecting,
+ *   or this credential may not call it. `hint` says which.
+ * - `not_connected`: nothing by that name is connected for this credential.
+ * - `unknown`: this host has no Integrations, so it cannot be checked here.
+ */
+export const PlaybookRequirementStatusSchema = z.enum([
+  "ready",
+  "needs_attention",
+  "not_connected",
+  "unknown",
+]);
+export type PlaybookRequirementStatus = z.infer<typeof PlaybookRequirementStatusSchema>;
+
+/** One integration a skill declares in `SKILL.md` (`metadata.integrations`), checked for this caller. */
+export const PlaybookRequiredIntegrationVOSchema = z.object({
+  /** As the skill declares it, lowercased: a provider (`linear`) or an integration slug. */
+  provider: z.string(),
+  /** Display name: the connected integration's, else the ready-made provider's, else `provider`. */
+  name: z.string(),
+  status: PlaybookRequirementStatusSchema,
+  /** The connected integration it resolved to; null when `not_connected` or `unknown`. */
+  integration: PlaybookIntegrationVOSchema.nullable(),
+  /** What to do next, for the agent, in plain words. */
+  hint: z.string(),
+});
+export type PlaybookRequiredIntegrationVO = z.infer<typeof PlaybookRequiredIntegrationVOSchema>;
+
+/** The `integrations` section of a search: connected integrations whose name, slug, provider or description matched. */
+export const PlaybookSearchIntegrationsVOSchema = z.object({
+  items: z.array(PlaybookIntegrationSearchItemVOSchema),
+  /** Every match, not only the ones returned. */
+  total: z.number().int(),
+  truncated: z.boolean(),
+  /** Present when the section could not be searched (`coverage.integrations` is not `searched`): why. */
+  message: z.string().optional(),
+});
+export type PlaybookSearchIntegrationsVO = z.infer<typeof PlaybookSearchIntegrationsVOSchema>;
+
 export const PlaybookSearchItemVOSchema = z.object({
   ...playbookLocationShape,
   /** Prompts only: the key to pass to `playbooks.get`. */
@@ -127,6 +242,12 @@ export const PlaybookSearchItemVOSchema = z.object({
   name: z.string().optional(),
   /** Skills only: the skill's description (follows its SKILL.md frontmatter). */
   description: z.string().optional(),
+  /**
+   * Skills only, on a host with Integrations: integrations this skill declares
+   * that are not ready for this credential. `playbooks get` says how to connect
+   * each one — do that before starting the skill.
+   */
+  missingIntegrations: z.array(z.string()).optional(),
   matchedOn: z.array(PlaybookMatchFieldSchema),
   /** For debugging and tests. Rely on the ORDER of `items`, not on this number. */
   score: z.number(),
@@ -140,11 +261,20 @@ export const PlaybookSearchResultVOSchema = z.object({
   total: z.number().int(),
   /** True when `total` is larger than `items`. Narrow the search rather than paging. */
   truncated: z.boolean(),
+  /**
+   * Connected integrations (Linear, Notion, …) that match the same `queries` —
+   * a separate section, never mixed into the ranked `items`. When one matches,
+   * it is the way to that tool even if the user did not name it. Optional so an
+   * older server's response still parses; see `coverage.integrations`.
+   */
+  integrations: PlaybookSearchIntegrationsVOSchema.optional(),
   coverage: z.object({
     /** Skill nodes considered (after permission, `kinds`, and `inNodeId` filters). */
     skillsScanned: z.number().int(),
     /** Nodes carrying custom prompts that were considered. */
     promptNodesScanned: z.number().int(),
+    /** Whether `integrations` was searched. Absent from servers older than the section. */
+    integrations: PlaybookIntegrationsCoverageSchema.optional(),
   }),
 });
 export type PlaybookSearchResultVO = z.infer<typeof PlaybookSearchResultVOSchema>;
@@ -211,6 +341,42 @@ export const PlaybookListItemVOSchema = z.object({
 });
 export type PlaybookListItemVO = z.infer<typeof PlaybookListItemVOSchema>;
 
+/** A skill that declares an integration, as the Playbooks page lists it under that integration. */
+export const PlaybookIntegrationSkillRefVOSchema = z.object({
+  nodeId: z.string(),
+  nodeType: z.string(),
+  nodeSlug: z.string(),
+  name: z.string(),
+  path: z.array(z.string()),
+});
+export type PlaybookIntegrationSkillRefVO = z.infer<typeof PlaybookIntegrationSkillRefVOSchema>;
+
+/**
+ * One row of the Playbooks page's Integrations tab: an integration the viewer
+ * can see, or one that skills declare and the viewer has not connected.
+ */
+export const PlaybookListIntegrationVOSchema = z.object({
+  /** Stable row key: the integration's `scope:slug`, or `missing:<provider>`. */
+  key: z.string(),
+  /** The provider skills declare it by, or the slug of a server connected by URL. */
+  provider: z.string(),
+  name: z.string(),
+  /** `ready` / `needs_attention` for a connected one, `not_connected` for one only skills mention. */
+  status: PlaybookRequirementStatusSchema,
+  integration: PlaybookIntegrationVOSchema.nullable(),
+  /** Skills in this space that declare it, sorted by path then name. */
+  skills: z.array(PlaybookIntegrationSkillRefVOSchema),
+});
+export type PlaybookListIntegrationVO = z.infer<typeof PlaybookListIntegrationVOSchema>;
+
+export const PlaybookListIntegrationsVOSchema = z.object({
+  /** Connected ones first (personal, then space), then the ones skills need and the viewer lacks. */
+  items: z.array(PlaybookListIntegrationVOSchema),
+  /** Settings pages where a person connects one (relative to the app). */
+  settingsUrls: z.object({ personal: z.string(), space: z.string() }),
+});
+export type PlaybookListIntegrationsVO = z.infer<typeof PlaybookListIntegrationsVOSchema>;
+
 export const PlaybookListResultVOSchema = z.object({
   /** Sorted by folder path, then skills before prompts, then name/label. */
   items: z.array(PlaybookListItemVOSchema),
@@ -218,6 +384,11 @@ export const PlaybookListResultVOSchema = z.object({
   total: z.number().int(),
   /** True when `total` is larger than `items` (more than `PLAYBOOK_LIST_LIMITS.maxItems`). */
   truncated: z.boolean(),
+  /**
+   * The Integrations tab. Absent when the host has no Integrations (open source,
+   * Desktop) — the tab is then hidden, not shown empty.
+   */
+  integrations: PlaybookListIntegrationsVOSchema.optional(),
 });
 export type PlaybookListResultVO = z.infer<typeof PlaybookListResultVOSchema>;
 
@@ -269,6 +440,13 @@ export const PlaybookGetVOSchema = z.object({
   description: z.string().optional(),
   /** Skills only: every file in the skill. Read more with CLI `skills read-file` / MCP `node_file_read`. */
   files: z.array(PlaybookFileVOSchema).optional(),
+  /**
+   * Skills only, when its `SKILL.md` declares `metadata.integrations`: each one,
+   * checked for this credential. Anything not `ready` must be sorted out BEFORE
+   * starting the work — get a connect link with `integrations connect` and give
+   * it to the user — rather than failing halfway. This read never creates a link.
+   */
+  requiredIntegrations: z.array(PlaybookRequiredIntegrationVOSchema).optional(),
 });
 export type PlaybookGetVO = z.infer<typeof PlaybookGetVOSchema>;
 

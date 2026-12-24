@@ -64,6 +64,8 @@ import { getPrimaryField } from "../domains/base/utils/primary-field";
 import { sortViewsByOrder } from "../domains/base/utils/view-order";
 import { type DocLinesResult, sliceDocLinesRange, splitDocLines } from "../domains/doc/handlers";
 import { type PlaybookNodeRow, renderPromptPlaybook } from "../domains/playbooks/logic/playbooks";
+import { resolveRequiredIntegrations } from "../domains/playbooks/utils/playbook-integrations";
+import { readSkillDeclaredIntegrations } from "../domains/skill/handlers";
 import { collectAncestorIds } from "./ancestor-chain";
 import { OPEN_CHANGE_REQUEST_STATUSES } from "./change-request-status";
 import { type NormalizedCommentMention, normalizeCommentMentions } from "./comment-mentions";
@@ -1400,13 +1402,22 @@ export const demoGetPlaybook = (input: PlaybookGetInputDTO): PlaybookGetVO => {
     if (node.type !== "skill") throw notFound("Skill", node.id);
     const { files } = demoGetFileTree(node.id, "skill");
     const hasEntry = files.some((file) => file.path === "SKILL.md");
+    const content = hasEntry ? demoReadFileTreeFile(node.id, "SKILL.md", "skill").content : "";
+    const declared = readSkillDeclaredIntegrations(content);
     return {
       kind: "skill",
       ...location,
       name: node.name,
       description: node.description,
-      content: hasEntry ? demoReadFileTreeFile(node.id, "SKILL.md", "skill").content : "",
+      content,
       files: files.map((file) => ({ path: file.path, size: file.size, mimeType: file.mimeType })),
+      // The demo has no Integrations: a declared one is reported as "can't be
+      // checked here", exactly like an open-source host.
+      ...(declared.length > 0
+        ? {
+            requiredIntegrations: resolveRequiredIntegrations(declared, { kind: "unsupported" }),
+          }
+        : {}),
     };
   }
   return renderPromptPlaybook(

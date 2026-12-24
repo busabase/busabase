@@ -90,6 +90,7 @@ describe("buildSkillMarkdown advertises the batch/bulk/temp-ref/assets surface",
       expect(doc).toContain("/api/v1/assets/upload-urls");
       expect(doc).toContain("/api/v1/assets/confirmations");
       expect(doc).toContain("npx --yes busabase-cli@latest assets upload");
+      expect(doc).toContain("npx --yes busabase-cli@latest assets put-text");
       expect(doc).toContain("assetId");
       expect(doc).toContain("attachmentId");
     }

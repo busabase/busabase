@@ -3,6 +3,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import type {
+  PlaybookListIntegrationsVO,
+  PlaybookListIntegrationVO,
   PlaybookListItemVO,
   PlaybookMatchField,
   PlaybookSearchItemVO,
@@ -10,9 +12,9 @@ import type {
 } from "busabase-contract/contract/playbook-schemas";
 import type { NodeType } from "busabase-contract/domains";
 import { Button } from "kui/button";
-import { BookOpen, ExternalLink, Search, TriangleAlert, X } from "lucide-react";
+import { BookOpen, ExternalLink, Plug, Search, TriangleAlert, X } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
-import { Link, useSearch } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { type CoreI18nMessages, fmt, useCoreI18n, useCoreLocale } from "../../../i18n";
 import { formatRelativeTime } from "../helpers/format";
 import { nodeRoutePath } from "../helpers/known-node-cache";
@@ -25,7 +27,7 @@ interface Props {
   orpc: BusabaseQueryUtils;
 }
 
-type KindFilter = "all" | "skill" | "prompt";
+type KindFilter = "all" | "skill" | "prompt" | "integration";
 
 /** The fields a list row and a search row share — everything a row renders. */
 type PlaybookRowItem = Pick<
@@ -65,6 +67,11 @@ const rowKey = (item: PlaybookRowItem): string =>
  *   only find the same or more.
  * - "What playbooks exist here?" — the catalog from `playbooks.list`, every
  *   skill and custom prompt the viewer can read, grouped by folder.
+ * - "Which tools can agents reach, and which do my skills need?" — the
+ *   Integrations tab (Busabase Cloud only; hidden on a host without
+ *   Integrations). It is a tab beside the catalog, not part of it: "All"
+ *   still counts playbooks only, because an integration is not a playbook —
+ *   it is what a playbook may need.
  *
  * This is an authoring aid, not a place agents go: they use the ranked search.
  */
@@ -89,13 +96,15 @@ export function PlaybooksView({ orpc }: Props) {
   });
 
   const items = catalog.data?.items ?? [];
+  const integrations = catalog.data?.integrations;
   const counts = useMemo(
     () => ({
       all: items.length,
       skill: items.filter((item) => item.kind === "skill").length,
       prompt: items.filter((item) => item.kind === "prompt").length,
+      integration: integrations?.items.length ?? 0,
     }),
-    [items],
+    [items, integrations],
   );
   const groups = useMemo(() => {
     // `playbooks.list` already sorts by folder path, so grouping keeps order.
@@ -122,7 +131,11 @@ export function PlaybooksView({ orpc }: Props) {
     { key: "all", label: t.filterAll },
     { key: "skill", label: t.filterSkills },
     { key: "prompt", label: t.filterPrompts },
+    // Only on a host with Integrations: a tab that could only ever be empty
+    // would read as "nothing connected".
+    ...(integrations ? [{ key: "integration" as const, label: t.filterIntegrations }] : []),
   ];
+  const showIntegrations = kindFilter === "integration" && integrations !== undefined;
 
   return (
     // `h-full` + `min-h-0`: the dashboard mounts a view into a block slot, so a
@@ -243,7 +256,7 @@ export function PlaybooksView({ orpc }: Props) {
                 </span>
               ) : null}
             </h2>
-            {catalog.data && catalog.data.total > 0 ? (
+            {catalog.data && (catalog.data.total > 0 || integrations) ? (
               <fieldset className="inline-flex overflow-hidden rounded-lg border border-border">
                 <legend className="sr-only">{t.catalogTitle}</legend>
                 {filterOptions.map((option) => (
@@ -284,6 +297,18 @@ export function PlaybooksView({ orpc }: Props) {
                 body={t.loadFailedBody}
                 icon={TriangleAlert}
                 title={t.loadFailedTitle}
+              />
+            ) : showIntegrations ? (
+              <IntegrationsPanel
+                block={integrations}
+                currentSearch={currentSearch}
+                skillHref={(skill) =>
+                  mergeSearchIntoHref(
+                    nodeRoutePath(skill.nodeType as NodeType, skill.nodeSlug),
+                    currentSearch,
+                  )
+                }
+                t={t}
               />
             ) : catalog.data.total === 0 ? (
               <CatalogEmpty
@@ -431,6 +456,170 @@ function PlaybookRow({
           variant="outline"
         >
           {t.openPrompts}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+const INTEGRATION_STATUS_CLASS: Record<PlaybookListIntegrationVO["status"], string> = {
+  ready: "bg-primary/10 text-primary",
+  needs_attention: "bg-destructive/10 text-destructive",
+  not_connected: "bg-muted text-muted-foreground",
+  unknown: "bg-muted text-muted-foreground",
+};
+
+/** The settings page's query string (`settings=account&tab=integrations`), from the host's URL. */
+const settingsQueryOf = (url: string): string => url.split("?")[1] ?? "";
+
+/**
+ * The Integrations tab: what agents can reach for the viewer, and what the
+ * space's skills declare that the viewer has not connected — the gap a
+ * teammate's agent would otherwise hit halfway through a shared skill.
+ * Connect opens the host's Settings on the current page.
+ */
+function IntegrationsPanel({
+  block,
+  currentSearch,
+  skillHref,
+  t,
+}: {
+  block: PlaybookListIntegrationsVO;
+  currentSearch: string;
+  skillHref: (skill: PlaybookListIntegrationVO["skills"][number]) => string;
+  t: PageMessages;
+}) {
+  const [location] = useLocation();
+  const settingsHref = (scope: "personal" | "space") =>
+    mergeSearchIntoHref(`${location}?${settingsQueryOf(block.settingsUrls[scope])}`, currentSearch);
+  const connected = block.items.filter((item) => item.integration !== null);
+  const missing = block.items.filter((item) => item.integration === null);
+
+  if (block.items.length === 0) {
+    return (
+      <div
+        className="grid place-items-center px-6 py-12 text-center"
+        data-testid="playbooks-integrations-empty"
+      >
+        <div className="max-w-lg">
+          <div className="mx-auto grid size-14 place-items-center rounded-xl border bg-card">
+            <Plug size={24} />
+          </div>
+          <h3 className="mt-4 font-semibold text-foreground text-xl">{t.integrationsEmptyTitle}</h3>
+          <p className="mt-2 text-muted-foreground text-sm">{t.integrationsEmptyBody}</p>
+          <p className="mt-2 text-muted-foreground text-xs">{t.integrationsDeclareHint}</p>
+          <Button asChild className="mt-4" size="sm" variant="outline">
+            <Link href={settingsHref("personal")}>{t.integrationConnect}</Link>
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const section = (title: string, rows: PlaybookListIntegrationVO[], testId: string) =>
+    rows.length > 0 ? (
+      <section aria-label={title} data-testid={testId}>
+        <h3 className="px-3 pb-1 font-medium text-muted-foreground text-xs">{title}</h3>
+        <ul className="space-y-0.5">
+          {rows.map((row) => (
+            <li key={row.key}>
+              <IntegrationRow
+                row={row}
+                settingsHref={settingsHref(row.integration?.scope ?? "personal")}
+                skillHref={skillHref}
+                t={t}
+              />
+            </li>
+          ))}
+        </ul>
+      </section>
+    ) : null;
+
+  return (
+    <div className="space-y-5" data-testid="playbooks-integrations">
+      <p className="px-3 text-muted-foreground text-xs">
+        {t.integrationsNote} {t.integrationsDeclareHint}
+      </p>
+      {section(t.integrationsConnectedTitle, connected, "playbooks-integrations-connected")}
+      {section(t.integrationsMissingTitle, missing, "playbooks-integrations-missing")}
+    </div>
+  );
+}
+
+function IntegrationRow({
+  row,
+  settingsHref,
+  skillHref,
+  t,
+}: {
+  row: PlaybookListIntegrationVO;
+  settingsHref: string;
+  skillHref: (skill: PlaybookListIntegrationVO["skills"][number]) => string;
+  t: PageMessages;
+}) {
+  const { integration } = row;
+  const statusLabel = {
+    ready: t.integrationReady,
+    needs_attention: t.integrationNeedsAttention,
+    not_connected: t.integrationNotConnected,
+    unknown: t.integrationNotConnected,
+  }[row.status];
+  return (
+    <div
+      className="flex items-start gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-muted"
+      data-integration-status={row.status}
+      data-testid="playbooks-integration-row"
+    >
+      <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+        <Plug className="size-3.5" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="truncate font-medium text-foreground text-sm">{row.name}</span>
+          {integration ? (
+            <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+              {integration.scope === "space" ? t.integrationScopeSpace : t.integrationScopePersonal}
+            </span>
+          ) : null}
+          <span
+            className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] ${INTEGRATION_STATUS_CLASS[row.status]}`}
+          >
+            {statusLabel}
+          </span>
+        </div>
+        {integration && row.status === "needs_attention" && integration.statusMessage ? (
+          <p className="mt-0.5 line-clamp-2 text-muted-foreground text-xs">
+            {integration.statusMessage}
+          </p>
+        ) : integration?.description ? (
+          <p className="mt-0.5 line-clamp-2 text-muted-foreground text-xs">
+            {integration.description}
+          </p>
+        ) : null}
+        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
+          {row.skills.length > 0 ? (
+            <>
+              <span>{t.integrationUsedBy}</span>
+              {row.skills.map((skill) => (
+                <Link
+                  className="rounded border border-border px-1.5 py-0.5 text-[10px] text-foreground hover:underline"
+                  href={skillHref(skill)}
+                  key={skill.nodeId}
+                >
+                  {skill.name}
+                </Link>
+              ))}
+            </>
+          ) : (
+            <span>{t.integrationNoSkills}</span>
+          )}
+        </div>
+      </div>
+      {row.status !== "ready" ? (
+        <Button asChild className="shrink-0" size="sm" variant="outline">
+          <Link href={settingsHref}>
+            {row.status === "not_connected" ? t.integrationConnect : t.integrationOpenSettings}
+          </Link>
         </Button>
       ) : null}
     </div>
