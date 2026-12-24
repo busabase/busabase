@@ -100,6 +100,8 @@ import {
   agentConnectHint,
   type ConnectLinkResult,
   type IntegrationScope,
+  type IntegrationToolsResult,
+  integrationToolsCommand,
   requestConnectLink,
   waitForIntegration,
 } from "./integrations-command.js";
@@ -183,6 +185,7 @@ import {
 import { spaceWelcomeGetCommand, spaceWelcomeSetCommand } from "./space-welcome-command.js";
 import { registerTaskCommands } from "./task-command.js";
 import { checkForUpdate, compareVersions, updateChecksDisabled } from "./update-check.js";
+import { uploadTextNotice } from "./upload-text-notice.js";
 import {
   childEnvironment,
   describeSources,
@@ -566,6 +569,13 @@ async function uploadAsset(config: ResolvedConfig, opts: OptionValues) {
   };
 
   if (requested.duplicate) {
+    const notice = uploadTextNotice({
+      assetId: requested.assetId,
+      fileName,
+      mimeType,
+      duplicate: true,
+    });
+    if (notice) console.error(notice);
     return {
       id: requested.assetId ?? requested.attachmentId,
       assetId: requested.assetId,
@@ -598,6 +608,8 @@ async function uploadAsset(config: ResolvedConfig, opts: OptionValues) {
     contentHash,
   })) as { assetId?: string; attachmentId: string; publicUrl: string };
 
+  const notice = uploadTextNotice({ assetId: confirmed.assetId, fileName, mimeType });
+  if (notice) console.error(notice);
   return {
     id: confirmed.assetId ?? confirmed.attachmentId,
     assetId: confirmed.assetId,
@@ -3128,9 +3140,11 @@ Examples:
       ),
     );
 
-  // `integrations list|tools|call` are generated from the contract; `connect` is
+  // `integrations list|call` are generated from the contract; `connect` is
   // hand-written for `--open` and a `--wait` that waits for the person, not a
-  // reviewer, and for servers that predate it (see ./integrations-command.ts).
+  // reviewer, and for servers that predate it; `tools` so `--tool` / `--detail`
+  // give the same answer against servers that predate them (see
+  // ./integrations-command.ts).
   const integrations = program
     .command("integrations")
     .description(
@@ -3200,6 +3214,52 @@ Examples:
         "POST",
         { handlesWait: true },
       ),
+    );
+
+  addGlobalFlags(integrations.command("tools"))
+    .description(
+      "List one integration's tools (with --tool, just one; with --detail summary, names and one-line descriptions only)",
+    )
+    .requiredOption("--slug <slug>", "the integration's slug, from `integrations list`")
+    .addOption(
+      new Option(
+        "--scope <scope>",
+        "personal or space, when the same slug is connected in both (default: personal first)",
+      ).choices(["personal", "space"]),
+    )
+    .option("--tool <name>", "return only this tool, with its full input schema")
+    .addOption(
+      new Option(
+        "--detail <detail>",
+        "summary: every tool's name and first description line, no input schemas (default full)",
+      ).choices(["full", "summary"]),
+    )
+    .addHelpText(
+      "after",
+      `
+Examples:
+  busabase-cli integrations tools --slug linear --detail summary
+  busabase-cli integrations tools --slug linear --tool list_issues
+
+A provider can publish dozens of tools: scan them with --detail summary, then read
+the one you need with --tool before \`integrations call\`. Against a server that
+predates --tool/--detail, the CLI applies them itself, so the answer is the same.
+
+OpenAPI: GET /api/v1/integrations/{slug}/tools`,
+    )
+    .action(
+      runAction(state, (client, opts) => {
+        state.procedureId = "integrations.tools";
+        return integrationToolsCommand(
+          (input) => client.integrations.tools(input) as Promise<IntegrationToolsResult>,
+          {
+            slug: opts.slug as string,
+            scope: opts.scope as IntegrationScope | undefined,
+            tool: opts.tool as string | undefined,
+            detail: opts.detail as "full" | "summary" | undefined,
+          },
+        );
+      }),
     );
 
   addGlobalFlags(program.command("search"))
@@ -3350,6 +3410,12 @@ If an item fits, \`playbooks get\` it and follow it, then name it in your reply.
 If nothing fits, do the work yourself. The user's explicit words override a
 playbook, and a playbook never authorises approving or merging a change request.
 
+The \`integrations\` section lists connected integrations (Linear, Notion, …) that
+match the same phrasings: when one fits, it is the way in — \`integrations tools\`,
+then \`integrations call\` — even if the user did not name the tool.
+coverage.integrations "unsupported" means this server could not check, not that
+nothing is connected.
+
 Against a server older than this command, it falls back to matching skill names
 and descriptions only, warns on stderr, and reports coverage.prompts as
 "${PROMPTS_UNSUPPORTED}" — an empty result then does NOT mean there are no playbooks.`,
@@ -3383,7 +3449,12 @@ and descriptions only, warns on stderr, and reports coverage.prompts as
       `
 Examples:
   busabase-cli playbooks get --kind prompt --node-id nod_456 --key log-visit
-  busabase-cli playbooks get --kind skill --node-id nod_789`,
+  busabase-cli playbooks get --kind skill --node-id nod_789
+
+A skill can declare the integrations it needs (SKILL.md metadata.integrations).
+Each comes back in requiredIntegrations, checked for this credential: anything not
+"ready" is sorted out BEFORE starting the work — \`integrations connect --provider
+<name>\` and give the user the link — not halfway through it.`,
     )
     .action(
       runAction(state, (client, opts) => {
@@ -3412,7 +3483,16 @@ Examples:
 Example:
   busabase-cli assets upload --file ./cover.png --output json
 
-Use the JSON output directly in an attachment field value, e.g. {"cover_image":[<output>]}.`,
+Use the JSON output directly in an attachment field value, e.g. {"cover_image":[<output>]}.
+
+For a binary file such as a PDF, image, or Office document, the upload only stores the original
+bytes. Once the record references the upload, extract searchable text from your local copy with the
+best local tool available, then run
+\`busabase-cli assets put-text --asset-id <assetId> --file ./extracted.txt\`.
+Unless the key can manage the space, put-text refuses an asset that is not on any record yet.
+Then search for a phrase from the file with \`busabase-cli assets grep\` to prove it.
+Mark \`--none\` only after the local extractors confirm that the file has no usable text.
+The command repeats this next step on stderr after a binary upload; stdout stays clean JSON.`,
       )
       .option("--dry-run", "print the request this would send and send nothing")
       .action(runAction(state, (_client, opts, config) => uploadAsset(config, opts)));

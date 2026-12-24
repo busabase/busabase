@@ -4,12 +4,19 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadDotEnvFile } from "./config-file";
-import { runLogin, runLogout, runRefresh } from "./login";
+import { loadDotEnvFile, writeDotEnvFile } from "./config-file";
+import { deviceNameFromHostname, runLogin, runLogout, runRefresh } from "./login";
 
-const { spawnMock } = vi.hoisted(() => ({ spawnMock: vi.fn() }));
+const { spawnMock, hostnameMock } = vi.hoisted(() => ({
+  spawnMock: vi.fn(),
+  hostnameMock: vi.fn<() => string>(),
+}));
 
 vi.mock("node:child_process", () => ({ spawn: spawnMock }));
+vi.mock("node:os", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("node:os")>()),
+  hostname: hostnameMock,
+}));
 
 const CLOUD = "https://busabase.com";
 const ACCESS_TOKEN = "opaque-device-session-secret";
@@ -25,6 +32,8 @@ const jsonResponse = (body: unknown, status = 200) =>
 beforeEach(async () => {
   vi.useFakeTimers();
   spawnMock.mockReset();
+  hostnameMock.mockReset();
+  hostnameMock.mockReturnValue("Build-Box.LOCAL");
   originalHome = process.env.HOME;
   home = await mkdtemp(join(tmpdir(), "busabase-device-"));
   process.env.HOME = home;
@@ -92,9 +101,17 @@ describe("runLogin --device-code", () => {
 
     expect(spawnMock).toHaveBeenCalledWith(
       expect.any(String),
-      expect.arrayContaining([`${CLOUD}/device?user_code=ABCD2345`]),
+      expect.any(Array),
       expect.objectContaining({ detached: true }),
     );
+    // The opened link keeps the server's `user_code` and carries the device hints.
+    const openedArgs = spawnMock.mock.calls[0]?.[1] as string[];
+    const opened = new URL(openedArgs[openedArgs.length - 1] as string);
+    expect(`${opened.origin}${opened.pathname}`).toBe(`${CLOUD}/device`);
+    expect(opened.searchParams.get("user_code")).toBe("ABCD2345");
+    expect(opened.searchParams.get("device_name")).toBe("Build-Box");
+    expect(opened.searchParams.get("device_id")).toBe(loadDotEnvFile().BUSABASE_DEVICE_ID);
+    expect(opened.searchParams.get("device_id")).toMatch(/^[A-Za-z0-9_-]{16,64}$/);
     expect(() =>
       browserProcess.emit(
         "error",
@@ -356,16 +373,23 @@ describe("runLogin --no-wait / --resume-code (two-turn agent flow)", () => {
     const summary = await runLogin({ baseUrl: CLOUD, noWait: true, browser: true });
 
     expect(summary.status).toBe("authorization pending");
-    expect(summary.verification_url).toBe(`${CLOUD}/device?user_code=ABCD2345`);
+    const verificationUrl = new URL(summary.verification_url as string);
+    expect(`${verificationUrl.origin}${verificationUrl.pathname}`).toBe(`${CLOUD}/device`);
+    expect(verificationUrl.searchParams.get("user_code")).toBe("ABCD2345");
+    expect(verificationUrl.searchParams.get("device_name")).toBe("Build-Box");
+    expect(verificationUrl.searchParams.get("device_id")).toMatch(/^[A-Za-z0-9_-]{16,64}$/);
     expect(summary.user_code).toBe("ABCD2345");
     expect(summary.resume_code).toBe("resume-me");
     expect(summary.expires_in).toBe("900");
     expect(summary.hint).toContain("--resume-code resume-me");
     expect(summary.hint).toContain("END THIS TURN");
-    // Turn 1 must not open a browser, must not poll, and must persist nothing.
+    // Turn 1 must not open a browser, must not poll, and must persist no
+    // credential — only the (non-secret) device id the URL carries.
     expect(spawnMock).not.toHaveBeenCalled();
     expect(fetchSpy).toHaveBeenCalledTimes(1);
-    expect(loadDotEnvFile()).toEqual({});
+    expect(loadDotEnvFile()).toEqual({
+      BUSABASE_DEVICE_ID: verificationUrl.searchParams.get("device_id"),
+    });
   });
 
   it("--resume-code re-enters the poll with the pending code and persists like a fresh login", async () => {
@@ -430,5 +454,171 @@ describe("runLogin --no-wait / --resume-code (two-turn agent flow)", () => {
       runLogin({ baseUrl: CLOUD, noWait: true, resumeCode: "c", browser: true }),
     ).rejects.toThrow("two halves");
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe("device hints (device_name / device_id)", () => {
+  const DEVICE_ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
+
+  /** A device-code server that approves on the first poll. */
+  const approvingServer = (codeBody: Record<string, unknown>) =>
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      if (request.url.endsWith("/api/auth/device/code")) {
+        return jsonResponse({ device_code: "private-device-code", expires_in: 60, ...codeBody });
+      }
+      if (request.url.endsWith("/api/auth/device/token")) {
+        return jsonResponse({ access_token: ACCESS_TOKEN, expires_in: 3600 });
+      }
+      if (request.url.endsWith("/api/v1/device/finalize")) {
+        return jsonResponse({
+          apiKey: API_KEY,
+          apiKeyId: "apk_1",
+          expiresAt: null,
+          credentialType: "api_key",
+        });
+      }
+      if (request.url.endsWith("/api/v1/auth")) {
+        return jsonResponse({
+          user: { id: "usr_1", email: "dev@example.com" },
+          space: { id: "spc_1", name: "Space One" },
+          spaces: [{ id: "spc_1", name: "Space One" }],
+        });
+      }
+      throw new Error(`Unexpected request: ${request.url}`);
+    }) as unknown as typeof fetch;
+
+  const completeCode = {
+    user_code: "ABCD2345",
+    verification_uri: `${CLOUD}/device`,
+    verification_uri_complete: `${CLOUD}/device?user_code=ABCD2345`,
+    interval: 1,
+  };
+
+  /** Run one blocking device login and return the full link it printed. */
+  const deviceLoginPrintedUrl = async (): Promise<URL> => {
+    stderr.length = 0;
+    const login = runLogin({ baseUrl: CLOUD, deviceCode: true, browser: false });
+    await vi.advanceTimersByTimeAsync(1_000);
+    await expect(login).resolves.toMatchObject({ status: "signed in" });
+    const line = stderr.find((chunk) => chunk.includes("  Open: "));
+    expect(line).toBeDefined();
+    return new URL((line as string).split("  Open: ")[1]?.trim() as string);
+  };
+
+  it("cleans the hostname into a short device name", () => {
+    expect(deviceNameFromHostname("Build-Box.local")).toBe("Build-Box");
+    expect(deviceNameFromHostname("build-box.LAN")).toBe("build-box");
+    expect(deviceNameFromHostname("devbox.localdomain")).toBe("devbox");
+    expect(deviceNameFromHostname("pi.Home")).toBe("pi");
+    expect(deviceNameFromHostname("ci-runner-7.example.com")).toBe("ci-runner-7.example.com");
+    expect(deviceNameFromHostname("  my\u0007  laptop\n ")).toBe("my laptop");
+    expect(deviceNameFromHostname("x".repeat(80))).toBe("x".repeat(64));
+    expect(deviceNameFromHostname("\u0000\u001f ")).toBe("");
+  });
+
+  it("leads with the full link carrying the hints, then the code and the bare page", async () => {
+    global.fetch = approvingServer(completeCode);
+    const printed = await deviceLoginPrintedUrl();
+    const output = stderr.join("");
+
+    const openAt = output.indexOf("  Open: ");
+    const codeAt = output.indexOf("  Code: ABCD2345\n");
+    const bareAt = output.indexOf(`  (or go to ${CLOUD}/device and enter the code)\n`);
+    expect(openAt).toBeGreaterThan(-1);
+    expect(codeAt).toBeGreaterThan(openAt);
+    expect(bareAt).toBeGreaterThan(codeAt);
+    expect(printed.searchParams.get("user_code")).toBe("ABCD2345");
+    expect(printed.searchParams.get("device_name")).toBe("Build-Box");
+    expect(printed.searchParams.get("device_id")).toBe(loadDotEnvFile().BUSABASE_DEVICE_ID);
+    // The id travels on the URL only — never inside the device-code request.
+    const codeCall = vi
+      .mocked(global.fetch)
+      .mock.calls.find(([input]) => String(input).endsWith("/api/auth/device/code"));
+    expect(String(codeCall?.[1]?.body)).not.toContain("device_id");
+  });
+
+  it("hints on verification_uri when the server gives no complete URI", async () => {
+    global.fetch = approvingServer({
+      user_code: "ABCD2345",
+      verification_uri: `${CLOUD}/device`,
+      interval: 1,
+    });
+    const printed = await deviceLoginPrintedUrl();
+    expect(`${printed.origin}${printed.pathname}`).toBe(`${CLOUD}/device`);
+    expect(printed.searchParams.get("user_code")).toBeNull();
+    expect(printed.searchParams.get("device_id")).toMatch(DEVICE_ID_RE);
+  });
+
+  it("persists the device id, reuses it on the next login, and keeps it through logout", async () => {
+    global.fetch = approvingServer(completeCode);
+    const first = await deviceLoginPrintedUrl();
+    const deviceId = first.searchParams.get("device_id");
+    expect(deviceId).toMatch(DEVICE_ID_RE);
+    expect(loadDotEnvFile()).toMatchObject({
+      BUSABASE_DEVICE_ID: deviceId,
+      BUSABASE_API_KEY: API_KEY,
+    });
+
+    const second = await deviceLoginPrintedUrl();
+    expect(second.searchParams.get("device_id")).toBe(deviceId);
+
+    await runLogout({ baseUrl: CLOUD, apiKey: API_KEY });
+    const afterLogout = loadDotEnvFile();
+    expect(afterLogout).not.toHaveProperty("BUSABASE_API_KEY");
+    expect(afterLogout.BUSABASE_DEVICE_ID).toBe(deviceId);
+
+    const third = await deviceLoginPrintedUrl();
+    expect(third.searchParams.get("device_id")).toBe(deviceId);
+  });
+
+  it("replaces a malformed saved device id with a fresh one", async () => {
+    writeDotEnvFile({ BUSABASE_DEVICE_ID: "bad id!" });
+    global.fetch = approvingServer(completeCode);
+    const printed = await deviceLoginPrintedUrl();
+    const deviceId = printed.searchParams.get("device_id");
+    expect(deviceId).not.toBe("bad id!");
+    expect(deviceId).toMatch(DEVICE_ID_RE);
+    expect(loadDotEnvFile().BUSABASE_DEVICE_ID).toBe(deviceId);
+  });
+
+  it("omits device_name when the hostname is empty after cleanup", async () => {
+    hostnameMock.mockReturnValue(" \u0000 ");
+    global.fetch = approvingServer(completeCode);
+    const printed = await deviceLoginPrintedUrl();
+    expect(printed.searchParams.has("device_name")).toBe(false);
+    expect(printed.searchParams.get("device_id")).toMatch(DEVICE_ID_RE);
+  });
+
+  it("returns an unparsable verification URL unchanged", async () => {
+    global.fetch = approvingServer({
+      user_code: "ABCD2345",
+      verification_uri: "/device",
+      verification_uri_complete: "/device?user_code=ABCD2345",
+      interval: 5,
+    });
+    const summary = await runLogin({ baseUrl: CLOUD, noWait: true, browser: false });
+    expect(summary.verification_url).toBe("/device?user_code=ABCD2345");
+  });
+
+  it("--no-wait and the later --resume-code share one device id", async () => {
+    global.fetch = approvingServer({ ...completeCode, interval: 5 });
+
+    const turn1 = await runLogin({ baseUrl: CLOUD, noWait: true, browser: false });
+    const deviceId = new URL(turn1.verification_url as string).searchParams.get("device_id");
+    expect(deviceId).toMatch(DEVICE_ID_RE);
+    expect(loadDotEnvFile()).toEqual({ BUSABASE_DEVICE_ID: deviceId });
+
+    const turn2 = runLogin({ baseUrl: CLOUD, resumeCode: turn1.resume_code, browser: false });
+    await vi.advanceTimersByTimeAsync(5_000);
+    await expect(turn2).resolves.toMatchObject({ status: "signed in", method: "device" });
+    expect(loadDotEnvFile()).toMatchObject({
+      BUSABASE_DEVICE_ID: deviceId,
+      BUSABASE_API_KEY: API_KEY,
+    });
+
+    // A later --no-wait (e.g. after the key was revoked) still says it's the same device.
+    const again = await runLogin({ baseUrl: CLOUD, noWait: true, browser: false });
+    expect(new URL(again.verification_url as string).searchParams.get("device_id")).toBe(deviceId);
   });
 });

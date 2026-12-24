@@ -21,8 +21,9 @@ export default defineConfig({
   dts: false,
   // `busabase-core/skill-doc` joins the same club for the same reason, with one extra
   // caveat: busabase-core as a whole is a server package (drizzle, next, AsyncLocalStorage).
-  // ONLY the `skill-doc` entry may be imported from here — it is a zero-import module of
-  // template literals, so bundling it costs text and nothing else. Importing any other
+  // ONLY the `skill-doc` and `domains/assets/utils/content-kind` entries may be imported from
+  // here — both are pure (template literals; one MIME check), so bundling them costs text and
+  // nothing else. Importing any other
   // busabase-core path would silently pull the server graph into a published npm CLI.
   noExternal: [
     /^busabase-contract/,

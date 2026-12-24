@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { EXIT_CODES } from "./errors";
+import { INTEGRATIONS_NOT_SEARCHED } from "./playbooks-command";
 import { buildProgram, HELP, HELP_ALL, runCli } from "./run";
 
 const originalFetch = global.fetch;
@@ -346,6 +347,20 @@ describe("busabase-cli commands", () => {
         },
       },
     ]);
+  });
+
+  it("documents the Agent-owned extraction step after a binary upload", async () => {
+    const output: string[] = [];
+    vi.spyOn(process.stdout, "write").mockImplementation((chunk: unknown) => {
+      output.push(String(chunk));
+      return true;
+    });
+
+    expect(await runCli(["assets", "upload", "--help"])).toBe(0);
+    const help = output.join("");
+    expect(help).toContain("Once the record references the upload, extract searchable text");
+    expect(help).toContain("put-text refuses an asset that is not on any record yet");
+    expect(help).toContain("extractors confirm that the file has no usable text");
   });
 
   it("rejects a rename with nothing to change or an invalid slug before any request", async () => {
@@ -3340,6 +3355,51 @@ describe("playbooks", () => {
         },
       },
     ]);
+    // A server from before integrations: the CLI says they were not searched, never "none".
+    expect(JSON.parse(stdout())).toEqual({
+      ...serverResult,
+      integrations: INTEGRATIONS_NOT_SEARCHED,
+      coverage: { ...serverResult.coverage, integrations: "unsupported" },
+    });
+  });
+
+  it("C1b: passes a current server's integrations section through unchanged", async () => {
+    const serverResult = {
+      items: [],
+      total: 0,
+      truncated: false,
+      integrations: {
+        items: [
+          {
+            slug: "linear",
+            name: "Linear",
+            provider: "linear",
+            description: "Find, create and update issues, projects and comments.",
+            scope: "personal",
+            status: "active",
+            statusMessage: null,
+            canCall: true,
+            matchedOn: ["description"],
+          },
+        ],
+        total: 1,
+        truncated: false,
+      },
+      coverage: { skillsScanned: 0, promptNodesScanned: 0, integrations: "searched" },
+    };
+    global.fetch = vi.fn(async () => jsonResponse(serverResult)) as typeof fetch;
+    const stdout = captureStdout();
+    const exitCode = await runCli([
+      "--base-url",
+      "http://localhost:15419",
+      "--output",
+      "json",
+      "playbooks",
+      "search",
+      "--query",
+      "issues",
+    ]);
+    expect(exitCode).toBe(0);
     expect(JSON.parse(stdout())).toEqual(serverResult);
   });
 
@@ -3423,6 +3483,7 @@ describe("playbooks", () => {
       skillsScanned: 2,
       promptNodesScanned: 0,
       prompts: "unsupported by this server",
+      integrations: "unsupported",
     });
     // Loud, never silent: the degradation is on stderr too.
     expect(stderr.mock.calls.flat().join("\n")).toContain("custom node prompts were NOT searched");

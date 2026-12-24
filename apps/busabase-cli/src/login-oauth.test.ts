@@ -3,7 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadDotEnvFile } from "./config-file";
-import { runLogin } from "./login";
+import { runLogin, runLogout } from "./login";
+
+const { hostnameMock } = vi.hoisted(() => ({ hostnameMock: vi.fn<() => string>() }));
+
+vi.mock("node:os", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("node:os")>()),
+  hostname: hostnameMock,
+}));
 
 /**
  * The OAuth PKCE loopback flow (`login --oauth`) is the security-critical, hardest-
@@ -25,6 +32,8 @@ beforeEach(async () => {
   originalHome = process.env.HOME;
   home = await mkdtemp(join(tmpdir(), "busabase-oauth-"));
   process.env.HOME = home;
+  hostnameMock.mockReset();
+  hostnameMock.mockReturnValue("ci-runner.lan");
   stderr = [];
   vi.spyOn(process.stderr, "write").mockImplementation((chunk: unknown) => {
     stderr.push(String(chunk));
@@ -99,12 +108,62 @@ describe("runLogin --oauth (PKCE loopback)", () => {
     expect(authorizeUrl.searchParams.get("prompt")).toBeNull();
     expect(authorizeUrl.searchParams.get("client_platform")).toBeNull();
     expect(authorizeUrl.searchParams.get("resource")).toBe(`${CLOUD}/api/v1`);
+    // Device hints ride along next to client_id; the id is the one saved on disk.
+    expect(authorizeUrl.searchParams.get("device_name")).toBe("ci-runner");
+    expect(authorizeUrl.searchParams.get("device_id")).toMatch(/^[A-Za-z0-9_-]{16,64}$/);
 
     expect(summary).toMatchObject({ status: "signed in", method: "oauth" });
     const env = loadDotEnvFile();
     expect(env.BUSABASE_API_KEY).toBe("bso_session");
     expect(env.BUSABASE_REFRESH_TOKEN).toBe("bsr_refresh");
     expect(env.BUSABASE_SPACE_ID).toBe("spc_1");
+    expect(env.BUSABASE_DEVICE_ID).toBe(authorizeUrl.searchParams.get("device_id"));
+    // The device hints are not sent to the token endpoint.
+    expect(tokenBody).not.toHaveProperty("device_id");
+  });
+
+  it("sends the same device id on every login, including after logout", async () => {
+    stderr.length = 0;
+    global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      if (request.url.endsWith("/api/oauth/token")) {
+        return jsonResponse({
+          access_token: "bso_cli",
+          refresh_token: "bsr_cli",
+          expires_in: 3600,
+        });
+      }
+      if (request.url.endsWith("/api/oauth/revoke")) return new Response(null, { status: 200 });
+      if (request.url.endsWith("/api/v1/auth")) {
+        return jsonResponse({
+          user: { id: "usr_1", email: "dev@example.com" },
+          space: { id: "spc_1", name: "Space One" },
+          spaces: [{ id: "spc_1", name: "Space One" }],
+        });
+      }
+      return originalFetch(input as RequestInfo, init);
+    }) as typeof fetch;
+
+    const loginOnce = async (): Promise<URL> => {
+      stderr.length = 0;
+      const loginPromise = runLogin({ baseUrl: CLOUD, oauth: true, browser: false });
+      const authorizeUrl = new URL(await waitFor(findAuthorizeUrl));
+      const state = authorizeUrl.searchParams.get("state");
+      const redirectUri = authorizeUrl.searchParams.get("redirect_uri") as string;
+      await originalFetch(`${redirectUri}?code=auth_code_123&state=${state}&iss=${CLOUD}`);
+      await loginPromise;
+      return authorizeUrl;
+    };
+
+    const first = (await loginOnce()).searchParams.get("device_id");
+    expect(first).toMatch(/^[A-Za-z0-9_-]{16,64}$/);
+    expect((await loginOnce()).searchParams.get("device_id")).toBe(first);
+
+    await runLogout({ baseUrl: CLOUD, apiKey: "bso_cli" });
+    expect(loadDotEnvFile()).not.toHaveProperty("BUSABASE_API_KEY");
+    expect(loadDotEnvFile().BUSABASE_DEVICE_ID).toBe(first);
+
+    expect((await loginOnce()).searchParams.get("device_id")).toBe(first);
   });
 
   it("persists the standard delegated OAuth token", async () => {

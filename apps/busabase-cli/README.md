@@ -431,6 +431,13 @@ busabase-cli restore ./space.bbdump                # restore an archive into an 
 busabase-cli api --method get --path /nodes        # raw OpenAPI passthrough
 ```
 
+After uploading a binary attachment such as a PDF, image, or Office document, reference it in its
+record first, then have the Agent that holds the local file extract the text with its own tools
+(a PDF text extractor, OCR, an Office parser…) and write it back with
+`busabase-cli assets put-text --asset-id <assetId> --file ./extracted.txt`. Unless the key can
+manage the space, `put-text` refuses an asset that is not on any record yet. Mark the slot with `--none` only after local extraction
+confirms that no usable text exists.
+
 Run `busabase-cli --help` for the full command list.
 
 New full backups use archive format 3. Consistent snapshots require the updated
