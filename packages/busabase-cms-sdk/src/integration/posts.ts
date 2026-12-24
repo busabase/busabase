@@ -11,7 +11,7 @@ import {
   resolveCmsPostCanonicalUrl,
 } from "../metadata";
 import { type CmsCanonicalPath, normalizeCmsPath } from "../routing";
-import type { PostVO, TagVO } from "../types";
+import type { PostSummaryVO, PostVO, TagVO } from "../types";
 import type { CmsClientProvider } from "./client";
 
 // ── Post reads ─────────────────────────────────────────────────────────────────
@@ -19,6 +19,9 @@ import type { CmsClientProvider } from "./client";
 export interface CmsPostReads {
   /** Raw reads — throw when the integration is unconfigured. Prefer the `*OrFallback` variants. */
   listBusabaseBlogPosts: () => Promise<PostVO[]>;
+  /** Posts without bodies: what every list, archive, sitemap and AI directory should read. */
+  listBusabaseBlogPostSummaries: () => Promise<PostSummaryVO[]>;
+  listBusabaseBlogPostSummariesOrFallback: () => Promise<PostSummaryVO[]>;
   getBusabaseBlogPostByPath: (path: string) => Promise<PostVO | null>;
   listBusabaseBlogPostsOrFallback: () => Promise<PostVO[]>;
   getBusabaseBlogPostByPathOrFallback: (path: string) => Promise<PostVO | null>;
@@ -28,6 +31,7 @@ export interface CmsPostReads {
    * read; a configured one that fails is `unavailable`, never an empty list.
    */
   readBusabaseBlogPosts: () => Promise<CmsRead<PostVO[]>>;
+  readBusabaseBlogPostSummaries: () => Promise<CmsRead<PostSummaryVO[]>>;
   readBusabaseBlogPostByPath: (path: string) => Promise<CmsRead<PostVO | null>>;
 }
 
@@ -36,6 +40,16 @@ export const createCmsPostReads = (
   appLabel: string,
 ): CmsPostReads => ({
   listBusabaseBlogPosts: async () => requireCms().posts.list(),
+  listBusabaseBlogPostSummaries: async () => requireCms().posts.listSummaries(),
+
+  listBusabaseBlogPostSummariesOrFallback: async () => {
+    const cms = getCms();
+    return readCmsOrFallback(
+      cms ? () => cms.posts.listSummaries() : null,
+      [],
+      `list ${appLabel} blog post summaries`,
+    );
+  },
 
   getBusabaseBlogPostByPath: async (path) => requireCms().posts.getByPath(path),
 
@@ -63,6 +77,15 @@ export const createCmsPostReads = (
       cms ? () => cms.posts.list() : null,
       [] as PostVO[],
       `list ${appLabel} blog posts`,
+    );
+  },
+
+  readBusabaseBlogPostSummaries: async () => {
+    const cms = getCms();
+    return readCmsStatus(
+      cms ? () => cms.posts.listSummaries() : null,
+      [] as PostSummaryVO[],
+      `list ${appLabel} blog post summaries`,
     );
   },
 
@@ -144,7 +167,7 @@ export interface BlogCardContent {
 }
 
 /** A CMS Post as a Blog index card (without tags — see `cmsPostToBlogCardWithTags`). */
-export const cmsPostToBlogCard = (post: PostVO): BlogCardContent => ({
+export const cmsPostToBlogCard = (post: PostSummaryVO): BlogCardContent => ({
   url: post.path,
   title: post.title,
   description: post.description ?? undefined,
@@ -156,7 +179,7 @@ export const cmsPostToBlogCard = (post: PostVO): BlogCardContent => ({
 /** `cmsPostToBlogCard` plus the Post's tags, resolved against the Tags Base records. */
 export const cmsPostToBlogCardWithTags =
   (tags: readonly TagVO[]) =>
-  (post: PostVO): BlogCardContent =>
+  (post: PostSummaryVO): BlogCardContent =>
     withTags(cmsPostToBlogCard(post), resolveCmsPostTags(post, tags));
 
 /** The frontmatter a local (fumadocs) Blog page may carry, read as a Blog index card. */

@@ -7,12 +7,12 @@ const { entries, values } = vi.hoisted(() => ({
 }));
 vi.mock("next/cache", () => ({
   unstable_cache: (
-    read: (...args: string[]) => Promise<unknown>,
+    read: (...args: unknown[]) => Promise<unknown>,
     key: string[],
     options: unknown,
   ) => {
     entries.push({ key, options });
-    return async (...args: string[]) => {
+    return async (...args: unknown[]) => {
       const identity = JSON.stringify([key, args]);
       if (values.has(identity)) return values.get(identity);
       const result = await read(...args);
@@ -71,7 +71,7 @@ describe("separate Post summary caching", () => {
     await expect(cms.posts.listSummaries()).resolves.toEqual(summaries);
     expect(source.listRecordsPage).toHaveBeenCalledTimes(1);
     expect(summaries[0]).not.toHaveProperty("body");
-    expect(summaries[0]).not.toHaveProperty("coverImage");
+    expect(summaries[0]).toMatchObject({ coverImage: { url: attachment.url } });
     expect(summaries[0].rawFields).not.toHaveProperty("attachments");
     const full = await cms.posts.list();
     expect(full[0]).toMatchObject({
@@ -84,9 +84,9 @@ describe("separate Post summary caching", () => {
     expect(await cms.posts.getByPath("/blog/post")).toEqual(full[0]);
     await cms.posts.getByPath("/blog/post");
     expect(source.getRecordByField).toHaveBeenCalledTimes(1);
-    const summaryKey = entries.find(({ key }) => key.at(-1) === "buda-blog-posts:summaries");
+    const summaryKey = entries.find(({ key }) => key.at(-1) === "buda-blog-posts:summary-pages");
     expect(summaryKey).toEqual({
-      key: ["buda", "space-one", "posts", "buda-blog-posts:summaries"],
+      key: ["buda", "space-one", "posts", "buda-blog-posts:summary-pages"],
       options: { revalidate: 432, tags: ["buda:cms-posts"] },
     });
     expect(entries.find(({ key }) => key.at(-1) === "buda-blog-posts")).toEqual({
@@ -96,6 +96,39 @@ describe("separate Post summary caching", () => {
     const other = createCachedBusabaseCms(options, { keyPrefix: ["buda", "space-two"] });
     await other.posts.listSummaries();
     expect(source.listRecordsPage).toHaveBeenCalledTimes(3);
+  });
+
+  it("stores one entry per source page, so no entry grows with the collection", async () => {
+    const pages: Record<string, { ids: string[]; next: string | null }> = {
+      start: { ids: ["c", "b"], next: "after-b" },
+      "after-b": { ids: ["a"], next: null },
+    };
+    const listRecordsPage = vi.fn(async ({ cursor }: { cursor?: string }) => {
+      const page = pages[cursor ?? "start"];
+      return { records: page.ids.map((id) => ({ ...record, id })), nextCursor: page.next };
+    });
+    const getBaseBySlug = vi.fn(async (slug: string) => ({ id: slug, slug }));
+    const cms = createCachedBusabaseCms(
+      { source: { getBaseBySlug, listRecordsPage } },
+      { keyPrefix: ["paged"] },
+    );
+    const ids = async () => (await cms.posts.listSummaries()).map(({ id }) => id);
+    expect(await ids()).toEqual(["c", "b", "a"]);
+    expect(await ids()).toEqual(["c", "b", "a"]);
+    expect(listRecordsPage).toHaveBeenCalledTimes(2);
+    expect(getBaseBySlug).toHaveBeenCalledTimes(1);
+    expect([...values.values()].map((page) => (page as { items: unknown[] }).items.length)).toEqual(
+      [2, 1],
+    );
+
+    // A Post is published and only the first page expires: later pages move to new cursors, so
+    // the stale second page is never combined with the fresh first one.
+    pages.start = { ids: ["d", "c"], next: "after-c" };
+    pages["after-c"] = { ids: ["b", "a"], next: null };
+    for (const [key, page] of values) {
+      if ((page as { items: unknown[] }).items.length === 2) values.delete(key);
+    }
+    expect(await ids()).toEqual(["d", "c", "b", "a"]);
   });
 
   it("retries failed summary reads and leaves full content separately available", async () => {

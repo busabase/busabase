@@ -31,23 +31,32 @@ const categories = await cms.categories.list();
 const tag = await cms.tags.getBySlug("nextjs");
 ```
 
-`cms.posts.listSummaries()` returns an index-only `PostSummaryVO[]` for sitemaps and AI content
-directories. It validates and paginates the same published Posts as `posts.list()`, then removes
-`body`, `attachments` and `coverImage`, as well as the raw `body`, `attachments` and `cover-image`
-fields. Identity, descriptions, dates, relations, SEO fields and other custom non-media metadata
-remain available. Use the full `posts.list()` or `posts.getByPath()` for article bodies and Blog
-cards that need covers. `createCachedBusabaseCms` caches summaries separately from full Post
-lists and point reads, with the same Posts tags and configured TTL; successful lightweight index
-reads do not replace or seed the full-content cache. No upstream field-projection API is required:
-the projection happens before the SDK returns or caches the result, not before the network read.
+`cms.posts.listSummaries()` returns a `PostSummaryVO[]` for everything that lists Posts: Blog
+cards, Category/Tag archives, sitemaps and AI content directories. It validates and paginates the
+same published Posts as `posts.list()`, then removes `body` and `attachments` and reduces
+`coverImage` to `{ url }`. A summary's `rawFields` holds only your own custom fields; the standard
+ones are already typed on the object. Use `posts.getByPath()` for an article. No upstream
+field-projection API is required: the projection happens before the SDK returns or caches the
+result, not before the network read.
+
+`createCachedBusabaseCms` caches summaries one source page (100 records) at a time, so the number
+of published records no longer decides whether they fit Next's 2 MiB limit per cache entry. They
+are cached separately from full Post lists and point reads, with the same tags and TTL.
+`posts.listSummariesPage(position)` is the single-page read behind it. `posts.list()` still stores
+one entry with every body: do not use it for a page or route that only lists Posts.
 
 The Next adapter warns when a serialized summary entry reaches a conservative 1.9 MiB budget,
 before Next's default 2 MiB limit. The estimate includes the escaped JSON cache body and counts
 UTF-8 bytes. Logs contain only the content kind, record count, estimated size and budget; the
-adapter continues returning complete records and preserves custom metadata. Growth-sized Post
-and Page regression fixtures enforce this budget in tests. Arbitrarily large custom metadata or
-an unbounded catalog can still exceed Next's limit and needs a further projection or cache design;
-this warning does not create an unlimited cache.
+adapter continues returning complete records and preserves custom metadata. Only very large custom
+metadata (about 20 KB per record) can still exceed the limit.
+
+### Finding records the site would skip
+
+`auditCmsRecords(records, { kind, helpers, siteUrl })` is pure: give it the records of a Posts or
+Pages Base and it returns the published ones that would not appear on the site: `invalid-fields`,
+`wrong-path` (the path is not the canonical one for its locale), `duplicate-path` (two published
+records claim one URL, so one of them is hidden) and `other-site`.
 
 `folderId` is the preferred setup. The first read discovers direct child Bases and stores their
 stable IDs in the Folder's `metadata.busabaseCms` namespace. Base display names and slugs may then
@@ -160,7 +169,7 @@ export const cms = createCmsIntegration({
 
 // Reads degrade to bundled content instead of throwing; with the env vars unset they make no
 // network attempt at all.
-const posts = await cms.listBusabaseBlogPostsOrFallback();
+const posts = await cms.listBusabaseBlogPostSummariesOrFallback();
 ```
 
 It reads `BUSABASE_CMS_BASE_URL`, `BUSABASE_CMS_API_KEY` and `BUSABASE_CMS_SPACE_ID` (all three

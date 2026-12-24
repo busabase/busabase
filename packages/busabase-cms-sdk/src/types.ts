@@ -78,12 +78,13 @@ export const postVOSchema = z.object({
   rawFields: rawFieldsSchema,
 });
 
-/** Index identity and metadata only; use PostVO for article bodies and Blog cards. */
-export const postSummaryVOSchema = postVOSchema.omit({
-  body: true,
-  attachments: true,
-  coverImage: true,
-});
+/**
+ * Everything a list needs (Blog cards, sitemap, AI directories) without the article itself.
+ * `rawFields` holds only an app's own custom fields: the standard ones are already typed here.
+ */
+export const postSummaryVOSchema = postVOSchema
+  .omit({ body: true, attachments: true, coverImage: true })
+  .extend({ coverImage: attachmentVOSchema.pick({ url: true }).nullable() });
 
 export const pageFieldsDTOSchema = z
   .object({
