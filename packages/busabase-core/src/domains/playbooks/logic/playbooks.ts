@@ -58,7 +58,13 @@ import {
 } from "../../../logic/node-tree";
 import { ensureReady } from "../../../logic/seed";
 import { buildNodeAgentPrompts } from "../../dashboard/helpers/node-agent-prompts";
-import { listSkillFiles, readSkillFile } from "../../skill/handlers";
+import { listSkillFiles, readSkillDeclaredIntegrations, readSkillFile } from "../../skill/handlers";
+import {
+  assembleListIntegrations,
+  resolveRequiredIntegrations,
+  withSearchIntegrations,
+} from "../utils/playbook-integrations";
+import { loadSkillDeclaredIntegrations, readPlaybookIntegrations } from "./playbook-integrations";
 
 type Db = Awaited<ReturnType<typeof getDb>>;
 
@@ -207,7 +213,7 @@ const scoreCandidate = (
 };
 
 /** Normalize the phrasings: trimmed, lowercased, de-duplicated, blanks dropped. */
-const normalizeQueries = (queries: readonly string[]): string[] => [
+export const normalizeQueries = (queries: readonly string[]): string[] => [
   ...new Set(queries.map((query) => query.trim().toLowerCase()).filter(Boolean)),
 ];
 
@@ -422,12 +428,19 @@ export const rankPlaybookSearch = (
     }),
   );
 
-  return {
-    items,
-    total: ranked.length,
-    truncated: ranked.length > items.length,
-    coverage: { skillsScanned, promptNodesScanned },
-  };
+  // A host without Integrations (and the demo) says so in the same breath:
+  // the section is there, marked unsupported, so an agent never reads an
+  // absent or empty list as "nothing connected". The real store replaces it.
+  return withSearchIntegrations(
+    {
+      items,
+      total: ranked.length,
+      truncated: ranked.length > items.length,
+      coverage: { skillsScanned, promptNodesScanned },
+    },
+    queries,
+    { kind: "unsupported" },
+  );
 };
 
 export const searchPlaybooks = async (
@@ -442,7 +455,20 @@ export const searchPlaybooks = async (
     locale: parsed.locale,
     inNodeId: parsed.inNodeId,
   });
-  return rankPlaybookSearch(parsed, loaded);
+  const ranked = rankPlaybookSearch(parsed, loaded);
+  const read = await readPlaybookIntegrations();
+  if (read.kind === "unsupported") return ranked;
+  // Only the returned skills' SKILL.md files are read (at most `limit`), and
+  // only when there is something to check them against.
+  const declared =
+    read.kind === "ok"
+      ? await loadSkillDeclaredIntegrations(
+          db,
+          spaceId,
+          ranked.items.filter((item) => item.kind === "skill").map((item) => item.nodeId),
+        )
+      : new Map<string, string[]>();
+  return withSearchIntegrations(ranked, normalizeQueries(parsed.queries), read, declared);
 };
 
 // ── list ──────────────────────────────────────────────────────────────────────
@@ -591,6 +617,12 @@ export interface ListPlaybooksOptions {
    * prompt/resource listings reuse this catalog and have no use for it.
    */
   withUsage?: boolean;
+  /**
+   * Attach the Integrations tab (the Playbooks page), on a host that has
+   * Integrations. Off by default for the same reason as `withUsage`; it reads
+   * every listed skill's `SKILL.md` (memoized by content hash).
+   */
+  withIntegrations?: boolean;
   /** Clock for the 30-day window; injectable for tests. */
   now?: Date;
 }
@@ -650,7 +682,39 @@ export const listPlaybooks = async (
     locale: parsed.locale,
   });
   const usage = options.withUsage ? await loadPlaybookUsage(db, spaceId, options.now) : null;
-  return assemblePlaybookList(candidates, usage);
+  const list = assemblePlaybookList(candidates, usage);
+  if (!options.withIntegrations) return list;
+  const read = await readPlaybookIntegrations();
+  // No Integrations here, or none readable this time: no tab, rather than an
+  // empty one that would read as "nothing connected".
+  if (read.kind !== "ok") return list;
+  const skills = candidates.filter((candidate) => candidate.item.kind === "skill");
+  const declared = await loadSkillDeclaredIntegrations(
+    db,
+    spaceId,
+    skills.map((candidate) => candidate.item.nodeId),
+  );
+  return {
+    ...list,
+    integrations: assembleListIntegrations(
+      read.snapshot,
+      skills.flatMap(({ item }) => {
+        const names = declared.get(item.nodeId);
+        return names
+          ? [
+              {
+                nodeId: item.nodeId,
+                nodeType: item.nodeType,
+                nodeSlug: item.nodeSlug,
+                name: item.name ?? item.nodeName,
+                path: item.path,
+                declared: names,
+              },
+            ]
+          : [];
+      }),
+    ),
+  };
 };
 
 // ── get ───────────────────────────────────────────────────────────────────────
@@ -688,12 +752,21 @@ export const getPlaybook = async (input: PlaybookGetInputDTO): Promise<PlaybookG
     const files = await listSkillFiles(node.id);
     const hasEntry = files.some((file) => file.path === SKILL_ENTRY_FILE);
     const content = hasEntry ? (await readSkillFile(node.id, SKILL_ENTRY_FILE)).content : "";
+    const declared = readSkillDeclaredIntegrations(content);
     return {
       ...location,
       name: node.name,
       description: node.description,
       content,
       files: files.map((file) => ({ path: file.path, size: file.size, mimeType: file.mimeType })),
+      ...(declared.length > 0
+        ? {
+            requiredIntegrations: resolveRequiredIntegrations(
+              declared,
+              await readPlaybookIntegrations(),
+            ),
+          }
+        : {}),
     };
   }
 

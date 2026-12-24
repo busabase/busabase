@@ -53,6 +53,7 @@ export default defineConfig({
       "src/domains/embed-links/**/*.test.ts",
       "src/domains/embed-links/**/*.test.tsx",
       "src/domains/filetree/utils/**/*.test.ts",
+      "src/domains/playbooks/utils/**/*.test.ts",
       "src/domains/form/components/**/*.test.tsx",
       "src/domains/form/utils/**/*.test.ts",
       "src/domains/rich-node/utils/**/*.test.ts",

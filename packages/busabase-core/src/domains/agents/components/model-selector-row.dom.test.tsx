@@ -104,8 +104,17 @@ describe("ModelSelectorRow", () => {
     fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: "mouse" });
     expect(screen.getByText(fmt(copy.reportedContext, { value: "32K / 128K" }))).toBeTruthy();
     expect(screen.getByText(fmt(copy.sessionCost, { value: "$0.00" }))).toBeTruthy();
-    expect(screen.getByText(fmt(copy.contextValue, { value: "128K" }))).toBeTruthy();
+    // One-line rows: the current model's limits sit in the header, and each
+    // row keeps its own limits in the hover hint instead of extra text lines.
     expect(screen.getByText(fmt(copy.maxOutput, { value: "8.2K" }))).toBeTruthy();
+    expect(screen.queryByText(fmt(copy.contextValue, { value: "128K" }))).toBeNull();
+    expect(screen.getByRole("menuitem", { name: /^Auto, / }).getAttribute("title")).toBe(
+      [
+        "Auto",
+        fmt(copy.contextValue, { value: "128K" }),
+        fmt(copy.maxOutput, { value: "8.2K" }),
+      ].join(" · "),
+    );
   });
 
   it("localizes unknown context and a later confirmed capacity without changing provider names", () => {
@@ -296,8 +305,11 @@ describe("ModelSelectorRow", () => {
     expect(screen.getByRole("button", { name: "Model" }).textContent).toContain("Auto· Medium");
     expect(screen.getAllByRole("button")).toHaveLength(1);
     openModelMenu();
-    expect(screen.getByText("Thinking Level: Medium")).toBeTruthy();
+    // The level lives in the row's accessible name and its submenu, not as a second line.
+    expect(screen.queryByText("Thinking Level: Medium")).toBeNull();
+    expect(screen.getByRole("menuitem", { name: "Auto, Thinking Level: Medium" })).toBeTruthy();
     openThinkingSubmenu();
+    expect(screen.getByText("Thinking Level", { exact: true })).toBeTruthy();
     expect(screen.getByRole("menuitemradio", { name: "Medium" }).getAttribute("aria-checked")).toBe(
       "true",
     );

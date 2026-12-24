@@ -7,9 +7,7 @@
  * "done". The habits below are the transport-neutral ones. Confirming the space, the write loop
  * and credentials are not repeated: each surface already has its own rule for those.
  *
- * Surfaces, as with `playbook-rule.ts`: the hand-written `.agents/skills/busabase/SKILL.md` (which
- * adds one CLI-only habit after the block, since file text can only be handed back through the
- * CLI/HTTP) and `scripts/busabase-skills-plugin/SKILL.md.tmpl` (the MCP-first skill each public
+ * Surfaces, as with `playbook-rule.ts`: the hand-written `.agents/skills/busabase/SKILL.md` and `scripts/busabase-skills-plugin/SKILL.md.tmpl` (the MCP-first skill each public
  * agent plugin bundles).
  *
  * The block ends on the file-version habit on purpose: HOW to upload a new version differs by

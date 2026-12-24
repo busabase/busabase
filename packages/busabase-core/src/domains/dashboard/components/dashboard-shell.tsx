@@ -126,6 +126,7 @@ import {
 } from "./folder-mode-sidebar";
 import { NodeAgentPromptsDialog } from "./node-agent-prompts-dialog";
 import { NodeMoveDialog } from "./node-move-dialog";
+import { nodePreview } from "./node-preview";
 import { NodeSettingsDialog, type NodeSettingsTab } from "./node-settings-dialog";
 import { NodeSettingsPermissionsSlotContext } from "./node-settings-permissions-slot";
 import { NodeShareDialog } from "./node-share-button";
@@ -388,6 +389,7 @@ export type BusabaseDashboardChrome = Omit<
 export type { AgentIntegrationTarget };
 
 interface BusabaseDashboardShellProps {
+  showNodePreviews?: boolean;
   children: ReactNode;
   nodes: NodeVO[];
   activeChangeRequestCount?: number;
@@ -563,6 +565,7 @@ export function BusabaseDashboardShell({
 }
 
 function DashboardShellInner({
+  showNodePreviews,
   children,
   nodes,
   activeChangeRequestCount,
@@ -1299,6 +1302,7 @@ function DashboardShellInner({
   // dropped in transit.
   const navItemContext = useMemo<NavItemContext>(
     () => ({
+      showNodePreviews,
       onCreateChild: (node) => onCreateClick({ id: node.id, name: node.name }),
       labels: {
         newLabel: nav.new,
@@ -1430,6 +1434,7 @@ function DashboardShellInner({
         : undefined,
     }),
     [
+      showNodePreviews,
       onCreateClick,
       nav.new,
       messages.common.open,
@@ -1571,9 +1576,16 @@ function DashboardShellInner({
         ? buildSharedNavItems(
             (sharedListQuery.data ?? []).filter((node) => isInScope(node.nodeId)),
             messages.share.sharedMarker,
+            showNodePreviews,
           )
         : [],
-    [activeWorkspaceFilter, sharedListQuery.data, messages.share.sharedMarker, isInScope],
+    [
+      activeWorkspaceFilter,
+      sharedListQuery.data,
+      messages.share.sharedMarker,
+      isInScope,
+      showNodePreviews,
+    ],
   );
 
   // "Recent" rows, newest-first — `snapshot.visited` is ALREADY sorted by
@@ -1588,9 +1600,10 @@ function DashboardShellInner({
             nodeCacheSnapshot.visited
               .filter((node) => isInScope(node.id))
               .slice(0, MAX_RECENT_SIDEBAR_ITEMS),
+            showNodePreviews,
           )
         : [],
-    [activeWorkspaceFilter, nodeCacheSnapshot.visited, isInScope],
+    [activeWorkspaceFilter, nodeCacheSnapshot.visited, isInScope, showNodePreviews],
   );
 
   // "Agents" rows: the agents connected to this space, read from the same
@@ -2265,6 +2278,7 @@ interface DefaultFolderActionContext {
  */
 /** Exported for the focused row tests only, like `buildNodeMenuActions`. */
 export interface NavItemContext {
+  showNodePreviews?: boolean;
   /** Create inside a container ("•••" → New). Absent on flat lists (Favorites, filters). */
   onCreateChild?: (node: NodeVO) => void;
   labels: NavItemLabels;
@@ -2601,7 +2615,10 @@ function decorateNavItem(
 function navTreeOptions(ctx: NavItemContext): NavTreeOptions {
   return {
     loadingNodeIds: ctx.loadingNodeIds,
-    decorate: (node, shape, href) => decorateNavItem(node, shape, href, ctx),
+    decorate: (node, shape, href) => ({
+      ...decorateNavItem(node, shape, href, ctx),
+      ...(ctx.showNodePreviews && nodePreview(node)),
+    }),
   };
 }
 
@@ -2671,7 +2688,11 @@ function buildFavoriteItems(favoriteNodes: NodeVO[], ctx: NavItemContext): NavIt
  * back to the marks scattered through the tree, so the two never read as two
  * different features.
  */
-function buildSharedNavItems(sharedNodes: SharedNodeVO[], sharedMarkerLabel: string): NavItem[] {
+function buildSharedNavItems(
+  sharedNodes: SharedNodeVO[],
+  sharedMarkerLabel: string,
+  showNodePreviews?: boolean,
+): NavItem[] {
   return sharedNodes.flatMap((node) => {
     const url = nodeHref(node);
     return url
@@ -2681,6 +2702,8 @@ function buildSharedNavItems(sharedNodes: SharedNodeVO[], sharedMarkerLabel: str
             url,
             icon: nodeIconGlyph(resolveNodeIcon(node)),
             id: node.nodeId,
+            ...(showNodePreviews &&
+              nodePreview({ name: node.name, type: node.type, shared: true })),
             statusIcon: Globe,
             statusIconTitle: sharedMarkerLabel,
           },
@@ -2705,11 +2728,12 @@ function buildSharedNavItems(sharedNodes: SharedNodeVO[], sharedMarkerLabel: str
  *
  * Order is the caller's: `snapshot.visited` is already newest-first.
  */
-function buildRecentNavItems(recentNodes: KnownNode[]): NavItem[] {
+function buildRecentNavItems(recentNodes: KnownNode[], showNodePreviews?: boolean): NavItem[] {
   return recentNodes.map((node) => ({
     title: node.name,
     // The cache stores the node's route path at write time (`nodeRoutePath`),
     // so there is nothing to re-derive here.
+    ...(showNodePreviews && nodePreview(node)),
     url: node.path,
     icon: nodeIconGlyph(resolveNodeIcon(node)),
     id: node.id,

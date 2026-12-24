@@ -43,7 +43,7 @@ import {
   X,
 } from "lucide-react";
 import { SPALink as Link } from "openlib/ui/dashboard";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useLocation, useSearch } from "wouter";
 import { fmt, useCoreI18n, useCoreLocale, useIString } from "../../../i18n";
@@ -55,6 +55,7 @@ import {
   fieldDisplayKind,
   fieldInputKind,
   getMemberIds,
+  isEmptyFieldValue,
   isHiddenOnCreate,
   isPeopleFieldType,
   isReverseRelationDef,
@@ -81,6 +82,7 @@ import {
 } from "../helpers/change-request";
 import {
   defaultNewFieldValue,
+  fieldPreviewText,
   getEditorFieldValue,
   getFieldChipEntries,
   getRelationRecordIds,
@@ -2194,13 +2196,9 @@ function RecordFieldPanel({
   return (
     <section className="@container/record mt-5 min-w-0 text-sm">
       {pinned.length > 0 && (
+        // Four fields (basis-50) plus three gaps (gap-x-6) span 218 spacing units.
         <div
-          className={cn(
-            "mb-4 grid grid-cols-1 items-start gap-x-6 gap-y-3",
-            pinned.length >= 2 && "@xs/record:grid-cols-2",
-            pinned.length >= 3 && "@lg/record:grid-cols-3",
-            pinned.length >= 4 && "@2xl/record:grid-cols-4",
-          )}
+          className="mb-4 flex max-w-218 flex-wrap items-start gap-x-6 gap-y-4"
           data-record-pinned
         >
           {pinned.map((field) => renderField(field, true))}
@@ -2364,7 +2362,7 @@ function RecordPropertyItem({
   if (field.type === "attachment" || field.type === "drive") {
     return (
       <section
-        className="group/prop min-w-0 border-border/50 border-t px-2 py-4"
+        className="group/prop min-w-0 border-border/50 border-t py-4 pr-2"
         data-record-field-slug={field.slug}
       >
         {field.type === "attachment" ? (
@@ -2413,11 +2411,11 @@ function RecordPropertyItem({
   };
 
   const rowStyle = pinned
-    ? "max-w-full gap-1 [&>div:first-child]:text-xs"
-    : "border-border/50 border-t px-2 transition-colors hover:bg-accent " +
+    ? "basis-50 gap-1"
+    : "border-border/50 border-t pr-2 transition-colors hover:bg-muted/25 " +
       (wide
         ? "gap-3 py-4"
-        : "gap-1 py-2.5 @lg/record:grid-cols-[180px_minmax(0,1fr)] @lg/record:gap-3");
+        : "gap-1 py-2.5 @lg/record:grid-cols-[180px_minmax(0,1fr)] @lg/record:gap-x-5");
   const rowAlignment = !pinned && !wide ? "items-center" : "items-start";
   return (
     <div
@@ -2506,19 +2504,42 @@ function RecordHero({
   onUpdateRecordCell?: SingleChoiceUpdate;
 }) {
   const messages = useCoreI18n();
+  const resolveIString = useIString();
+  const labelId = useId();
   const primary = getPrimaryField(record.base);
+  const value = primary ? record.headCommit.payload[primary.slug] : undefined;
+  // A record ID under the field label could be mistaken for the field's value.
+  const fieldText =
+    primary && !isEmptyFieldValue(value) && !isListPayloadOmitted(value)
+      ? fieldPreviewText(value, primary.type, messages).trim()
+      : "";
+  const title = primary ? fieldText : shortIdentifier(record.id);
 
   return (
-    <div className="mt-2">
+    <div className="mt-2 flex flex-col gap-1">
+      {primary ? (
+        <div
+          id={labelId}
+          className="wrap-anywhere font-normal text-muted-foreground text-xs leading-4"
+        >
+          {resolveIString(primary.name)}
+        </div>
+      ) : null}
       <div className="flex items-center gap-2">
-        <h1 className="min-w-0 max-w-4xl break-words font-semibold text-2xl leading-tight tracking-tight sm:text-4xl">
-          {getRecordTitle(record, messages)}
+        <h1
+          aria-describedby={primary ? labelId : undefined}
+          className={cn(
+            "min-w-0 max-w-4xl wrap-anywhere text-2xl leading-tight tracking-tight sm:text-4xl",
+            title ? "font-semibold" : "font-normal text-muted-foreground",
+          )}
+        >
+          {title || "-"}
         </h1>
         <SingleChoiceRemoveButton
           canMerge={canMerge}
           field={primary ?? undefined}
           record={record}
-          value={primary ? record.headCommit.payload[primary.slug] : undefined}
+          value={value}
           onUpdateRecordCell={onUpdateRecordCell}
         />
       </div>

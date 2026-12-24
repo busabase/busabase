@@ -137,7 +137,15 @@ describe("playbooks.search / playbooks.get", () => {
       path: ["Sales"],
     });
     expect(searched.items[0]?.matchedOn).toContain("label");
-    expect(searched.coverage).toEqual({ skillsScanned: 1, promptNodesScanned: 1 });
+    // The open-source host has no Integrations: the section is there and says
+    // so, rather than being absent (which an agent could read as "none").
+    expect(searched.coverage).toEqual({
+      skillsScanned: 1,
+      promptNodesScanned: 1,
+      integrations: "unsupported",
+    });
+    expect(searched.integrations).toMatchObject({ items: [], total: 0, truncated: false });
+    expect(searched.integrations?.message).toMatch(/has no Integrations/);
 
     // I2 — `get` over HTTP (path params + query string), byte-identical to the
     // dialog's render for the same node and key.

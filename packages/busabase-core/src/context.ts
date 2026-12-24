@@ -5,6 +5,7 @@
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { ApiKeyPermissionLevel } from "busabase-contract/access-control/api-key-level";
+import type { PlaybookIntegrationsSnapshot } from "busabase-contract/contract/playbook-schemas";
 import type { BusabaseSourceChannel, UserRefVO } from "busabase-contract/types";
 import type { PgDatabase } from "drizzle-orm/pg-core";
 import { type DemoUseCase, normalizeDemoUseCase } from "./demo/use-case";
@@ -278,6 +279,11 @@ export type BusabaseNotificationEvent =
       actorId: string | null;
     };
 
+/** See {@link BusabaseContext.integrations}. */
+export interface BusabaseIntegrationsHost {
+  list: () => Promise<PlaybookIntegrationsSnapshot>;
+}
+
 export interface BusabaseContext {
   db?: BusabaseDatabase;
   actorId?: string;
@@ -330,6 +336,23 @@ export interface BusabaseContext {
    * membership question the data cannot answer.
    */
   listMembers?: () => Promise<UserRefVO[]>;
+  /**
+   * Host hook: the integrations (Linear, Notion, a mailbox, any remote MCP
+   * server) this request's caller can see, the ready-made providers, and where
+   * a person connects one. Playbooks use it to put matching integrations next
+   * to the skills a search finds, and to check a skill's declared
+   * `metadata.integrations` before the agent starts it.
+   *
+   * Host-provided because the integration tables, their visibility rules
+   * (personal only for a credential not bound to one space, space ones only for
+   * members) and the provider catalog all live in the host. It must read the
+   * database and catalog only — never call a provider. Busabase Cloud sets it on
+   * the dashboard RPC and the API-key `/api/v1` (CLI, MCP) contexts. Open
+   * source and Desktop leave it unset, and unset means "this host has no
+   * Integrations": playbooks then say a requirement cannot be checked here,
+   * never that it is connected or missing.
+   */
+  integrations?: BusabaseIntegrationsHost;
   /**
    * Host-owned validation for the creator credential behind a public Embed
    * Link. Cloud checks account, membership, API-key, and workspace ACL state;
@@ -997,6 +1020,28 @@ export async function resolveUserRefs(userIds: Iterable<string | null | undefine
       ];
     }),
   );
+}
+
+/**
+ * The current caller's integrations, read through the host hook at most once
+ * per context (a search and the skills it ranks share one read). `null` when
+ * the host has no Integrations. A failed read rejects; callers decide how to
+ * degrade.
+ */
+const integrationsReads = new WeakMap<BusabaseContext, Promise<PlaybookIntegrationsSnapshot>>();
+export function readContextIntegrations(): Promise<PlaybookIntegrationsSnapshot> | null {
+  const store = storage.getStore();
+  const host = store?.integrations;
+  if (!store || !host) return null;
+  let read = integrationsReads.get(store);
+  if (!read) {
+    // Through a promise even if the hook throws synchronously, so it always rejects.
+    read = Promise.resolve().then(() => host.list());
+    integrationsReads.set(store, read);
+    // A failed read is not cached: the next caller in this context may retry.
+    read.catch(() => integrationsReads.delete(store));
+  }
+  return read;
 }
 
 /**
