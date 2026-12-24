@@ -46,7 +46,7 @@ const createChangeRequestHelp = execFileSync(
 
 const required = [
   "login [--device-code]",
-  "[--no-wait] [--resume-code <code>]",
+  "[--no-wait] [--resume] [--resume-code <code>]",
   "qrcode [-o, --out-file <path>] [--ascii]",
   "export -o, --out-dir <dir> [--name <name>] [--dry-run]",
   "nodes create --type <folder|base|skill|drive|airapp|file|doc|form|whiteboard|workflow|html>",

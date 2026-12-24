@@ -1,11 +1,13 @@
 import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadDotEnvFile, writeDotEnvFile } from "./config-file";
 import { deviceNameFromHostname, runLogin, runLogout, runRefresh } from "./login";
+import { pendingLoginPath, savePendingLogin } from "./pending-login";
 
 const { spawnMock, hostnameMock } = vi.hoisted(() => ({
   spawnMock: vi.fn(),
@@ -353,7 +355,7 @@ describe("runLogin --no-wait / --resume-code (two-turn agent flow)", () => {
     });
   };
 
-  it("--no-wait returns the URL + resume code at once, without blocking or writing credentials", async () => {
+  it("--no-wait returns the URL at once, without blocking, writing or printing a credential", async () => {
     const fetchSpy = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = input instanceof Request ? input : new Request(input, init);
       if (request.url.endsWith("/api/auth/device/code")) {
@@ -379,9 +381,19 @@ describe("runLogin --no-wait / --resume-code (two-turn agent flow)", () => {
     expect(verificationUrl.searchParams.get("device_name")).toBe("Build-Box");
     expect(verificationUrl.searchParams.get("device_id")).toMatch(/^[A-Za-z0-9_-]{16,64}$/);
     expect(summary.user_code).toBe("ABCD2345");
-    expect(summary.resume_code).toBe("resume-me");
+    // The device code can claim the key once approved: it is saved owner-only, never printed.
+    expect(JSON.stringify(summary)).not.toContain("resume-me");
+    expect(stderr.join("")).not.toContain("resume-me");
+    expect(summary.resume_code).toBe("pending");
+    expect(JSON.parse(readFileSync(pendingLoginPath(), "utf8"))).toMatchObject({
+      baseUrl: CLOUD,
+      deviceCode: "resume-me",
+    });
+    if (process.platform !== "win32") {
+      expect(statSync(pendingLoginPath()).mode & 0o777).toBe(0o600);
+    }
     expect(summary.expires_in).toBe("900");
-    expect(summary.hint).toContain("--resume-code resume-me");
+    expect(summary.hint).toContain("busabase-cli login --resume`");
     expect(summary.hint).toContain("END THIS TURN");
     // Turn 1 must not open a browser, must not poll, and must persist no
     // credential — only the (non-secret) device id the URL carries.
@@ -453,7 +465,144 @@ describe("runLogin --no-wait / --resume-code (two-turn agent flow)", () => {
     await expect(
       runLogin({ baseUrl: CLOUD, noWait: true, resumeCode: "c", browser: true }),
     ).rejects.toThrow("two halves");
+    await expect(
+      runLogin({ baseUrl: CLOUD, noWait: true, resume: true, browser: true }),
+    ).rejects.toThrow("two halves");
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe("runLogin --resume (the code saved on this machine)", () => {
+  const SELF_HOSTED = "https://busabase.example.com";
+  const approved = () => jsonResponse({ access_token: ACCESS_TOKEN, expires_in: 3600 });
+
+  const server = (onToken: () => Response) => {
+    const tokenRequests: { url: string; deviceCode: string }[] = [];
+    global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      if (request.url.endsWith("/api/auth/device/token")) {
+        const body = (await request.json()) as { device_code: string };
+        tokenRequests.push({ url: request.url, deviceCode: body.device_code });
+        return onToken();
+      }
+      if (request.url.endsWith("/api/v1/device/finalize")) {
+        return jsonResponse({ apiKey: API_KEY, expiresAt: null, credentialType: "api_key" });
+      }
+      return jsonResponse({
+        user: { id: "usr_1", email: "dev@example.com" },
+        space: { id: "spc_1", name: "Space One" },
+        spaces: [{ id: "spc_1", name: "Space One" }],
+      });
+    }) as unknown as typeof fetch;
+    return tokenRequests;
+  };
+
+  const waiting = (over: Partial<Parameters<typeof savePendingLogin>[0]> = {}, profile?: string) =>
+    savePendingLogin(
+      {
+        baseUrl: CLOUD,
+        deviceCode: "saved-code",
+        intervalSeconds: 5,
+        expiresAt: Date.now() + 900_000,
+        ...over,
+      },
+      profile,
+    );
+
+  const settle = async (login: Promise<Record<string, string>>) => {
+    const outcome = login.then(
+      (summary) => summary,
+      (error: unknown) => error as Error,
+    );
+    await vi.advanceTimersByTimeAsync(60_000);
+    return outcome;
+  };
+
+  it.each([
+    ["--resume", { resume: true }],
+    ["--resume-code pending (guides written before --resume)", { resumeCode: "pending" }],
+  ])("%s finishes the saved sign-in and drops the code", async (_name, flags) => {
+    const tokenRequests = server(approved);
+    waiting();
+
+    const summary = await settle(runLogin({ baseUrl: CLOUD, browser: true, ...flags }));
+
+    expect(summary).toMatchObject({ status: "signed in", method: "device" });
+    expect(tokenRequests).toEqual([
+      { url: `${CLOUD}/api/auth/device/token`, deviceCode: "saved-code" },
+    ]);
+    expect(loadDotEnvFile().BUSABASE_API_KEY).toBe(API_KEY);
+    expect(existsSync(pendingLoginPath())).toBe(false);
+  });
+
+  it("signs in to the server that issued the code when --base-url is not repeated", async () => {
+    const tokenRequests = server(approved);
+    waiting({ baseUrl: SELF_HOSTED });
+
+    await settle(runLogin({ baseUrl: CLOUD, resume: true, browser: true }));
+
+    expect(tokenRequests[0]?.url).toBe(`${SELF_HOSTED}/api/auth/device/token`);
+    expect(loadDotEnvFile().BUSABASE_BASE_URL).toBe(SELF_HOSTED);
+  });
+
+  it("never sends the code to a different server the caller named", async () => {
+    const tokenRequests = server(approved);
+    waiting({ baseUrl: SELF_HOSTED });
+
+    const error = await settle(
+      runLogin({ baseUrl: CLOUD, baseUrlGiven: true, resume: true, browser: true }),
+    );
+
+    expect((error as Error).message).toContain(`--base-url ${SELF_HOSTED} --resume`);
+    expect(tokenRequests).toEqual([]);
+    expect(existsSync(pendingLoginPath())).toBe(true);
+  });
+
+  it("keeps each profile's sign-in apart", async () => {
+    const tokenRequests = server(approved);
+    waiting();
+    waiting({ deviceCode: "work-code" }, "work");
+
+    await settle(runLogin({ baseUrl: CLOUD, resume: true, profile: "work", browser: true }));
+
+    expect(tokenRequests[0]?.deviceCode).toBe("work-code");
+    expect(existsSync(pendingLoginPath("work"))).toBe(false);
+    expect(existsSync(pendingLoginPath())).toBe(true);
+  });
+
+  it("says how to start one when nothing is waiting, without any network call", async () => {
+    const tokenRequests = server(approved);
+    const error = await settle(runLogin({ baseUrl: CLOUD, resume: true, browser: true }));
+    expect((error as Error).message).toContain("No sign-in is waiting");
+    expect((error as Error).message).toContain("busabase-cli login --no-wait");
+    expect(tokenRequests).toEqual([]);
+  });
+
+  it("drops an expired code without sending it", async () => {
+    const tokenRequests = server(approved);
+    waiting({ expiresAt: Date.now() - 1 });
+    const error = await settle(runLogin({ baseUrl: CLOUD, resume: true, browser: true }));
+    expect((error as Error).message).toContain("expired");
+    expect(tokenRequests).toEqual([]);
+    expect(existsSync(pendingLoginPath())).toBe(false);
+  });
+
+  it("drops the code once the user denies it", async () => {
+    server(() => jsonResponse({ error: "access_denied" }, 400));
+    waiting();
+    const error = await settle(runLogin({ baseUrl: CLOUD, resume: true, browser: true }));
+    expect((error as Error).message).toContain("denied");
+    expect(existsSync(pendingLoginPath())).toBe(false);
+  });
+
+  it("keeps the code through a lost connection, so the same command can be run again", async () => {
+    server(() => {
+      throw new TypeError("fetch failed");
+    });
+    waiting();
+    const error = await settle(runLogin({ baseUrl: CLOUD, resume: true, browser: true }));
+    expect((error as Error).message).toContain("busabase-cli login --resume");
+    expect(existsSync(pendingLoginPath())).toBe(true);
   });
 });
 
@@ -601,7 +750,7 @@ describe("device hints (device_name / device_id)", () => {
     expect(summary.verification_url).toBe("/device?user_code=ABCD2345");
   });
 
-  it("--no-wait and the later --resume-code share one device id", async () => {
+  it("--no-wait and the later --resume share one device id", async () => {
     global.fetch = approvingServer({ ...completeCode, interval: 5 });
 
     const turn1 = await runLogin({ baseUrl: CLOUD, noWait: true, browser: false });
@@ -609,7 +758,7 @@ describe("device hints (device_name / device_id)", () => {
     expect(deviceId).toMatch(DEVICE_ID_RE);
     expect(loadDotEnvFile()).toEqual({ BUSABASE_DEVICE_ID: deviceId });
 
-    const turn2 = runLogin({ baseUrl: CLOUD, resumeCode: turn1.resume_code, browser: false });
+    const turn2 = runLogin({ baseUrl: CLOUD, resume: true, browser: false });
     await vi.advanceTimersByTimeAsync(5_000);
     await expect(turn2).resolves.toMatchObject({ status: "signed in", method: "device" });
     expect(loadDotEnvFile()).toMatchObject({

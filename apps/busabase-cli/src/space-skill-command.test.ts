@@ -55,6 +55,7 @@ interface Seen {
 interface StubOptions {
   skill?: typeof SKILL | null;
   skillRouteMissing?: boolean;
+  nameRefused?: string;
   instructions?: string;
 }
 
@@ -74,6 +75,12 @@ const stubServer = (options: StubOptions = {}): Seen[] => {
       const skill =
         targeted.id === SPACE.id ? (options.skill === undefined ? SKILL : options.skill) : null;
       return json({ spaceId: targeted.id, skill, updatedAt: "2026-12-17T00:00:00.000Z" });
+    }
+    if (url.pathname === "/api/v1/space-skill/name-new-space") {
+      if (options.nameRefused) return json({ code: "CONFLICT", error: options.nameRefused }, 409);
+      const body = (await request.json()) as { name: string; displayName: string };
+      options.skill = { ...body, description: "" };
+      return json({ spaceId: targeted.id, spaceName: body.displayName, skillName: body.name });
     }
     if (url.pathname === "/api/v1/nodes" && request.method === "GET") return json(NODES);
     if (url.pathname === "/api/v1/space-instructions") {
@@ -180,6 +187,34 @@ describe("skill space", () => {
     expect(await runCli([...base, "skill", "space"])).toBe(0);
     expect(await exists(skillPath(claudeSkills()))).toBe(false);
     expect(stdout.join("\n")).toContain("has no space skill");
+  });
+
+  it("names a new space and installs its skill in one go", async () => {
+    const seen = stubServer({ skill: null });
+    const flags = ["--set-name", "qingshan", "--set-display-name", "青山茶铺"];
+    expect(await runCli([...base, "skill", "space", "--space", "spc_1", ...flags])).toBe(0);
+    expect(seen.find((call) => call.path.endsWith("/name-new-space"))).toMatchObject({
+      method: "POST",
+      space: "spc_1",
+    });
+    const doc = await readFile(skillPath(claudeSkills(), "qingshan"), "utf8");
+    expect(doc).toContain("| Space | 青山茶铺 (`spc_1`) |");
+    expect(doc).toContain('says \\"青山茶铺\\", or asks');
+    expect(stdout.join("\n")).toContain("(/qingshan)");
+  });
+
+  it("installs nothing when the server refuses the name, and says why", async () => {
+    stubServer({ skill: null, nameRefused: "This space is no longer new." });
+    const flags = ["--set-name", "qingshan", "--set-display-name", "青山茶铺"];
+    expect(await runCli([...base, "skill", "space", ...flags])).not.toBe(0);
+    expect(stderr.join("\n")).toContain("no longer new");
+    expect(await exists(skillPath(claudeSkills(), "qingshan"))).toBe(false);
+  });
+
+  it("wants both names together, before it calls anything", async () => {
+    const seen = stubServer();
+    expect(await runCli([...base, "skill", "space", "--set-name", "qingshan"])).not.toBe(0);
+    expect(seen).toEqual([]);
   });
 
   it("treats a server without the route (open-source / Desktop) as no skill", async () => {

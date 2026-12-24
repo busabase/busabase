@@ -27,7 +27,8 @@ describe("authRecoveryHint", () => {
     expect(hint).toContain(
       "busabase-cli login --base-url https://busabase.example.com --profile work --no-wait --output json",
     );
-    expect(hint).toContain("--resume-code <resume_code>");
+    expect(hint).toContain("--profile work --resume`");
+    expect(hint).not.toContain("resume_code");
     expect(hint).toContain("opaque string");
     expect(hint).toContain("Do not restart login");
   });
