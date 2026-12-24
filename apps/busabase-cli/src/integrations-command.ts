@@ -13,7 +13,12 @@
  * ask them for a token in the chat, so it degrades to pointing at Settings.
  */
 
-import { isRouteMissing } from "./errors.js";
+import {
+  type IntegrationToolsDetail,
+  missingToolMessage,
+  selectIntegrationTools,
+} from "busabase-contract/contract/integrations";
+import { CliOutcomeError, isRouteMissing } from "./errors.js";
 
 export type IntegrationScope = "personal" | "space";
 
@@ -124,4 +129,67 @@ export async function waitForIntegration(options: ConnectWaitOptions): Promise<C
     );
     await sleep(Math.min(pollMs, remaining));
   }
+}
+
+export interface IntegrationToolLike {
+  name: string;
+  description: string | null;
+  inputSchema?: Record<string, unknown>;
+  readOnly: boolean | null;
+}
+
+export interface IntegrationToolsResult {
+  integration: { name: string } & Record<string, unknown>;
+  tools: IntegrationToolLike[];
+  /** Set by servers that apply `tool` / `detail` themselves. */
+  detail?: IntegrationToolsDetail;
+  total?: number;
+}
+
+export interface IntegrationToolsFlags {
+  slug: string;
+  scope?: IntegrationScope;
+  tool?: string;
+  detail?: IntegrationToolsDetail;
+}
+
+/**
+ * `integrations tools`, with `--tool` and `--detail summary`.
+ *
+ * A server that predates those parameters ignores them and returns every tool
+ * in full, without the `detail` field. That is a correct answer to a different
+ * question, and an agent asking for one tool would wade through forty schemas
+ * (or think `--tool` is broken). So the CLI applies the same selection itself
+ * — the shared `selectIntegrationTools` — and the answer is the same against
+ * either server, including the 404 for a tool that does not exist.
+ */
+export async function integrationToolsCommand(
+  fetchTools: (input: IntegrationToolsFlags) => Promise<IntegrationToolsResult>,
+  flags: IntegrationToolsFlags,
+): Promise<IntegrationToolsResult> {
+  const input: IntegrationToolsFlags = {
+    slug: flags.slug,
+    ...(flags.scope ? { scope: flags.scope } : {}),
+    ...(flags.tool ? { tool: flags.tool } : {}),
+    ...(flags.detail ? { detail: flags.detail } : {}),
+  };
+  const result = await fetchTools(input);
+  if (result.detail !== undefined) return result;
+  if (!input.tool && input.detail !== "summary") return result;
+  const selected = selectIntegrationTools(
+    result.tools.map((tool) => ({ ...tool, inputSchema: tool.inputSchema ?? {} })),
+    input,
+  );
+  if (selected.missing) {
+    throw new CliOutcomeError(
+      "NOT_FOUND",
+      missingToolMessage(result.integration.name, input.tool ?? "", selected.closeNames),
+    );
+  }
+  return {
+    ...result,
+    tools: selected.tools,
+    detail: input.tool ? "full" : (input.detail ?? "full"),
+    total: selected.total,
+  };
 }

@@ -26,6 +26,20 @@ export interface PlaybookSearchFlags {
 /** What `coverage.prompts` says when the server could not search prompts at all. */
 export const PROMPTS_UNSUPPORTED = "unsupported by this server";
 
+/**
+ * The `integrations` section a server older than it (or one without
+ * Integrations) leaves out. Filled in so the answer says so instead of being
+ * silent: an agent must not read "no integrations section" as "nothing is
+ * connected".
+ */
+export const INTEGRATIONS_NOT_SEARCHED = {
+  items: [],
+  total: 0,
+  truncated: false,
+  message:
+    "This server did not search integrations (it predates them, or has none). That does not mean nothing is connected: on Busabase Cloud, check `busabase-cli integrations list`.",
+};
+
 export const PLAYBOOKS_FALLBACK_WARNING =
   "[busabase-cli] This server predates `playbooks search` (404). Fell back to matching skill names and descriptions on the client: custom node prompts were NOT searched, and --near-node-id / --in-node-id were ignored. An empty result here does not mean the space has no playbooks.";
 
@@ -93,10 +107,12 @@ export const fallbackSkillSearch = async (client: BusabaseClient, flags: Playboo
     items,
     total: ranked.length,
     truncated: ranked.length > items.length,
+    integrations: INTEGRATIONS_NOT_SEARCHED,
     coverage: {
       skillsScanned: skills.length,
       promptNodesScanned: 0,
       prompts: PROMPTS_UNSUPPORTED,
+      integrations: "unsupported" as const,
     },
   };
 };
@@ -107,7 +123,7 @@ export const playbooksSearchCommand = async (
   warn: (message: string) => void = (message) => console.error(message),
 ) => {
   try {
-    return await client.playbooks.search({
+    const result = await client.playbooks.search({
       queries: flags.queries,
       ...(flags.kinds ? { kinds: flags.kinds } : {}),
       ...(flags.nearNodeId ? { nearNodeId: flags.nearNodeId } : {}),
@@ -115,6 +131,13 @@ export const playbooksSearchCommand = async (
       ...(flags.limit !== undefined ? { limit: flags.limit } : {}),
       ...(flags.locale ? { locale: flags.locale } : {}),
     });
+    // A server with `playbooks.search` but from before its integrations section.
+    if (result.coverage.integrations !== undefined) return result;
+    return {
+      ...result,
+      integrations: result.integrations ?? INTEGRATIONS_NOT_SEARCHED,
+      coverage: { ...result.coverage, integrations: "unsupported" as const },
+    };
   } catch (error) {
     // `playbooks.search` itself never answers NOT_FOUND (an unknown node id
     // just narrows to nothing), so a 404 here can only mean the route does

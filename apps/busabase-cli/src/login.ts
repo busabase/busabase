@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { hostname as osHostname } from "node:os";
 import { createInterface } from "node:readline/promises";
 import { BUSABASE_CLI_CLIENT_ID } from "busabase-contract/auth/device-authorization";
 import { DEFAULT_BASE_URL, normalizeBaseUrl } from "busabase-sdk";
@@ -21,6 +22,11 @@ import { activeCredentialPath, loadDotEnvFile, writeDotEnvFile } from "./config-
  *
  * Both end the same way: verify against `/api/v1/auth`, pick the target space, and
  * write `BUSABASE_BASE_URL` / `BUSABASE_API_KEY` / `BUSABASE_SPACE_ID`.
+ *
+ * Device and loopback OAuth logins also send `device_name` (the hostname) and
+ * `device_id` (a stable per-install id saved as `BUSABASE_DEVICE_ID`) as hints on
+ * the URL the user opens, so the server can replace this device's previous login
+ * key instead of accumulating one per login.
  *
  * Device authorization additionally splits into a **two-turn agent flow**:
  * `--no-wait` starts it and returns the verification URL plus a resume code at
@@ -164,6 +170,84 @@ async function verifyAuth(baseUrl: string, token: string): Promise<AuthVerify> {
   return (await res.json()) as AuthVerify;
 }
 
+// ── Device hints ──────────────────────────────────────────────────────────────
+
+/**
+ * Env key holding this install's stable device id. Not a secret: it only lets the
+ * server recognise "the same machine signing in again" so a new login key can
+ * replace that device's previous one instead of piling up. `logout` keeps it.
+ */
+const DEVICE_ID_KEY = "BUSABASE_DEVICE_ID";
+const DEVICE_ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
+const DEVICE_NAME_MAX_LENGTH = 64;
+
+interface DeviceHints {
+  deviceId: string;
+  /** Omitted when the hostname is empty after cleanup. */
+  deviceName?: string;
+}
+
+/**
+ * Turn a raw hostname into a short human label for the server's key list:
+ * drop a trailing `.local` / `.lan` / `.localdomain` / `.home`, strip control
+ * characters, collapse whitespace, and cap at 64 characters. `""` ⇒ omit.
+ */
+export const deviceNameFromHostname = (raw: string): string => {
+  const cleaned = raw
+    .replace(/\p{Cc}/gu, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\.(?:localdomain|local|lan|home)$/i, "")
+    .trim();
+  let cut = cleaned.slice(0, DEVICE_NAME_MAX_LENGTH);
+  // Never leave half a surrogate pair at the cut.
+  if (/[\uD800-\uDBFF]$/.test(cut)) cut = cut.slice(0, -1);
+  return cut.trimEnd();
+};
+
+/**
+ * The saved device id, or a fresh one persisted now — so `--no-wait` and the
+ * later `--resume-code` turn (and every future login) send the same value.
+ */
+function ensureDeviceId(): string {
+  const saved = loadDotEnvFile()[DEVICE_ID_KEY];
+  if (saved && DEVICE_ID_RE.test(saved)) return saved;
+  const deviceId = randomUUID();
+  writeDotEnvFile({ [DEVICE_ID_KEY]: deviceId });
+  return deviceId;
+}
+
+function resolveDeviceHints(): DeviceHints {
+  let rawHostname = "";
+  try {
+    rawHostname = osHostname();
+  } catch {
+    rawHostname = "";
+  }
+  const deviceName = deviceNameFromHostname(rawHostname);
+  return { deviceId: ensureDeviceId(), ...(deviceName ? { deviceName } : {}) };
+}
+
+function setDeviceHintParams(url: URL, hints: DeviceHints): void {
+  if (hints.deviceName) url.searchParams.set("device_name", hints.deviceName);
+  url.searchParams.set("device_id", hints.deviceId);
+}
+
+/**
+ * Append the device hints to a server-supplied URL, keeping its own params
+ * (`?user_code=…`). Old servers ignore unknown params. A URL that can't be
+ * parsed is returned unchanged rather than failing the login.
+ */
+const withDeviceHints = (url: string, hints: DeviceHints): string => {
+  try {
+    const parsed = new URL(url);
+    setDeviceHintParams(parsed, hints);
+    return parsed.toString();
+  } catch {
+    return url;
+  }
+};
+
 // ── OAuth (PKCE loopback) ─────────────────────────────────────────────────────
 
 /** Run the browser PKCE flow and return the OAuth access token (+ its expiry). */
@@ -174,6 +258,7 @@ async function loopbackOauthLogin(
   const codeVerifier = base64url(randomBytes(32));
   const codeChallenge = base64url(createHash("sha256").update(codeVerifier).digest());
   const state = base64url(randomBytes(16));
+  const deviceHints = resolveDeviceHints();
 
   const { code, redirectUri } = await new Promise<{ code: string; redirectUri: string }>(
     (resolve, reject) => {
@@ -252,6 +337,7 @@ async function loopbackOauthLogin(
         authorizeUrl.searchParams.set("code_challenge_method", "S256");
         authorizeUrl.searchParams.set("redirect_uri", redirect);
         authorizeUrl.searchParams.set("state", state);
+        setDeviceHintParams(authorizeUrl, deviceHints);
         const href = authorizeUrl.toString();
         say("");
         say("Open this URL in your browser to sign in:");
@@ -329,7 +415,10 @@ interface DeviceAuthorization {
   deviceCode: string;
   userCode: string;
   verificationUri: string;
-  /** `verification_uri_complete` when given — the link to actually open. */
+  /**
+   * `verification_uri_complete` when given — the link to actually open — with
+   * the `device_name` / `device_id` hints appended.
+   */
   verificationUrl: string;
   expiresInSeconds: number;
   intervalSeconds: number;
@@ -363,11 +452,18 @@ async function requestDeviceAuthorization(baseUrl: string): Promise<DeviceAuthor
   if (!code.device_code || !code.user_code || !code.verification_uri) {
     throw new Error("Device sign-in returned an incomplete authorization response.");
   }
+  // Tell the server which device this is, so it can replace this device's
+  // previous login key. Persisted before the URL is built, so the `--no-wait`
+  // and `--resume-code` turns share one id.
+  const deviceHints = resolveDeviceHints();
   return {
     deviceCode: code.device_code,
     userCode: code.user_code,
     verificationUri: code.verification_uri,
-    verificationUrl: code.verification_uri_complete ?? code.verification_uri,
+    verificationUrl: withDeviceHints(
+      code.verification_uri_complete ?? code.verification_uri,
+      deviceHints,
+    ),
     expiresInSeconds: Math.max(1, code.expires_in ?? DEVICE_CODE_TTL_SECONDS),
     intervalSeconds: Math.max(1, code.interval ?? 5),
   };
@@ -489,8 +585,14 @@ async function deviceLogin(
   const auth = await requestDeviceAuthorization(baseUrl);
   say("");
   say("Authorize Busabase CLI in any browser:");
-  say(`  ${auth.verificationUri}`);
+  // The full link comes first: only it carries the device hints, so only it
+  // lets the server replace this machine's previous login key. Typing the code
+  // on the bare page still works, but signs in as an unnamed new device.
+  say(`  Open: ${auth.verificationUrl}`);
   say(`  Code: ${auth.userCode}`);
+  if (auth.verificationUrl !== auth.verificationUri) {
+    say(`  (or go to ${auth.verificationUri} and enter the code)`);
+  }
   say("");
   if (useBrowser) openBrowser(auth.verificationUrl);
   if (!isInteractive()) {
@@ -956,6 +1058,7 @@ export async function runLogout(options: LogoutOptions): Promise<Record<string, 
     revoked = "API key cleared locally (revoke it in the dashboard to disable it)";
   }
 
+  // BUSABASE_DEVICE_ID stays: it identifies this machine, not the signed-in account.
   writeDotEnvFile({
     BUSABASE_API_KEY: null,
     BUSABASE_SPACE_ID: null,
