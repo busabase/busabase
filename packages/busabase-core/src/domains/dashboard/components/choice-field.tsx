@@ -17,6 +17,7 @@ import { choiceFieldMessages } from "../../../i18n/choice-field";
 import {
   getChoiceBadgeClass,
   getChoiceRawValues,
+  getChoiceStyle,
   type ResolvedChoice,
   resolveChoiceValue,
 } from "../helpers/field";
@@ -233,6 +234,7 @@ export function ChoiceOptionsPanel({
                 ) : null}
               </span>
               <span
+                style={getChoiceStyle(choice.color)}
                 className={`min-w-0 truncate rounded-full border px-2 py-0.5 text-xs ${getChoiceBadgeClass(choice.color)}`}
               >
                 {choice.name}
@@ -356,6 +358,7 @@ export function ChoiceFieldEditor({
   };
   const badge = (item: ResolvedChoice) => (
     <span
+      style={getChoiceStyle(item.issue ? undefined : item.choice?.color)}
       className={`inline-flex min-w-0 max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-xs ${item.issue ? "border-destructive/50 bg-destructive/5 text-destructive" : getChoiceBadgeClass(item.choice?.color)}`}
     >
       <span className="truncate">{item.choice?.name ?? item.raw}</span>

@@ -41,7 +41,12 @@ it("persists colors and choice IDs through agent-style creation and field update
           slug: "tags",
           name: "Tags",
           type: "multiselect",
-          options: { choices: [{ id: "x", name: "X" }] },
+          options: {
+            choices: [
+              { id: "x", name: "X" },
+              { id: "custom", name: "Custom", color: "#99f6e4" },
+            ],
+          },
         },
       ],
     });
@@ -50,11 +55,12 @@ it("persists colors and choice IDs through agent-style creation and field update
     const status = loaded.fields.find((f) => f.slug === "status");
     if (!status?.options.choices) throw new Error("Expected status choices");
     expect(status.options.choices).toEqual([
-      { id: "a", name: "A", color: "blue" },
+      { id: "a", name: "A", color: "#93C5FD" },
       { id: "b", name: "B", color: "rose" },
     ]);
     expect(loaded.fields.find((f) => f.slug === "tags")?.options.choices).toEqual([
-      { id: "x", name: "X", color: "blue" },
+      { id: "x", name: "X", color: "#93C5FD" },
+      { id: "custom", name: "Custom", color: "#99f6e4" },
     ]);
     await client.bases.fieldChangeRequest({
       autoMerge: true,
@@ -64,9 +70,9 @@ it("persists colors and choice IDs through agent-style creation and field update
       patch: { options: { choices: [...status.options.choices, { id: "c", name: "C" }] } },
     });
     expect((await read()).fields.find((f) => f.id === status.id)?.options.choices).toEqual([
-      { id: "a", name: "A", color: "blue" },
+      { id: "a", name: "A", color: "#93C5FD" },
       { id: "b", name: "B", color: "rose" },
-      { id: "c", name: "C", color: "emerald" },
+      { id: "c", name: "C", color: "#FDBA74" },
     ]);
 
     // Simulate a legacy choice created before automatic coloring existed.

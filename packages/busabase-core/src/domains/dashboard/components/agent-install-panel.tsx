@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { fmt, useCoreI18n } from "../../../i18n";
 import {
   buildAgentInstallPrompt,
+  buildTemplateSkillUrl,
   isTemplateInstallSource,
   skillNameForSource,
 } from "../helpers/agent-install-prompt";
@@ -41,9 +42,12 @@ export interface AgentIntegrationTarget {
 export function AgentInstallPanel({
   plan,
   agentIntegration,
+  catalogTemplateId,
   onCreateNode,
 }: {
   plan: InstallPlanVO;
+  /** Set when this package is a template of this deployment's own catalog. */
+  catalogTemplateId?: string;
   agentIntegration?: AgentIntegrationTarget;
   /**
    * Opens the host's "New item" modal. This tab's only instruction is "paste
@@ -70,20 +74,26 @@ export function AgentInstallPanel({
   const edition = agentIntegration?.edition ?? "desktop";
   // A stray targetSpaceId from a host must never leak into Desktop guidance.
   const targetSpaceId = edition === "cloud" ? agentIntegration?.targetSpaceId : undefined;
+  // Cloud publishes a guide per catalog template; Desktop and other repositories have none.
+  const templateLinkId = edition === "cloud" ? catalogTemplateId : undefined;
   const buildPromptForOrigin = (promptOrigin: string) =>
-    buildAgentInstallPrompt({
-      source: plan.source,
-      packageName: plan.package.name,
-      setupUrl: createSetupSkillUrl(promptOrigin, edition, true, targetSpaceId),
-      targetSpaceId,
-      template: isTemplate
-        ? messages.install.agentTemplatePromptBody
-        : messages.install.agentPromptBody,
-      // Shared verbatim with the node Agent-prompts dialog, so the "am I even
-      // connected?" instruction is one string rather than two that drift.
-      connectionCheck: messages.agentPrompts.connectionCheck,
-      fmt,
-    });
+    templateLinkId
+      ? fmt(messages.install.agentTemplateLinkPrompt, {
+          url: buildTemplateSkillUrl(promptOrigin, templateLinkId, targetSpaceId),
+        })
+      : buildAgentInstallPrompt({
+          source: plan.source,
+          packageName: plan.package.name,
+          setupUrl: createSetupSkillUrl(promptOrigin, edition, true, targetSpaceId),
+          targetSpaceId,
+          template: isTemplate
+            ? messages.install.agentTemplatePromptBody
+            : messages.install.agentPromptBody,
+          // Shared verbatim with the node Agent-prompts dialog, so the "am I even
+          // connected?" instruction is one string rather than two that drift.
+          connectionCheck: messages.agentPrompts.connectionCheck,
+          fmt,
+        });
   const promptOrigin = agentIntegration?.promptOrigin;
   const prompt = promptOrigin === null ? "" : buildPromptForOrigin(promptOrigin ?? origin);
 
@@ -152,7 +162,7 @@ export function AgentInstallPanel({
         </span>
         <textarea
           ref={promptRef}
-          className="min-h-40 resize-none rounded-md border border-border bg-muted/30 p-3 font-mono text-foreground text-xs leading-relaxed outline-none"
+          className={`${templateLinkId ? "min-h-20" : "min-h-40"} resize-none rounded-md border border-border bg-muted/30 p-3 font-mono text-foreground text-xs leading-relaxed outline-none`}
           readOnly
           value={prompt}
         />

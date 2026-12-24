@@ -8,7 +8,7 @@ import { Check, ChevronDown, Plus, Search, X } from "lucide-react";
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { fmt, useCoreI18n } from "../../../i18n";
 import { getMemberIds } from "../../base/field-types";
-import { formatMemberChipLabel, formatUserRefLabel } from "../helpers/format";
+import { formatMemberChipLabel, formatUserRefLabel, isFormerMember } from "../helpers/format";
 import { UserAvatar } from "./identity";
 
 /**
@@ -95,6 +95,9 @@ export const memberUserMap = (
   return merged;
 };
 
+/** How a chip for someone who left the space looks: still there, visibly inactive. */
+export const FORMER_MEMBER_CHIP_CLASS = "border-dashed text-muted-foreground opacity-70";
+
 export function MemberChips({
   className = "",
   users,
@@ -114,14 +117,23 @@ export function MemberChips({
       {ids.map((id) => {
         const user = users?.[id];
         const label = formatMemberChipLabel(user, id, messages);
+        // A person who left the space keeps their chip and name, greyed out (Vika's `isLeave`).
+        const former = isFormerMember(user);
         return (
           <span
-            className="inline-flex max-w-64 items-center gap-1.5 truncate rounded-full border bg-card py-0.5 pr-2 pl-0.5 text-xs"
+            className={`inline-flex max-w-64 items-center gap-1.5 truncate rounded-full border bg-card py-0.5 pr-2 pl-0.5 text-xs ${former ? FORMER_MEMBER_CHIP_CLASS : ""}`}
+            data-former-member={former ? "true" : undefined}
             data-member-id={id}
             key={id}
-            title={user?.email ? `${label} · ${user.email}` : label}
+            title={[label, user?.email, former ? messages.base.formerMember : null]
+              .filter(Boolean)
+              .join(" · ")}
           >
-            <UserAvatar className="size-5" fallbackId={id} user={user} />
+            <UserAvatar
+              className={`size-5 ${former ? "grayscale" : ""}`}
+              fallbackId={id}
+              user={user}
+            />
             <span className="truncate">{label}</span>
           </span>
         );
@@ -237,7 +249,9 @@ export function MemberFieldEditor({
               user?.name?.trim() ||
               user?.email?.trim() ||
               formatMemberChipLabel(user, id, messages);
-            const former = rosterQuery.isSuccess && !roster?.some((member) => member.id === id);
+            const former =
+              isFormerMember(user) ||
+              (rosterQuery.isSuccess && !roster?.some((member) => member.id === id));
             return (
               <span
                 className="inline-flex w-fit min-w-0 max-w-full items-center gap-1.5 rounded-full border bg-background py-0.5 pr-1 pl-0.5 text-xs"

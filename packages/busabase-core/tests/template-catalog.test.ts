@@ -116,7 +116,9 @@ describe("listTemplates", () => {
   });
 
   it("says why it is empty when the catalog cannot be reached", async () => {
-    fetchMock.mockRejectedValueOnce(new Error("getaddrinfo ENOTFOUND"));
+    // All candidate sources must fail: with fallback, a single failed source is
+    // no longer an empty catalog.
+    fetchMock.mockRejectedValue(new Error("getaddrinfo ENOTFOUND"));
 
     const catalog = await listTemplates();
 
@@ -125,18 +127,22 @@ describe("listTemplates", () => {
   });
 
   it("does not cache a failure — the next reader tries again", async () => {
-    fetchMock.mockRejectedValueOnce(new Error("offline"));
+    // The default catalog has two sources (GitHub + jsDelivr fallback); both
+    // fail on the first reader.
+    fetchMock
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockRejectedValueOnce(new Error("offline"));
 
     await listTemplates();
     const second = await listTemplates();
 
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(second.error).toBeUndefined();
     expect(second.templates).toHaveLength(1);
   });
 
   it("refuses a file that is not a Busabase template catalog", async () => {
-    fetchMock.mockResolvedValueOnce(jsonResponse({ hello: "world" }));
+    fetchMock.mockResolvedValue(jsonResponse({ hello: "world" }));
 
     const catalog = await listTemplates();
 

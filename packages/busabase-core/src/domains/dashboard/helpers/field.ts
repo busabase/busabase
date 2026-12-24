@@ -5,6 +5,7 @@ import type { CoreI18nMessages } from "../../../i18n";
 import { buildAssetContentUrl } from "../../assets/utils/asset-content-url";
 import { getAppUserId, getMemberIds } from "../../base/field-types";
 import { formatFormulaValue } from "../../base/formula/field-preview";
+import { choiceUsesDarkText, normalizeChoiceHex } from "../../base/utils/choice-colors";
 import {
   type DateFieldOptions,
   describeDateFieldValue,
@@ -87,8 +88,14 @@ export const CHOICE_BADGE_CLASS: Record<string, string> = {
   pink: "border-transparent bg-pink-500/10 text-pink-700 dark:bg-pink-400/15 dark:text-pink-300",
 };
 
-export const getChoiceBadgeClass = (color?: string) =>
-  (color ? CHOICE_BADGE_CLASS[color] : undefined) ?? CHOICE_BADGE_CLASS.slate;
+const choiceClass = (palette: Record<string, string>, color?: string) => {
+  if (color && Object.hasOwn(palette, color)) return palette[color];
+  return normalizeChoiceHex(color)
+    ? "border-transparent ring-1 ring-inset ring-foreground/15"
+    : palette.slate;
+};
+
+export const getChoiceBadgeClass = (color?: string) => choiceClass(CHOICE_BADGE_CLASS, color);
 
 const GRID_MULTISELECT_COLORS: Record<string, string> = {
   slate: "bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-100",
@@ -109,7 +116,62 @@ const GRID_MULTISELECT_COLORS: Record<string, string> = {
   pink: "bg-pink-200 text-pink-900 dark:bg-pink-900 dark:text-pink-100",
 };
 export const getGridMultiselectClass = (color?: string) =>
-  (color ? GRID_MULTISELECT_COLORS[color] : undefined) ?? GRID_MULTISELECT_COLORS.slate;
+  choiceClass(GRID_MULTISELECT_COLORS, color);
+
+export const getChoiceStyle = (color?: string) => {
+  const hex = normalizeChoiceHex(color);
+  if (!hex) return undefined;
+  return {
+    backgroundColor: hex,
+    color: choiceUsesDarkText(hex) ? "var(--color-black)" : "var(--color-white)",
+  };
+};
+
+const SWATCH: Record<string, string> = {
+  slate: "bg-slate-300 dark:bg-slate-600",
+  gray: "bg-gray-300 dark:bg-gray-600",
+  red: "bg-red-300 dark:bg-red-800",
+  rose: "bg-rose-300 dark:bg-rose-800",
+  orange: "bg-orange-300 dark:bg-orange-800",
+  amber: "bg-amber-300 dark:bg-amber-800",
+  yellow: "bg-yellow-300 dark:bg-yellow-800",
+  emerald: "bg-emerald-300 dark:bg-emerald-800",
+  green: "bg-green-300 dark:bg-green-800",
+  teal: "bg-teal-300 dark:bg-teal-800",
+  cyan: "bg-cyan-300 dark:bg-cyan-800",
+  blue: "bg-blue-300 dark:bg-blue-800",
+  indigo: "bg-indigo-300 dark:bg-indigo-800",
+  violet: "bg-violet-300 dark:bg-violet-800",
+  purple: "bg-purple-300 dark:bg-purple-800",
+  pink: "bg-pink-300 dark:bg-pink-800",
+};
+
+const COLOR_DOT: Record<string, string> = {
+  slate: "bg-slate-400",
+  gray: "bg-gray-400",
+  red: "bg-red-400",
+  yellow: "bg-yellow-400",
+  green: "bg-green-400",
+  teal: "bg-teal-400",
+  blue: "bg-blue-400",
+  indigo: "bg-indigo-400",
+  purple: "bg-purple-400",
+  pink: "bg-pink-400",
+  violet: "bg-violet-400",
+  cyan: "bg-cyan-400",
+  emerald: "bg-emerald-400",
+  amber: "bg-amber-400",
+  rose: "bg-rose-400",
+  orange: "bg-orange-400",
+};
+
+export const getChoiceSwatchProps = (color?: string, variant: "swatch" | "dot" = "swatch") => {
+  const hex = normalizeChoiceHex(color);
+  const palette = variant === "dot" ? COLOR_DOT : SWATCH;
+  const base = variant === "dot" ? "h-2 w-2 shrink-0 rounded-full ring-1 ring-foreground/15" : "";
+  const tint = hex ? "" : choiceClass(palette, color);
+  return { className: `${base} ${tint}`, style: hex ? { backgroundColor: hex } : undefined };
+};
 
 // Chip-able fields (select / multiselect / ai_tags) → labelled, color-tagged chips.
 export const getFieldChipEntries = (field: BaseFieldVO, value: unknown): FieldChip[] => {

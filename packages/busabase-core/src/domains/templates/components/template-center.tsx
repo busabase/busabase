@@ -130,6 +130,8 @@ export function TemplateCenter({
           apiClient={apiClient}
           initialRepoUrl={installing.install.repoUrl}
           initialPackageName={installing.name}
+          // The id in `/t/<id>.skill`: the template's directory, which its name need not equal.
+          catalogTemplateId={installing.id.split("/").filter(Boolean).at(-1)}
           onOpenChange={(open) => {
             if (!open) setInstalling(null);
           }}

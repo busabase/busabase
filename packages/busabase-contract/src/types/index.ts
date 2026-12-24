@@ -108,6 +108,13 @@ export interface UserRefVO {
   email: string | null;
   image: string | null;
   role?: string | null;
+  /**
+   * `true` when the host knows this person is no longer a member of the space
+   * the read was made in (they left or were removed). Their id stays in the
+   * data and they keep their name; clients show them greyed out. Absent when
+   * the host cannot tell (local/OSS, anonymous public reads) — never guess.
+   */
+  formerMember?: boolean;
 }
 
 /** Public, privacy-safe attribution derived from internal source provenance. */

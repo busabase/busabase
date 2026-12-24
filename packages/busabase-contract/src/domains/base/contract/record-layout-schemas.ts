@@ -5,8 +5,8 @@ export { canPinRecordLayoutField } from "../types";
 const MAX_PINNED_FIELDS = 8;
 
 export const RECORD_LAYOUT_GUIDANCE =
-  "The primary field is the title. For optional pins below it, prefer 3–4 compact fields " +
-  `(up to ${MAX_PINNED_FIELDS} total, at most 4 per row on desktop, fewer on narrow screens). ` +
+  "The primary field is the title. " +
+  `Pin up to ${MAX_PINNED_FIELDS} compact fields below it based on the user's needs. ` +
   "Keep attachments and long text in the body. Use sections for requested groups. " +
   "Unassigned fields follow in Base order, one per row. Empty fields stay in place.";
 

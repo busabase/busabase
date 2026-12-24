@@ -13,6 +13,7 @@ import {
   AssetDetailVOSchema,
   AssetUsageVOSchema,
   AssetVOSchema,
+  FileUploaderVOSchema,
   GrepMatchOwnerVOSchema,
   ReadLinesVOSchema,
 } from "../domains/assets/types";
@@ -667,6 +668,8 @@ export const busabaseOpenApiCommonSchemas = {
   // Who made a File node version current. Narrower than `UserRef` (no email or
   // role): a version list is readable by anyone who can open the file.
   FileVersionAuthor: { strategy: "output", schema: FileVersionAuthorVOSchema },
+  // Who uploaded a file, on Asset and file-tree rows. Same narrowing, same reason.
+  FileUploader: { strategy: "output", schema: FileUploaderVOSchema },
   AuthSpace: { strategy: "output", schema: memberOf(authInfoSchema, "space") },
   // Any other localized text (`{ "en": "…", "zh-CN": "…" }`): prompt labels and
   // bodies, template and package display names.

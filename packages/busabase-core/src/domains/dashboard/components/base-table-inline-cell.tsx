@@ -35,12 +35,13 @@ import { fieldLinkPrefix, getMemberIds } from "../../base/field-types";
 import { getDateFieldOptions, parseDateFieldValue } from "../../base/utils/date-value";
 import {
   getAttachmentRefs,
+  getChoiceStyle,
   getEditorFieldValue,
   getFieldChipEntries,
   getFieldPreviewText,
   getGridMultiselectClass,
 } from "../helpers/field";
-import { fieldValueToString, formatUserRefLabel } from "../helpers/format";
+import { fieldValueToString, formatUserRefLabel, isFormerMember } from "../helpers/format";
 import { buildGridCellText } from "../helpers/grid-cell-layout";
 import {
   getInlineCellEditorKind,
@@ -67,7 +68,12 @@ import { DateFieldInput, DateFieldValue } from "./date-field";
 import { FieldBadge, GridMultiselectBadge } from "./field-preview";
 import { GridCellText } from "./grid-cell-presentation";
 import { UserAvatar } from "./identity";
-import { MemberChips, memberUserMap, useSpaceMemberRoster } from "./member-field";
+import {
+  FORMER_MEMBER_CHIP_CLASS,
+  MemberChips,
+  memberUserMap,
+  useSpaceMemberRoster,
+} from "./member-field";
 import { RelationFieldEditor } from "./relation-field";
 import { SplitSubmitButton } from "./split-submit-button";
 
@@ -768,13 +774,22 @@ function InlineMemberCellEditor({
             selectedIds.slice(0, 2).map((id) => {
               const person = people[id];
               const label = formatUserRefLabel(person, id, messages);
+              // Same rule as the picker below: the host's mark, or absent from a loaded roster.
+              const former =
+                isFormerMember(person) ||
+                (rosterQuery.isSuccess && !roster.some((member) => member.id === id));
               return (
                 <span
-                  className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full bg-primary/10 py-0.5 pr-2 pl-0.5 text-foreground text-xs"
+                  className={`inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full bg-primary/10 py-0.5 pr-2 pl-0.5 text-xs ${former ? `border ${FORMER_MEMBER_CHIP_CLASS}` : "text-foreground"}`}
+                  data-former-member={former ? "true" : undefined}
                   key={id}
-                  title={label}
+                  title={former ? `${label} · ${messages.base.formerMember}` : label}
                 >
-                  <UserAvatar className="size-4" fallbackId={id} user={person} />
+                  <UserAvatar
+                    className={`size-4 ${former ? "grayscale" : ""}`}
+                    fallbackId={id}
+                    user={person}
+                  />
                   <span className="truncate">{label}</span>
                   {isMulti ? (
                     <button
@@ -1429,6 +1444,7 @@ function InlineSelectCellEditor({
               </button>
               {chips.map((chip, index) => (
                 <span
+                  style={getChoiceStyle(chip.color)}
                   className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-xs ${getGridMultiselectClass(chip.color)}`}
                   key={`${chip.label}:${index}`}
                 >

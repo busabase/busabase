@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { CHOICE_BADGE_CLASS } from "../src/domains/dashboard/helpers/field";
+import {
+  CHOICE_BADGE_CLASS,
+  getChoiceBadgeClass,
+  getChoiceStyle,
+  getChoiceSwatchProps,
+  getGridMultiselectClass,
+} from "../src/domains/dashboard/helpers/field";
 import {
   addChoiceDraft,
   buildSelectChoices,
@@ -25,10 +31,34 @@ const drafts: ChoiceDraft[] = [
   { id: "done", name: "Done", color: "emerald" },
 ];
 
-describe("CHOICE_COLOR_CYCLE", () => {
-  it("only names colours the badge palette can render", () => {
+describe("choice colors", () => {
+  it("renders custom colors consistently and chooses legible text", () => {
+    expect(getChoiceStyle("#99f6e4")).toEqual({
+      backgroundColor: "#99F6E4",
+      color: "var(--color-black)",
+    });
+    expect(getChoiceStyle("#123")).toEqual({
+      backgroundColor: "#112233",
+      color: "var(--color-white)",
+    });
+    expect(getChoiceBadgeClass("#99F6E4")).not.toContain("slate");
+    expect(getGridMultiselectClass("#93C5FD")).not.toContain("slate");
+    expect(getChoiceSwatchProps("#abc", "dot").style?.backgroundColor).toBe("#AABBCC");
+    expect(getChoiceSwatchProps("#93C5FD").style?.backgroundColor).toBe("#93C5FD");
+  });
+
+  it("falls back for invalid values without using inherited properties", () => {
+    for (const value of ["constructor", "__proto__", "toString", "rgb(1,2,3)", "#FFFA"]) {
+      expect(getChoiceStyle(value)).toBeUndefined();
+      expect(getChoiceBadgeClass(value)).toBe(CHOICE_BADGE_CLASS.slate);
+      expect(getGridMultiselectClass(value)).toBe(getGridMultiselectClass("slate"));
+      expect(getChoiceSwatchProps(value)).toEqual(getChoiceSwatchProps("slate"));
+    }
+  });
+
+  it("renders every preset with the precise background", () => {
     for (const color of CHOICE_COLOR_CYCLE) {
-      expect(CHOICE_BADGE_CLASS[color]).toBeDefined();
+      expect(getChoiceStyle(color)?.backgroundColor).toBe(color);
     }
   });
 });
@@ -39,13 +69,13 @@ describe("nextChoiceColor", () => {
   });
 
   it("picks the first colour no draft uses", () => {
-    expect(nextChoiceColor([{ id: "a", name: "A", color: "blue" }])).toBe("emerald");
+    expect(nextChoiceColor([{ id: "a", name: "A", color: "blue" }])).toBe("#FDBA74");
     expect(
       nextChoiceColor([
         { id: "a", name: "A", color: "blue" },
         { id: "b", name: "B", color: "amber" },
       ]),
-    ).toBe("emerald");
+    ).toBe("#86EFAC");
   });
 
   it("cycles by count once every colour is taken", () => {
@@ -82,7 +112,7 @@ describe("draft edits", () => {
   it("addChoiceDraft appends a blank row with a fresh id and colour, immutably", () => {
     const next = addChoiceDraft(drafts, () => 0);
     expect(next).toHaveLength(4);
-    expect(next[3]).toEqual({ id: "opt_00000000", name: "", color: "blue" });
+    expect(next[3]).toEqual({ id: "opt_00000000", name: "", color: "#93C5FD" });
     expect(drafts).toHaveLength(3);
   });
 
@@ -90,7 +120,7 @@ describe("draft edits", () => {
     const withCollision = [{ id: "opt_00000000", name: "A", color: "blue" }];
     const next = addChoiceDraft(withCollision, sequence(0, 0, 0, 0, 0, 0, 0, 0, 0.999));
     expect(next[1]?.id).toBe("opt_zzzzzzzz");
-    expect(next[1]?.color).toBe("emerald");
+    expect(next[1]?.color).toBe("#FDBA74");
   });
 
   it("renameChoiceDraft changes the name and keeps the id", () => {

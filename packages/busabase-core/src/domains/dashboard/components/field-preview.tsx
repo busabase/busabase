@@ -16,6 +16,7 @@ import { parseWhiteboardFieldValue } from "../../base/utils/whiteboard-value";
 import { getRecordTitle } from "../helpers/change-request";
 import {
   getChoiceBadgeClass,
+  getChoiceStyle,
   getCodeFieldPreviewLanguage,
   getFieldChipEntries,
   getFieldPreviewText,
@@ -76,6 +77,7 @@ export function FieldBadge({
 }) {
   return (
     <span
+      style={getChoiceStyle(chip.color)}
       className={`inline-flex max-w-full items-center truncate rounded-full border px-2 py-0.5 font-medium text-xs ${getChoiceBadgeClass(chip.color)}`}
       title={chip.label}
     >
@@ -93,6 +95,7 @@ export function GridMultiselectBadge({
 }) {
   return (
     <span
+      style={getChoiceStyle(chip.color)}
       className={`inline-flex max-w-full shrink-0 items-center truncate rounded-full px-2 py-0.5 text-xs ${getGridMultiselectClass(chip.color)}`}
       title={chip.label}
     >

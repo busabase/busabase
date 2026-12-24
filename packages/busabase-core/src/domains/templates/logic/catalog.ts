@@ -85,8 +85,57 @@ interface RawCatalog {
 
 let cache: { at: number; value: TemplateCatalogVO } | null = null;
 
-const catalogUrl = (): string =>
-  process.env.BUSABASE_TEMPLATE_CATALOG_URL?.trim() || DEFAULT_CATALOG_URL;
+const JSDELIVR_CDN_HOST = "cdn.jsdelivr.net";
+const CATALOG_FETCH_TIMEOUT_MS = 5_000;
+
+const envFlag = (value: string | undefined): boolean =>
+  /^(?:1|true|yes)$/i.test(value?.trim() ?? "");
+
+/**
+ * jsDelivr mirrors the same public GitHub repository and is reachable from
+ * mainland China, where raw.githubusercontent.com is commonly blocked. Derive
+ * the mirror from the raw catalog URL so an operator-set repository (for
+ * example `vikabase/templates`) gets its own mirror without a second setting.
+ */
+const jsDelivrMirrorUrl = (url: string): string | undefined => {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return undefined;
+  }
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.hostname.toLowerCase() !== "raw.githubusercontent.com"
+  ) {
+    return undefined;
+  }
+  const [owner, repo, ref, ...rest] = parsed.pathname.split("/").filter(Boolean);
+  if (!owner || !repo || !ref || rest.length === 0) return undefined;
+  return `https://${JSDELIVR_CDN_HOST}/gh/${owner}/${repo}@${ref}/${rest.join("/")}`;
+};
+
+/**
+ * Candidate catalog URLs, in the order they should be tried. The normal path
+ * is GitHub; a failed fetch falls back to jsDelivr. Deployments in mainland
+ * China can prefer the mirror first with BUSABASE_TEMPLATE_CATALOG_PREFER_MIRROR=1
+ * to avoid waiting for the blocked GitHub timeout on a cold cache. Operators
+ * can also add explicit comma-separated fallbacks with
+ * BUSABASE_TEMPLATE_CATALOG_FALLBACK_URLS.
+ */
+const catalogUrls = (): string[] => {
+  const primary = process.env.BUSABASE_TEMPLATE_CATALOG_URL?.trim() || DEFAULT_CATALOG_URL;
+  const derivedMirror = jsDelivrMirrorUrl(primary);
+  const explicitFallbacks = (process.env.BUSABASE_TEMPLATE_CATALOG_FALLBACK_URLS ?? "")
+    .split(",")
+    .map((url) => url.trim())
+    .filter(Boolean);
+  const ordered =
+    envFlag(process.env.BUSABASE_TEMPLATE_CATALOG_PREFER_MIRROR) && derivedMirror
+      ? [derivedMirror, primary, ...explicitFallbacks]
+      : [primary, ...explicitFallbacks, ...(derivedMirror ? [derivedMirror] : [])];
+  return [...new Set(ordered)];
+};
 
 /** `owner/repo` → the tree URL a card links to, and the URL install is given. */
 const githubUrls = (repo: string, ref: string, subdir: string) => {
@@ -96,33 +145,68 @@ const githubUrls = (repo: string, ref: string, subdir: string) => {
 };
 
 /**
- * Screenshot paths are package-relative in the catalog; the browser needs URLs.
- *
- * Resolved here rather than in the client so a card cannot end up pointing at a
- * different ref than the one its button installs — they are derived from the
- * same two values, once.
+ * How a fetched catalog's package-relative media paths become browser URLs.
+ * GitHub needs two hosts because LFS clips live on the media host while
+ * screenshots live on raw. A mirror serves files directly, and jsDelivr cannot
+ * expand Git LFS pointers — pointing a <video> at the pointer would fail
+ * silently, so that transport omits clips instead of emitting broken URLs.
  */
-const screenshotUrl = (repo: string, ref: string, subdir: string, file: string): string =>
-  `https://raw.githubusercontent.com/${repo}/${ref}/${subdir ? `${subdir}/` : ""}${file}`;
+interface CatalogTransport {
+  screenshotUrl: (repo: string, ref: string, subdir: string, file: string) => string;
+  videoUrl: (repo: string, ref: string, subdir: string, file: string) => string | undefined;
+}
 
-/**
- * Clips resolve against a DIFFERENT host than screenshots, and the difference
- * is not cosmetic.
- *
- * Demo clips are megabytes each, so the catalog repo tracks them with Git LFS —
- * otherwise every template install, which downloads a zip of the whole repo,
- * would carry every other template's video. `raw.githubusercontent.com` serves
- * the LFS *pointer file* as the response body for such a path:
- *
- *     version https://git-lfs.github.com/spec/v1
- *     oid sha256:…
- *
- * A <video> pointed there fails silently. `media.githubusercontent.com/media/…`
- * serves the real bytes. Screenshots are ordinary objects and must keep using
- * the raw host, so these stay two functions rather than one with a flag.
- */
-const videoUrl = (repo: string, ref: string, subdir: string, file: string): string =>
-  `https://media.githubusercontent.com/media/${repo}/${ref}/${subdir ? `${subdir}/` : ""}${file}`;
+const githubTransport: CatalogTransport = {
+  /**
+   * Screenshot paths are package-relative in the catalog; the browser needs URLs.
+   *
+   * Resolved here rather than in the client so a card cannot end up pointing at a
+   * different ref than the one its button installs — they are derived from the
+   * same two values, once.
+   */
+  screenshotUrl: (repo, ref, subdir, file) =>
+    `https://raw.githubusercontent.com/${repo}/${ref}/${subdir ? `${subdir}/` : ""}${file}`,
+  /**
+   * Clips resolve against a DIFFERENT host than screenshots, and the difference
+   * is not cosmetic.
+   *
+   * Demo clips are megabytes each, so the catalog repo tracks them with Git LFS —
+   * otherwise every template install, which downloads a zip of the whole repo,
+   * would carry every other template's video. `raw.githubusercontent.com` serves
+   * the LFS *pointer file* as the response body for such a path:
+   *
+   *     version https://git-lfs.github.com/spec/v1
+   *     oid sha256:…
+   *
+   * A <video> pointed there fails silently. `media.githubusercontent.com/media/…`
+   * serves the real bytes. Screenshots are ordinary objects and must keep using
+   * the raw host, so these stay two functions rather than one with a flag.
+   */
+  videoUrl: (repo, ref, subdir, file) =>
+    `https://media.githubusercontent.com/media/${repo}/${ref}/${subdir ? `${subdir}/` : ""}${file}`,
+};
+
+const catalogDirectoryUrl = (url: string): string => {
+  const parsed = new URL(url);
+  return `${parsed.origin}${parsed.pathname.slice(0, parsed.pathname.lastIndexOf("/") + 1)}`;
+};
+
+const mirrorTransport = (catalogUrl: string, videos: boolean): CatalogTransport => {
+  const base = catalogDirectoryUrl(catalogUrl);
+  const asset = (subdir: string, file: string): string =>
+    `${base}${subdir ? `${subdir}/` : ""}${file}`;
+  return {
+    screenshotUrl: (_repo, _ref, subdir, file) => asset(subdir, file),
+    videoUrl: videos ? (_repo, _ref, subdir, file) => asset(subdir, file) : () => undefined,
+  };
+};
+
+const transportFor = (url: string): CatalogTransport => {
+  const host = new URL(url).hostname.toLowerCase();
+  if (host === "raw.githubusercontent.com") return githubTransport;
+  if (host === JSDELIVR_CDN_HOST) return mirrorTransport(url, false);
+  return mirrorTransport(url, true);
+};
 
 /**
  * Each locale's media, resolved exactly like the defaults: screenshots on the
@@ -135,44 +219,65 @@ const videoUrls = (
   repo: string,
   ref: string,
   subdir: string,
+  transport: CatalogTransport,
 ): TemplateVideo[] =>
-  videos.map((clip) => ({
-    ...clip,
-    src: videoUrl(repo, ref, subdir, clip.src),
-    ...(clip.poster ? { poster: screenshotUrl(repo, ref, subdir, clip.poster) } : {}),
-  }));
+  videos.flatMap((clip) => {
+    const src = transport.videoUrl(repo, ref, subdir, clip.src);
+    if (!src) return [];
+    return [
+      {
+        ...clip,
+        src,
+        ...(clip.poster ? { poster: transport.screenshotUrl(repo, ref, subdir, clip.poster) } : {}),
+      },
+    ];
+  });
 
 const localeUrls = (
   raw: unknown,
   repo: string,
   ref: string,
   subdir: string,
+  transport: CatalogTransport,
 ): TemplateLocales | undefined => {
   const locales = parseTemplateLocales(raw);
   if (!locales) return undefined;
-  return Object.fromEntries(
-    Object.entries(locales).map(([locale, media]) => [
-      locale,
-      {
-        ...(media.screenshots
-          ? { screenshots: media.screenshots.map((file) => screenshotUrl(repo, ref, subdir, file)) }
-          : {}),
-        ...(media.video ? { video: videoUrl(repo, ref, subdir, media.video) } : {}),
-        ...(media.videos ? { videos: videoUrls(media.videos, repo, ref, subdir) } : {}),
-      },
-    ]),
+  const resolved = Object.fromEntries(
+    Object.entries(locales).flatMap(([locale, media]) => {
+      const screenshots = media.screenshots?.map((file) =>
+        transport.screenshotUrl(repo, ref, subdir, file),
+      );
+      const video = media.video ? transport.videoUrl(repo, ref, subdir, media.video) : undefined;
+      const videos = media.videos
+        ? videoUrls(media.videos, repo, ref, subdir, transport)
+        : undefined;
+      const entry = {
+        ...(screenshots ? { screenshots } : {}),
+        ...(video ? { video } : {}),
+        ...(videos && videos.length > 0 ? { videos } : {}),
+      };
+      return Object.keys(entry).length > 0 ? [[locale, entry]] : [];
+    }),
   );
+  return Object.keys(resolved).length > 0 ? resolved : undefined;
 };
 
-const toCard = (raw: RawTemplate, repo: string, ref: string): TemplateCardVO => {
+const toCard = (
+  raw: RawTemplate,
+  repo: string,
+  ref: string,
+  transport: CatalogTransport,
+): TemplateCardVO => {
   const { sourceUrl, repoUrl } = githubUrls(repo, ref, raw.subdir);
   const risk = parseTemplateRisk(raw.risk);
-  const locales = localeUrls(raw.locales, repo, ref, raw.subdir);
+  const locales = localeUrls(raw.locales, repo, ref, raw.subdir, transport);
   // `video` is always the first clip (what an older client reads); `videos` is
   // there only when the template declared a list, so a single-clip card is
   // unchanged from what this server produced before the field existed.
   const clips = declaredVideos(raw.video, raw.videos);
   const videos = parseTemplateVideos(raw.videos);
+  const resolvedClips = clips ? videoUrls(clips, repo, ref, raw.subdir, transport) : [];
+  const resolvedVideos = videos ? videoUrls(videos, repo, ref, raw.subdir, transport) : undefined;
   return {
     id: `${repo}/${raw.subdir}`,
     name: raw.name,
@@ -181,9 +286,11 @@ const toCard = (raw: RawTemplate, repo: string, ref: string): TemplateCardVO => 
     category: raw.category,
     ...(risk ? { risk } : {}),
     tags: raw.tags ?? [],
-    screenshots: (raw.screenshots ?? []).map((file) => screenshotUrl(repo, ref, raw.subdir, file)),
-    ...(clips?.[0] ? { video: videoUrl(repo, ref, raw.subdir, clips[0].src) } : {}),
-    ...(videos ? { videos: videoUrls(videos, repo, ref, raw.subdir) } : {}),
+    screenshots: (raw.screenshots ?? []).map((file) =>
+      transport.screenshotUrl(repo, ref, raw.subdir, file),
+    ),
+    ...(resolvedClips[0] ? { video: resolvedClips[0].src } : {}),
+    ...(resolvedVideos && resolvedVideos.length > 0 ? { videos: resolvedVideos } : {}),
     ...(locales ? { locales } : {}),
     agentPrompts: raw.agentPrompts ?? [],
     ...(raw.version ? { version: raw.version } : {}),
@@ -202,39 +309,66 @@ const empty = (error: string): TemplateCatalogVO => ({
   error,
 });
 
-export const listTemplates = async (input?: { refresh?: boolean }): Promise<TemplateCatalogVO> => {
-  if (!input?.refresh && cache && Date.now() - cache.at < CACHE_TTL_MS) return cache.value;
+class CatalogFetchError extends Error {}
 
-  const url = catalogUrl();
+const fetchCatalog = async (url: string): Promise<RawCatalog> => {
   let response: Response;
   try {
-    response = await fetch(url, { headers: { accept: "application/json" } });
+    response = await fetch(url, {
+      headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(CATALOG_FETCH_TIMEOUT_MS),
+    });
   } catch (error) {
     // Surfaced rather than swallowed: an empty gallery and an unreachable
     // catalog look identical to a user, and only one of them is actionable.
-    return empty(`Could not reach the template catalog at ${url}: ${(error as Error).message}`);
+    throw new CatalogFetchError(
+      `Could not reach the template catalog at ${url}: ${(error as Error).message}`,
+    );
   }
   if (!response.ok) {
-    return empty(`The template catalog at ${url} returned ${response.status}.`);
+    throw new CatalogFetchError(`The template catalog at ${url} returned ${response.status}.`);
   }
 
   let raw: RawCatalog;
   try {
     raw = (await response.json()) as RawCatalog;
   } catch (error) {
-    return empty(`The template catalog at ${url} is not valid JSON: ${(error as Error).message}`);
+    throw new CatalogFetchError(
+      `The template catalog at ${url} is not valid JSON: ${(error as Error).message}`,
+    );
   }
 
-  const repo = raw.repo;
+  if (typeof raw !== "object" || raw === null || !raw.repo || !Array.isArray(raw.templates)) {
+    throw new CatalogFetchError(`The file at ${url} is not a Busabase template catalog.`);
+  }
+  return raw;
+};
+
+export const listTemplates = async (input?: { refresh?: boolean }): Promise<TemplateCatalogVO> => {
+  if (!input?.refresh && cache && Date.now() - cache.at < CACHE_TTL_MS) return cache.value;
+
+  const urls = catalogUrls();
+  const errors: string[] = [];
+  let loaded: { url: string; raw: RawCatalog } | undefined;
+  for (const url of urls) {
+    try {
+      loaded = { url, raw: await fetchCatalog(url) };
+      break;
+    } catch (error) {
+      if (!(error instanceof CatalogFetchError)) throw error;
+      errors.push(error.message);
+    }
+  }
+  if (!loaded) return empty(errors.join(" "));
+
+  const { url, raw } = loaded;
+  const repo = raw.repo as string;
   const ref = raw.ref || "main";
-  if (!repo || !Array.isArray(raw.templates)) {
-    return empty(`The file at ${url} is not a Busabase template catalog.`);
-  }
-
+  const transport = transportFor(url);
   const value: TemplateCatalogVO = {
     repo,
     ref,
-    templates: raw.templates.map((entry) => toCard(entry, repo, ref)),
+    templates: (raw.templates ?? []).map((entry) => toCard(entry, repo, ref, transport)),
   };
   cache = { at: Date.now(), value };
   return value;

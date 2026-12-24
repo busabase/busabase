@@ -66,6 +66,11 @@ interface LayoutChangeInput {
   requireReview?: boolean;
 }
 
+export const RECORD_LAYOUT_LINK_GUIDANCE =
+  "To preview or share an active layout, use the record link the user supplied. " +
+  'Set or replace the `layout` query parameter with `url.searchParams.set("layout", layoutId)`. ' +
+  "Preserve all other query parameters and the URL fragment (hash).";
+
 export const recordLayoutChangeTask: TaskDefinition<LayoutChangeInput> = {
   name: "record_layout_change_request",
   cliPath: ["record-layouts", "change-request"],
@@ -75,7 +80,7 @@ export const recordLayoutChangeTask: TaskDefinition<LayoutChangeInput> = {
     RECORD_LAYOUT_GUIDANCE +
     " An update replaces any supplied config in full. Read `record_layout_get` before revising it. " +
     "A write-capable caller merges by default. Check materialized before sharing. " +
-    "For a merged layout, append ?layout=<id> to the record page address to preview or share it.",
+    RECORD_LAYOUT_LINK_GUIDANCE,
   annotations: { readOnly: false, destructive: false },
   params: [
     {

@@ -47,6 +47,7 @@ import {
   deriveAssetTextStatus,
   gcTextObjectIfUnreferenced,
 } from "./logic/asset-texts-logic";
+import { resolveUploaders } from "./logic/asset-uploader";
 import { notifySpaceStorageChanged } from "./logic/space-storage-changes";
 import { withStorageKeyRegistration } from "./logic/storage-cleanup-logic";
 import {
@@ -79,6 +80,11 @@ interface AssetRow {
   textStatus: AssetTextStatus | null;
 }
 
+interface VisibleAssetRow {
+  row: AssetRow;
+  usageCount: number;
+}
+
 interface UpdateAssetMetadataInput {
   assetId: string;
   metadata: Record<string, unknown>;
@@ -100,6 +106,7 @@ export interface ResolvedAssetFile {
   url: string;
   storageKey: string;
   contentHash: string | null;
+  createdBy: string;
 }
 
 const toAssetVO = (row: AssetRow, usageCount: number): AssetVO => ({
@@ -505,9 +512,9 @@ const filterVisibleAssets = async (
   db: Awaited<ReturnType<typeof getDb>>,
   spaceId: string,
   rows: AssetRow[],
-): Promise<AssetVO[]> => {
+): Promise<VisibleAssetRow[]> => {
   if (rows.length === 0) return [];
-  const visibleRows: AssetVO[] = [];
+  const visibleRows: VisibleAssetRow[] = [];
   const usages = await db
     .select({ assetId: busabaseAssetUsages.assetId, nodeId: busabaseAssetUsages.nodeId })
     .from(busabaseAssetUsages)
@@ -546,7 +553,7 @@ const filterVisibleAssets = async (
       (assetUsages.length === 0 &&
         (hasWorkspacePermission("manage") || row.createdBy === resolveActorId("local-producer")))
     ) {
-      visibleRows.push(toAssetVO(row, visibleUsageCount));
+      visibleRows.push({ row, usageCount: visibleUsageCount });
     }
   }
   return visibleRows;
@@ -615,7 +622,7 @@ export const listAssets = async (input?: ListAssetsDTO): Promise<AssetVO[]> => {
   };
 
   let after = input?.cursor ? await resolveAssetCursor(db, spaceId, input.cursor) : null;
-  const page: AssetVO[] = [];
+  const page: VisibleAssetRow[] = [];
   for (let batch = 0; batch < ASSET_SCAN_MAX_BATCHES && page.length < limit; batch += 1) {
     const rows = await selectRows(after, Math.max(limit - page.length, ASSET_SCAN_BATCH));
     if (rows.length === 0) break;
@@ -627,7 +634,11 @@ export const listAssets = async (input?: ListAssetsDTO): Promise<AssetVO[]> => {
   if (!paged && visible.length >= ASSET_UNPAGED_LIMIT) {
     noteUnpagedAssetListing(spaceId, ASSET_UNPAGED_LIMIT);
   }
-  return visible;
+  const uploaderOf = await resolveUploaders(visible.map(({ row }) => row.createdBy));
+  return visible.map(({ row, usageCount }) => ({
+    ...toAssetVO(row, usageCount),
+    ...uploaderOf(row.createdBy),
+  }));
 };
 
 /**
@@ -710,7 +721,11 @@ export const getAsset = async (assetId: string): Promise<AssetDetailVO> => {
     createdAt: u.createdAt.toISOString(),
   }));
 
-  return { asset: toAssetVO(row, usages.length), usages };
+  const uploaderOf = await resolveUploaders([row.createdBy]);
+  return {
+    asset: { ...toAssetVO(row, usages.length), ...uploaderOf(row.createdBy) },
+    usages,
+  };
 };
 
 /**
@@ -768,6 +783,7 @@ const resolveAssetFileInternal = async (
     size: row.sizeBytes,
     url: storage.getPublicUrl(row.storageKey),
     storageKey: row.storageKey,
+    createdBy: row.createdBy,
     contentHash: row.contentHash,
   };
 };

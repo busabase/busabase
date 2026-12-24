@@ -127,7 +127,9 @@ import {
   lookupFormulaInputSlugs,
 } from "../domains/base/logic/lookup-formulas";
 import { resolveLookupValues } from "../domains/base/logic/lookup-values";
+import { loadBaseFieldDefs } from "../domains/base/logic/merge/record";
 import { resolveReverseRelationValues } from "../domains/base/logic/reverse-relations";
+import { coerceNumberFieldValues } from "../domains/base/utils/number-field-values";
 import {
   isListPayloadOmitted,
   LIST_OMITTED_FIELD_VALUE,
@@ -2666,7 +2668,12 @@ export const reviseOperation = async (
 
   const commitId = id("cmt");
   const timestamp = now();
-  const revisedFields = await rebaselineFormulaOperation(db, operation, parsed.fields);
+  const isRecordWrite =
+    operation.operation === "record_create" || operation.operation === "record_update";
+  const revisedFields =
+    isRecordWrite && operation.baseId
+      ? coerceNumberFieldValues(parsed.fields, await loadBaseFieldDefs(db, operation.baseId))
+      : await rebaselineFormulaOperation(db, operation, parsed.fields);
   await insertCommit(db, {
     id: commitId,
     baseId: operation.baseId,

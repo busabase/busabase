@@ -103,14 +103,29 @@ export const SpaceSkillVOSchema = z.object({
 });
 export type SpaceSkillVO = z.infer<typeof SpaceSkillVOSchema>;
 
+/** A new space's first name, given once by its owner through their agent. */
+export const NameNewSpaceInputSchema = UpdateSpaceSkillInputSchema.pick({
+  name: true,
+  displayName: true,
+});
+export type NameNewSpaceInput = z.output<typeof NameNewSpaceInputSchema>;
+
+export const NameNewSpaceVOSchema = z.object({
+  spaceId: z.string(),
+  spaceName: z.string(),
+  skillName: z.string(),
+});
+export type NameNewSpaceVO = z.infer<typeof NameNewSpaceVOSchema>;
+
 const ErrorResponseSchema = z.object({ error: z.string() });
 
 /**
  * Cloud's `/api/v1/space-skill`, relative like every cloud route. Exported so the
  * Cloud server mounts these exact definitions (`oc.prefix("/api/v1")`).
  *
- * Read-only on purpose: creating or changing the skill is an admin decision made
- * in the web settings, not something an agent does on the way past.
+ * Creating or changing the skill is an admin decision made in the web settings, not
+ * something an agent does on the way past. The one write here is the exception for a
+ * space that has no team yet: its owner tells their agent what to call it, once.
  */
 export const cloudSpaceSkillRoutes = {
   get: oc
@@ -129,4 +144,22 @@ export const cloudSpaceSkillRoutes = {
       FORBIDDEN: { status: 403, message: "Forbidden", data: ErrorResponseSchema },
     })
     .output(SpaceSkillVOSchema),
+  nameNew: oc
+    .route({
+      method: "POST",
+      path: "/space-skill/name-new-space",
+      tags: ["Space skill"],
+      summary: "Name a brand-new space, once",
+      description:
+        "Sets the display name and the skill of the space in `x-busabase-space` to the name its owner just gave. Works once, for the space created at sign-up, within 24 hours, with a write-level key of its owner. Otherwise it answers 409 and changes nothing: an owner or admin names the space on the web, at `/space-setup`. `busabase-cli skill space --set-name` calls it.",
+      successDescription: "The space's new name and skill name.",
+      spec: (operation) => ({ ...operation, security: [{ bearerAuth: [] }] }),
+    })
+    .errors({
+      UNAUTHORIZED: { status: 401, message: "Unauthorized", data: ErrorResponseSchema },
+      FORBIDDEN: { status: 403, message: "Forbidden", data: ErrorResponseSchema },
+      CONFLICT: { status: 409, message: "Conflict", data: ErrorResponseSchema },
+    })
+    .input(NameNewSpaceInputSchema)
+    .output(NameNewSpaceVOSchema),
 };

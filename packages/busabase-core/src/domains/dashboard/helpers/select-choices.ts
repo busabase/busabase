@@ -12,10 +12,6 @@ export type SelectChoice = { id: string; name: string; color?: string };
 /** A choice as it sits in the editor: the name may be blank or untrimmed. */
 export type ChoiceDraft = SelectChoice;
 
-/**
- * Palette order for new choices. Every key must exist in `CHOICE_BADGE_CLASS`
- * (helpers/field.ts) so the swatch and the record chip render the same colour.
- */
 import { nextChoiceColor } from "../../base/utils/choice-colors";
 
 export { CHOICE_COLOR_CYCLE, nextChoiceColor } from "../../base/utils/choice-colors";

@@ -33,6 +33,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 describe("listTemplates — risk normalization", () => {
@@ -284,5 +285,173 @@ describe("listTemplates — localized media", () => {
     for (const card of catalog.templates) {
       expect(Object.hasOwn(card, "locales")).toBe(false);
     }
+  });
+});
+
+describe("listTemplates — unreachable GitHub fallback", () => {
+  const RAW = "https://raw.githubusercontent.com/busabase/templates/main/templates.json";
+  const MIRROR = "https://cdn.jsdelivr.net/gh/busabase/templates@main/templates.json";
+
+  const entryWithMedia = {
+    ...baseEntry,
+    screenshots: ["assets/screenshots/cover.webp"],
+    video: "assets/recordings/gated.mp4",
+    locales: {
+      "zh-CN": {
+        screenshots: ["assets/screenshots/cover-zh-CN.webp"],
+        video: "assets/recordings/gated-zh-CN.mp4",
+      },
+    },
+  };
+
+  const catalogResponse = () =>
+    new Response(
+      JSON.stringify({ repo: "busabase/templates", ref: "main", templates: [entryWithMedia] }),
+      { status: 200 },
+    );
+
+  it("falls back to the jsDelivr GitHub mirror when raw GitHub cannot be reached", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request) => {
+        const url = String(input);
+        calls.push(url);
+        if (url === RAW) throw new Error("connect timeout");
+        return catalogResponse();
+      }),
+    );
+
+    const catalog = await listTemplates();
+    expect(calls).toEqual([RAW, MIRROR]);
+    expect(catalog.error).toBeUndefined();
+    const [card] = catalog.templates;
+    expect(card?.screenshots).toEqual([
+      "https://cdn.jsdelivr.net/gh/busabase/templates@main/templates/gated/assets/screenshots/cover.webp",
+    ]);
+    // jsDelivr serves the LFS pointer for a clip, so mirror transport omits clips.
+    expect(card?.video).toBeUndefined();
+    expect(card?.locales).toEqual({
+      "zh-CN": {
+        screenshots: [
+          "https://cdn.jsdelivr.net/gh/busabase/templates@main/templates/gated/assets/screenshots/cover-zh-CN.webp",
+        ],
+      },
+    });
+    expect(card?.sourceUrl).toBe("https://github.com/busabase/templates/tree/main/templates/gated");
+  });
+
+  it("also falls back when raw GitHub returns an error status or invalid JSON", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request) => {
+        const url = String(input);
+        calls.push(url);
+        if (url === RAW) return new Response("upstream unavailable", { status: 503 });
+        return catalogResponse();
+      }),
+    );
+
+    const catalog = await listTemplates();
+    expect(calls).toEqual([RAW, MIRROR]);
+    expect(catalog.error).toBeUndefined();
+    expect(catalog.templates).toHaveLength(1);
+  });
+
+  it("prefers the mirror first when configured for a mainland deployment", async () => {
+    vi.stubEnv("BUSABASE_TEMPLATE_CATALOG_PREFER_MIRROR", "1");
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request) => {
+        calls.push(String(input));
+        return catalogResponse();
+      }),
+    );
+
+    const catalog = await listTemplates();
+    expect(calls).toEqual([MIRROR]);
+    expect(catalog.error).toBeUndefined();
+  });
+
+  it("derives the mirror from an operator-set raw GitHub catalog URL", async () => {
+    vi.stubEnv(
+      "BUSABASE_TEMPLATE_CATALOG_URL",
+      "https://raw.githubusercontent.com/vikabase/templates/main/templates.json",
+    );
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request) => {
+        const url = String(input);
+        calls.push(url);
+        if (url.startsWith("https://raw.githubusercontent.com/")) {
+          throw new Error("blocked");
+        }
+        return new Response(
+          JSON.stringify({ repo: "vikabase/templates", ref: "main", templates: [baseEntry] }),
+          { status: 200 },
+        );
+      }),
+    );
+
+    const catalog = await listTemplates();
+    expect(calls).toEqual([
+      "https://raw.githubusercontent.com/vikabase/templates/main/templates.json",
+      "https://cdn.jsdelivr.net/gh/vikabase/templates@main/templates.json",
+    ]);
+    expect(catalog.error).toBeUndefined();
+    expect(catalog.repo).toBe("vikabase/templates");
+  });
+
+  it("reports every attempted catalog URL when all sources fail", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("blocked");
+      }),
+    );
+
+    const catalog = await listTemplates();
+    expect(catalog.templates).toEqual([]);
+    expect(catalog.error).toContain(`at ${RAW}`);
+    expect(catalog.error).toContain(`at ${MIRROR}`);
+  });
+
+  it("resolves assets against a self-hosted catalog mirror root", async () => {
+    vi.stubEnv(
+      "BUSABASE_TEMPLATE_CATALOG_URL",
+      "https://static.vikabase.cn/templates/templates.json",
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              repo: "vikabase/templates",
+              ref: "main",
+              templates: [
+                {
+                  ...entryWithMedia,
+                  screenshots: ["assets/screenshots/cover.webp"],
+                  video: "assets/recordings/gated.mp4",
+                },
+              ],
+            }),
+            { status: 200 },
+          ),
+      ),
+    );
+
+    const catalog = await listTemplates();
+    const [card] = catalog.templates;
+    expect(card?.screenshots).toEqual([
+      "https://static.vikabase.cn/templates/templates/gated/assets/screenshots/cover.webp",
+    ]);
+    expect(card?.video).toBe(
+      "https://static.vikabase.cn/templates/templates/gated/assets/recordings/gated.mp4",
+    );
   });
 });

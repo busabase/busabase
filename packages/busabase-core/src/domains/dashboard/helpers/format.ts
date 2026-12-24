@@ -222,6 +222,12 @@ const formatMemberChipLabel = (
 ): string =>
   user?.name?.trim() ? formatUserRefLabel(user, id, messages) : formatOpaqueUserId(id, messages);
 
+/**
+ * Whether a resolved person has left the space the record lives in. Only the
+ * host can know (see `UserRefVO.formerMember`); an unresolved id is not former.
+ */
+const isFormerMember = (user: UserRefVO | null | undefined): boolean => user?.formerMember === true;
+
 const formatUserRefSubtitle = (user: UserRefVO | null | undefined) => {
   if (user?.email?.trim() && user.email !== user.name) {
     return user.email;
@@ -244,6 +250,7 @@ export {
   formatAttachmentSize,
   KNOWN_ACTOR_LABELS,
   formatMemberChipLabel,
+  isFormerMember,
   formatOpaqueUserId,
   formatUserRefLabel,
   formatUserRefSubtitle,

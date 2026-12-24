@@ -64,6 +64,7 @@ import {
   resolveAssetFileForMaterialization,
 } from "../assets/handlers";
 import { getAssetTextStatus } from "../assets/logic/asset-texts-logic";
+import { resolveUploaders } from "../assets/logic/asset-uploader";
 import {
   FILE_NODE_ASSET_FIELD_SLUG,
   FILE_NODE_VERSION_FIELD_SLUG,
@@ -195,6 +196,7 @@ const toFileNodeVO = async (node: NodePO): Promise<FileNodeVO> => {
     // transient text-table hiccup should be able to take down).
     getAssetTextStatus(assetId).catch(() => "missing" as const),
   ]);
+  const uploaderOf = await resolveUploaders([asset.createdBy]);
   return {
     node: nodeVO,
     asset: {
@@ -211,6 +213,7 @@ const toFileNodeVO = async (node: NodePO): Promise<FileNodeVO> => {
       usageCount: 0,
       textStatus,
       createdAt: node.createdAt.toISOString(),
+      ...uploaderOf(asset.createdBy),
     },
   };
 };

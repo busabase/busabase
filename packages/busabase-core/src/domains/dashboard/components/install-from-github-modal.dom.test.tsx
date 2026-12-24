@@ -566,3 +566,64 @@ describe("InstallFromGithubModal independent multilingual folders", () => {
     expect(planInstallFromGithub.mock.calls[1]?.[0]).toMatchObject({ newFolder: {} });
   });
 });
+
+describe("InstallFromGithubModal agent hand-over", () => {
+  afterEach(unmountAndFlushTimers);
+
+  const templatePlan: InstallPlanVO = {
+    ...plan,
+    source: { owner: "busabase", repo: "templates", ref: "main", subdir: "templates/example" },
+    counts: { ...plan.counts, skills: 1 },
+  };
+  const renderTemplate = (props: Partial<React.ComponentProps<typeof InstallFromGithubModal>>) =>
+    render(
+      <CoreI18nProvider locale="zh-CN">
+        <InstallFromGithubModal
+          apiClient={
+            {
+              planInstallFromGithub: vi.fn().mockResolvedValue(templatePlan),
+              installFromGithubStream: vi.fn(),
+            } as unknown as BusabaseDashboardApiClient
+          }
+          initialRepoUrl="https://github.com/busabase/templates/tree/main/templates/example"
+          onInstalled={vi.fn()}
+          onOpenChange={vi.fn()}
+          open
+          {...props}
+        />
+      </CoreI18nProvider>,
+    );
+  const cloud = {
+    edition: "cloud" as const,
+    promptOrigin: "https://busabase.example",
+    targetSpaceId: "org_123",
+  };
+
+  it("offers a catalog template's short link, locked to this space", async () => {
+    renderTemplate({ agentIntegration: cloud, catalogTemplateId: "example" });
+    const prompt = (await screen.findByRole("textbox")) as HTMLTextAreaElement;
+    expect(prompt.value).toBe(
+      "照着这个帮我装好：https://busabase.example/t/example.skill?space=org_123",
+    );
+  });
+
+  it("keeps the command prompt where no such link exists: Desktop, or another repository", async () => {
+    renderTemplate({ agentIntegration: cloud });
+    expect(((await screen.findByRole("textbox")) as HTMLTextAreaElement).value).toContain(
+      "install https://github.com/busabase/templates/tree/main/templates/example",
+    );
+    await unmountAndFlushTimers();
+    renderTemplate({ catalogTemplateId: "example" });
+    expect(((await screen.findByRole("textbox")) as HTMLTextAreaElement).value).not.toContain(
+      "/t/example.skill",
+    );
+  });
+
+  it("goes straight to installing when the host offers the agent route itself", async () => {
+    renderTemplate({ uiOnly: true });
+    expect(
+      await screen.findByRole("button", { name: coreMessagesByLocale["zh-CN"].install.install }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("tab")).toBeNull();
+  });
+});

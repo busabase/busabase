@@ -2171,8 +2171,12 @@ export const dashboardZhCN: CoreI18nMessages = {
       violet: "紫罗兰",
       purple: "紫色",
       pink: "粉色",
+      brown: "棕色",
     },
     choiceColor: "更改选项「{name}」的颜色",
+    choicePresets: "常用颜色",
+    choiceApplyColor: "应用颜色",
+    choiceInvalidHex: "请输入 #RGB 或 #RRGGBB 格式的颜色值。",
     choices: "选项",
     addChoice: "添加选项",
     choiceNamePlaceholder: "选项名称",
@@ -2436,8 +2440,9 @@ export const dashboardZhCN: CoreI18nMessages = {
     layoutExpandAll: "全部展开",
     layoutCollapseAll: "全部折叠",
     layoutResetGroups: "恢复默认折叠状态",
+    layoutDesignHint: "置顶重要字段，按业务场景分组",
     layoutPrompt:
-      "先读取这个 Base 的字段和已有布局，询问我的业务目标，再创建或修改共享记录布局。标题下最多置顶 8 个简短字段，建议选 3～4 个，每行最多 4 个。附件放在正文。只创建我明确要求的分组，其余字段按 Base 顺序平铺，空字段保留原位。保留记录数据，合并后给我预览链接，待审时给我审核链接。",
+      "请先查看这个 Base 的字段和已有布局，结合我的业务目标设计共享记录布局。目标不清楚时再问我，需要时可以先展示方案。按需在标题下置顶最多 8 个简短字段，附件和长文本放在正文。只创建我要求的分组，其余字段按 Base 顺序平铺，空字段保留原位。保留记录数据。按我的要求创建或修改布局，合并后给我预览链接，待审时给我审核链接。",
     layoutDesign: "让 Agent 设计记录布局",
     layoutMissing: "此布局已失效，当前显示默认布局。",
     layoutLoadError: "记录布局加载失败。",
@@ -3215,6 +3220,8 @@ export const dashboardZhCN: CoreI18nMessages = {
       "将 Busabase 模板「{name}」安装到我已连接的空间，并为当前智能体安装本地技能。\n\n安装前，{connectionCheck}\n\n连接就绪后，依次执行两条命令：\n\n{command}\n\n第一条命令在空间中安装模板的文件夹、数据表、应用及其他打包资源；第二条命令将模板技能及配套文件安装到当前智能体的本地技能目录。两者使用相同来源和 ref。读取安装后的本地 SKILL.md，以其所在目录解析相对路径。遵循初始化指引前，先核对已安装的空间资源及待审核变更请求，复用已有资源，避免重复初始化或重复提交待审核请求。请分别报告两项安装的结果、本地技能路径、空间资源状态及等待审核的变更请求。若任一命令失败，说明失败步骤及已成功的部分，不要将整体安装报告为已完成。",
     agentIntro:
       "把「{name}」的操作手册交给你已经在用的智能体（Claude Code、Codex、Cursor）。它会学会这个 App 怎么用；这个空间里不会创建或改动任何东西。",
+    agentTemplateLinkPrompt: "照着这个帮我装好：{url}",
+    uiOnlyIntro: "先看看会创建什么，再装进这个空间。",
     agentPromptLabel: "把这段粘贴给你的智能体",
     agentPromptBody:
       "安装 Busabase 应用技能「{name}」，以便你之后可以操作它。\n\n安装前，{connectionCheck}\n\n连接就绪后，执行：\n\n{command}\n\n只安装技能——先不要在我的 Busabase 空间里创建、修改或删除任何东西。装好之后，用几句话告诉我这个 App 是做什么的，以及如果我让你去搭建它，会创建些什么。",

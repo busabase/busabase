@@ -32,7 +32,7 @@ import {
 } from "react";
 import { useLocation, useSearch } from "wouter";
 import { useCoreI18n } from "../../../i18n";
-import { useDashboardVisitorKind, useIsAnonymousVisitor } from "../visitor-context";
+import { useDashboardVisitorKind } from "../visitor-context";
 import { NodeAgentPromptsDialog } from "./node-agent-prompts-dialog";
 
 const DEFAULT = "default";
@@ -128,7 +128,6 @@ export function RecordLayoutProvider({ children, scope, baseId = "", orpc }: Pro
   }, [member, choice, key, list.isSuccess, list.data]);
 
   const select = (next: string) => {
-    if (!member) return;
     remember(key, next);
     scrollRef.current?.scrollTo?.(0, 0);
     const params = new URLSearchParams(search);
@@ -142,7 +141,7 @@ export function RecordLayoutProvider({ children, scope, baseId = "", orpc }: Pro
         scrollRef,
         layout,
         layouts,
-        select,
+        select: member && list.data !== undefined ? select : undefined,
         groupActions,
         setGroupActions,
         pending: resolving && query.isPending,
@@ -161,8 +160,7 @@ export function RecordLayoutPicker({ base }: { base: BaseVO }) {
   const { layout, layouts, select, groupActions } = useRecordLayout();
   const [design, setDesign] = useState(false);
   const { recordView: copy } = useCoreI18n();
-  const anonymous = useIsAnonymousVisitor();
-  if (anonymous || !layouts.length) return null;
+  if (!select) return null;
   const label = layout?.name ?? copy.layoutDefault;
   return (
     <>
@@ -218,7 +216,12 @@ export function RecordLayoutPicker({ base }: { base: BaseVO }) {
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={() => setDesign(true)}>
             <Sparkles aria-hidden className="size-4" />
-            {copy.layoutDesign}
+            <span>
+              {copy.layoutDesign}
+              {layouts.length === 0 && (
+                <span className="block text-muted-foreground text-xs">{copy.layoutDesignHint}</span>
+              )}
+            </span>
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

@@ -21,6 +21,7 @@ import { getRecordTitle } from "../helpers/change-request";
 import { pickCoverMedia } from "../helpers/cover-media";
 import {
   getAttachmentRefs,
+  getChoiceSwatchProps,
   getFieldChipEntries,
   getFieldPreviewText,
   getRelationRecordIds,
@@ -62,26 +63,6 @@ export type KanbanMoveRecord = (
 ) => Promise<{ materialized: true } | { materialized: false; changeRequestId: string }>;
 
 type Choice = { id: string; name: string; color?: string };
-
-// Tailwind-safe swatch classes per choice color (mirrors the select chip palette).
-const COLOR_DOT: Record<string, string> = {
-  slate: "bg-slate-400",
-  gray: "bg-gray-400",
-  red: "bg-red-400",
-  yellow: "bg-yellow-400",
-  green: "bg-green-400",
-  teal: "bg-teal-400",
-  blue: "bg-blue-400",
-  indigo: "bg-indigo-400",
-  purple: "bg-purple-400",
-  pink: "bg-pink-400",
-  violet: "bg-violet-400",
-  cyan: "bg-cyan-400",
-  emerald: "bg-emerald-400",
-  amber: "bg-amber-400",
-  rose: "bg-rose-400",
-  orange: "bg-orange-400",
-};
 
 const UNCATEGORIZED = "__uncategorized__";
 
@@ -554,9 +535,7 @@ function KanbanColumn({
       onDrop={allowDrag ? onDrop : undefined}
     >
       <div className="flex items-center gap-2 border-border/40 border-b px-3 py-2">
-        <span
-          className={`h-2 w-2 shrink-0 rounded-full ${COLOR_DOT[column.color ?? "slate"] ?? COLOR_DOT.slate}`}
-        />
+        <span {...getChoiceSwatchProps(column.color, "dot")} />
         <span className="truncate font-medium text-foreground text-sm">{column.name}</span>
         <span
           className="ml-auto rounded-md bg-muted/60 px-1.5 text-muted-foreground text-xs"
