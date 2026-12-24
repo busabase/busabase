@@ -462,6 +462,8 @@ const userRefSchema = z.object({
   email: z.string().nullable(),
   image: z.string().nullable(),
   role: z.string().nullable().optional(),
+  /** See `UserRefVO.formerMember`: set only when the host knows the person left this space. */
+  formerMember: z.boolean().optional(),
 });
 
 const sourceChannelSchema = z.enum([

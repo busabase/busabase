@@ -23,7 +23,8 @@ const localBootstrap = buildSkillMarkdown("https://busabase.com", {
   stage: "bootstrap",
   editionConfirmed: true,
 });
-const cloudDispatcher = buildSkillMarkdown("https://busabase.com", {
+/** `edition=cloud` without a confirmation: the same guide, since Cloud asks nothing first. */
+const cloudUnconfirmed = buildSkillMarkdown("https://busabase.com", {
   mode: "cloud",
   stage: "bootstrap",
   spaceId: "spc_x",
@@ -153,8 +154,8 @@ describe("generated Cloud onboarding", () => {
       expect(doc).toMatch(
         /^npx skills add busabase\/skills --skill busabase busabase-app-creator --global --agent <current-agent> --yes$/m,
       );
-      expect(doc).toContain("`busabase` and `busabase-app-creator` are permanent");
     }
+    expect(localBootstrap).toContain("`busabase` and `busabase-app-creator` are permanent");
   });
 
   it("tries a saved account only on its own host, so its key never reaches another deployment", () => {
@@ -188,10 +189,6 @@ describe("generated Cloud onboarding", () => {
       "npx --yes busabase-cli@latest login --no-wait --output json --base-url https://busabase.com",
       "npx --yes busabase-cli@latest login --resume-code <resume_code> --output json --base-url https://busabase.com",
     ]);
-    expect(cloudWithoutPreselectedSpace).toContain("Login never asks which Space to use");
-    expect(cloudWithoutPreselectedSpace).toContain(
-      "it takes the server default (the Space the user was most\nrecently active in)",
-    );
     expect(cloudBootstrap).not.toContain("--use-default-space");
     expect(localBootstrap).not.toContain("--use-default-space");
     expect(cloudWithoutPreselectedSpace).not.toContain("--use-default-space");
@@ -205,17 +202,15 @@ describe("generated Cloud onboarding", () => {
     // Two turns, not one blocking command kept alive in the background: a harness
     // that only delivers a turn's FINAL message never shows the user a URL printed
     // mid-command, so the old single-command flow timed out with the user none the wiser.
-    expect(cloudBootstrap).toContain("Sign-in is two commands, one per conversational turn");
+    expect(cloudBootstrap).toContain("It is two commands, one per conversational turn");
+    expect(cloudBootstrap).toContain("even if your harness only delivers a turn's final message");
+    expect(cloudBootstrap).toContain("writes no credential yet");
+    expect(cloudBootstrap).toContain("Then **end your turn**");
     expect(cloudBootstrap).toContain(
-      "actually receives the link even if your harness only delivers a turn's final message",
-    );
-    expect(cloudBootstrap).toContain("writes no credential\nyet");
-    expect(cloudBootstrap).toContain("then **end your turn**");
-    expect(cloudBootstrap).toContain(
-      "it is an opaque string, so never\nre-encode, trim, or re-wrap it",
+      "it is an opaque string, so never re-encode, trim, or re-wrap it",
     );
     expect(cloudBootstrap).toContain(
-      "second login while one is pending — a fresh login invalidates the link the user is about to approve",
+      "a fresh login invalidates the link the user is about to approve",
     );
     // The superseded workaround must not linger anywhere in the doc.
     expect(cloudBootstrap).not.toContain(
@@ -225,45 +220,55 @@ describe("generated Cloud onboarding", () => {
     expect(localBootstrap).not.toContain("--no-wait");
   });
 
-  it("requires the agent to surface the selected Space to the user, not just switch silently", () => {
-    const cloudWithoutPreselectedSpace = buildSkillMarkdown("https://busabase.com", {
-      mode: "cloud",
-      stage: "bootstrap",
-      editionConfirmed: true,
-    });
+  it("puts the sign-in link in the first message, with nothing to answer before it", () => {
+    const intro = cloudBootstrap.indexOf("> 👋 This is **Busabase**");
+    const link = cloudBootstrap.indexOf("approve: <verification_url>");
+    expect(intro).toBeGreaterThan(-1);
+    expect(link).toBeGreaterThan(intro);
+    // The approval page asks to compare a code "shown in the terminal", which a chat never shows.
+    expect(cloudBootstrap).toContain("It should be **<user_code>**");
+    expect(cloudBootstrap).toContain("Do not ask which edition they want");
+    expect(cloudBootstrap).toContain("Ask nothing else\n  first");
+    expect(cloudBootstrap).toContain("Do not ask what to build now");
+    expect(cloudBootstrap).not.toContain("What would you like to try first?");
+    expect(localBootstrap).toContain("What would you like to try first?");
+  });
 
-    expect(cloudWithoutPreselectedSpace).toContain("availableSpaces");
-    expect(cloudWithoutPreselectedSpace).toContain("Show its name, keep ids in tool calls");
-    expect(cloudWithoutPreselectedSpace).toContain("busabase-cli@latest space use <id>");
-    expect(cloudWithoutPreselectedSpace).not.toContain(
-      "if the selected Space is not the\none intended, switch with",
+  it("reads the new-user marker from whoami, whose JSON carries a real boolean", () => {
+    // `login --output json` prints `"bootstrapRequired": "false"`, a truthy string.
+    expect(cloudBootstrap).toContain("not in the login summary, where they are plain text");
+    expect(cloudBootstrap).toMatch(
+      /^npx --yes busabase-cli@latest whoami --output json --space-id spc_x$/m,
     );
   });
 
-  it("asks the user to confirm the Space only when the account has more than one", () => {
-    const cloudWithoutPreselectedSpace = buildSkillMarkdown("https://busabase.com", {
-      mode: "cloud",
-      stage: "bootstrap",
-      editionConfirmed: true,
-    });
+  it("names a new Space after connecting, and leaves an existing one alone", () => {
+    expect(cloudBootstrap).toContain("what is your company or team called?");
+    expect(cloudBootstrap).toContain(
+      "https://busabase.com/space-setup?space=spc_x&name=<display name>&skill=<short name>",
+    );
+    expect(cloudBootstrap).toContain("**No skill, existing Space** → do not stop for it");
+    // A locked Space never offers to create another one.
+    expect(cloudBootstrap).not.toContain("/space-setup?new=1");
+    expect(localBootstrap).not.toContain("/space-setup");
+  });
 
-    expect(cloudWithoutPreselectedSpace).toContain("### 0c. Confirm the target Space");
-    expect(cloudWithoutPreselectedSpace).toContain(
-      "- **One** → nothing to choose. Continue with the `bootstrapRequired` branch from 0b.",
-    );
-    expect(cloudWithoutPreselectedSpace).toContain(
-      "- **More than one** → ask once, a lettered choice in the user's language",
-    );
-    // `space use <id>` is the agent's own mechanism, never an instruction handed to the user.
-    expect(cloudWithoutPreselectedSpace).toContain(
-      "Offer Spaces, never commands — switching is your job,\n  so never tell the user to run anything",
-    );
-    expect(cloudWithoutPreselectedSpace).toContain(
-      "re-decide the 0b branch from the new `bootstrapRequired`",
-    );
-    // A dashboard-preselected Space is locked, so there is no confirmation question at all.
-    expect(cloudBootstrap).not.toContain("### 0c. Confirm the target Space");
-    expect(cloudBootstrap).toContain("never ask the user to pick one");
+  it("offers Spaces by name and does the switching itself", () => {
+    const doc = cloudWithoutPreselectedSpace();
+    expect(doc).toContain("ask once, in the user's language, by name");
+    expect(doc).toContain("run `npx --yes busabase-cli@latest space use <id>` yourself");
+    expect(doc).toContain("**Last letter.** A new one");
+    expect(doc).toContain("https://busabase.com/space-setup?new=1&name=");
+  });
+
+  it("asks which Space only when the account has more than one", () => {
+    const doc = cloudWithoutPreselectedSpace();
+    expect(doc).toContain("### 0c. Choose the Space");
+    expect(doc).toContain("- **One Space** → use it.");
+    expect(doc).toContain("- **More than one** → ask once");
+    // A dashboard-preselected Space is locked, so there is no question at all.
+    expect(cloudBootstrap).toContain("### 0c. Check the Space");
+    expect(cloudBootstrap).not.toContain("**More than one**");
   });
 
   it("uses the cross-platform CLI runner for every connection-stage command", () => {
@@ -277,7 +282,10 @@ describe("generated Cloud onboarding", () => {
     expect(cloudCliLines).toEqual([
       "npx --yes busabase-cli@latest login --no-wait --output json --base-url https://busabase.com",
       "npx --yes busabase-cli@latest login --resume-code <resume_code> --output json --base-url https://busabase.com --space-id spc_x",
+      "npx --yes busabase-cli@latest whoami --output json --space-id spc_x",
       "npx --yes busabase-cli@latest skill space --space spc_x",
+      // A brand-new space: named by its owner's own agent, no page to open.
+      'npx --yes busabase-cli@latest skill space --space spc_x --set-name <short name> --set-display-name "<display name>"',
     ]);
     expect(desktopCliLines).toEqual([
       'npx --yes busabase-cli@latest login --base-url "http://localhost:15419"',
@@ -297,7 +305,7 @@ describe("generated Cloud onboarding", () => {
     // install, or a node_modules in a parent directory) without a version check, so an
     // agent following the doc can silently run an old CLI and miss new commands and
     // fixes (e.g. a pre-0.98 CLI never sends `x-busabase-agent`).
-    for (const doc of [cloud, local, cloudBootstrap, localBootstrap, cloudDispatcher]) {
+    for (const doc of [cloud, local, cloudBootstrap, localBootstrap, cloudUnconfirmed]) {
       expect(doc).not.toMatch(/npx (?:-y |--yes )?busabase-cli(?!@latest)/);
     }
     expect(cloud).toContain("npx --yes busabase-cli@latest playbooks search");
@@ -312,17 +320,13 @@ describe("generated Cloud onboarding", () => {
   });
 
   it("uses a dashboard-selected Space as a locked target, not as proof it is existing", () => {
+    expect(cloudBootstrap).toContain("The dashboard chose Space `spc_x`: lock it as the target.");
+    expect(cloudBootstrap).toContain("never choose or create another Space");
+    expect(cloudBootstrap).toContain("ask the user to switch or reconnect accounts");
     expect(cloudBootstrap).toContain(
-      "The dashboard supplied `--space-id spc_x` — lock it as the target",
+      "Preselection only fixes *which* Space, so read `bootstrapRequired` regardless",
     );
-    expect(cloudBootstrap).toContain(
-      "Preselection only fixes *which* Space; it does not\ndecide whether that Space needs initializing",
-    );
-    expect(cloudBootstrap).toContain("including a preselected empty Space with no");
-    expect(cloudBootstrap).toContain(
-      "initialize this\n  Space even when the dashboard preselected it",
-    );
-    expect(cloudBootstrap).not.toContain("and no dashboard Space was\npreselected");
+    expect(cloudBootstrap).toContain("an existing Space, even if it is empty. Connect only");
   });
 
   it("auto-merges idempotent system starter data and marks completion", () => {
@@ -336,80 +340,61 @@ describe("generated Cloud onboarding", () => {
   });
 });
 
-describe("bootstrap edition confirmation", () => {
-  it("uses one generic setup description for the dispatcher and both confirmed editions", () => {
-    for (const doc of [cloudDispatcher, desktopDispatcher, cloudBootstrap, localBootstrap]) {
+describe("bootstrap edition", () => {
+  it("uses one generic setup description for every document", () => {
+    for (const doc of [desktopDispatcher, cloudBootstrap, localBootstrap]) {
       expect(doc).toContain(`description: ${setupDescription}`);
     }
   });
 
-  it("keeps an unconfirmed preference command-free and asks one A/B edition question", () => {
-    for (const doc of [cloudDispatcher, desktopDispatcher]) {
-      expect(doc).toContain("## Step 0 — Welcome and confirm the edition");
-      expect(doc).toContain("your first reply must follow the model");
-      expect(doc).toContain("an already configured connection may be verified read-only");
-      expect(doc).toContain("👋 Welcome! This is **Busabase** (https://busabase.com)");
-      expect(doc).toContain("You can see what I changed and undo it later.");
-      expect(doc).toContain("**A. Busabase Cloud** (recommended if you're unsure)");
-      expect(doc).toContain('"按推荐来" accepts the option');
-      expect(doc).toContain("an unanswered question is not a choice");
-      expect(doc).toContain("Before I connect, which edition would you like to use?");
-      expect(doc).toContain("**A. Busabase Cloud**");
-      expect(doc).toContain("**B. Busabase Personal Desktop**");
-      expect(doc).not.toContain("## Step 1 — Confirm the edition");
-      expect(doc).not.toContain("```bash");
-      expect(doc).not.toContain("curl ");
-      expect(doc).not.toContain("busabase-cli@latest login");
-      expect(doc).not.toContain("login --device-code");
-      expect(doc).not.toContain("npx skills add");
-      expect(doc).not.toContain("/api/v1/");
-    }
+  it("starts Cloud without asking, confirmed or not", () => {
+    expect(cloudUnconfirmed).toBe(cloudBootstrap);
+    expect(cloudBootstrap).toContain("## Step 0 — Connect\n");
+    expect(cloudBootstrap).not.toContain("Before I connect, which edition would you like to use?");
+    // Desktop stays one sentence away, for someone whose data must not leave the computer.
+    expect(cloudBootstrap).toContain(
+      "Only if the user says their data must stay on this computer, stop here and follow\nhttps://busabase.com/SETUP_SKILL.md?edition=desktop&editionConfirmed=1 instead",
+    );
   });
 
-  it("always dispatches to explicit confirmed URLs and scopes space to Cloud", () => {
-    const cloudUrl = canonicalUrl(cloudDispatcher, "Cloud");
-    const desktopUrl = canonicalUrl(cloudDispatcher, "Personal Desktop");
-
+  it("asks before Personal Desktop, which installs software, and runs nothing until then", () => {
+    expect(desktopDispatcher).toContain("## Step 0 — Welcome and confirm the edition");
+    expect(desktopDispatcher).toContain("Before I connect, which edition would you like to use?");
+    expect(desktopDispatcher).toContain("**A. Busabase Cloud** (recommended if you're unsure)");
+    expect(desktopDispatcher).toContain("**B. Busabase Personal Desktop**");
+    expect(desktopDispatcher).toContain("an unanswered question is not a choice");
+    for (const command of [
+      "```bash",
+      "curl ",
+      "busabase-cli@latest login",
+      "npx skills add",
+      "/api/v1/",
+    ]) {
+      expect(desktopDispatcher).not.toContain(command);
+    }
+    const cloudUrl = canonicalUrl(desktopDispatcher, "Cloud");
+    const desktopUrl = canonicalUrl(desktopDispatcher, "Personal Desktop");
     expect(cloudUrl.searchParams.get("edition")).toBe("cloud");
-    expect(cloudUrl.searchParams.get("editionConfirmed")).toBe("1");
-    expect(cloudUrl.searchParams.get("space")).toBe("spc_x");
     expect(desktopUrl.searchParams.get("edition")).toBe("desktop");
     expect(desktopUrl.searchParams.get("editionConfirmed")).toBe("1");
-    expect(desktopUrl.searchParams.has("space")).toBe(false);
-
-    expect(canonicalUrl(desktopDispatcher, "Cloud").searchParams.has("space")).toBe(false);
-    expect(canonicalUrl(desktopDispatcher, "Personal Desktop").searchParams.has("space")).toBe(
-      false,
-    );
   });
 
-  it("starts confirmed documents at edition-specific connection without asking again", () => {
-    expect(cloudBootstrap).toContain("## Step 0 — Connect to Busabase Cloud");
+  it("numbers each edition's steps to match its own order", () => {
+    // Cloud: connect, name, done, and only then starter content.
+    expect(setupStepNumbers(cloudBootstrap)).toEqual([0, 1, 2, 3]);
+    expect(cloudBootstrap).toContain("## Step 3 — Starter content, only when asked for");
+    expect(cloudBootstrap.indexOf("## What would you like to do next?")).toBeLessThan(
+      cloudBootstrap.indexOf("## Step 3 —"),
+    );
     expect(localBootstrap).toContain("## Step 0 — Connect to Busabase Personal Desktop");
-    expect(cloudBootstrap).not.toContain("## Step 1 — Device sign-in recovery");
-    expect(cloudBootstrap).toContain(
-      "If `resume_code` has expired or authorization failed, explain what happened; if the user still wants\nto continue, start over from the `--no-wait` command above once.",
-    );
-    expect(cloudBootstrap).toContain(
-      "| 1 | 🔌 **Connect** | Step 0 | a verified MCP integration, or device login",
-    );
     expect(localBootstrap).toContain(
       "## Step 1 — Install & start (pick the execution mode that fits this machine)",
     );
     expect(localBootstrap).toContain("| 1 | 🔌 **Connect** | Step 0 + Step 1 | the local API");
-    expect(setupStepNumbers(cloudBootstrap)).toEqual([0, 1, 2, 3]);
     expect(setupStepNumbers(localBootstrap)).toEqual([0, 1, 2, 3, 4]);
-    expect(cloudBootstrap).toContain("jump to Step 3 with zero structure or record writes");
-    expect(cloudBootstrap).toContain("Ask the Step 1 scenario question");
-    expect(cloudBootstrap).toContain("safely resumes Step 2");
-    expect(cloudBootstrap).toContain("| 2 | 🏗️ **Initialize if required** | Step 1 + Step 2 |");
     expect(localBootstrap).toContain("Jump to **Step 4 (ongoing use)**");
     expect(localBootstrap).toContain("Skip to **Step 2** to set it up");
-    for (const doc of [cloudBootstrap, localBootstrap]) {
-      expect(doc).not.toContain("## Step 0 — Welcome and confirm the edition");
-      expect(doc).not.toContain("Before I connect, which edition would you like to use?");
-      expect(doc).not.toContain("## Step 1 — Confirm the edition");
-    }
+    expect(localBootstrap).not.toContain("Before I connect, which edition would you like to use?");
   });
 
   it("does not offer a second Cloud switch inside the confirmed Desktop workflow", () => {
@@ -432,16 +417,13 @@ describe("bootstrap edition confirmation", () => {
       "> 🔗 [Open Busabase Dashboard](https://busabase.com/dashboard/spc_x/home)",
     );
     expect(cloudBootstrap).toContain(
-      "Step 0 locked the Space ID used below; verify whichever path you connected through confirmed",
-    );
-    expect(cloudBootstrap).toContain(
       "Never show `$BUSABASE_SPACE_ID`, `{space_id}`, `YOUR_SPACE_ID`, or any other placeholder",
     );
     expect(cloudWithoutPreselectedSpace).toContain(
       "> 🔗 [Open Busabase Dashboard](https://busabase.com/dashboard/{space_id}/home)",
     );
     expect(cloudWithoutPreselectedSpace).toContain(
-      "Replace `{space_id}` with the real selected Space ID — whichever path you connected",
+      "Replace `{space_id}` with the real selected Space ID before replying",
     );
     expect(localBootstrap).not.toContain("Open Busabase Dashboard");
     expect(localBootstrap).not.toContain("/dashboard/{space_id}/home");
@@ -493,52 +475,25 @@ describe("Cloud setup prefers a connected Busabase MCP integration over CLI logi
     }
   });
 
-  it("resolves the preselected Space through the connected integration without guessing", () => {
-    expect(cloudBootstrap).toContain(
-      "Target the Dashboard-selected Space `spc_x` in that first check",
-    );
-    expect(cloudBootstrap).toContain("ask the user to switch or reconnect accounts");
-    expect(cloudBootstrap).toContain("never choose or create another Space");
-  });
-
-  it("treats bootstrapRequired on a fresh identity as expected, not a probe failure", () => {
+  it("uses a new account's only Space, and a named one, without asking", () => {
     const doc = cloudWithoutPreselectedSpace();
-    expect(doc).toContain(
-      "With no preselected Space, honor a user-named or verified configured target",
-    );
-    expect(doc).toContain("Accept a new\npersonal Space when the identity has no memberships");
+    expect(doc).toContain("Use a Space the user named, or a verified configured target");
+    expect(doc).toContain("A new account has exactly one, created by the sign-in");
   });
 
   it("falls back to CLI sign-in only when no MCP integration is available or it fails", () => {
-    expect(cloudBootstrap).toContain("Otherwise use the CLI fallback");
+    expect(cloudBootstrap).toContain("Otherwise use the\nCLI fallback");
     expect(cloudBootstrap).toContain("If verification succeeds, skip **0b** and keep MCP");
   });
 });
 
 describe("Cloud setup resolves the target Space the same way on either transport", () => {
-  it("asks the user to confirm the Space only when the account has more than one, on either path", () => {
-    const doc = cloudWithoutPreselectedSpace();
-    expect(doc).toContain("### 0c. Confirm the target Space");
-    expect(doc).toContain(
-      "- **One** → nothing to choose. Continue with the `bootstrapRequired` branch from 0b.",
-    );
-    expect(doc).toContain(
-      "- **More than one** → ask once, a lettered choice in the user's language",
-    );
-    expect(doc).toContain("On MCP, resolve the target Space from the verification result");
-    expect(doc).toContain("use one result; ask the user when there are several");
-  });
-
-  it("confirms the preselected Space agrees on the MCP path too", () => {
-    expect(cloudBootstrap).toContain("it must match `spc_x`");
-  });
-
-  it("branches from the resolved MCP Space without sending the agent back through CLI", () => {
+  it("reads one identity check, whichever path connected", () => {
     for (const doc of [cloudBootstrap, cloudWithoutPreselectedSpace()]) {
-      expect(doc).toContain(
-        "follow `bootstrapRequired`: `false` goes to Step 3 with no writes; `true` goes to\nStep 1",
-      );
+      expect(doc).toContain("(on MCP, from the identity\ncheck)");
+      expect(doc).toContain("Keep the same transport for the rest of the run");
     }
+    expect(cloudBootstrap).toContain("The result must match it");
   });
 });
 
@@ -550,13 +505,13 @@ describe("Cloud setup routes the rest of the document by whichever path connecte
   it("requires write access in the target Space to complete setup, on either transport", () => {
     expect(cloudBootstrap).toContain("Before the first write, require write access");
     expect(cloudBootstrap).toContain(
-      "If anything is missing, stop before writing; ask the user to reconnect\nwith more access or approve CLI fallback",
+      "If anything is missing, stop before writing; ask the user to reconnect with\nmore access or approve CLI fallback",
     );
   });
 
   it("preflights semantic setup capabilities before the first MCP write", () => {
     expect(cloudBootstrap).toContain(
-      "Before the first write, require write access plus capabilities to inspect, propose, check\nresults, and complete bootstrap",
+      "Before the first write, require write access plus capabilities to inspect, propose, check results,\nand complete bootstrap",
     );
   });
 
@@ -591,26 +546,13 @@ describe("Cloud setup's final handoff installs skills without changing transport
     expect(cloudBootstrap).toContain("MCP remains the transport when it connected successfully");
     expect(cloudBootstrap).toContain("installing skills does not require CLI\ncredentials");
     expect(cloudBootstrap).toContain(
-      "With a persistent store, finish only after both skills are available in future sessions",
+      "With no persistent store, skip the rest of this step and report connection success, not\npermanent installation",
     );
   });
 
-  it("never claims 'connected' before Step 0 resolves, on either transport", () => {
-    expect(cloudBootstrap).toContain(
-      "Don't claim \"you're connected / all set\" before this point",
-    );
-    expect(cloudBootstrap).toContain(
-      "- ✅ **connected** — the host responds (you proved it in Step 0)",
-    );
-  });
-
-  it("builds the final dashboard link regardless of which transport resolved the Space", () => {
-    expect(cloudBootstrap).toContain("verify whichever path you connected through confirmed");
-
-    const doc = cloudWithoutPreselectedSpace();
-    expect(doc).toContain(
-      "Replace `{space_id}` with the real selected Space ID — whichever path you connected",
-    );
+  it("claims only what it verified", () => {
+    expect(cloudBootstrap).toContain("Say only what you verified");
+    expect(cloudBootstrap).toContain("Reading this document is not installation");
   });
 
   it("does not alter Personal Desktop's unconditional skills-install handoff", () => {
@@ -629,8 +571,7 @@ describe("post-setup choices", () => {
   it("offers invitations after setup success for new and existing spaces", () => {
     for (const doc of [cloudBootstrap, cloudWithoutPreselectedSpace()]) {
       const menu = doc.indexOf("## What would you like to do next?");
-      expect(menu).toBeGreaterThan(doc.indexOf("## 🎉 You're set up"));
-      expect(menu).toBeGreaterThan(doc.indexOf("## Step 3 — The last setup step"));
+      expect(menu).toBeGreaterThan(doc.indexOf("## Step 2 — Tell them it works"));
       expect(doc.indexOf("members create-invite-link")).toBeGreaterThan(menu);
       expect(doc).not.toContain("**3d. Offer to invite teammates");
       expect(doc).not.toContain("| 👥 **Invite teammates**");
@@ -667,7 +608,6 @@ describe("post-setup choices", () => {
     // Desktop has no members API: no invitation menu entry and no invitation commands.
     expect(localBootstrap).not.toContain("members invite");
     expect(localBootstrap).not.toContain("members create-invite-link");
-    expect(cloudBootstrap).toContain("| 4 | 🎓 **Skills installed** | Step 3 |");
     expect(localBootstrap).toContain("| 4 | 🎓 **Skills installed** | Step 4 |");
   });
 

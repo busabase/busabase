@@ -15,6 +15,37 @@ import { destructiveAutoMerge } from "../../contract/auto-merge";
 export const AssetTextStatusSchema = z.enum(["missing", "present", "none", "stale"]);
 export type AssetTextStatus = z.infer<typeof AssetTextStatusSchema>;
 
+/**
+ * Who uploaded a file — enough to show a name and an avatar. Narrower than
+ * `UserRef` (no email or role): a file list is readable by anyone who can open
+ * the node it is mounted on.
+ */
+export const FileUploaderVOSchema = z.object({
+  id: z.string(),
+  name: z.string().nullable(),
+  image: z.string().nullable(),
+});
+export type FileUploaderVO = z.infer<typeof FileUploaderVOSchema>;
+
+/**
+ * Uploader attribution, shared by the Asset library and file-tree listings.
+ * Optional because both keys are left out for public-share and embed visitors,
+ * and by servers older than this field — absent never means "nobody".
+ */
+export const uploaderAttributionFields = {
+  createdBy: z
+    .string()
+    .optional()
+    .describe(
+      "Actor id that first uploaded this file: a user, or an agent / API key acting for one. Replacing a Drive file's content at the same path keeps the first uploader. Absent on public-share and embed reads, and on older servers.",
+    ),
+  createdByUser: FileUploaderVOSchema.nullable()
+    .optional()
+    .describe(
+      "`createdBy` resolved to a name and avatar; null when the id matches no known user. Absent whenever `createdBy` is.",
+    ),
+};
+
 /** One library entry: the deduped file + its busabase metadata + usage count. */
 export const AssetVOSchema = z.object({
   id: z.string(),
@@ -32,6 +63,7 @@ export const AssetVOSchema = z.object({
   /** Drive Grep Retrieval text-slot status — see {@link AssetTextStatusSchema}. */
   textStatus: AssetTextStatusSchema,
   createdAt: z.string(),
+  ...uploaderAttributionFields,
 });
 export type AssetVO = z.infer<typeof AssetVOSchema>;
 

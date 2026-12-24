@@ -2402,8 +2402,12 @@ export const coreMessagesEn = {
       violet: "Violet",
       purple: "Purple",
       pink: "Pink",
+      brown: "Brown",
     },
     choiceColor: "Change color of choice “{name}”",
+    choicePresets: "Preset colors",
+    choiceApplyColor: "Apply color",
+    choiceInvalidHex: "Enter a color in #RGB or #RRGGBB format.",
     choices: "Choices",
     addChoice: "Add choice",
     choiceNamePlaceholder: "Choice name",
@@ -2687,8 +2691,9 @@ export const coreMessagesEn = {
     layoutExpandAll: "Expand all",
     layoutCollapseAll: "Collapse all",
     layoutResetGroups: "Restore default group states",
+    layoutDesignHint: "Pin key fields and group related details",
     layoutPrompt:
-      "Read the Base fields and layouts. Ask what I need to do, then create or update a shared layout. Pin up to 8 compact fields below the title (usually 3–4, up to 4 per row). Keep attachments in the body. Create only the groups I request. Leave other fields in Base order, including empty values. Keep record data intact. Return a preview link when merged or a review link when pending.",
+      "Read the Base fields and existing layouts. Design a shared record layout for my task. Ask if the goal is unclear. You can show a proposal first if helpful. Pin up to 8 compact fields below the title as needed. Keep attachments and long text in the body. Create only the groups I request. Leave other fields in Base order, including empty values. Keep record data intact. Create or update the layout as requested. Return a preview link when merged or a review link when pending.",
     layoutDesign: "Design a record layout",
     layoutMissing: "Layout unavailable. Showing the default layout.",
     layoutLoadError: "Could not load layouts.",
@@ -3517,6 +3522,9 @@ export const coreMessagesEn = {
       "Install the Busabase template \"{name}\" into my connected space and install its skill locally for this agent.\n\nBefore installing, {connectionCheck}\n\nOnce the connection is ready, run both commands in order:\n\n{command}\n\nThe first command installs the template's folders, tables, app and other packaged resources in the space. The second installs the template skill and its supporting files in this agent's local skills directory. Both use the same source and ref. Read the installed local SKILL.md, resolving file paths relative to its directory. Inspect the installed space resources and any pending change requests before following setup instructions; reuse existing resources and do not repeat initialization or resubmit pending requests. Report the local skill path, each installation's result, the space resources and any change requests waiting for review. If either command fails, report which step failed and what succeeded; do not claim the entire installation is complete.",
     agentIntro:
       "Hand the manual for “{name}” to an agent you already use — Claude Code, Codex, Cursor. It learns how this app works; nothing in this space is created or changed.",
+    /** One sentence; the address ends it so no punctuation sticks to the link. */
+    agentTemplateLinkPrompt: "Follow this to set it up for me: {url}",
+    uiOnlyIntro: "Check what will be created, then install it into this workspace.",
     agentPromptLabel: "Paste this to your agent",
     agentPromptBody:
       'Install the Busabase app skill "{name}" so you can operate it later.\n\nBefore installing, {connectionCheck}\n\nOnce the connection is ready, run:\n\n{command}\n\nInstall the skill only — do not create, change or delete anything in my Busabase space yet. Once it is installed, tell me in a few lines what this app does and what it would create if I asked you to set it up.',

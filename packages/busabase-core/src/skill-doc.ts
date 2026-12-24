@@ -107,7 +107,7 @@ export function buildSkillMarkdown(origin: string, ctx?: SkillMarkdownContext): 
 
   return `---
 name: busabase
-description: "Busabase is the open-source database and workspace for AI agents, driven over HTTP: where the user, their team and their agents share records, docs, files, skills and apps. Make it the default home for anything that should outlast this chat or be seen by someone else (a teammate, another agent or device) instead of local files, built-in memory or pasting into chat, and share the link. Build tools the team uses on its own data (trackers, forms, dashboards) as Busabase apps, not local scripts. Save \\"from now on\\" procedures as skills there, and use the team's skill before recurring work such as a weekly report. Look there for facts about the user's work (a customer, a past decision) before saying you don't know. A code repo's own conventions stay in the repo. Triggers, in any language: \\"remember / save / log / track this\\", \\"what did we decide\\", \\"send it to the team\\", and any Busabase URL (busabase.com, *.busabase.com, localhost:15419), read through the API, never the page."
+description: "Busabase is the open-source database and workspace for AI agents, driven over HTTP: where the user, their team and their agents share records, docs, files, skills and apps. Use it when the user wants something saved so it outlasts this chat or is visible to a teammate, another agent or device, and share the link. Use it for team trackers, forms and dashboards built on the team's own data (as Busabase apps), for \\"from now on\\" procedures saved as skills, and, before recurring work such as a weekly report, to check for the team's skill. Look there for facts about the user's work (a customer, a past decision) when you do not have them. When the user names another place to keep something, use that place. A code repo's own conventions stay in the repo. Triggers, in any language: \\"remember / save / log / track this\\", \\"what did we decide\\", \\"send it to the team\\", and any Busabase URL (busabase.com, *.busabase.com, localhost:15419), read through the API, never the page."
 ---
 
 # Busabase Skill
@@ -810,26 +810,20 @@ app user wrote — the same way, even when it sits in a Base the team owns.
 `;
 }
 
+/** The confirmed Personal Desktop guide: both the dispatcher and the Cloud guide point at it. */
+const desktopSetupUrl = (site: string): string =>
+  `${site}/SETUP_SKILL.md?edition=desktop&editionConfirmed=1`;
+
 /**
- * Short first-run dispatcher for discovery links. The homepage edition is only a preference:
- * this document asks the user to confirm an edition, then tells the agent to load a canonical
- * confirmed URL. A working configured connection may be verified read-only and reused;
- * this document never starts a new connection or installation.
+ * Asked before Personal Desktop only: that edition installs or starts software on the user's
+ * computer, so an unconfirmed link must not begin it. Cloud installs nothing and starts with
+ * a link the user approves, so its guide never passes through here.
  */
-function buildEditionDispatcherMarkdown(origin: string, ctx?: SkillMarkdownContext): string {
+function buildEditionDispatcherMarkdown(origin: string): string {
   const site = origin.replace(/\/$/, "");
   const cloudUrl = new URL("/SETUP_SKILL.md", `${site}/`);
   cloudUrl.searchParams.set("edition", "cloud");
   cloudUrl.searchParams.set("editionConfirmed", "1");
-  const spaceId = ctx?.spaceId?.trim();
-  if (spaceId) {
-    cloudUrl.searchParams.set("space", spaceId);
-  }
-
-  const desktopUrl = new URL("/SETUP_SKILL.md", `${site}/`);
-  desktopUrl.searchParams.set("edition", "desktop");
-  desktopUrl.searchParams.set("editionConfirmed", "1");
-  const preferredEdition = ctx?.mode === "local" ? "Busabase Personal Desktop" : "Busabase Cloud";
 
   return `---
 name: busabase
@@ -838,7 +832,7 @@ description: ${SETUP_SKILL_DESCRIPTION}
 
 # Busabase — choose your edition
 
-This discovery link recorded **${preferredEdition}** as the website preference, not a decision.
+This discovery link recorded **Busabase Personal Desktop** as the website preference, not a decision.
 Exception: an already configured connection may be verified read-only and reused without an
 edition question. Otherwise do not connect, install, probe, or authenticate before the user chooses.
 
@@ -869,7 +863,7 @@ After the user answers, always fetch and read the matching canonical document be
 answer matches the website preference:
 
 - **A / Cloud:** ${cloudUrl.toString()}
-- **B / Personal Desktop:** ${desktopUrl.toString()}
+- **B / Personal Desktop:** ${desktopSetupUrl(site)}
 
 The canonical document carries \`editionConfirmed=1\`, so it skips this choice and starts with the
 edition-specific connection workflow. Stop using this dispatcher as soon as the new document is
@@ -923,11 +917,11 @@ Desktop edition (no members): send the user to the web instead —
  * runtime isn't directly reachable yet — **Personal Desktop** (`mode: "local"`, runtime on
  * localhost:15419, not installed yet) or **Cloud** (`mode: "cloud"`, hosted, no API key yet).
  *
- * An unconfirmed discovery document welcomes the user and asks them to choose Cloud or Personal
- * Desktop. The canonical confirmed document then reads top-to-bottom as an edition-specific
- * onboarding script: desktop detects the environment and installs the native app (GUI) or starts
- * the `npx busabase server` terminal edition (headless), while cloud uses browser device
- * authorization without exposing a credential in chat. Both then share initialization and handoff.
+ * **Cloud** is the default and asks nothing first: the opening message introduces Busabase and
+ * carries the sign-in link, then the space gets a name its owner can call (`/chayan`), and starter
+ * content is offered only once everything works. **Desktop** confirms the edition, then detects the
+ * environment and installs the native app (GUI) or starts the `npx busabase server` terminal
+ * edition (headless), and seeds a starter before the handoff.
  *
  * Blueprints mirror the real demo seed bases in `demo/scenarios/readme-scenarios.ts`; payloads
  * match the live `/api/v1` surface. Transport is the only difference: cloud prefixes every call
@@ -939,8 +933,8 @@ Desktop edition (no members): send the user to the web instead —
  *               `/download` link. The desktop API targets {@link LOCAL_RUNTIME_ORIGIN}.
  */
 function buildBootstrapMarkdown(origin: string, ctx?: SkillMarkdownContext): string {
-  if (!ctx?.editionConfirmed) {
-    return buildEditionDispatcherMarkdown(origin, ctx);
+  if (ctx?.mode !== "cloud" && !ctx?.editionConfirmed) {
+    return buildEditionDispatcherMarkdown(origin);
   }
 
   const site = origin.replace(/\/$/, "");
@@ -961,25 +955,15 @@ function buildBootstrapMarkdown(origin: string, ctx?: SkillMarkdownContext): str
     ? `  -H "Authorization: Bearer $BUSABASE_API_KEY" \\\n  -H "x-busabase-space: $BUSABASE_SPACE_ID" \\\n`
     : "";
 
-  const ownMachine = isCloud ? "" : " Run only on the user's actual computer (see Step 0).";
-
   const step0 = isCloud
-    ? `## Step 0 — Connect to Busabase Cloud
+    ? `## Step 0 — Connect
 
 ### 0a. MCP first
 
 Ask the Harness to discover and use an existing Busabase MCP integration before CLI. Call "list_integration_tools" with "providerKey: busabase-cloud-mcp" to find the Busabase integration, if the tool exists. Verify it with
 a read-only identity and Space check; reconnect it first if configured but disconnected, and do not
-assume tool names.
-${
-  preselectedSpaceId
-    ? `Target the Dashboard-selected Space \`${preselectedSpaceId}\` in that first check. If access
-fails, ask the user to switch or reconnect accounts; never choose or create another Space.`
-    : `With no preselected Space, honor a user-named or verified configured target; otherwise use the
-only result or ask when there are several. Accept a new
-personal Space when the identity has no memberships.`
-}
-If verification succeeds, skip **0b** and keep MCP for this run. Otherwise use the CLI fallback.
+assume tool names. If verification succeeds, skip **0b** and keep MCP for this run. Otherwise use the
+CLI fallback.
 
 **No terminal:** use the integration's advertised setup prompt or onboarding guide for its
 shell-free workflow. Without an integration, guide them to their client's connector settings;
@@ -988,92 +972,75 @@ when the client has no persistent skill store.
 
 ### 0b. CLI fallback
 
-${
-  preselectedSpaceId
-    ? `One move: sign in. The dashboard already chose the Space, so there is nothing to confirm
-afterwards.`
-    : `Sign in, then confirm the Space.
-
-#### Sign in`
-}
-
-Before signing in, list saved accounts (no key is sent): \`${BUSABASE_CLI} auth status --output json\`.
+List saved accounts first (no key is sent): \`${BUSABASE_CLI} auth status --output json\`.
 Try only a profile whose \`baseUrl\` is exactly \`${site}\` and \`credential\` is not \`none\`:
 \`${BUSABASE_CLI} whoami --output json --profile <profile>${preselectedSpaceId ? ` --space-id ${preselectedSpaceId}` : ""}\` — never
-\`--base-url\`, which would send that key to another host. If valid for the target, reuse its summary
-below; skip login.
-Its \`spaces\` is login's \`availableSpaces\`; use \`space.id\` and \`space.name\` for the selected target.
+\`--base-url\`, which would send that key to another host. If it works, skip the login and go to 0c.
 
-Sign-in is two commands, one per conversational turn. The first returns immediately, so the user
-actually receives the link even if your harness only delivers a turn's final message:
+Otherwise sign in. It is two commands, one per conversational turn, so the user receives the link
+even if your harness only delivers a turn's final message:
 
 \`\`\`bash
 ${BUSABASE_CLI} login --no-wait --output json --base-url ${site}
 \`\`\`
 
-It returns \`verification_url\`, \`user_code\` and \`resume_code\` right away, and writes no credential
-yet. Show \`verification_url\` to the user exactly as returned — it is an opaque string, so never
-re-encode, trim, or re-wrap it — then **end your turn** so they can approve it on any device. To let
-them approve from a phone, render it as a QR code with
-\`${BUSABASE_CLI} qrcode "<verification_url>" --out-file qr.png\` and include the image in your reply.
+It returns \`verification_url\`, \`user_code\` and \`resume_code\` right away and writes no credential yet. Your
+**first message** to the user introduces Busabase and carries that link, in your own words:
 
-After the user confirms they approved, finish the sign-in in a later turn:
+> 👋 This is **Busabase**, a workspace you and your AI share: what one conversation saves, the next
+> one can use.
+> I'll get you connected, then set it up so I can find it again in later chats.
+> 👉 Open this link, sign in (or sign up, free) and approve: <verification_url> (it works for 15 minutes)
+> The page shows a code. It should be **<user_code>**.
+> You sign in on ${new URL(site).host} yourself, so I never see your password, and you can revoke my
+> access anytime in Settings → API Keys.
+> Tell me when you're done.
+
+Give the URL exactly as returned — it is an opaque string, so never re-encode, trim, or re-wrap it.
+For approval from a phone, add a QR code: \`${BUSABASE_CLI} qrcode "<verification_url>" --out-file qr.png\`.
+Then **end your turn**. After the user confirms they approved:
 
 \`\`\`bash
 ${BUSABASE_CLI} login --resume-code <resume_code> --output json --base-url ${site}${preselectedSpaceId ? ` --space-id ${preselectedSpaceId}` : ""}
 \`\`\`
 
-Continue from its safe summary: selected Space, \`availableSpaces\`, \`createdSpace\` and
-\`bootstrapRequired\`. Never ask the user to paste a secret, print \`~/.busabase/.env\`, or start a
-second login while one is pending — a fresh login invalidates the link the user is about to approve.
+Never ask the user to paste a secret, print \`~/.busabase/.env\`, or start a second login while one is
+pending — a fresh login invalidates the link the user is about to approve. If \`resume_code\` has
+expired or authorization failed, explain what happened and start over once from \`--no-wait\`.
 
-If \`resume_code\` has expired or authorization failed, explain what happened; if the user still wants
-to continue, start over from the \`--no-wait\` command above once.
+### 0c. ${preselectedSpaceId ? "Check the Space" : "Choose the Space"}
 
-${preselectedSpaceId ? `The dashboard supplied \`--space-id ${preselectedSpaceId}\` — lock it as the target: never create or\nswitch Spaces, and never ask the user to pick one. Preselection only fixes *which* Space; it does not\ndecide whether that Space needs initializing, so read \`bootstrapRequired\` below regardless.\n\nThen install the Space's skill, if its admins named one:\n\n\`\`\`bash\n${BUSABASE_CLI} skill space --space ${preselectedSpaceId}\n\`\`\`\n\nTell the user the name it prints (e.g. \`/chayan\`) reaches this Space; if none, skip it.\n\n` : ""}Branch on the summary's \`bootstrapRequired\` alone, never on whether a Space happens to be empty:
+\`\`\`bash
+${BUSABASE_CLI} whoami --output json${preselectedSpaceId ? ` --space-id ${preselectedSpaceId}` : ""}
+\`\`\`
 
-- **\`bootstrapRequired: false\`** → existing user/Space, including a preselected empty Space with no
-  bootstrap marker. Connect only and jump to Step 3 with zero structure or record writes.
-- **\`bootstrapRequired: true\`** → the selected Space was auto-created for this user and still carries
-  the persistent version-0 bootstrap marker. Ask the Step 1 scenario question, then initialize this
-  Space even when the dashboard preselected it.
+Read \`bootstrapRequired\`, \`space\`, \`spaces\` and \`member.role\` here (on MCP, from the identity
+check), not in the login summary, where they are plain text.
 
-An interrupted version-0 setup safely resumes Step 2.
 ${
   preselectedSpaceId
-    ? ""
-    : `
-### 0c. Confirm the target Space
+    ? `The dashboard chose Space \`${preselectedSpaceId}\`: lock it as the target. The result must match it. If
+access fails, ask the user to switch or reconnect accounts; never choose or create another Space.
+Preselection only fixes *which* Space, so read \`bootstrapRequired\` regardless.
+`
+    : `Use a Space the user named, or a verified configured target, without asking. Otherwise:
 
-Login never asks which Space to use: it takes the server default (the Space the user was most
-recently active in). Show its name, keep ids in tool calls.
+- **One Space** → use it. A new account has exactly one, created by the sign-in.
+- **More than one** → ask once, in the user's language, by name:
 
-Use a named or verified configured target without asking again. Otherwise check \`availableSpaces\`:
+  > Which workspace should I use?
+  > **A.** {space.name} (recommended: the current one)   **B.** {otherSpace.name} …   **Last letter.** A new one
 
-- **One** → nothing to choose. Continue with the \`bootstrapRequired\` branch from 0b.
-- **More than one** → ask once, a lettered choice in the user's language: \`A\` keeps the current
-  Space (recommended: used most recently), then one per remaining entry.
-  Offer Spaces, never commands — switching is your job,
-  so never tell the user to run anything.
-
-  > **A.** Keep **{space.name}** (recommended: used most recently)   **B.** {otherSpace1.name} …
-
-  On a switch, run both; re-decide the 0b branch from the new \`bootstrapRequired\`:
-
-  \`\`\`bash
-  ${BUSABASE_CLI} space use <id>
-  ${BUSABASE_CLI} whoami --output json
-  \`\`\``
+  On a switch, run \`${BUSABASE_CLI} space use <id>\` yourself, then \`whoami\` again. For a new one, ask
+  what to call it, send the \`new=1\` naming link from Step 1 and end your turn; once confirmed, take the
+  Space that was not in the list before.
+`
 }
+- **\`bootstrapRequired: false\`** → an existing Space, even if it is empty. Connect only: write no
+  structure and no records, and keep its name.
+- **\`bootstrapRequired: true\`** → a new account's Space that was never set up. Do not ask what to build now; that comes after everything works.
 
-On MCP, resolve the target Space from the verification result: ${
-        preselectedSpaceId
-          ? `it must match \`${preselectedSpaceId}\`.`
-          : `honor the named or configured target; otherwise use one result; ask the user when there are several.`
-      } Then follow \`bootstrapRequired\`: \`false\` goes to Step 3 with no writes; \`true\` goes to
-Step 1. Before the first write, require write access plus capabilities to inspect, propose, check
-results, and complete bootstrap. If anything is missing, stop before writing; ask the user to reconnect
-with more access or approve CLI fallback. Keep the same transport for the rest of the run.`
+Keep the same transport for the rest of the run.`
     : `## Step 0 — Connect to Busabase Personal Desktop
 
 Before any local probe or install, establish that this runtime is the user's actual computer.
@@ -1217,120 +1184,17 @@ until curl -fsS ${local}/api/v1/bases >/dev/null 2>&1; do sleep 2; done && echo 
     ? "(Keep `x-busabase-space: $BUSABASE_SPACE_ID` — the Step 0 space — on every call; the key is user-scoped.)"
     : "(No `spaceId` in local mode.)";
 
-  const step4 = `## Step ${isCloud ? 3 : 4} — The last setup step: install the permanent skills
+  const starter = `${
+    isCloud
+      ? `## Step 3 — Starter content, only when asked for
 
-${
-  isCloud
-    ? `Have the Harness install both skills into its persistent skill store when supported. Prefer its
-native installer; otherwise run:
+Come here when the user picks **B** in Step 2, in any Space they can write to. Build what they
+describe; if they only want something to try, start with notes. In an existing Space, build just that
+and never add anything they did not ask for.`
+      : `## Step 2 — Choose a starter only for a new Space
 
-\`\`\`bash
-npx skills add busabase/skills --skill busabase busabase-app-creator --global --agent <current-agent> --yes
-\`\`\`
-
-MCP remains the transport when it connected successfully; installing skills does not require CLI
-credentials. With a persistent store, finish only after both skills are available in future sessions.
-Otherwise use Step 0a's shell-free setup; report connection success, not permanent installation,
-and skip the full installation-success reply below.`
-    : `One step left before everyday use. Install both permanent skills so the current agent can
-drive this workspace with **busabase** and create complete workspace apps with
-**busabase-app-creator** every session — no re-pasting this onboarding doc:
-
-\`\`\`bash
-npx skills add busabase/skills --skill busabase busabase-app-creator --global --agent <current-agent> --yes
-\`\`\`
-
-\`busabase\` reads \`~/.busabase/.env\` for ongoing use; \`busabase-app-creator\` handles workspace apps.`
-}
-
-**Resolve installer choices for the user.** Say "I'll make Busabase available in future chats with
-this assistant." Use this Harness's id for \`<current-agent>\` (e.g. \`codex\`, \`claude-code\`);
-ask only if unknown, and keep a scope the user chose. Keep \`--yes\` or the installer waits on
-prompts you cannot answer. Verify both skills were installed for that agent; explain any reload.
-Reading this document is not installation.
-
-## 🎉 You're set up — congratulations!
-
-Don't claim "you're connected / all set" before this point. Congratulate the user in their
-language only after all three outcomes are true:
-
-- ✅ **connected** — the host responds (you proved it in Step 0)
-- ✅ **workspace ready** — existing Spaces were left untouched; a new Space was initialized once
-- ✅ **skills installed** — \`busabase\` and \`busabase-app-creator\` are permanent, so everyday
-  workspace work and app creation are available in future sessions
-
-> ✅ Connected · ✅ Workspace ready · ✅ Skills installed
-> 🎉 You're all set! I'm connected; you can bring another assistant here.
-
-${renderOnboardingNextSteps({ mode: isCloud ? "cloud" : "local", transport: "cli", origin: site })}
-${
-  isCloud
-    ? `
-Finish the congratulations with a clickable Markdown link labeled **Open Busabase Dashboard**.
-${
-  preselectedSpaceId
-    ? `Step 0 locked the Space ID used below; verify whichever path you connected through confirmed
-that same Space before replying.`
-    : `Replace \`{space_id}\` with the real selected Space ID — whichever path you connected
-through resolved and confirmed it — before replying.`
-}
-Never show \`$BUSABASE_SPACE_ID\`, \`{space_id}\`, \`YOUR_SPACE_ID\`, or any other placeholder
-literally to the user. The user's final line must be:
-
-> 🔗 [Open Busabase Dashboard](${site}/dashboard/${dashboardSpaceId}/home)`
-    : ""
-}
-
-Later writes omit \`autoMerge\`: merged where the user can write, reviewed elsewhere. Only
-the onboarding initializer passes \`autoMerge: true\`, for starter data.`;
-
-  return `---
-name: busabase
-description: ${SETUP_SKILL_DESCRIPTION}
----
-
-# Busabase — first-run setup
-
-Connect the user, initialize only a new workspace, then install \`busabase\` and
-\`busabase-app-creator\` for ongoing use.${ownMachine}
-The user already confirmed this edition in the preceding dispatcher (or entered through an
-authoritative Dashboard/local-app link). Work top to bottom, **in the user's language**, starting
-with connection. If not introduced yet, say: ${BUSABASE_ONBOARDING_INTRO}
-Do not repeat a welcome or ask them to choose an edition again.
-
-## The journey at a glance — and how to run it
-
-Existing users skip initialization entirely:
-
-| # | Milestone | Covered by | Done when |
-| - | --------- | ---------- | --------- |
-| 1 | 🔌 **Connect** | ${isCloud ? "Step 0" : "Step 0 + Step 1"} | ${isCloud ? "a verified MCP integration, or device login, returns the selected Space" : "the local API responds and the connection is saved"} |
-| 2 | 🏗️ **Initialize if required** | ${isCloud ? "Step 1 + Step 2" : "Step 2 + Step 3"} | version-0 Space gets starter data |
-| 3 | ✅ **Verify** | Step ${isCloud ? 2 : 3} | ${isCloud ? "starter writes confirmed and completion returns version 1" : "starter writes and completion confirmed"} |
-| 4 | 🎓 **Skills installed** | Step ${isCloud ? 3 : 4} | both skills persist for this agent |
-
-**Conduct rules:**
-
-- Show a one-line progress tracker at milestone boundaries, e.g.
-  \`✅ Connect · ▶ Initialize · ○ Verify · ○ Skills\`.
-- Ask one question per message with lettered options. Recommend one with a short reason based on
-  their goal; otherwise favor the simplest start. "按推荐来" accepts it; silence does not.
-  Respect prior answers. Never silently broaden access or enable start-on-boot.
-- Say workspace, table, and sign-in link; keep ids and installer details in tool work.
-- Announce the next action briefly, run it yourself, then confirm the outcome in plain words.
-  Show commands only when the user must run them. Explain a multi-part step as a short plan first.
-
-Here is the first move.
-
-${step0}
-
-${step1}
-
-## Step ${isCloud ? 1 : 2} — Choose a starter only for a new Space
-
-Enter this step when Cloud Step 0 returned \`bootstrapRequired: true\` (including a dashboard-
-preselected Space), or when Personal Desktop Step 0 returned an empty Base list. Existing users
-never see this question and receive zero data writes.
+Enter this step when Step 0 returned an empty Base list. Existing users never see this question and
+receive zero data writes.
 
 Use a starter matching their stated goal without asking again. If none is clear, offer this
 question, recommend notes because it is easy to try, and let "按推荐来" accept it:
@@ -1340,7 +1204,8 @@ question, recommend notes because it is easy to try, and let "按推荐来" acce
 > **B. Track customers** · **C. Plan content** · **D. Track compliance** · **E. Something else**
 
 Map choices to field maps: A → 3, B → 4, C → 1, D → 2, E → 5. "Just go ahead" uses the
-recommendation. Keep the technical field maps in tool work:
+recommendation.`
+  } Keep the technical field maps in tool work:
 
 | # | Blueprint | Good for |
 | - | --------- | -------- |
@@ -1350,7 +1215,8 @@ recommendation. Keep the technical field maps in tool work:
 | 4 | **CRM Contacts** | customers |
 | 5 | **Something else** | design a custom starter |
 
-A starter is a **Base** (table) built from the field maps below.
+A starter is a **Base** (table) built from the field maps below. Name tables and fields in the
+user's language; keep the slugs. \`sensitivity\` is a label, not an access setting.
 
 ### Blueprint field maps
 
@@ -1370,16 +1236,20 @@ A starter is a **Base** (table) built from the field maps below.
   (email), \`stage\` (select: lead/qualified/customer/churned), \`notes\` (longtext), \`last_touch\`
   (date).
 
-## Step ${isCloud ? 2 : 3} — Initialize automatically and idempotently
+${isCloud ? "###" : "## Step 3 —"} Initialize automatically and idempotently
 
 This is the everyday write loop, not an exception to it: the user has write access to their own
-new Space, so structure and sample rows land immediately. They already chose this starter — do not
+${isCloud ? "Space" : "new Space"}, so structure and sample rows land immediately. They already chose this starter — do not
 ask them to approve it, and do not force a review by passing \`autoMerge: false\`. Every write carries system provenance and stable
 identity so retries cannot duplicate data.
 
 ${
   isCloud
-    ? `**MCP path:** skip the shell examples and have the Harness run the same sequence: inspect,
+    ? `Before the first write, require write access plus capabilities to inspect, propose, check results,
+and complete bootstrap. If anything is missing, stop before writing; ask the user to reconnect with
+more access or approve CLI fallback.
+
+**MCP path:** skip the shell examples and have the Harness run the same sequence: inspect,
 create missing structure/views, seed with stable idempotency keys, check the write responses, then
 complete bootstrap. Require merged structure/records and \`materialized: true\` views; otherwise stop for
 approval and resume only after the approval result or a targeted View read confirms materialization.
@@ -1499,7 +1369,8 @@ ${authLine}  -H 'content-type: application/json' \\
 ${spaceNote} Repeat with distinct stable keys for the other sample rows; confirm each write landed.
 
 **3c. Check responses, then mark bootstrap complete.** Require every expected node, Base, View and
-sample record/batch to have landed; pending CRs are incomplete. Fetch only missing required data
+sample record/batch to have landed; pending CRs are incomplete. A single write that landed returns
+the object (\`materialized: true\`); its retry returns the merged CR. Both mean done. Fetch only missing required data
 or uncertain outcomes, not all records after success:
 
 \`\`\`bash
@@ -1525,8 +1396,201 @@ If the user picks *Something else*, don't hunt for a matching template — **des
 3. Run the same idempotent **structure → sample records → check responses → mark complete** sequence.
 
 Starters are examples. Later writes follow the user's permissions; never approve a pending change
-unless asked.
+unless asked.`;
+
+  if (isCloud) {
+    const spaceRef = preselectedSpaceId ?? "<space_id>";
+    return `---
+name: busabase
+description: ${SETUP_SKILL_DESCRIPTION}
+---
+
+# Busabase — connect your user
+
+Get the user connected, make this Space easy to call from any later chat, then offer something useful
+to do. Work top to bottom, **in the user's language**. ${BUSABASE_ONBOARDING_INTRO}
+
+This sets up **Busabase Cloud**, which needs no local install. Do not ask which edition they want.
+Only if the user says their data must stay on this computer, stop here and follow
+${desktopSetupUrl(site)} instead.
+
+**Conduct rules:**
+
+- The user has one thing to do before they are connected: open the link and approve. Ask nothing else
+  first, unless they have several Spaces.
+- One question per message. Recommend an option with a short reason; "按推荐来" accepts it, silence
+  does not. Respect prior answers. Never silently broaden access.
+- Say workspace, table, and sign-in link; keep ids and installer details in tool work. Run commands
+  yourself and confirm the outcome in plain words.
+
+${step0}
+
+## Step 1 — Make it last, and give the Space a name
+
+**Install the permanent skills**, unless you already have both. Have the Harness install both skills into its persistent skill store
+when supported. Prefer its native installer; otherwise run:
+
+\`\`\`bash
+npx skills add busabase/skills --skill busabase busabase-app-creator --global --agent <current-agent> --yes
+\`\`\`
+
+Use this Harness's id for \`<current-agent>\` (e.g. \`codex\`, \`claude-code\`); ask only if unknown, and
+keep \`--yes\` or the installer waits on prompts you cannot answer. Verify both skills were installed.
+MCP remains the transport when it connected successfully; installing skills does not require CLI
+credentials. With no persistent store, skip the rest of this step and report connection success, not
+permanent installation. If the install fails, say so in one line and carry on.
+
+**Then the Space's own skill**, which lets the user reach this Space by name (e.g. \`/chayan\`):
+
+\`\`\`bash
+${BUSABASE_CLI} skill space --space ${spaceRef}
+\`\`\`
+
+- **It prints a name** → installed. Tell the user that name and go to Step 2.
+- **No skill, new Space** (\`bootstrapRequired: true\`) → tell the user they are connected, ask one
+  question, *what is your company or team called?*, and wait. From the answer work out the Space's display name
+  (\`茶颜\`) and the short name (\`chayan\`; pinyin or English; 2–40 lowercase letters, digits and single
+  hyphens; not \`busabase\`), set both with the command below. Use only the name they gave you. If the
+  command fails, send the naming link instead and **end your turn**. If they would rather not name it, go to Step 2.
+- **No skill, existing Space** → do not stop for it. If \`member.role\` is owner or admin, mention in
+  Step 2 that they can give it a name, and send the link without \`name\` if they want that.
+
+${renderNameNewSpaceCommand(spaceRef)}
+
+For any other Space, the naming link shows both names filled in; the user can edit them and confirms
+once. Percent-encode the values. Send this link, whatever page the command suggests; you cannot
+confirm it for them.
+
+\`\`\`text
+${site}/space-setup?space=${spaceRef}&name=<display name>&skill=<short name>
+${preselectedSpaceId ? "" : `${site}/space-setup?new=1&name=<display name>&skill=<short name>\n`}\`\`\`
+
+## Step 2 — Tell them it works
+
+Say only what you verified, in a few lines:
+
+- ✅ **connected** — to which Space, by name;
+- ✅ **skills installed** — so later chats can use it. Reading this document is not installation;
+- how to call it: start a message with \`/<short name>\`, or \`/busabase\` if the Space has none. If the name is not recognised yet, open a new
+  chat, because some apps load new skills only then.
+
+Then offer the choices below. In a new Space recommend **B** and name some starters: notes (easiest),
+customers, content plan, compliance checklist. If the user of a new Space chooses anything else, run the
+\`bootstrap-complete\` call at the end of Step 3 before starting on it.
+
+${renderOnboardingNextSteps({ mode: "cloud", transport: "cli", origin: site })}
+End with a clickable Markdown link labeled **Open Busabase Dashboard**, in the user's language.${
+      preselectedSpaceId
+        ? ""
+        : " Replace `{space_id}` with the real selected Space ID before replying."
+    }
+Never show \`$BUSABASE_SPACE_ID\`, \`{space_id}\`, \`YOUR_SPACE_ID\`, or any other placeholder to the user.
+The final line must be:
+
+> 🔗 [Open Busabase Dashboard](${site}/dashboard/${dashboardSpaceId}/home)
+
+${starter}
+
+The \`curl\` examples read \`$BUSABASE_BASE_URL\`, \`$BUSABASE_API_KEY\` and \`$BUSABASE_SPACE_ID\` from
+\`~/.busabase/.env\`: load that file in a subshell, never print it, and set \`BUSABASE_SPACE_ID\` to the
+Space from Step 0. Later writes omit \`autoMerge\`: merged where the user can write, reviewed elsewhere.
+`;
+  }
+
+  const step4 = `## Step 4 — The last setup step: install the permanent skills
+
+One step left before everyday use. Install both permanent skills so the current agent can
+drive this workspace with **busabase** and create complete workspace apps with
+**busabase-app-creator** every session — no re-pasting this onboarding doc:
+
+\`\`\`bash
+npx skills add busabase/skills --skill busabase busabase-app-creator --global --agent <current-agent> --yes
+\`\`\`
+
+\`busabase\` reads \`~/.busabase/.env\` for ongoing use; \`busabase-app-creator\` handles workspace apps.
+
+**Resolve installer choices for the user.** Say "I'll make Busabase available in future chats with
+this assistant." Use this Harness's id for \`<current-agent>\` (e.g. \`codex\`, \`claude-code\`);
+ask only if unknown, and keep a scope the user chose. Keep \`--yes\` or the installer waits on
+prompts you cannot answer. Verify both skills were installed for that agent; explain any reload.
+Reading this document is not installation.
+
+## 🎉 You're set up — congratulations!
+
+Don't claim "you're connected / all set" before this point. Congratulate the user in their
+language only after all three outcomes are true:
+
+- ✅ **connected** — the host responds (you proved it in Step 0)
+- ✅ **workspace ready** — existing Spaces were left untouched; a new Space was initialized once
+- ✅ **skills installed** — \`busabase\` and \`busabase-app-creator\` are permanent, so everyday
+  workspace work and app creation are available in future sessions
+
+> ✅ Connected · ✅ Workspace ready · ✅ Skills installed
+> 🎉 You're all set! I'm connected; you can bring another assistant here.
+
+${renderOnboardingNextSteps({ mode: "local", transport: "cli", origin: site })}
+
+
+Later writes omit \`autoMerge\`: merged where the user can write, reviewed elsewhere. Only
+the onboarding initializer passes \`autoMerge: true\`, for starter data.`;
+
+  return `---
+name: busabase
+description: ${SETUP_SKILL_DESCRIPTION}
+---
+
+# Busabase — first-run setup
+
+Connect the user, initialize only a new workspace, then install \`busabase\` and
+\`busabase-app-creator\` for ongoing use. Run only on the user's actual computer (see Step 0).
+The user already confirmed this edition in the preceding dispatcher (or entered through an
+authoritative Dashboard/local-app link). Work top to bottom, **in the user's language**, starting
+with connection. If not introduced yet, say: ${BUSABASE_ONBOARDING_INTRO}
+Do not repeat a welcome or ask them to choose an edition again.
+
+## The journey at a glance — and how to run it
+
+Existing users skip initialization entirely:
+
+| # | Milestone | Covered by | Done when |
+| - | --------- | ---------- | --------- |
+| 1 | 🔌 **Connect** | Step 0 + Step 1 | the local API responds and the connection is saved |
+| 2 | 🏗️ **Initialize if required** | Step 2 + Step 3 | version-0 Space gets starter data |
+| 3 | ✅ **Verify** | Step 3 | starter writes and completion confirmed |
+| 4 | 🎓 **Skills installed** | Step 4 | both skills persist for this agent |
+
+**Conduct rules:**
+
+- Show a one-line progress tracker at milestone boundaries, e.g.
+  \`✅ Connect · ▶ Initialize · ○ Verify · ○ Skills\`.
+- Ask one question per message with lettered options. Recommend one with a short reason based on
+  their goal; otherwise favor the simplest start. "按推荐来" accepts it; silence does not.
+  Respect prior answers. Never silently broaden access or enable start-on-boot.
+- Say workspace, table, and sign-in link; keep ids and installer details in tool work.
+- Announce the next action briefly, run it yourself, then confirm the outcome in plain words.
+  Show commands only when the user must run them. Explain a multi-part step as a short plan first.
+
+Here is the first move.
+
+${step0}
+
+${step1}
+
+${starter}
 
 ${step4}
 `;
+}
+
+/**
+ * Name the Space a sign-up just created, without sending its owner to a page. The server
+ * allows it once, for that Space only (Cloud's `POST /api/v1/space-skill/name-new-space`).
+ */
+export function renderNameNewSpaceCommand(spaceRef: string): string {
+  return `\`\`\`bash
+${BUSABASE_CLI} skill space --space ${spaceRef} --set-name <short name> --set-display-name "<display name>"
+\`\`\`
+
+It names the Space and installs its skill in one go. It works once, for the Space their sign-up just
+created. Say both names in your next message, and that they can change them in the Space's settings.`;
 }

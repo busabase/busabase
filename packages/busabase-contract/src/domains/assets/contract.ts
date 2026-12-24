@@ -83,7 +83,7 @@ export const assetsContract = {
       tags: ["Assets"],
       summary: "List assets",
       successDescription:
-        "Assets in the space, newest first, with file metadata and usage counts. At most 1,000 when `limit` is omitted; otherwise one page, where `cursor` is the previous page's last asset id and a short page means the end.",
+        "Assets in the space, newest first, with file metadata, who uploaded each one (`createdBy` / `createdByUser`), and usage counts. At most 1,000 when `limit` is omitted; otherwise one page, where `cursor` is the previous page's last asset id and a short page means the end.",
     })
     .input(ListAssetsInputSchema)
     .output(z.array(AssetVOSchema)),
@@ -93,7 +93,8 @@ export const assetsContract = {
       path: "/assets/{assetId}",
       tags: ["Assets"],
       summary: "Get asset detail",
-      successDescription: "Asset metadata plus every place it is referenced (where-used).",
+      successDescription:
+        "Asset metadata, who uploaded it (`createdBy` / `createdByUser`), and every place it is referenced (where-used).",
     })
     .input(z.object({ assetId: z.string() }))
     .output(AssetDetailVOSchema),

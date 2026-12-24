@@ -1,4 +1,5 @@
 import type { NodeVO } from "../../types";
+import type { FileUploaderVO } from "../assets/types";
 
 export type FilePreviewProvider = "builtin" | "previewfile";
 export type FilePreviewCredentialSource = "environment" | "vault" | "none";
@@ -49,6 +50,9 @@ export interface FileTreeFileVO {
   displayName: string | null;
   /** Stored hash; null or absent means unknown, not unchanged. */
   contentHash?: string | null;
+  /** Actor id of the first uploader; absent on public reads and older servers. */
+  createdBy?: string;
+  createdByUser?: FileUploaderVO | null;
 }
 
 export interface FileTreeNodeVO {

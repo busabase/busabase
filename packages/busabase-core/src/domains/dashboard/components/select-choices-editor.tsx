@@ -14,11 +14,9 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Popover, PopoverContent, PopoverTrigger } from "kui/popover";
-import { Check, ChevronDown, ChevronUp, GripVertical, Plus, X } from "lucide-react";
+import { ChevronDown, ChevronUp, GripVertical, Plus, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { fmt, useCoreI18n } from "../../../i18n";
-import { CHOICE_BADGE_CLASS } from "../helpers/field";
 import {
   addChoiceDraft,
   type ChoiceDraft,
@@ -26,27 +24,7 @@ import {
   removeChoiceDraft,
   renameChoiceDraft,
 } from "../helpers/select-choices";
-
-// Match the hue of the choice badges, with enough pigment to distinguish small
-// swatches. Dark mode uses deeper tones instead of bright colors on dark surfaces.
-const SWATCH: Record<string, string> = {
-  slate: "bg-slate-300 dark:bg-slate-600",
-  gray: "bg-gray-300 dark:bg-gray-600",
-  red: "bg-red-300 dark:bg-red-800",
-  rose: "bg-rose-300 dark:bg-rose-800",
-  orange: "bg-orange-300 dark:bg-orange-800",
-  amber: "bg-amber-300 dark:bg-amber-800",
-  yellow: "bg-yellow-300 dark:bg-yellow-800",
-  emerald: "bg-emerald-300 dark:bg-emerald-800",
-  green: "bg-green-300 dark:bg-green-800",
-  teal: "bg-teal-300 dark:bg-teal-800",
-  cyan: "bg-cyan-300 dark:bg-cyan-800",
-  blue: "bg-blue-300 dark:bg-blue-800",
-  indigo: "bg-indigo-300 dark:bg-indigo-800",
-  violet: "bg-violet-300 dark:bg-violet-800",
-  purple: "bg-purple-300 dark:bg-purple-800",
-  pink: "bg-pink-300 dark:bg-pink-800",
-};
+import { ChoiceColorPicker } from "./choice-color-picker";
 
 function SortableChoiceRow({
   id,
@@ -111,7 +89,6 @@ export function SelectChoicesEditor({
 }) {
   const messages = useCoreI18n();
   // Id of the row that should take focus on the next render (a freshly added one).
-  const [colorRow, setColorRow] = useState<string | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
   const inputRefs = useRef(new Map<string, HTMLInputElement>());
   const sensors = useSensors(
@@ -161,61 +138,16 @@ export function SelectChoicesEditor({
                     disabled={disabled}
                     label={`${messages.shell.dragToReorder}: ${label}`}
                   >
-                    <Popover
-                      open={!disabled && colorRow === draft.id}
-                      onOpenChange={(open) => setColorRow(open ? draft.id : null)}
-                    >
-                      <PopoverTrigger asChild>
-                        <button
-                          type="button"
-                          aria-label={fmt(messages.base.choiceColor, { name: label })}
-                          title={fmt(messages.base.choiceColor, { name: label })}
-                          className="flex size-8 shrink-0 items-center justify-center rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
-                        >
-                          <span
-                            aria-hidden="true"
-                            className={`size-4 rounded-full border-2 border-background ring-1 ring-foreground/40 saturate-50 ${SWATCH[draft.color ?? ""] ?? SWATCH.slate}`}
-                          />
-                        </button>
-                      </PopoverTrigger>
-                      <PopoverContent align="start" className="w-64 p-2">
-                        <div
-                          className="grid grid-cols-4 gap-1"
-                          role="group"
-                          aria-label={fmt(messages.base.choiceColor, { name: label })}
-                        >
-                          {(
-                            Object.keys(CHOICE_BADGE_CLASS) as Array<
-                              keyof typeof messages.base.choiceColorNames
-                            >
-                          ).map((color) => (
-                            <button
-                              key={color}
-                              type="button"
-                              aria-label={messages.base.choiceColorNames[color]}
-                              aria-pressed={draft.color === color}
-                              disabled={disabled}
-                              title={messages.base.choiceColorNames[color]}
-                              className={`flex h-9 items-center justify-center rounded border border-black/10 text-white saturate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary dark:border-white/15 ${SWATCH[color]}`}
-                              onClick={() => {
-                                onChange(
-                                  drafts.map((item) =>
-                                    item.id === draft.id ? { ...item, color } : item,
-                                  ),
-                                );
-                                setColorRow(null);
-                              }}
-                            >
-                              {draft.color === color && (
-                                <span className="flex size-5 items-center justify-center rounded-full bg-black/80 text-white">
-                                  <Check aria-hidden="true" size={14} />
-                                </span>
-                              )}
-                            </button>
-                          ))}
-                        </div>
-                      </PopoverContent>
-                    </Popover>
+                    <ChoiceColorPicker
+                      color={draft.color}
+                      disabled={disabled}
+                      label={label}
+                      onApply={(color) =>
+                        onChange(
+                          drafts.map((item) => (item.id === draft.id ? { ...item, color } : item)),
+                        )
+                      }
+                    />
                     <input
                       aria-label={messages.base.choiceNamePlaceholder}
                       className="h-8 min-w-0 flex-1 rounded-md border border-border/70 bg-card px-2.5 text-sm outline-none transition-colors focus:border-primary"

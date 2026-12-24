@@ -5,6 +5,7 @@ import {
   nodeSchema,
   pendingChangeRequestSchema,
 } from "../../contract/schemas";
+import { uploaderAttributionFields } from "../assets/types";
 
 export interface FileTreeKindConfig {
   type: string;
@@ -30,6 +31,7 @@ export const fileTreeFileSchema = z.object({
     .describe(
       "Upload/write-time recorded content hash, normalized to `sha256:<hex>`. Direct file-tree writes compute it server-side; S3/R2 direct uploads may record an uploader-supplied hash without server-side byte verification. Null means no stored hash; absent on older servers. Listing does not read file bytes or verify integrity.",
     ),
+  ...uploaderAttributionFields,
 });
 
 /**
@@ -357,7 +359,7 @@ export const fileTreeContract = {
       tags: ["File Trees"],
       summary: "List file-tree files",
       successDescription:
-        "One page of asset-backed files mounted under the node, ordered by path. A page shorter than `limit` is the last one.",
+        "One page of asset-backed files mounted under the node, ordered by path, each with who uploaded it (`createdBy` / `createdByUser`). A page shorter than `limit` is the last one.",
     })
     .input(
       fileTreeRefSchema.extend({

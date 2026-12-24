@@ -51,8 +51,10 @@ export const buildAgentInstallCommand = (source: AgentInstallSource): string => 
     // skills decodes fragment refs, but treats encoded tree refs as literal branch names.
     const localSkillSource =
       encodedRef === ref ? `${repoUrl}/${subdir}` : `${repo}/${subdir}#${encodedRef}`;
+    // The one template's own tree: selecting it with `--skill` downloads the whole catalog first,
+    // which is over the package file limit.
     return [
-      `npx --yes busabase-cli@latest install ${repoUrl} --skill ${skillNameForSource(source)}`,
+      `npx --yes busabase-cli@latest install ${repoUrl}/${subdir}`,
       `npx skills add ${localSkillSource}`,
     ].join("\n");
   }
@@ -89,6 +91,13 @@ export interface AgentInstallPromptOptions {
   connectionCheck: string;
   fmt: (template: string, values: Record<string, string>) => string;
 }
+
+/**
+ * `/t/<template_id>.skill` on a Cloud deployment: the whole install, from sign-in to a first
+ * answer, behind one address. `spaceId` tells the agent where to install so it need not ask.
+ */
+export const buildTemplateSkillUrl = (site: string, templateId: string, spaceId?: string): string =>
+  `${site.replace(/\/$/, "")}/t/${templateId}.skill${spaceId ? `?space=${encodeURIComponent(spaceId)}` : ""}`;
 
 /** The text the user copies and pastes into their agent. */
 export const buildAgentInstallPrompt = ({

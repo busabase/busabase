@@ -5,6 +5,7 @@ import { and, asc, eq, gt, ne, sql } from "drizzle-orm";
 import { getContextSpaceId } from "../../../context";
 import { getDb } from "../../../db";
 import { attachments, busabaseAssets, busabaseAssetUsages, type NodePO } from "../../../db/schema";
+import { resolveUploaders } from "../../assets/logic/asset-uploader";
 import type { AssetUsageOwnerType } from "../../assets/schema/assets";
 import { normalizeContentHash } from "../utils/content-hash";
 
@@ -81,6 +82,7 @@ export const listAssetUsageFiles = async (
       mimeType: attachments.mimeType,
       sizeBytes: attachments.sizeBytes,
       contentHash: attachments.contentHash,
+      createdBy: busabaseAssets.createdBy,
     })
     .from(busabaseAssetUsages)
     .innerJoin(busabaseAssets, eq(busabaseAssetUsages.assetId, busabaseAssets.id))
@@ -101,6 +103,7 @@ export const listAssetUsageFiles = async (
     ? ordered.offset(offset)
     : ordered.limit(page.limit).offset(offset));
 
+  const uploaderOf = await resolveUploaders(rows.map((row) => row.createdBy));
   return rows.map((row) => ({
     path: row.path,
     name: row.path.split("/").at(-1) ?? row.path,
@@ -113,5 +116,6 @@ export const listAssetUsageFiles = async (
       typeof row.metadata.displayName === "string"
         ? row.metadata.displayName
         : row.assetName || row.fileName,
+    ...uploaderOf(row.createdBy),
   }));
 };

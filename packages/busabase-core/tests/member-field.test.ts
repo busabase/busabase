@@ -213,6 +213,39 @@ describe("member field — end-to-end", () => {
     expect(record.fieldUsers?.[FORMER]).toMatchObject({ id: FORMER });
   });
 
+  // A host that knows who left (Cloud's LEFT JOIN on members) marks them, and the
+  // mark survives hydration and the output schema, so every client can grey the
+  // chip instead of showing a departed person exactly like a current member.
+  it("passes the host's formerMember mark through to fieldUsers", async () => {
+    const recordId = await createRecord({ title: "Left the space", reviewers: [FORMER, REVIEWER] });
+    const record = await runWithBusabaseContext(
+      {
+        resolveUsers: async (ids) =>
+          new Map(
+            ids.map((id) => [
+              id,
+              id === FORMER
+                ? {
+                    id,
+                    name: "Former colleague",
+                    email: null,
+                    image: null,
+                    role: null,
+                    formerMember: true,
+                  }
+                : { id, name: "Current colleague", email: null, image: null, role: "member" },
+            ]),
+          ),
+      },
+      () => client.records.get({ recordId }),
+    );
+    expect(record.fieldUsers?.[FORMER]).toMatchObject({
+      name: "Former colleague",
+      formerMember: true,
+    });
+    expect(record.fieldUsers?.[REVIEWER]?.formerMember).toBeUndefined();
+  });
+
   // The one that nearly shipped: `field-ops.ts` gated conversions on its own
   // hardcoded ["relation","attachment"] list instead of asking the converter, so
   // `member` sailed through the gate and the merge's `catch { converted = null }`

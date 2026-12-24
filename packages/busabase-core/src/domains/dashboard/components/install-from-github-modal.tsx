@@ -153,6 +153,13 @@ interface InstallFromGithubModalProps {
   initialIntoFolder?: string;
   /** Package name already known by catalog entry points, used in the title and to omit repeated details. */
   initialPackageName?: string;
+  /** Set by catalog hosts, so the Agent tab can offer this template's own short link. */
+  catalogTemplateId?: string;
+  /**
+   * Drop the Agent tab and the hand-over after installing, for a host that offers the
+   * agent route itself before this dialog opens.
+   */
+  uiOnly?: boolean;
   /**
    * Host configuration for the Agent install prompt — which edition's setup
    * guidance to include, and which space to pin it to. Omit and it falls back to
@@ -175,6 +182,8 @@ export function InstallFromGithubModal({
   onReviewChangeRequests,
   initialRepoUrl,
   initialPackageName,
+  catalogTemplateId,
+  uiOnly = false,
   agentIntegration,
   onCreateNode,
 }: InstallFromGithubModalProps) {
@@ -226,7 +235,7 @@ export function InstallFromGithubModal({
    * the manual is the cheaper, reversible half — it writes nothing to the space —
    * and it is the one a user would not think to ask for.
    */
-  const [tab, setTab] = useState<"agent" | "ui">("agent");
+  const [tab, setTab] = useState<"agent" | "ui">(uiOnly ? "ui" : "agent");
   /**
    * Set from the result step: the resources are in the space, and the user asked
    * for the manual too. Kept separate from `tab` so the install result is not
@@ -257,7 +266,7 @@ export function InstallFromGithubModal({
     setError(null);
     setErrorDetail(null);
     setWorkspaceTouchedByFailure(false);
-    setTab("agent");
+    setTab(uiOnly ? "ui" : "agent");
     setAgentAfterInstall(false);
     planSeen.current = false;
     autoPlanned.current = false;
@@ -529,7 +538,9 @@ export function InstallFromGithubModal({
             {result
               ? messages.install.resultDescription
               : plan
-                ? messages.install.chooseHow
+                ? uiOnly
+                  ? messages.install.uiOnlyIntro
+                  : messages.install.chooseHow
                 : messages.install.description}
           </DialogDescription>
         </DialogHeader>
@@ -542,6 +553,7 @@ export function InstallFromGithubModal({
             // is the moment the user has just proved they want the app.
             <AgentInstallPanel
               agentIntegration={agentIntegration}
+              catalogTemplateId={catalogTemplateId}
               onCreateNode={createNodeFromHere}
               plan={plan}
             />
@@ -549,7 +561,9 @@ export function InstallFromGithubModal({
             <ResultStep
               messages={messages}
               onAgentInstall={
-                plan && plan.counts.skills > 0 ? () => setAgentAfterInstall(true) : undefined
+                !uiOnly && plan && plan.counts.skills > 0
+                  ? () => setAgentAfterInstall(true)
+                  : undefined
               }
               onReviewChangeRequests={onReviewChangeRequests}
               result={result}
@@ -603,25 +617,33 @@ export function InstallFromGithubModal({
                   />
 
                   <Tabs onValueChange={(next) => setTab(next as "agent" | "ui")} value={tab}>
-                    <TabsList className="w-full">
-                      <TabsTrigger className="flex-1" value="agent">
-                        {messages.install.tabAgent}
-                      </TabsTrigger>
-                      <TabsTrigger className="flex-1" value="ui">
-                        {messages.install.tabUi}
-                      </TabsTrigger>
-                    </TabsList>
+                    {uiOnly ? null : (
+                      <TabsList className="w-full">
+                        <TabsTrigger className="flex-1" value="agent">
+                          {messages.install.tabAgent}
+                        </TabsTrigger>
+                        <TabsTrigger className="flex-1" value="ui">
+                          {messages.install.tabUi}
+                        </TabsTrigger>
+                      </TabsList>
+                    )}
 
                     <TabsContent className="mt-4" value="agent">
                       <AgentInstallPanel
                         agentIntegration={agentIntegration}
+                        catalogTemplateId={catalogTemplateId}
                         onCreateNode={createNodeFromHere}
                         plan={plan}
                       />
                     </TabsContent>
 
-                    <TabsContent className="mt-4 flex flex-col gap-4" value="ui">
-                      <p className="text-muted-foreground text-sm">{messages.install.uiIntro}</p>
+                    <TabsContent
+                      className={uiOnly ? "flex flex-col gap-4" : "mt-4 flex flex-col gap-4"}
+                      value="ui"
+                    >
+                      {uiOnly ? null : (
+                        <p className="text-muted-foreground text-sm">{messages.install.uiIntro}</p>
+                      )}
 
                       <div className="flex flex-col gap-1.5 text-sm">
                         <label className="text-muted-foreground" htmlFor={folderNameId}>

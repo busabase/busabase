@@ -6,7 +6,7 @@ import type { BaseFieldVO, UserRefVO } from "busabase-contract/types";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { UserAvatar } from "./identity";
-import { MemberFieldEditor, SPACE_MEMBERS_QUERY_KEY } from "./member-field";
+import { MemberChips, MemberFieldEditor, SPACE_MEMBERS_QUERY_KEY } from "./member-field";
 
 afterEach(() => {
   cleanup();
@@ -338,5 +338,32 @@ describe("UserAvatar", () => {
     expect(screen.getByText("AL")).toBeTruthy();
     rerender(<UserAvatar user={{ ...user, image: "/new.png" }} />);
     expect(screen.getByRole("img").getAttribute("src")).toBe("/new.png");
+  });
+});
+
+describe("MemberChips — people who left the space", () => {
+  it("keeps a former member's chip and name but greys it out", () => {
+    render(
+      <MemberChips
+        users={{ alice, former: { ...former, formerMember: true } }}
+        value={["alice", "former"]}
+      />,
+    );
+    const left = document.querySelector('[data-member-id="former"]') as HTMLElement;
+    expect(within(left).getByText("Former colleague")).toBeTruthy();
+    expect(left.dataset.formerMember).toBe("true");
+    expect(left.className).toContain("border-dashed");
+    expect(left.getAttribute("title")).toContain("No longer in this space");
+
+    const current = document.querySelector('[data-member-id="alice"]') as HTMLElement;
+    expect(current.dataset.formerMember).toBeUndefined();
+    expect(current.className).not.toContain("border-dashed");
+    expect(current.getAttribute("title")).not.toContain("No longer in this space");
+  });
+
+  it("does not grey someone the host never marked, even if unresolved", () => {
+    render(<MemberChips users={{}} value={["usr_unknown"]} />);
+    const chip = document.querySelector('[data-member-id="usr_unknown"]') as HTMLElement;
+    expect(chip.dataset.formerMember).toBeUndefined();
   });
 });

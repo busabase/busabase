@@ -66,6 +66,7 @@ import { assertValidFormulaField, validateRecordFields } from "../field-rules";
 import type { FieldDef } from "../field-types";
 import { FormulaError } from "../formula";
 import { colorNewChoices } from "../utils/choice-colors";
+import { coerceNumberFieldValues } from "../utils/number-field-values";
 import { describeRecordFieldKeyProblem, resolveRecordFieldKeys } from "../utils/record-field-keys";
 import { assertValidDateFieldOptionsOrThrow } from "./date-options";
 import { insertDefaultGridView } from "./default-view";
@@ -126,6 +127,7 @@ const assertValidRecordFields = (
  * for the rules and why mixed unknown keys stay tolerated). One resolver per
  * request: the deleted-field slugs are read once, and only when some key is
  * not already a live slug — the common, all-slug write costs no query.
+ * Number fields come out holding numbers (`utils/number-field-values.ts`).
  */
 const createRecordFieldKeyResolver = (base: BaseVO) => {
   const liveSlugs = new Set(base.fields.map((field) => field.slug));
@@ -139,10 +141,12 @@ const createRecordFieldKeyResolver = (base: BaseVO) => {
     return new Set(rows.map((row) => row.slug));
   };
   return async (fields: Record<string, unknown>, label?: string) => {
-    if (Object.keys(fields).every((key) => liveSlugs.has(key))) return fields;
+    if (Object.keys(fields).every((key) => liveSlugs.has(key))) {
+      return coerceNumberFieldValues(fields, base.fields);
+    }
     deletedSlugs ??= loadDeletedSlugs();
     const result = resolveRecordFieldKeys(fields, base.fields, await deletedSlugs);
-    if (result.ok) return result.fields;
+    if (result.ok) return coerceNumberFieldValues(result.fields, base.fields);
     throw new ORPCError("BAD_REQUEST", {
       message: `${label ? `${label}: ` : ""}${describeRecordFieldKeyProblem(result.problem, base)}`,
       data: { problem: result.problem, fieldSlugs: [...liveSlugs] },
@@ -629,6 +633,8 @@ const createChangeRequestInternal = async (
   // public submitter cannot fix a stale binding — so only API writes resolve.
   if (authorization.kind === "base") {
     parsed.fields = await createRecordFieldKeyResolver(base)(parsed.fields);
+  } else {
+    parsed.fields = coerceNumberFieldValues(parsed.fields, base.fields);
   }
   await stripReverseRelationInput(db, base.id, base.fields, [
     { recordId: null, fields: parsed.fields },

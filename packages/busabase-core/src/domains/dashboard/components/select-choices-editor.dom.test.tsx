@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { CoreI18nProvider } from "../../../i18n";
+import { CHOICE_PRESETS } from "../../base/utils/choice-colors";
 import type { ChoiceDraft } from "../helpers/select-choices";
 import { SelectChoicesEditor } from "./select-choices-editor";
 
@@ -44,14 +45,65 @@ describe("SelectChoicesEditor", () => {
     const [input] = nameInputs();
     expect(input).toBeTruthy();
     expect(document.activeElement).toBe(input);
-    expect(current()).toEqual([{ id: expect.stringMatching(/^opt_/), name: "", color: "blue" }]);
+    expect(current()).toEqual([
+      { id: expect.stringMatching(/^opt_/), name: "", color: CHOICE_PRESETS[0].color },
+    ]);
   });
 
   it("changes only the selected choice color while keeping its id", () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole("button", { name: "Change color of choice “Todo”" }));
+    expect(screen.getByText("Slate")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Blue" }));
-    expect(current()).toEqual([{ id: "todo", name: "Todo", color: "blue" }, seed[1]]);
+    expect(current()).toEqual(seed);
+    fireEvent.click(screen.getByRole("button", { name: "Apply color" }));
+    expect(current()).toEqual([{ id: "todo", name: "Todo", color: "#93C5FD" }, seed[1]]);
+  });
+
+  it("previews a custom color, rejects invalid input and applies shorthand with Enter", () => {
+    render(<Harness initial={[{ id: "tote", name: "Tote", color: "#99F6E4" }]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Change color of choice “Tote”" }));
+    const input = screen.getByRole("textbox", { name: "HEX" });
+    expect(input.getAttribute("value")).toBe("#99F6E4");
+    fireEvent.change(input, { target: { value: "#GGGGGG" } });
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Apply color" }).hasAttribute("disabled")).toBe(true);
+    expect(fireEvent.keyDown(input, { key: "Enter" })).toBe(false);
+    expect(current()[0]?.color).toBe("#99F6E4");
+    fireEvent.change(input, { target: { value: "#abc" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("Tote").style.backgroundColor).toBe("rgb(170, 187, 204)");
+    expect(fireEvent.keyDown(input, { key: "Enter" })).toBe(false);
+    expect(current()).toEqual([{ id: "tote", name: "Tote", color: "#AABBCC" }]);
+  });
+
+  it("discards unapplied colors on Cancel and Escape", () => {
+    render(<Harness />);
+    const trigger = screen.getByRole("button", { name: "Change color of choice “Todo”" });
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("button", { name: "Blue" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(trigger);
+    expect(screen.getByText("Slate")).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox", { name: "HEX" }), { target: { value: "#abc" } });
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(current()).toEqual(seed);
+  });
+
+  it("syncs keyboard changes on the hue slider to HEX before applying", () => {
+    render(<Harness initial={[{ id: "item", name: "Item", color: "#93C5FD" }]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Change color of choice “Item”" }));
+    fireEvent.keyDown(screen.getByRole("slider", { name: "Hue" }), {
+      key: "ArrowRight",
+      keyCode: 39,
+    });
+    const hex = screen.getByRole("textbox", { name: "HEX" }).getAttribute("value");
+    expect(hex).toMatch(/^#[0-9A-F]{6}$/);
+    expect(hex).not.toBe("#93C5FD");
+    expect(current()[0]?.color).toBe("#93C5FD");
+    fireEvent.click(screen.getByRole("button", { name: "Apply color" }));
+    expect(current()[0]?.color).toBe(hex);
   });
 
   it("renames in place and keeps the choice id", () => {

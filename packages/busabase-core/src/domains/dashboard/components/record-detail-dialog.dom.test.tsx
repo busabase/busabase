@@ -202,6 +202,27 @@ describe("record layout selection", () => {
     methods.length = 0;
   });
 
+  it("opens the layout design prompt from Default before any layout exists", async () => {
+    const empty = createBusabaseQueryUtils("http://localhost/api/rpc", {
+      batch: false,
+      fetch: async () => Response.json({ json: [] }),
+    });
+    const { location } = renderDialog("en", "member", { path, layoutApi: empty });
+    const copy = coreMessagesByLocale.en.recordView;
+    const picker = await screen.findByTestId("record-layout-picker");
+    await waitFor(() => expect(picker.textContent).toContain(copy.layoutDefault));
+    fireEvent.pointerDown(picker, { button: 0, ctrlKey: false, pointerType: "mouse" });
+    const selected = await screen.findByRole("menuitemradio", { name: copy.layoutDefault });
+    expect(selected.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByText(copy.layoutDesign));
+    const prompt = await screen.findByText(/record_layout_change_request/);
+    expect(prompt.textContent).toContain(copy.layoutPrompt);
+    expect(screen.getByTestId("agent-prompts-locator-card").textContent).toContain(
+      record.base.nodeId,
+    );
+    expect(location.history).toEqual([path]);
+  });
+
   it("keeps a manual choice across records, with link overrides scoped to one visit", async () => {
     const manual = renderDialog("en", "member", { path, layoutApi });
     fireEvent.pointerDown(await screen.findByTestId("record-layout-picker"), {
@@ -373,6 +394,7 @@ describe("record layout selection", () => {
     methods.length = 0;
 
     renderDialog("en", "embed", shared);
+    expect(screen.queryByTestId("record-layout-picker")).toBeNull();
     expect(screen.getByText("Read the same record details here")).toBeTruthy();
     expect(screen.queryByText("Payment notes")).toBeNull();
     expect(methods).toEqual([]);
