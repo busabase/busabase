@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { getAppNavigationLayout } from "~/domains/workspace/utils/responsive-layout";
+import { useI18n } from "~/i18n";
 import { mobile, radius, spacing, typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
 
@@ -38,6 +39,7 @@ export function NativeBottomSheet({
   children,
 }: NativeBottomSheetProps) {
   const tokens = useTokens();
+  const { t } = useI18n();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const regularPresentation = getAppNavigationLayout(width, height).persistentSidebar;
@@ -59,7 +61,7 @@ export function NativeBottomSheet({
       >
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Close"
+          accessibilityLabel={t.common.close}
           style={styles.sheetDismiss}
           onPress={onClose}
         />
@@ -94,7 +96,7 @@ export function NativeBottomSheet({
               )}
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Close"
+                accessibilityLabel={t.common.close}
                 hitSlop={mobile.hitSlop}
                 onPress={onClose}
               >

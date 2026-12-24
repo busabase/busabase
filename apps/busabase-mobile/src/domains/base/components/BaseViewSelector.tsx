@@ -10,6 +10,7 @@ import {
 } from "lucide-react-native";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { NativeBottomSheet } from "~/components/native-screen";
+import { useI18n } from "~/i18n";
 import { mobile, radius, spacing, typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
 import type { BaseDetailController } from "../hooks/use-base-detail-controller";
@@ -46,13 +47,14 @@ export function BaseViewSelector({
   onSelect,
 }: Props) {
   const tokens = useTokens();
+  const { t } = useI18n();
 
   return (
     <>
       {views.length > 0 ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`View: ${selectedLabel}`}
+          accessibilityLabel={`${t.recordView.viewLabel}: ${selectedLabel}`}
           accessibilityState={{ expanded: open }}
           style={({ pressed }) => [
             styles.viewTrigger,
@@ -65,7 +67,9 @@ export function BaseViewSelector({
           onPress={onOpen}
         >
           <View style={styles.viewTriggerText}>
-            <Text style={[typography.caption, { color: tokens.mutedForeground }]}>VIEW</Text>
+            <Text style={[typography.caption, { color: tokens.mutedForeground }]}>
+              {t.recordView.viewLabel.toUpperCase()}
+            </Text>
             <Text numberOfLines={1} style={[typography.bodyEm, { color: tokens.foreground }]}>
               {selectedLabel}
             </Text>
@@ -76,7 +80,7 @@ export function BaseViewSelector({
 
       <NativeBottomSheet
         visible={open}
-        title="View"
+        title={t.recordView.viewLabel}
         showCloseButton
         maxHeight="80%"
         onClose={onClose}

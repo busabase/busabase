@@ -18,47 +18,75 @@ export function isImageRef(ref: { mimeType?: string }): boolean {
   return typeof ref.mimeType === "string" && ref.mimeType.startsWith("image/");
 }
 
-export function getAttachmentKindLabel(ref: { mimeType?: string; fileName?: string }): string {
+export type AttachmentKind =
+  | "image"
+  | "video"
+  | "audio"
+  | "pdf"
+  | "spreadsheet"
+  | "presentation"
+  | "document"
+  | "text"
+  | "file";
+
+export function getAttachmentKind(ref: { mimeType?: string; fileName?: string }): AttachmentKind {
   const mimeType = ref.mimeType?.toLowerCase() ?? "";
   const fileName = ref.fileName?.toLowerCase() ?? "";
   if (mimeType.startsWith("image/")) {
-    return "Image";
+    return "image";
   }
   if (mimeType.startsWith("video/")) {
-    return "Video";
+    return "video";
   }
   if (mimeType.startsWith("audio/")) {
-    return "Audio";
+    return "audio";
   }
   if (mimeType === "application/pdf" || fileName.endsWith(".pdf")) {
-    return "PDF";
+    return "pdf";
   }
   if (
     mimeType.includes("spreadsheet") ||
     mimeType.includes("excel") ||
     [".csv", ".xls", ".xlsx"].some((suffix) => fileName.endsWith(suffix))
   ) {
-    return "Spreadsheet";
+    return "spreadsheet";
   }
   if (
     mimeType.includes("presentation") ||
     [".ppt", ".pptx", ".key"].some((suffix) => fileName.endsWith(suffix))
   ) {
-    return "Presentation";
+    return "presentation";
   }
   if (
     mimeType.includes("word") ||
     [".doc", ".docx", ".pages"].some((suffix) => fileName.endsWith(suffix))
   ) {
-    return "Document";
+    return "document";
   }
   if (
     mimeType.startsWith("text/") ||
     [".md", ".txt", ".json"].some((suffix) => fileName.endsWith(suffix))
   ) {
-    return "Text file";
+    return "text";
   }
-  return "File";
+  return "file";
+}
+
+const ATTACHMENT_KIND_LABELS: Record<AttachmentKind, string> = {
+  image: "Image",
+  video: "Video",
+  audio: "Audio",
+  pdf: "PDF",
+  spreadsheet: "Spreadsheet",
+  presentation: "Presentation",
+  document: "Document",
+  text: "Text file",
+  file: "File",
+};
+
+/** English kind name; screens that follow the app language use `useAttachmentKindLabel`. */
+export function getAttachmentKindLabel(ref: { mimeType?: string; fileName?: string }): string {
+  return ATTACHMENT_KIND_LABELS[getAttachmentKind(ref)];
 }
 
 /**

@@ -3,8 +3,9 @@ import { FileText, Paperclip, Trash2 } from "lucide-react-native";
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { NativeActionBar, NativeBottomSheet, NativeRow } from "~/components/native-screen";
 import { Button } from "~/components/ui/Button";
+import { useAttachmentKindLabel } from "~/domains/base/hooks/use-attachment-kind-label";
 import { useI18n } from "~/i18n";
-import { getAttachmentKindLabel, isImageRef, resolveAttachmentUrl } from "~/lib/attachment";
+import { isImageRef, resolveAttachmentUrl } from "~/lib/attachment";
 import { formatBytes } from "~/lib/format";
 import { radius, typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
@@ -20,6 +21,7 @@ interface RecordAttachmentFieldProps {
 export function RecordAttachmentField({ field, refs, onChange }: RecordAttachmentFieldProps) {
   const tokens = useTokens();
   const { t } = useI18n();
+  const kindLabel = useAttachmentKindLabel();
   const attachment = useAttachmentField({
     maxFiles: field.options.attachment?.maxFiles,
     refs,
@@ -34,7 +36,7 @@ export function RecordAttachmentField({ field, refs, onChange }: RecordAttachmen
             <NativeRow
               key={ref.id}
               title={ref.fileName}
-              subtitle={`${getAttachmentKindLabel(ref)} · ${formatBytes(ref.size)}`}
+              subtitle={`${kindLabel(ref)} · ${formatBytes(ref.size)}`}
               leading={
                 isImageRef(ref) ? (
                   <Image
@@ -89,7 +91,7 @@ export function RecordAttachmentField({ field, refs, onChange }: RecordAttachmen
 
       <AttachmentPickerSheet
         attachment={attachment}
-        title="Add attachment"
+        title={t.recordView.addAttachment}
         description="Choose a photo or a file to upload into this record field."
       />
 
@@ -98,7 +100,7 @@ export function RecordAttachmentField({ field, refs, onChange }: RecordAttachmen
         title={attachment.selectedRef?.fileName}
         description={
           attachment.selectedRef
-            ? `${getAttachmentKindLabel(attachment.selectedRef)} · ${formatBytes(attachment.selectedRef.size)}`
+            ? `${kindLabel(attachment.selectedRef)} · ${formatBytes(attachment.selectedRef.size)}`
             : undefined
         }
         showCloseButton

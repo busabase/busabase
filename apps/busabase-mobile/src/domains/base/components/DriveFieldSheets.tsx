@@ -4,8 +4,9 @@ import { Image, Linking, StyleSheet } from "react-native";
 import { NativeActionBar, NativeBottomSheet } from "~/components/native-screen";
 import { Button } from "~/components/ui/Button";
 import { TextInput } from "~/components/ui/TextInput";
+import { useAttachmentKindLabel } from "~/domains/base/hooks/use-attachment-kind-label";
 import { fmt, useI18n } from "~/i18n";
-import { getAttachmentKindLabel, isImageRef, resolveAttachmentUrl } from "~/lib/attachment";
+import { isImageRef, resolveAttachmentUrl } from "~/lib/attachment";
 import { formatBytes } from "~/lib/format";
 import { radius } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
@@ -16,6 +17,7 @@ import { formatDriveFileCount } from "../utils/drive-field";
 export function DriveFieldSheets({ drive }: { drive: DriveFieldController }) {
   const tokens = useTokens();
   const { t } = useI18n();
+  const kindLabel = useAttachmentKindLabel();
   const { sheet, selectedEntry } = drive;
   const serverUrl = drive.upload.serverUrl;
   const folderPath = sheet?.kind === "folder" || sheet?.kind === "removeFolder" ? sheet.path : "";
@@ -31,7 +33,7 @@ export function DriveFieldSheets({ drive }: { drive: DriveFieldController }) {
         title={selectedEntry ? fileTreeFileName(selectedEntry.path) : undefined}
         description={
           selectedEntry
-            ? `${selectedEntry.path} · ${getAttachmentKindLabel(selectedEntry)} · ${formatBytes(selectedEntry.size)}`
+            ? `${selectedEntry.path} · ${kindLabel(selectedEntry)} · ${formatBytes(selectedEntry.size)}`
             : undefined
         }
         showCloseButton

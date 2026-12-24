@@ -28,9 +28,10 @@ import {
   getOperationStatusLabel,
   operationLabels,
 } from "../utils/busabase-display";
-import { getStatusLabel, StatusBadge } from "./StatusBadge";
+import { StatusBadge, useStatusLabel } from "./StatusBadge";
 
 export function ReviewHistorySection({ changeRequest }: { changeRequest: ChangeRequestVO }) {
+  const statusLabel = useStatusLabel();
   const tokens = useTokens();
 
   return (
@@ -45,7 +46,7 @@ export function ReviewHistorySection({ changeRequest }: { changeRequest: ChangeR
         changeRequest.reviews.map((review, index) => (
           <NativeRow
             key={review.id}
-            title={getStatusLabel(review.verdict)}
+            title={statusLabel(review.verdict)}
             subtitle={`${review.reviewerId} · ${formatDate(review.createdAt)}`}
             leading={<UserRound size={18} color={tokens.mutedForeground} />}
             last={index === changeRequest.reviews.length - 1}

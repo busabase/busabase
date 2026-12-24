@@ -22,6 +22,7 @@ import {
 } from "~/components/native-screen";
 import { Button } from "~/components/ui/Button";
 import { TextInput } from "~/components/ui/TextInput";
+import { useI18n } from "~/i18n";
 import { formatDate } from "~/lib/format";
 import { radius, spacing, typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
@@ -40,6 +41,7 @@ interface MentionCandidate {
 
 export function CommentsSection({ subjectType, subjectId }: CommentsSectionProps) {
   const tokens = useTokens();
+  const { t } = useI18n();
   const buda = useBusabaseOrpc();
   const queryClient = useQueryClient();
   const [body, setBody] = useState("");
@@ -171,15 +173,15 @@ export function CommentsSection({ subjectType, subjectId }: CommentsSectionProps
 
   return (
     <>
-      <NativeSection title="Comments" caption={`${comments.length}`}>
+      <NativeSection title={t.recordView.commentsSection} caption={`${comments.length}`}>
         {commentsQuery.isLoading ? (
           <NativeRow
-            title="Loading comments"
+            title={t.recordView.loadingComments}
             leading={<MessageCircle size={18} color={tokens.mutedForeground} />}
           />
         ) : comments.length === 0 ? (
           <NativeRow
-            title="No comments"
+            title={t.recordView.noComments}
             leading={<MessageCircle size={18} color={tokens.mutedForeground} />}
           />
         ) : (
@@ -197,7 +199,7 @@ export function CommentsSection({ subjectType, subjectId }: CommentsSectionProps
           ))
         )}
         <NativeRow
-          title="Add comment"
+          title={t.recordView.addComment}
           leading={<MessageCircle size={18} color={tokens.mutedForeground} />}
           onPress={() => {
             postMutation.reset();
@@ -209,7 +211,7 @@ export function CommentsSection({ subjectType, subjectId }: CommentsSectionProps
 
       <NativeBottomSheet
         visible={composerOpen && !discardOpen}
-        title="Add comment"
+        title={t.recordView.addComment}
         showCloseButton
         onClose={closeComposer}
         footer={
@@ -221,7 +223,7 @@ export function CommentsSection({ subjectType, subjectId }: CommentsSectionProps
               />
             ) : null}
             <Button
-              label="Post comment"
+              label={t.recordView.postComment}
               leadingIcon={<Send size={18} color={tokens.primaryForeground} />}
               loading={postMutation.isPending}
               disabled={postMutation.isPending || body.trim().length === 0}
@@ -229,7 +231,7 @@ export function CommentsSection({ subjectType, subjectId }: CommentsSectionProps
               onPress={submit}
             />
             <Button
-              label="Cancel"
+              label={t.common.cancel}
               variant="ghost"
               disabled={postMutation.isPending}
               fullWidth
@@ -239,12 +241,12 @@ export function CommentsSection({ subjectType, subjectId }: CommentsSectionProps
         }
       >
         <TextInput
-          accessibilityLabel="Comment"
+          accessibilityLabel={t.recordView.commentLabel}
           value={body}
           multiline
           style={styles.input}
           textAlignVertical="top"
-          placeholder="Add a note — type @ to mention a teammate or an agent"
+          placeholder={t.recordView.commentPlaceholder}
           onChangeText={changeBody}
           onSelectionChange={(event) => setCaret(event.nativeEvent.selection.end)}
         />
@@ -256,7 +258,9 @@ export function CommentsSection({ subjectType, subjectId }: CommentsSectionProps
               <Text
                 style={[typography.small, styles.pickerEmpty, { color: tokens.mutedForeground }]}
               >
-                {catalogQuery.isPending ? "Loading agents…" : "No matching people or agents."}
+                {catalogQuery.isPending
+                  ? t.recordView.loadingAgents
+                  : t.recordView.noMatchingMentions}
               </Text>
             ) : (
               filteredCandidates.map((candidate) => (
@@ -287,21 +291,21 @@ export function CommentsSection({ subjectType, subjectId }: CommentsSectionProps
       </NativeBottomSheet>
       <NativeBottomSheet
         visible={discardOpen}
-        title="Discard comment?"
-        description="This closes the comment composer and removes your unsent note."
+        title={t.recordView.discardCommentTitle}
+        description={t.recordView.discardCommentDescription}
         showCloseButton
         onClose={() => setDiscardOpen(false)}
         footer={
           <NativeActionBar>
             <Button
-              label="Discard comment"
+              label={t.recordView.discardComment}
               variant="destructive"
               disabled={postMutation.isPending}
               fullWidth
               onPress={discardComment}
             />
             <Button
-              label="Keep editing"
+              label={t.recordView.keepEditing}
               variant="ghost"
               disabled={postMutation.isPending}
               fullWidth

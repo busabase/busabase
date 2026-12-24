@@ -1,3 +1,5 @@
+import { recordViewEn, statusLabelsEn } from "./record-view";
+
 // Message catalog for the mobile app. English is the source of truth; every other
 // locale must provide the same key shape (enforced by the `CoreMessages` type).
 // Mirrors the lightweight approach in busabase-core/i18n — no external i18n library.
@@ -676,6 +678,8 @@ export const en = {
     disconnectTitle: "Disconnect this device?",
     disconnect: "Disconnect",
   },
+  recordView: recordViewEn,
+  status: statusLabelsEn,
   // How a `date` field value is shown and typed (see busabase-core/base/date-value).
   dateField: {
     timeZoneHint: "Time zone: {zone}",
