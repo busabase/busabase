@@ -1,29 +1,12 @@
 "use client";
 
 /**
- * Shared client wrapper for the `[lang]/layout-client.tsx` present in every
- * fumadocs-based app (busabase-cloud, productready, acprouter-cloud, inpomo,
- * insure, sandock-cloud, buda). Provides NProgress navigation feedback on
- * locale changes and wires the fumadocs `RootProvider` i18n config.
- *
- * Each app keeps a thin `layout-client.tsx` that calls `LangLayoutClient`
- * with its own `defineI18nUI(...)` result (so per-app translation tables —
- * e.g. sandock-cloud has no `ja` entry, buda has 6 locales — are preserved
- * untouched).
- *
- * Deliberately does NOT override `RootProvider`'s `i18n.onLocaleChange`. A
- * previous version pushed a client-computed, prefix-stripped path directly
- * via `next/navigation`'s `router.push`, which was found in production
- * (busabase.com, inpomo.app, productready.dev, sandock.ai) to silently no-op
- * on locale switch — the cookie was written but no navigation occurred, and
- * this did not reproduce in local dev. Leaving `onLocaleChange` unset falls
- * back to fumadocs-ui's own default handler, which always pushes a
- * locale-prefixed path (e.g. `/en`, even when `en` is the default locale)
- * and relies on the server-side `createDefaultLocaleRedirect` middleware
- * (see `./middleware.ts`) to 308-redirect that down to the canonical,
- * prefix-less path. This is the same shape Buda's own hand-rolled
- * `layout-client.tsx` already used, and it round-trips correctly in
- * production. See `changelog/20260821-lang-switcher-fix-default-onchange.md`.
+ * Provide navigation feedback and each app's translations to fumadocs.
+ * Leave RootProvider's onLocaleChange handler in place. Pushing the
+ * prefix-free path directly can update the cookie without navigating in
+ * production. The default handler pushes a locale-prefixed path, then
+ * createDefaultLocaleRedirect in ./middleware.ts redirects the default
+ * locale to its canonical URL.
  */
 
 import type { I18nProviderProps } from "fumadocs-ui/contexts/i18n";

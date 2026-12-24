@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const IntegrationAuthStrategySchema = z.enum(["github_app", "mcp_oauth2"]);
+export const IntegrationAuthStrategySchema = z.enum(["github_app", "mcp_oauth2", "imap_smtp"]);
 export type IntegrationAuthStrategy = z.infer<typeof IntegrationAuthStrategySchema>;
 
 export const McpClientRegistrationModeSchema = z.enum(["dynamic", "static", "cimd"]);
@@ -75,6 +75,15 @@ export const McpHeaderTokenProviderSchema = z.object({
   tokenPrefix: z.string().optional(),
   /** What to paste, e.g. "A Stripe restricted key (rk_live_… or rk_test_…)". */
   tokenHint: z.string().optional(),
+  /**
+   * Some official MCP services authenticate with a token query parameter
+   * instead of an HTTP header. The token is still encrypted with the rest of
+   * the connection credentials and is added only when a request is made.
+   */
+  tokenQueryParameter: z
+    .string()
+    .regex(/^[A-Za-z][A-Za-z0-9_.-]*$/)
+    .optional(),
 });
 
 export type McpHeaderTokenProvider = z.infer<typeof McpHeaderTokenProviderSchema>;

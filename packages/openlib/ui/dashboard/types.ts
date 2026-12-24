@@ -28,6 +28,10 @@ export interface NavItemRowAction {
 
 export interface NavItem {
   title: string;
+  /** Supplemental content shown after dwelling on the expanded desktop row. */
+  preview?: ReactNode | (() => ReactNode);
+  /** Stable identity for rebuilt preview JSX. Change it whenever the preview data changes. */
+  previewKey?: string;
   url: string;
   icon?: LucideIcon;
   isActive?: boolean;

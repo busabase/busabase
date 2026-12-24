@@ -38,13 +38,7 @@ const isRemoteSpaceOffline = (space: Space): boolean =>
   isRemoteSpace(space) && space.online === false;
 
 /**
- * Small Cloud/Local icon next to a space's name, so every space's type is
- * visible, not just the special one. Only shown when the current `spaces`
- * list actually contains a `kind: "remote_tunnel"` entry (e.g. busabase-cloud
- * with a connected Local ↔ Cloud Tunnel instance) — every other consumer of
- * `SpaceSelector` has no local/cloud distinction to show, so this stays
- * strictly additive there: a space list with no remote entries renders
- * byte-for-byte as it always has.
+ * Show local and cloud icons only when the list contains a remote tunnel.
  */
 function SpaceTypeBadge({ space, show }: { space: Space; show: boolean }) {
   if (!show) return null;

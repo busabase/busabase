@@ -1,11 +1,6 @@
 /**
- * Shared OpenAPI generation helpers for every oRPC contract in the monorepo.
- *
- * This lives in `openlib` rather than in one app because the rule it encodes —
- * which procedures belong on a REST surface — is a property of the oRPC
- * contract format, not of any one product. `busabase-core`, `sandock-core` and
- * all seven Next.js apps already depend on `openlib`, so this is the lowest
- * layer all of them can reach without any of them importing each other.
+ * Shared OpenAPI generation helpers for oRPC contracts. Each contract's
+ * route declarations determine which procedures appear in its REST API.
  */
 
 /**

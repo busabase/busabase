@@ -63,9 +63,20 @@ async function listen(handler: (req: IncomingMessage, res: ServerResponse) => vo
 }
 
 /** Streamable HTTP, stateless, requiring `Authorization: Bearer good`. */
-const streamableServer = () =>
+const streamableServer = (expectedQuery?: Record<string, string>) =>
   listen(async (req, res) => {
-    if (req.headers.authorization !== "Bearer good") {
+    const requestUrl = new URL(req.url ?? "/", "http://localhost");
+    for (const [name, value] of Object.entries(expectedQuery ?? {})) {
+      if (requestUrl.searchParams.get(name) !== value) {
+        res.writeHead(400).end();
+        return;
+      }
+    }
+    if (expectedQuery && req.headers.token) {
+      res.writeHead(400).end();
+      return;
+    }
+    if (expectedQuery === undefined && req.headers.authorization !== "Bearer good") {
       res.writeHead(401).end();
       return;
     }
@@ -99,6 +110,16 @@ const sseOnlyServer = () => {
 };
 
 describe("remote MCP sessions", () => {
+  it("adds per-connection query parameters without changing the stored URL", async () => {
+    const base = await streamableServer({ token: "official-token", tool_group_aid: "orders" });
+    const connection = {
+      serverUrl: `${base}/mcp`,
+      queryParameters: { token: "official-token", tool_group_aid: "orders" },
+    };
+    expect(connection.serverUrl).toBe(`${base}/mcp`);
+    expect((await listRemoteMcpTools(connection)).map((tool) => tool.name)).toEqual(["echo"]);
+  });
+
   it("lists and calls tools over Streamable HTTP with the bearer token", async () => {
     const base = await streamableServer();
     const connection = { serverUrl: `${base}/mcp`, accessToken: "good" };

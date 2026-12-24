@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { SidebarProvider } from "kui/sidebar";
 import { Folder, LogIn } from "lucide-react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -49,6 +49,82 @@ const rowOf = (url: string) => {
 afterEach(cleanup);
 
 describe("NavMain row extras are opt-in", () => {
+  it("skips equivalent large preview trees but updates an open nested preview", () => {
+    const Label = vi.fn(() => <span>Workspace</span>);
+    const renderPreview = vi.fn((version: string) => <span>{version}</span>);
+    const tree = (lastVersion: string) => {
+      const items = Array.from({ length: 100 }, (_, index) => {
+        const version = index === 99 ? lastVersion : "original";
+        return {
+          title: `Doc ${index}`,
+          url: `/doc/${index}`,
+          preview: () => renderPreview(version),
+          previewKey: version,
+        };
+      });
+      const folder = { title: "Folder", url: "/folder", isActive: true, items };
+      return <NavMain items={[{ label: "Workspace", labelSlot: <Label />, items: [folder] }]} />;
+    };
+    vi.useFakeTimers();
+    try {
+      const view = render(tree("original"), { wrapper: SidebarProvider });
+      expect(Label).toHaveBeenCalledTimes(1);
+      view.rerender(tree("original"));
+      expect(Label).toHaveBeenCalledTimes(1);
+      expect(renderPreview).not.toHaveBeenCalled();
+      const trigger = rowOf("/doc/99").querySelector("a");
+      if (!trigger) throw new Error("Missing nested preview trigger");
+      fireEvent.pointerOver(trigger);
+      act(() => vi.advanceTimersByTime(1000));
+      expect(screen.getByRole("tooltip").textContent).toBe("original");
+      view.rerender(tree("updated"));
+      expect(Label).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole("tooltip").textContent).toBe("updated");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("waits independently on each preview and dismisses it on Escape", () => {
+    vi.useFakeTimers();
+    try {
+      mount([
+        {
+          title: "Folder",
+          url: "/folder",
+          preview: "Folder preview",
+          isActive: true,
+          items: [{ title: "Nested", url: "/nested", preview: "Nested preview" }],
+        },
+        { title: "Top", url: "/top", preview: "Top preview" },
+      ]);
+      const folder = screen.getByRole("link", { name: "Folder" });
+      expect(folder.hasAttribute("title")).toBe(false);
+      fireEvent.pointerOver(folder);
+      act(() => vi.advanceTimersByTime(500));
+      fireEvent.pointerOut(folder);
+      const nested = screen.getByRole("link", { name: "Nested" });
+      fireEvent.pointerOver(nested);
+      act(() => vi.advanceTimersByTime(500));
+      expect(screen.queryByRole("tooltip")).toBeNull();
+      act(() => vi.advanceTimersByTime(500));
+      expect(screen.getByRole("tooltip").textContent).toBe("Nested preview");
+      fireEvent.pointerOut(nested);
+      fireEvent.pointerLeave(nested);
+      expect(screen.getByRole("tooltip").textContent).toBe("Nested preview");
+      fireEvent.pointerMove(document.body, { clientX: 500, clientY: 500 });
+      expect(screen.queryByRole("tooltip")).toBeNull();
+      const top = screen.getByRole("link", { name: "Top" });
+      fireEvent.pointerOver(top);
+      act(() => vi.advanceTimersByTime(1000));
+      expect(screen.getByRole("tooltip").textContent).toBe("Top preview");
+      fireEvent.keyDown(top, { key: "Escape" });
+      expect(screen.queryByRole("tooltip")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("renders a row without them exactly as before: its + and no extra control", () => {
     const onAddChild = vi.fn();
     mount([

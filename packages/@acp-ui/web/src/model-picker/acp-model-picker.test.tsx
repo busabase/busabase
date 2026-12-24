@@ -79,4 +79,64 @@ describe("shared model facts", () => {
     expect(screen.getByRole("button", { name: "Model" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Model" })).toHaveTextContent("Native A");
   });
+
+  it("keeps every model on one line and moves limits and levels out of the rows", async () => {
+    const levels = {
+      id: "reasoning",
+      name: "Reasoning",
+      currentValue: "medium",
+      options: [
+        { value: "low", name: "Low" },
+        { value: "medium", name: "Medium" },
+      ],
+    };
+    render(
+      <AcpModelPicker
+        modelOption={{
+          id: "model",
+          name: "Model",
+          currentValue: "sol",
+          options: [
+            {
+              value: "sol",
+              name: "Sol",
+              detail: "1.0x",
+              contextWindowTokens: 1_050_000,
+              maxOutputTokens: 128_000,
+              thinking: levels,
+            },
+            {
+              value: "luna",
+              name: "Luna",
+              detail: "0.05x",
+              badge: "Upgrade",
+              maxOutputTokens: 64_000,
+            },
+          ],
+        }}
+        thinkingOption={levels}
+        disabled={false}
+        onChange={vi.fn()}
+        onThinkingChange={vi.fn()}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Model" }));
+    // The header describes the current model, so its limits are read there once.
+    expect(screen.getByText("Context window: 1.05M tokens")).toBeVisible();
+    expect(screen.getByText("128K max output")).toBeVisible();
+    // Rows carry name, badge and detail only; limits move to the hover hint.
+    const sol = screen.getByRole("menuitem", { name: "Sol, Reasoning: Medium" });
+    expect(sol).toHaveTextContent(/^Sol1\.0x$/);
+    expect(sol).toHaveAttribute("title", "Sol · 1.05M context · 128K max output");
+    const luna = screen.getByRole("menuitemradio", { name: /Luna/ });
+    expect(luna).toHaveTextContent(/^LunaUpgrade0\.05x$/);
+    expect(luna).toHaveAttribute("title", "Luna · 64K max output");
+    expect(screen.queryByText("Reasoning: Medium")).toBeNull();
+    expect(screen.queryByText("64K max output")).toBeNull();
+    // Levels stay one step away, under their own heading.
+    sol.focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(await screen.findByRole("menuitemradio", { name: "Low" })).toBeVisible();
+    expect(screen.getByText("Reasoning", { exact: true })).toBeVisible();
+  });
 });

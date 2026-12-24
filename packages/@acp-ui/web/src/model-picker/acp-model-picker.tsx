@@ -5,6 +5,7 @@ import { Button } from "kui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuLabel,
   DropdownMenuPortal,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
@@ -14,7 +15,7 @@ import {
   DropdownMenuTrigger,
 } from "kui/dropdown-menu";
 import { cn } from "kui/utils";
-import { Check, ChevronDown, Cpu } from "lucide-react";
+import { ChevronDown, Cpu } from "lucide-react";
 import { type ComponentType, type ReactNode, useEffect, useId, useState } from "react";
 import { formatAcpCost } from "../session-meta/format-cost";
 export interface AcpPickerSelect {
@@ -81,37 +82,49 @@ export const formatTokenCount = (value?: number | null): string | undefined => {
   if (value >= 1_000) return `${Number((value / 1_000).toFixed(1))}K`;
   return String(Math.round(value));
 };
-export function AcpModelContextMeta({
-  option,
-  labels: supplied,
-}: {
-  option: { contextWindowTokens?: number | null; maxOutputTokens?: number | null };
-  labels?: Partial<AcpModelPickerLabels>;
-}) {
-  const labels = { ...defaultPickerLabels, ...supplied };
+
+/** Context and output limits as one line, for a row's hover hint. */
+const describeModelLimits = (
+  option: { contextWindowTokens?: number | null; maxOutputTokens?: number | null },
+  labels: AcpModelPickerLabels,
+): string | undefined => {
   const context = formatTokenCount(option.contextWindowTokens);
   const output = formatTokenCount(option.maxOutputTokens);
-  if (!context && !output) return null;
   return (
-    <span className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
-      {context && <span>{labels.contextValue(context)}</span>}
-      {output && <span>{labels.maxOutput(output)}</span>}
+    [context && labels.contextValue(context), output && labels.maxOutput(output)]
+      .filter(Boolean)
+      .join(" · ") || undefined
+  );
+};
+
+/** Same dot as kui's radio indicator, so rows with and without levels mark "current" alike. */
+function CurrentModelDot() {
+  return (
+    <span aria-hidden className="absolute left-2 flex size-3.5 items-center justify-center">
+      <span className="size-2 rounded-full bg-current" />
     </span>
   );
 }
 
+/**
+ * One line per model: icon, name and badge on the left; the short detail
+ * (Buda passes the credit multiplier) right-aligned so it reads as a column.
+ * Limits and reasoning levels stay out of the row: the header describes the
+ * current model and the submenu holds the levels.
+ */
 function ModelOptionLabel({
   option,
   renderIcon,
-  labels,
+  reserveChevron,
 }: {
   option: AcpModelPickerOption;
   renderIcon?: AcpModelIconRenderer;
-  labels?: Partial<AcpModelPickerLabels>;
+  /** Rows without a submenu keep the chevron's width so details line up. */
+  reserveChevron?: boolean;
 }) {
   const Icon = option.icon;
   return (
-    <span className="flex min-w-0 items-center gap-2">
+    <span className="flex min-w-0 flex-1 items-center gap-2">
       {Icon ? (
         <Icon className="size-4 shrink-0 text-foreground" />
       ) : (
@@ -121,18 +134,18 @@ function ModelOptionLabel({
           className: "size-4 shrink-0 text-foreground",
         }) ?? <Cpu className="size-4 shrink-0 text-muted-foreground" />)
       )}
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="flex min-w-0 items-center gap-2">
-          <span className="min-w-0 flex-1 truncate">{option.name}</span>
-          {option.badge && (
-            <span className="shrink-0 text-xs text-muted-foreground">{option.badge}</span>
-          )}
+      <span className="min-w-0 truncate">{option.name}</span>
+      {option.badge && (
+        <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground">
+          {option.badge}
         </span>
-        {option.detail && (
-          <span className="truncate text-xs text-muted-foreground">{option.detail}</span>
-        )}
-        <AcpModelContextMeta option={option} labels={labels} />
-      </span>
+      )}
+      {option.detail && (
+        <span className="ml-auto max-w-24 shrink-0 truncate pl-2 text-xs tabular-nums text-muted-foreground">
+          {option.detail}
+        </span>
+      )}
+      {reserveChevron && <span aria-hidden className="size-4 shrink-0" />}
     </span>
   );
 }
@@ -174,6 +187,9 @@ export function AcpModelPicker({
     (option) => option.value === modelOption.currentValue,
   );
   const capacity = currentChoice?.contextWindowTokens ?? modelOption?.contextWindowTokens;
+  const currentOutput = formatTokenCount(
+    currentChoice?.maxOutputTokens ?? modelOption?.maxOutputTokens,
+  );
   const contextLabel =
     contextUsage &&
     Number.isFinite(contextUsage.used) &&
@@ -306,22 +322,27 @@ export function AcpModelPicker({
           // when neither side of a centered model menu could fit it otherwise.
           collisionPadding={hasModelSubmenus ? { left: 8, right: 136 } : 8}
           className={
-            hasModelSubmenus ? "min-w-0 max-w-[min(18rem,calc(100vw-9rem))]" : "min-w-52 max-w-72"
+            hasModelSubmenus
+              ? "min-w-[min(15rem,calc(100vw-9rem))] max-w-[min(22rem,calc(100vw-9rem))]"
+              : "min-w-60 max-w-[min(22rem,calc(100vw-1rem))]"
           }
         >
-          <div className="border-b border-border px-2 py-2 text-xs text-muted-foreground">
-            <span className="block font-medium text-foreground">
+          <div className="mb-1 border-b border-border px-2 pt-1 pb-2 text-xs text-muted-foreground">
+            <span className="block truncate font-medium text-foreground">
               {modelName || modelOption?.name || labels.model}
             </span>
-            {contextUsage && contextLabel ? (
-              <span>{labels.reportedContext(contextLabel)}</span>
-            ) : capacity ? (
-              <span>
-                {labels.contextCapacity(formatTokenCount(capacity) ?? labels.notReported)}
-              </span>
-            ) : (
-              <span>{labels.contextUnreported}</span>
-            )}
+            <span className="flex flex-wrap gap-x-2">
+              {contextUsage && contextLabel ? (
+                <span>{labels.reportedContext(contextLabel)}</span>
+              ) : capacity ? (
+                <span>
+                  {labels.contextCapacity(formatTokenCount(capacity) ?? labels.notReported)}
+                </span>
+              ) : (
+                <span>{labels.contextUnreported}</span>
+              )}
+              {currentOutput && <span>{labels.maxOutput(currentOutput)}</span>}
+            </span>
             {contextUsage?.cost && (
               <span className="block">{labels.sessionCost(formatAcpCost(contextUsage.cost))}</span>
             )}
@@ -335,6 +356,10 @@ export function AcpModelPicker({
                   thinking?.options.find((level) => level.value === thinking.currentValue)?.name ??
                   thinking?.currentValue;
                 const choiceLabel = thinkingLabel ?? thinking?.name;
+                // Hover shows what a one-line row may cut: the full name and limits.
+                const hint = [choice.name, describeModelLimits(choice, labels)]
+                  .filter(Boolean)
+                  .join(" · ");
                 return thinking && (!isCurrent || onThinkingChange) ? (
                   <DropdownMenuSub
                     key={choice.value}
@@ -348,24 +373,16 @@ export function AcpModelPicker({
                     <DropdownMenuSubTrigger
                       disabled={disabled || choice.disabled}
                       aria-label={`${choice.name}, ${choiceLabel}: ${levelName}`}
-                      className="relative py-2 pl-8"
+                      title={hint}
+                      className="relative pl-8"
                       onClick={() => {
                         if (disabled || isCurrent) return;
                         setRequestedModel(choice.value);
                         onChange(choice.value);
                       }}
                     >
-                      {isCurrent ? <Check className="absolute left-2 size-3.5" /> : null}
-                      <span className="min-w-0">
-                        <ModelOptionLabel
-                          option={choice}
-                          renderIcon={renderModelIcon}
-                          labels={labels}
-                        />
-                        <span className="block text-xs text-muted-foreground">
-                          {choiceLabel}: {levelName}
-                        </span>
-                      </span>
+                      {isCurrent ? <CurrentModelDot /> : null}
+                      <ModelOptionLabel option={choice} renderIcon={renderModelIcon} />
                     </DropdownMenuSubTrigger>
                     <DropdownMenuPortal>
                       <DropdownMenuSubContent
@@ -373,6 +390,11 @@ export function AcpModelPicker({
                         collisionPadding={8}
                         className="w-32 min-w-0"
                       >
+                        {choiceLabel ? (
+                          <DropdownMenuLabel className="py-1 text-xs font-normal text-muted-foreground">
+                            {choiceLabel}
+                          </DropdownMenuLabel>
+                        ) : null}
                         <DropdownMenuRadioGroup
                           value={thinking.currentValue}
                           onValueChange={(value) => {
@@ -404,6 +426,7 @@ export function AcpModelPicker({
                     key={choice.value}
                     value={choice.value}
                     disabled={disabled || choice.disabled}
+                    title={hint}
                     onSelect={(event) => {
                       if (choice.value === modelOption.currentValue) return;
                       // Hover never changes the model. An explicit selection
@@ -417,7 +440,7 @@ export function AcpModelPicker({
                     <ModelOptionLabel
                       option={choice}
                       renderIcon={renderModelIcon}
-                      labels={labels}
+                      reserveChevron={hasModelSubmenus}
                     />
                   </DropdownMenuRadioItem>
                 );

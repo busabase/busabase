@@ -1174,6 +1174,17 @@ export const MCP_OAUTH_PROVIDERS: readonly IntegrationProviderManifest[] = Objec
 export const MCP_HEADER_TOKEN_PROVIDERS: readonly McpHeaderTokenProvider[] = Object.freeze(
   [
     {
+      providerKey: "douyin-mcp",
+      displayName: "Douyin",
+      description: "Official Douyin MCP services for search and business tools.",
+      docsUrl:
+        "https://partner.open-douyin.com/docs/resource/zh-CN/dop/ability/mcp-service/mcp-service-desc",
+      mcpServerUrl: "https://open.douyin.com/sse",
+      headerName: "token",
+      tokenHint: "A Douyin client_token or user access_token",
+      tokenQueryParameter: "token",
+    },
+    {
       providerKey: "github-mcp",
       displayName: "GitHub",
       description: "Repositories, issues, pull requests and code search.",
