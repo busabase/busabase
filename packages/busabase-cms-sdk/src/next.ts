@@ -6,6 +6,9 @@ import { unstable_cache } from "next/cache";
 import {
   type BusabaseCms,
   type BusabaseCmsOptions,
+  type CmsPagePosition,
+  type CmsSummaryPage,
+  collectCmsPages,
   createBusabaseCms,
   DEFAULT_CATEGORIES_BASE_SLUG,
   DEFAULT_PAGES_BASE_SLUG,
@@ -88,18 +91,30 @@ export const createCachedBusabaseCms = (
     "posts",
     options.baseSlugs?.posts ?? DEFAULT_POSTS_BASE_SLUG,
   );
-  const cachedSummaryList = <T>(list: () => Promise<T[]>, kind: "posts" | "pages", slug: string) =>
-    cachedList(
-      async () => {
-        const items = await list();
-        warnOnSummaryCacheBudget(items, kind);
-        return items;
+  /**
+   * One cache entry per source page (100 records), never one for the whole collection: Next drops
+   * an entry over 2 MB, so a single list stops being cached once the site has published enough.
+   * Following pages are keyed by cursor and records are listed newest first, so publishing a
+   * Post moves the later cursors to new keys instead of mixing old and new pages.
+   */
+  const cachedSummaries = <T>(
+    readPage: (position?: CmsPagePosition) => Promise<CmsSummaryPage<T>>,
+    kind: "posts" | "pages",
+    slug: string,
+  ) => {
+    const listSummariesPage = unstable_cache(
+      async (position?: CmsPagePosition) => {
+        const page = await readPage(position);
+        warnOnSummaryCacheBudget(page.items, kind);
+        return page;
       },
-      kind,
-      `${slug}:summaries`,
+      [...keyPrefix, kind, `${slug}:summary-pages`],
+      { revalidate, tags: cache.tags?.[kind] ?? [`busabase-cms:${kind}`] },
     );
-  const listPostSummaries = cachedSummaryList(
-    cms.posts.listSummaries,
+    return { listSummariesPage, listSummaries: () => collectCmsPages(listSummariesPage, slug) };
+  };
+  const postSummaries = cachedSummaries(
+    cms.posts.listSummariesPage,
     "posts",
     options.baseSlugs?.posts ?? DEFAULT_POSTS_BASE_SLUG,
   );
@@ -108,8 +123,8 @@ export const createCachedBusabaseCms = (
     "pages",
     options.baseSlugs?.pages ?? DEFAULT_PAGES_BASE_SLUG,
   );
-  const listPageSummaries = cachedSummaryList(
-    cms.pages.listSummaries,
+  const pageSummaries = cachedSummaries(
+    cms.pages.listSummariesPage,
     "pages",
     options.baseSlugs?.pages ?? DEFAULT_PAGES_BASE_SLUG,
   );
@@ -142,7 +157,7 @@ export const createCachedBusabaseCms = (
   return {
     posts: {
       list: listPosts,
-      listSummaries: listPostSummaries,
+      ...postSummaries,
       getByPath: cachedGetByArg(
         cms.posts.getByPath,
         "posts",
@@ -151,7 +166,7 @@ export const createCachedBusabaseCms = (
     },
     pages: {
       list: listPages,
-      listSummaries: listPageSummaries,
+      ...pageSummaries,
       getByPath: cachedGetByArg(
         cms.pages.getByPath,
         "pages",

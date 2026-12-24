@@ -105,6 +105,9 @@ describe("Post resolution through a CMS outage", () => {
 describe("status-aware Post reads", () => {
   const failingCms = {
     posts: {
+      listSummaries: async () => {
+        throw new Error("summary offline");
+      },
       list: async () => {
         throw new Error("fetch failed");
       },
@@ -116,8 +119,21 @@ describe("status-aware Post reads", () => {
   const readsFor = (cms: unknown) =>
     createCmsPostReads({ getCms: () => cms, requireCms: () => cms } as never, "Test");
 
+  it("uses the summary API for both index reads without calling the full post list", async () => {
+    const listSummaries = vi.fn().mockResolvedValue([{ path: "/blog/x" }]);
+    const list = vi.fn();
+    const reads = readsFor({ posts: { listSummaries, list } });
+    expect(await reads.listBusabaseBlogPostSummaries()).toEqual([{ path: "/blog/x" }]);
+    expect(await reads.readBusabaseBlogPostSummaries()).toEqual({
+      status: "ok",
+      data: [{ path: "/blog/x" }],
+    });
+    expect(list).not.toHaveBeenCalled();
+  });
+
   it("treats an unconfigured CMS as an empty, successful read", async () => {
     const reads = readsFor(null);
+    expect(await reads.readBusabaseBlogPostSummaries()).toEqual({ status: "ok", data: [] });
     expect(await reads.readBusabaseBlogPosts()).toEqual({ status: "ok", data: [] });
     expect(await reads.readBusabaseBlogPostByPath("/blog/x")).toEqual({ status: "ok", data: null });
   });
@@ -125,6 +141,8 @@ describe("status-aware Post reads", () => {
   it("reports a configured CMS that fails as unavailable, never as empty", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const reads = readsFor(failingCms);
+    await expect(reads.listBusabaseBlogPostSummaries()).rejects.toThrow("summary offline");
+    expect(await reads.readBusabaseBlogPostSummaries()).toEqual({ status: "unavailable" });
     expect(await reads.readBusabaseBlogPosts()).toEqual({ status: "unavailable" });
     expect(await reads.readBusabaseBlogPostByPath("/blog/x")).toEqual({ status: "unavailable" });
   });

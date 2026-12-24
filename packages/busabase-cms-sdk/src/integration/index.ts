@@ -115,9 +115,9 @@ export const createCmsIntegration = (config: CmsIntegrationConfig): CmsIntegrati
     ...pageReads,
     ...createCmsTaxonomyReads(provider, config.appLabel),
     listCmsIndexEntriesOrFallback: async ({ locale = config.defaultLocale } = {}) => {
-      // Page summaries, not full Pages: an index needs no bodies.
+      // Summaries, not full records: an index needs no bodies.
       const [posts, pages] = await Promise.all([
-        postReads.listBusabaseBlogPostsOrFallback(),
+        postReads.listBusabaseBlogPostSummariesOrFallback(),
         pageReads.listBusabaseLandingPageSummariesOrFallback(),
       ]);
       const options = { parsePath: cmsPathHelpers.parsePath, locale };

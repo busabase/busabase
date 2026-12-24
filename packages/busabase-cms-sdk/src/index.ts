@@ -1,3 +1,9 @@
+export {
+  type AuditCmsRecordsOptions,
+  auditCmsRecords,
+  type CmsRecordProblem,
+  type CmsRecordProblemKind,
+} from "./audit";
 export type {
   BusabaseCms,
   BusabaseCmsOptions,
@@ -5,7 +11,9 @@ export type {
   BusabaseCmsPathCollection,
   BusabaseCmsPostCollection,
   BusabaseCmsTaxonomyCollection,
+  CmsPagePosition,
   CmsRecordKind,
+  CmsSummaryPage,
   InvalidCmsRecordIssue,
 } from "./content";
 export {

@@ -92,13 +92,13 @@ const source = (
 };
 
 describe("createBusabaseCms", () => {
-  it("projects validated Post summaries without keeping media or duplicate bodies in raw fields", () => {
+  it("projects validated Post summaries: cover kept, body and attachments dropped, raw fields custom only", () => {
     const huge = "x".repeat(2 * 1024 * 1024);
     const fields = {
       ...postFields,
       body: huge,
       attachments: [{ ...attachment, fileName: huge }],
-      "cover-image": [{ ...attachment, fileName: huge }],
+      "cover-image": [attachment],
       keywords: '["accepted"]',
       "source-path": "legacy/article",
       "updated-at": "2026-11-19T01:02:03.000Z",
@@ -114,17 +114,21 @@ describe("createBusabaseCms", () => {
       updatedAt: fields["updated-at"],
       canonicalUrl: fields["canonical-url"],
       seoTitle: fields["seo-title"],
-      rawFields: { keywords: '["accepted"]', "source-path": "legacy/article" },
+      coverImage: { url: attachment.url },
     });
-    for (const key of ["body", "attachments", "coverImage"])
-      expect(summary).not.toHaveProperty(key);
-    for (const key of ["body", "attachments", "cover-image"])
-      expect(summary?.rawFields).not.toHaveProperty(key);
+    expect(summary?.coverImage).toEqual({ url: attachment.url });
+    for (const key of ["body", "attachments"]) expect(summary).not.toHaveProperty(key);
+    // Every standard field is typed on the summary, so none is stored a second time here.
+    expect(summary?.rawFields).toEqual({
+      custom: "preserved",
+      keywords: '["accepted"]',
+      "source-path": "legacy/article",
+    });
     expect(JSON.stringify(summary).length).toBeLessThan(3000);
     expect(mapPublishedPostRecord(input)).toMatchObject({
       body: huge,
       attachments: [{ fileName: huge }],
-      coverImage: { fileName: huge },
+      coverImage: { url: attachment.url },
     });
     expect(input.headCommit.payload).toEqual(fields);
   });

@@ -79,6 +79,17 @@ export interface BusabaseCmsOptions {
   onInvalidRecord?: (issue: InvalidCmsRecordIssue) => void;
 }
 
+/** Where the next source page starts. Plain data: it is part of a cache key. */
+export interface CmsPagePosition {
+  baseId: string;
+  cursor: string;
+}
+
+export interface CmsSummaryPage<T> {
+  items: T[];
+  next: CmsPagePosition | null;
+}
+
 export interface BusabaseCmsPathCollection<T> {
   list: () => Promise<T[]>;
   getByPath: (path: string) => Promise<T | null>;
@@ -87,11 +98,15 @@ export interface BusabaseCmsPathCollection<T> {
 export interface BusabaseCmsPageCollection extends BusabaseCmsPathCollection<PageVO> {
   /** Lightweight Page index for navigation, sitemap, and other collection views. */
   listSummaries: () => Promise<PageSummaryVO[]>;
+  /** One source page of `listSummaries`, so a cache can store a growing index in small entries. */
+  listSummariesPage: (position?: CmsPagePosition) => Promise<CmsSummaryPage<PageSummaryVO>>;
 }
 
 export interface BusabaseCmsPostCollection extends BusabaseCmsPathCollection<PostVO> {
-  /** Index-only Posts without bodies or media; not suitable for rendering Blog cards. */
+  /** Posts without bodies or attachments: Blog cards, archives, sitemap, AI directories. */
   listSummaries: () => Promise<PostSummaryVO[]>;
+  /** One source page of `listSummaries`, so a cache can store a growing index in small entries. */
+  listSummariesPage: (position?: CmsPagePosition) => Promise<CmsSummaryPage<PostSummaryVO>>;
 }
 
 export interface BusabaseCmsTaxonomyCollection<T> {
@@ -228,16 +243,21 @@ export const mapPublishedPostRecord = (record: BusabaseCmsRecord): PostVO | null
   });
 };
 
-const POST_SUMMARY_OMITTED_RAW_FIELDS = new Set(["body", "attachments", "cover-image"]);
+/** An app's own fields. The standard ones are typed on the VO, so an index never stores them twice. */
+const customRawFields = (
+  rawFields: Record<string, unknown>,
+  standardFields: Record<string, unknown>,
+): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(rawFields).filter(([key]) => !Object.hasOwn(standardFields, key)),
+  );
 
 export const mapPublishedPostSummaryRecord = (record: BusabaseCmsRecord): PostSummaryVO | null => {
   // Validate through the same mapper so index membership never relaxes the Post contract.
   const post = mapPublishedPostRecord(record);
   if (!post) return null;
-  const { body: _body, attachments: _attachments, coverImage: _coverImage, ...summary } = post;
-  const rawFields = Object.fromEntries(
-    Object.entries(post.rawFields).filter(([key]) => !POST_SUMMARY_OMITTED_RAW_FIELDS.has(key)),
-  );
+  const { body: _body, attachments: _attachments, ...summary } = post;
+  const rawFields = customRawFields(post.rawFields, postFieldsDTOSchema.shape);
   return postSummaryVOSchema.parse({ ...summary, rawFields });
 };
 
@@ -274,16 +294,12 @@ export const mapPublishedPageRecord = (record: BusabaseCmsRecord): PageVO | null
   });
 };
 
-const PAGE_SUMMARY_OMITTED_RAW_FIELDS = new Set(["body", "hero", "features", "faqs"]);
-
 export const mapPublishedPageSummaryRecord = (record: BusabaseCmsRecord): PageSummaryVO | null => {
   const page = mapPublishedPageRecord(record);
   if (!page) return null;
 
   const { body: _body, hero: _hero, features: _features, faqs: _faqs, ...summary } = page;
-  const rawFields = Object.fromEntries(
-    Object.entries(page.rawFields).filter(([key]) => !PAGE_SUMMARY_OMITTED_RAW_FIELDS.has(key)),
-  );
+  const rawFields = customRawFields(page.rawFields, pageFieldsDTOSchema.shape);
   return pageSummaryVOSchema.parse({ ...summary, rawFields });
 };
 
@@ -407,36 +423,50 @@ const findRecordByField = async (
   return options.source.getRecordByField({ baseId, fieldSlug, valueText });
 };
 
-const listAllRecords = async (
+const listRecordsPage = async (
   options: ResolvedOptions,
   role: BusabaseCmsBaseRole,
-): Promise<BusabaseCmsRecord[]> => {
-  const baseId = await resolveRoleBaseId(options, role);
-
-  const records: BusabaseCmsRecord[] = [];
-  const visitedCursors = new Set<string>();
-  let cursor: string | undefined;
-
-  do {
-    const page = await options.source.listRecordsPage({
-      baseId,
-      limit: options.pageSize,
-      cursor,
-    });
-    records.push(...page.records);
-
-    if (!page.nextCursor) break;
-    if (visitedCursors.has(page.nextCursor)) {
-      throw new BusabaseCmsError(
-        `Busabase returned a repeated cursor for Base "${options.baseSlugs[role]}"`,
-      );
-    }
-    visitedCursors.add(page.nextCursor);
-    cursor = page.nextCursor;
-  } while (cursor);
-
-  return records;
+  position?: CmsPagePosition,
+): Promise<CmsSummaryPage<BusabaseCmsRecord>> => {
+  const baseId = position?.baseId ?? (await resolveRoleBaseId(options, role));
+  const page = await options.source.listRecordsPage({
+    baseId,
+    limit: options.pageSize,
+    cursor: position?.cursor,
+  });
+  return {
+    items: page.records,
+    next: page.nextCursor ? { baseId, cursor: page.nextCursor } : null,
+  };
 };
+
+/** Follow a paged read to its end. A repeated cursor would loop forever, so it is an error. */
+export const collectCmsPages = async <T>(
+  readPage: (position?: CmsPagePosition) => Promise<CmsSummaryPage<T>>,
+  label: string,
+): Promise<T[]> => {
+  const items: T[] = [];
+  const visitedCursors = new Set<string>();
+  let position: CmsPagePosition | undefined;
+  do {
+    const page = await readPage(position);
+    items.push(...page.items);
+    if (page.next) {
+      if (visitedCursors.has(page.next.cursor)) {
+        throw new BusabaseCmsError(`Busabase returned a repeated cursor for Base "${label}"`);
+      }
+      visitedCursors.add(page.next.cursor);
+    }
+    position = page.next ?? undefined;
+  } while (position);
+  return items;
+};
+
+const listAllRecords = (
+  options: ResolvedOptions,
+  role: BusabaseCmsBaseRole,
+): Promise<BusabaseCmsRecord[]> =>
+  collectCmsPages((position) => listRecordsPage(options, role, position), options.baseSlugs[role]);
 
 const mapValidRecords = <T>(
   options: ResolvedOptions,
@@ -502,13 +532,10 @@ export const createBusabaseCms = (options: BusabaseCmsOptions = {}): BusabaseCms
       "post",
       mapPublishedPostRecord,
     );
-  const listPostSummaries = async () =>
-    mapValidRecords(
-      resolved,
-      await listAllRecords(resolved, "posts"),
-      "post",
-      mapPublishedPostSummaryRecord,
-    );
+  const listPostSummariesPage = async (position?: CmsPagePosition) => {
+    const { items, next } = await listRecordsPage(resolved, "posts", position);
+    return { items: mapValidRecords(resolved, items, "post", mapPublishedPostSummaryRecord), next };
+  };
   const listPages = async () =>
     mapValidRecords(
       resolved,
@@ -516,13 +543,10 @@ export const createBusabaseCms = (options: BusabaseCmsOptions = {}): BusabaseCms
       "page",
       mapPublishedPageRecord,
     );
-  const listPageSummaries = async () =>
-    mapValidRecords(
-      resolved,
-      await listAllRecords(resolved, "pages"),
-      "page",
-      mapPublishedPageSummaryRecord,
-    );
+  const listPageSummariesPage = async (position?: CmsPagePosition) => {
+    const { items, next } = await listRecordsPage(resolved, "pages", position);
+    return { items: mapValidRecords(resolved, items, "page", mapPublishedPageSummaryRecord), next };
+  };
   const listCategories = async () =>
     mapValidRecords(
       resolved,
@@ -536,7 +560,8 @@ export const createBusabaseCms = (options: BusabaseCmsOptions = {}): BusabaseCms
   return {
     posts: {
       list: listPosts,
-      listSummaries: listPostSummaries,
+      listSummaries: () => collectCmsPages(listPostSummariesPage, resolved.baseSlugs.posts),
+      listSummariesPage: listPostSummariesPage,
       getByPath: (path) =>
         getSingleByField(
           resolved,
@@ -551,7 +576,8 @@ export const createBusabaseCms = (options: BusabaseCmsOptions = {}): BusabaseCms
     },
     pages: {
       list: listPages,
-      listSummaries: listPageSummaries,
+      listSummaries: () => collectCmsPages(listPageSummariesPage, resolved.baseSlugs.pages),
+      listSummariesPage: listPageSummariesPage,
       getByPath: (path) =>
         getSingleByField(
           resolved,
