@@ -10,7 +10,7 @@ import {
 
 describe("getBetterAuthRateLimitConfig", () => {
   it("uses local memory when REDIS_URL is absent or points at LMDB", () => {
-    expect(getBetterAuthRateLimitConfig({ appName: "productready", env: {} })).toMatchObject({
+    expect(getBetterAuthRateLimitConfig({ appName: "example", env: {} })).toMatchObject({
       enabled: true,
       window: 60,
       max: 100,
@@ -18,7 +18,7 @@ describe("getBetterAuthRateLimitConfig", () => {
     });
     expect(
       getBetterAuthRateLimitConfig({
-        appName: "productready",
+        appName: "example",
         env: { REDIS_URL: "lmdb://./.data/cache" },
       }).customStorage,
     ).toBeUndefined();
@@ -26,7 +26,7 @@ describe("getBetterAuthRateLimitConfig", () => {
 
   it("applies secure endpoint defaults and numeric environment overrides", () => {
     const config = getBetterAuthRateLimitConfig({
-      appName: "productready",
+      appName: "example",
       env: {
         BETTER_AUTH_RATE_LIMIT_MAX: "250",
         BETTER_AUTH_RATE_LIMIT_SIGN_IN_MAX: "7",
@@ -40,12 +40,12 @@ describe("getBetterAuthRateLimitConfig", () => {
     expect(config.customRules["/send-verification-email"]).toEqual({ window: 60, max: 1 });
     expect(config.customRules["/change-email"]).toBeUndefined();
     expect(
-      getBetterAuthRateLimitConfig({ appName: "busabase-cloud", env: {}, changeEmail: true })
+      getBetterAuthRateLimitConfig({ appName: "example-cloud", env: {}, changeEmail: true })
         .customRules["/change-email"],
     ).toEqual({ window: 3600, max: 10 });
     expect(
       getBetterAuthRateLimitConfig({
-        appName: "busabase-cloud",
+        appName: "example-cloud",
         changeEmail: true,
         env: {
           BETTER_AUTH_RATE_LIMIT_CHANGE_EMAIL_WINDOW_SECONDS: "120",
@@ -95,7 +95,7 @@ describe("Redis rate-limit storage", () => {
     client.eval.mockResolvedValue([1, 60]);
     client.del.mockResolvedValue(1);
     const storage = createBetterAuthRedisRateLimitStorage({
-      appName: "Busabase Cloud",
+      appName: "Example Cloud",
       getClient: async () => client as never,
     });
 
@@ -108,7 +108,7 @@ describe("Redis rate-limit storage", () => {
     await storage?.consume("127.0.0.1:/sign-in/email", { window: 60, max: 5 });
     await storage?.delete("127.0.0.1:/sign-in/email");
 
-    const expected = "better-auth:busabase-cloud:rate-limit:127.0.0.1:/sign-in/email";
+    const expected = "better-auth:example-cloud:rate-limit:127.0.0.1:/sign-in/email";
     expect(client.get).toHaveBeenCalledWith(expected);
     expect(client.eval).toHaveBeenNthCalledWith(
       1,
@@ -127,7 +127,7 @@ describe("Redis rate-limit storage", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     client.eval.mockRejectedValue(new Error("Redis unavailable"));
     const storage = createBetterAuthRedisRateLimitStorage({
-      appName: "productready",
+      appName: "example",
       getClient: async () => client as never,
     });
 
@@ -153,7 +153,7 @@ describe("Redis rate-limit storage", () => {
     expect(denied?.retryAfter).toBeGreaterThan(0);
 
     expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining("Redis storage failed for productready"),
+      expect.stringContaining("Redis storage failed for example"),
       expect.any(Error),
     );
     warn.mockRestore();
@@ -163,7 +163,7 @@ describe("Redis rate-limit storage", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     client.eval.mockRejectedValue(new Error("Redis unavailable"));
     const storage = createBetterAuthRedisRateLimitStorage({
-      appName: "productready",
+      appName: "example",
       getClient: async () => client as never,
     });
 
@@ -180,7 +180,7 @@ describe("Redis rate-limit storage", () => {
     client.eval.mockResolvedValue([1, 60]);
     client.del.mockResolvedValue(1);
     const storage = createBetterAuthRedisRateLimitStorage({
-      appName: "Busabase Cloud",
+      appName: "Example Cloud",
       getClient: async () => client as never,
     });
 
@@ -193,7 +193,7 @@ describe("Redis rate-limit storage", () => {
     await storage?.consume("127.0.0.1:/sign-in/email", { window: 60, max: 5 });
     await storage?.delete("127.0.0.1:/sign-in/email");
 
-    const expected = "better-auth:busabase-cloud:rate-limit:127.0.0.1:/sign-in/email";
+    const expected = "better-auth:example-cloud:rate-limit:127.0.0.1:/sign-in/email";
     expect(client.get).toHaveBeenCalledWith(expected);
     expect(client.eval).toHaveBeenNthCalledWith(
       1,

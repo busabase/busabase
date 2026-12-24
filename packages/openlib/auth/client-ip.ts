@@ -56,8 +56,7 @@ export const stripPort = (value: string): string => {
  *
  * Only true for a deployment that really sits behind our CloudFront, which sets
  * the header itself. Anywhere else (self-hosted, another CDN, direct access) a
- * client can send it and choose its own rate-limit key and audit IP — the same
- * trap busabase-cloud hit on self-hosted (see its `request-ip.ts`). Opt-in via
+ * client can send it and choose its own rate-limit key and audit IP. Opt in via
  * `TRUST_CLOUDFRONT_VIEWER_ADDRESS=true`, or per call for an app that is
  * CloudFront-only by construction.
  */

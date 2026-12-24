@@ -42,6 +42,8 @@ export interface RemoteMcpConnection {
   accessToken?: string;
   /** Extra headers, e.g. a pasted API token. */
   headers?: Record<string, string>;
+  /** Query parameters added to the MCP endpoint for this connection. */
+  queryParameters?: Record<string, string>;
   /**
    * Every request of the session goes through it — pass an SSRF-guarded fetch
    * when the server URL came from a person rather than a reviewed catalog.
@@ -84,6 +86,9 @@ async function connect(input: RemoteMcpConnection, transportKind: "streamable" |
     },
   };
   const url = createMcpServerUrl(input.serverUrl, { allowInsecureHttp: input.allowInsecureHttp });
+  for (const [name, value] of Object.entries(input.queryParameters ?? {})) {
+    url.searchParams.set(name, value);
+  }
   const transport =
     transportKind === "streamable"
       ? new StreamableHTTPClientTransport(url, options)

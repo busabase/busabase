@@ -21,10 +21,7 @@
  * plain droppables that never move during a drag, and this function resolves
  * the drop from ONE coordinate system: the live pointer position against the
  * rows' own (untranslated) rects. Keeping it here — pure, no `@dnd-kit`
- * imports — is what makes it unit-testable without a browser, and reusable by
- * the other tree-with-drag surface in the monorepo
- * (`buda-core`'s agents sidebar), which has the same flat-SortableContext
- * shape but its own data model and mutations.
+ * imports — makes this logic testable without a browser and reusable across sidebars.
  */
 
 /** Drop position relative to the row the pointer was released over. */

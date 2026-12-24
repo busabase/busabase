@@ -30,7 +30,9 @@ import {
   SidebarMenuSub,
   SidebarMenuSubButton,
   SidebarMenuSubItem,
+  useSidebar,
 } from "kui/sidebar";
+import { Tooltip, TooltipContent, TooltipTrigger } from "kui/tooltip";
 import {
   ChevronRight,
   ExternalLink,
@@ -51,6 +53,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { useLocation, useSearch } from "wouter";
 import { SidebarTaskList } from "./SidebarTaskList";
 import { mergeSearchIntoHref, SPALink } from "./SPALink";
@@ -230,6 +233,80 @@ const NAV_ROW_TRAILING_PADDING = ["pr-2", "pr-7", "pr-12", "pr-[4.5rem]", "pr-24
 const navRowTrailingPadding = (actionCount: number) =>
   NAV_ROW_TRAILING_PADDING[Math.min(actionCount, NAV_ROW_TRAILING_PADDING.length - 1)];
 
+interface NavRowPreviewProps {
+  children: ReactNode;
+  preview: NavItem["preview"];
+  disabled: boolean;
+}
+
+function NavRowPreview({ children, preview, disabled }: NavRowPreviewProps) {
+  // SidebarProvider has a zero delay. Give every row its own dwell time,
+  // including when moving straight from another open preview.
+  const [visible, setVisible] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancel = useCallback(() => {
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = null;
+  }, []);
+  const dismiss = useCallback(() => {
+    cancel();
+    setVisible(false);
+  }, [cancel]);
+  useEffect(() => {
+    if (disabled) dismiss();
+    return cancel;
+  }, [disabled, dismiss, cancel]);
+
+  const schedule = () => {
+    if (disabled || visible || timer.current !== null) return;
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      setVisible(true);
+    }, 900);
+  };
+
+  const open = visible && !disabled;
+  return (
+    <Tooltip
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) dismiss();
+      }}
+    >
+      <TooltipTrigger
+        asChild
+        onPointerEnter={(event) => {
+          if (event.pointerType !== "touch" && !event.buttons) schedule();
+        }}
+        // Cancel pending opens. Once open, Radix tracks movement across the gap to the card.
+        onPointerLeave={cancel}
+        onPointerCancel={dismiss}
+        onPointerDown={dismiss}
+        onClick={dismiss}
+        onFocus={(event) => {
+          if (event.target.matches(":focus-visible")) schedule();
+        }}
+        onBlur={dismiss}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") dismiss();
+        }}
+      >
+        {children}
+      </TooltipTrigger>
+      {open &&
+        createPortal(
+          <TooltipContent
+            side="right"
+            className="z-[100] w-72 max-w-[calc(100vw-24px)] whitespace-normal [overflow-wrap:anywhere] p-3"
+          >
+            {typeof preview === "function" ? preview() : preview}
+          </TooltipContent>,
+          document.body,
+        )}
+    </Tooltip>
+  );
+}
+
 interface NavMainProps {
   items: NavGroup[];
   labels?: NavMainLabels;
@@ -320,6 +397,7 @@ function NavMainComponent({
 }: NavMainProps) {
   const [location, setLocation] = useLocation();
   const currentSearch = useSearch();
+  const { isMobile, state } = useSidebar();
   // A nav url is "active" for the current location on an exact match OR when the
   // location is a descendant route (e.g. a record under a base folder). This keeps
   // the parent folder highlighted and expanded while browsing its child pages.
@@ -956,6 +1034,15 @@ function NavMainComponent({
     groupDraggable = false,
   ): ReactNode => {
     const rowDragEnabled = dragEnabled && groupDraggable;
+    const preview = !isMobile && state === "expanded" ? item.preview : null;
+    const withPreview = (trigger: ReactNode) =>
+      preview ? (
+        <NavRowPreview preview={preview} disabled={!!dragState || openActionsKey !== null}>
+          {trigger}
+        </NavRowPreview>
+      ) : (
+        trigger
+      );
     const Icon = item.icon;
     const itemKey = getNavItemKey(item, index, keyPrefix);
     // Label for the per-row "•••" action menu — shared by the folder row and
@@ -1047,46 +1134,48 @@ function NavMainComponent({
                   <span className="sr-only">{labels?.toggle ?? "Toggle"}</span>
                 </button>
               </CollapsibleTrigger>
-              {item.url ? (
-                isExternalUrl(item.url) ? (
-                  <a
-                    className={`flex h-8 min-w-0 flex-1 items-center gap-2 py-1.5 text-sm ${trailingPadding}`}
-                    href={item.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title={item.title}
-                  >
-                    {Icon && <Icon className="size-4 shrink-0" />}
-                    <span className="min-w-0 truncate group-data-[collapsible=icon]:hidden">
-                      {item.title}
-                    </span>
-                    <ExternalLink className="ml-auto h-4 w-4 group-data-[collapsible=icon]:hidden" />
-                  </a>
+              {withPreview(
+                item.url ? (
+                  isExternalUrl(item.url) ? (
+                    <a
+                      className={`flex h-8 min-w-0 flex-1 items-center gap-2 py-1.5 text-sm ${trailingPadding}`}
+                      href={item.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={preview ? undefined : item.title}
+                    >
+                      {Icon && <Icon className="size-4 shrink-0" />}
+                      <span className="min-w-0 truncate group-data-[collapsible=icon]:hidden">
+                        {item.title}
+                      </span>
+                      <ExternalLink className="ml-auto h-4 w-4 group-data-[collapsible=icon]:hidden" />
+                    </a>
+                  ) : (
+                    <SPALink
+                      className={`flex h-8 min-w-0 flex-1 items-center gap-2 py-1.5 text-sm ${trailingPadding}`}
+                      href={item.url}
+                      title={preview ? undefined : item.title}
+                    >
+                      {Icon && <Icon className="size-4 shrink-0" />}
+                      <span className="min-w-0 truncate group-data-[collapsible=icon]:hidden">
+                        {item.title}
+                      </span>
+                    </SPALink>
+                  )
                 ) : (
-                  <SPALink
-                    className={`flex h-8 min-w-0 flex-1 items-center gap-2 py-1.5 text-sm ${trailingPadding}`}
-                    href={item.url}
-                    title={item.title}
-                  >
-                    {Icon && <Icon className="size-4 shrink-0" />}
-                    <span className="min-w-0 truncate group-data-[collapsible=icon]:hidden">
-                      {item.title}
-                    </span>
-                  </SPALink>
-                )
-              ) : (
-                <CollapsibleTrigger asChild>
-                  <button
-                    className={`flex h-8 min-w-0 flex-1 items-center gap-2 py-1.5 text-left text-sm ${trailingPadding}`}
-                    title={item.title}
-                    type="button"
-                  >
-                    {Icon && <Icon className="size-4 shrink-0" />}
-                    <span className="min-w-0 truncate group-data-[collapsible=icon]:hidden">
-                      {item.title}
-                    </span>
-                  </button>
-                </CollapsibleTrigger>
+                  <CollapsibleTrigger asChild>
+                    <button
+                      className={`flex h-8 min-w-0 flex-1 items-center gap-2 py-1.5 text-left text-sm ${trailingPadding}`}
+                      title={preview ? undefined : item.title}
+                      type="button"
+                    >
+                      {Icon && <Icon className="size-4 shrink-0" />}
+                      <span className="min-w-0 truncate group-data-[collapsible=icon]:hidden">
+                        {item.title}
+                      </span>
+                    </button>
+                  </CollapsibleTrigger>
+                ),
               )}
               {renderRowStatusIcon(item)}
               {hasHoverActions &&
@@ -1186,42 +1275,44 @@ function NavMainComponent({
           onContextMenu={rowContextMenuHandler(item, itemKey)}
           {...rowDoubleClickHandlers(item)}
         >
-          {item.onClick ? (
-            // Items with onClick trigger a callback instead of navigation
-            <SidebarMenuButton
-              tooltip={item.title}
-              onClick={() => item.onClick && onNavItemAction?.(item.onClick)}
-            >
-              {Icon && <Icon />}
-              <span className="group-data-[collapsible=icon]:hidden">{item.title}</span>
-            </SidebarMenuButton>
-          ) : (
-            // Regular navigation items
-            <SidebarMenuButton
-              asChild
-              tooltip={item.title}
-              isActive={
-                location === item.url || (item.url !== "/" && location.startsWith(`${item.url}/`))
-              }
-              className={`hover:bg-accent data-[active=true]:bg-accent ${
-                item.statusIcon && item.statusIconTitle ? "pr-8" : ""
-              }`}
-            >
-              {isExternalUrl(item.url) ? (
-                // External link - use regular anchor tag
-                <a href={item.url} target="_blank" rel="noopener noreferrer">
-                  {Icon && <Icon />}
-                  <span className="group-data-[collapsible=icon]:hidden">{item.title}</span>
-                  <ExternalLink className="ml-auto h-4 w-4 group-data-[collapsible=icon]:hidden" />
-                </a>
-              ) : (
-                // Internal link - use SPA Link
-                <SPALink href={item.url as any}>
-                  {Icon && <Icon />}
-                  <span className="group-data-[collapsible=icon]:hidden">{item.title}</span>
-                </SPALink>
-              )}
-            </SidebarMenuButton>
+          {withPreview(
+            item.onClick ? (
+              // Items with onClick trigger a callback instead of navigation
+              <SidebarMenuButton
+                tooltip={preview ? undefined : item.title}
+                onClick={() => item.onClick && onNavItemAction?.(item.onClick)}
+              >
+                {Icon && <Icon />}
+                <span className="group-data-[collapsible=icon]:hidden">{item.title}</span>
+              </SidebarMenuButton>
+            ) : (
+              // Regular navigation items
+              <SidebarMenuButton
+                asChild
+                tooltip={preview ? undefined : item.title}
+                isActive={
+                  location === item.url || (item.url !== "/" && location.startsWith(`${item.url}/`))
+                }
+                className={`hover:bg-accent data-[active=true]:bg-accent ${
+                  item.statusIcon && item.statusIconTitle ? "pr-8" : ""
+                }`}
+              >
+                {isExternalUrl(item.url) ? (
+                  // External link - use regular anchor tag
+                  <a href={item.url} target="_blank" rel="noopener noreferrer">
+                    {Icon && <Icon />}
+                    <span className="group-data-[collapsible=icon]:hidden">{item.title}</span>
+                    <ExternalLink className="ml-auto h-4 w-4 group-data-[collapsible=icon]:hidden" />
+                  </a>
+                ) : (
+                  // Internal link - use SPA Link
+                  <SPALink href={item.url as any}>
+                    {Icon && <Icon />}
+                    <span className="group-data-[collapsible=icon]:hidden">{item.title}</span>
+                  </SPALink>
+                )}
+              </SidebarMenuButton>
+            ),
           )}
           {item.badge !== undefined && item.badge !== null && (
             <SidebarMenuBadge className="bg-primary/10 text-primary ring-1 ring-primary/20 group-data-[collapsible=icon]:hidden">
@@ -1266,26 +1357,28 @@ function NavMainComponent({
         onContextMenu={rowContextMenuHandler(item, itemKey)}
         {...rowDoubleClickHandlers(item)}
       >
-        <SidebarMenuSubButton
-          asChild
-          isActive={isSubItemActive}
-          className={navRowTrailingPadding(countRowTrailingSlots(item, subCanDrag))}
-        >
-          {isExternalUrl(item.url) ? (
-            // External link - use regular anchor tag
-            <a href={item.url} target="_blank" rel="noopener noreferrer">
-              {SubIcon && <SubIcon />}
-              <span>{item.title}</span>
-              <ExternalLink className="ml-auto h-4 w-4" />
-            </a>
-          ) : (
-            // Internal link - use SPA Link
-            <SPALink href={item.url}>
-              {SubIcon && <SubIcon />}
-              <span>{item.title}</span>
-            </SPALink>
-          )}
-        </SidebarMenuSubButton>
+        {withPreview(
+          <SidebarMenuSubButton
+            asChild
+            isActive={isSubItemActive}
+            className={navRowTrailingPadding(countRowTrailingSlots(item, subCanDrag))}
+          >
+            {isExternalUrl(item.url) ? (
+              // External link - use regular anchor tag
+              <a href={item.url} target="_blank" rel="noopener noreferrer">
+                {SubIcon && <SubIcon />}
+                <span>{item.title}</span>
+                <ExternalLink className="ml-auto h-4 w-4" />
+              </a>
+            ) : (
+              // Internal link - use SPA Link
+              <SPALink href={item.url}>
+                {SubIcon && <SubIcon />}
+                <span>{item.title}</span>
+              </SPALink>
+            )}
+          </SidebarMenuSubButton>,
+        )}
         {renderRowStatusIcon(item)}
         {subActionCount > 0 &&
           renderRowActions({
@@ -1450,16 +1543,21 @@ function NavMainComponent({
 }
 
 /**
- * Do `prev` and `next` carry the same status markers (`NavItem.statusIcon`) on
+ * Do `prev` and `next` carry the same status markers and previews on
  * the row itself AND every descendant?
  *
  * The rest of the memo comparison is deliberately shallow — top-level items
  * only, and for their children just the count. That is fine for fields a caller
  * changes on the row it rebuilds; a status marker is not one of those. Walks
- * only until the first difference and reads two fields per row.
+ * only until the first difference.
  */
-const sameStatusMarkers = (prev: NavItem, next: NavItem): boolean => {
-  if (prev.statusIcon !== next.statusIcon || prev.statusIconTitle !== next.statusIconTitle) {
+const sameRowDecorations = (prev: NavItem, next: NavItem): boolean => {
+  if (
+    prev.previewKey !== next.previewKey ||
+    (prev.previewKey === undefined && prev.preview !== next.preview) ||
+    prev.statusIcon !== next.statusIcon ||
+    prev.statusIconTitle !== next.statusIconTitle
+  ) {
     return false;
   }
   const prevChildren = prev.items ?? [];
@@ -1467,7 +1565,7 @@ const sameStatusMarkers = (prev: NavItem, next: NavItem): boolean => {
   if (prevChildren.length !== nextChildren.length) return false;
   return prevChildren.every((child, index) => {
     const nextChild = nextChildren[index];
-    return nextChild !== undefined && sameStatusMarkers(child, nextChild);
+    return nextChild !== undefined && sameRowDecorations(child, nextChild);
   });
 };
 
@@ -1517,7 +1615,7 @@ export const NavMain = memo(NavMainComponent, (prevProps, nextProps) => {
         // nothing about its ancestors changes, so the shallow `items.length`
         // comparison below would keep the whole tree memoized and the marker
         // would only appear after some unrelated re-render.
-        !sameStatusMarkers(prevItem, nextItem) ||
+        !sameRowDecorations(prevItem, nextItem) ||
         prevItem.status !== nextItem.status ||
         prevItem.spaceName !== nextItem.spaceName ||
         prevItem.createdAt !== nextItem.createdAt ||

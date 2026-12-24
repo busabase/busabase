@@ -51,6 +51,10 @@
     "@orpc/contract": "^1.14.6",
     "@orpc/server": "^1.14.6",
     "drizzle-orm": "^0.45.1",
+    "html-to-text": "^9.0.5",
+    "imapflow": "^2.9.0",
+    "mailparser": "^3.12.2",
+    "nodemailer": "^7.0.7",
     "openlib": "workspace:*",
     "zod": "^4.3.6"
   },
@@ -60,5 +64,10 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/html-to-text": "^9.0.4",
+    "@types/mailparser": "^3.4.6",
+    "@types/nodemailer": "^6.4.17"
   }
 }
