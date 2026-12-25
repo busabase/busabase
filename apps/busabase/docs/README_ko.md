@@ -27,6 +27,8 @@ Claude Code, Codex, Cursor, 그리고 직접 만든 에이전트가 다음 작�
 <a href="https://github.com/busabase/busabase/stargazers"><img src="https://img.shields.io/github/stars/busabase/busabase?style=social" alt="GitHub stars" /></a>
 </p>
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-busabase-busabase-4e375d19/badge.svg)](https://www.tensorblock.co/mcp/servers/github-busabase-busabase-4e375d19)
+
 <p>
 <a href="#빠른-시작"><b>빠른 시작</b></a> &nbsp;·&nbsp;
 <a href="#기능">기능</a> &nbsp;·&nbsp;
