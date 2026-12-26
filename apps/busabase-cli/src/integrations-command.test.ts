@@ -261,7 +261,7 @@ describe("busabase-cli integrations connect", () => {
       "POST /api/v1/integrations/connect": () =>
         json(
           {
-            error: "Connecting an integration needs a write-level or higher API key.",
+            error: "Connecting an integration needs a write-level or higher Agent key.",
             code: "FORBIDDEN",
           },
           403,

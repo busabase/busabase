@@ -72,7 +72,7 @@ export function collectProfileStatus(): ProfileStatus[] {
 /** Exported for `doctor`, which reports the same credential facts in a different frame. */
 export function describeCredential(status: ProfileStatus): string {
   if (status.credential === "none") return "no auth";
-  if (status.credential === "api_key") return "API key";
+  if (status.credential === "api_key") return "Agent key";
   if (!status.expiresAt) return "OAuth";
   const remainingMs = Date.parse(status.expiresAt) - Date.now();
   if (Number.isNaN(remainingMs)) return "OAuth";

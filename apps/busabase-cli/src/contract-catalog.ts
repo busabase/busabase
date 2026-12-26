@@ -13,6 +13,7 @@ export interface ContractRoute {
   method: string;
   path: string;
   summary?: string;
+  description?: string;
   tags?: string[];
   successDescription?: string;
 }

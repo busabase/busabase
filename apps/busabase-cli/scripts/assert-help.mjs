@@ -45,10 +45,11 @@ const createChangeRequestHelp = execFileSync(
 );
 
 const required = [
-  "login [--device-code]",
-  "[--no-wait] [--resume] [--resume-code <code>]",
-  "qrcode [-o, --out-file <path>] [--ascii]",
-  "export -o, --out-dir <dir> [--name <name>] [--dry-run]",
+  // The index prints required flags and marks optional ones with `[…]`; the full
+  // signatures are pinned in `requiredInHelpAll`.
+  "login […]",
+  "qrcode […]",
+  "export -o, --out-dir <dir> […]",
   "nodes create --type <folder|base|skill|drive|airapp|file|doc|form|whiteboard|workflow|html>",
   "bases create-change-request --base-id <id>",
   "records change-requests --record-id <id>",
@@ -61,7 +62,15 @@ const required = [
 ];
 
 /** Commands that must still EXIST, whether or not the curated index lists them. */
-const requiredInHelpAll = ["change-requests list", "records list"];
+const requiredInHelpAll = [
+  "change-requests list",
+  "records list",
+  "skills read-file --node-id <value> --file-path <value>",
+  "login [--device-code]",
+  "[--no-wait] [--resume] [--resume-code <code>]",
+  "qrcode [-o, --out-file <path>] [--ascii]",
+  "export -o, --out-dir <dir> [--name <name>] [--dry-run]",
+];
 
 const forbidden = [
   "publish -o, --out-dir <dir>",

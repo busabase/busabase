@@ -61,10 +61,10 @@ describe("explainError", () => {
   it("falls back to the raw message plus the resolved host and key state", () => {
     const withKey = explainError(new Error("boom"), config({ apiKey: "sk_x" }));
     expect(withKey).toContain("boom");
-    expect(withKey).toContain("with API key");
+    expect(withKey).toContain("with Agent key");
 
     const noKey = explainError(new Error("boom"), config());
-    expect(noKey).toContain("no API key");
+    expect(noKey).toContain("no Agent key");
     expect(noKey).toContain("https://busabase.com");
   });
 

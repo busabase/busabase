@@ -55,7 +55,7 @@ describe("busabase-cli commands", () => {
     // `records list` is now `records query`, rendered from the shared task layer
     // and always hitting the paginated endpoint.
     expect(HELP).toContain("records query");
-    expect(HELP).toContain(
+    expect(HELP_ALL).toContain(
       "records get-by-field --base-id <id> --field-slug <slug> --value-text <value>",
     );
     expect(HELP).toContain("assets upload --file <path>");
@@ -384,6 +384,16 @@ describe("busabase-cli commands", () => {
     expect(output.join("")).toContain("busabase-cli nodes rename --node-id");
   });
 
+  it("says in the help of `agents ask` that the user has to agree first", async () => {
+    const output: string[] = [];
+    vi.spyOn(process.stdout, "write").mockImplementation((chunk: unknown) => {
+      output.push(String(chunk));
+      return true;
+    });
+    expect(await runCli(["agents", "ask", "--help"])).toBe(0);
+    expect(output.join("")).toContain("only with the user's explicit yes");
+  });
+
   it("documents the node description command", async () => {
     const output: string[] = [];
     vi.spyOn(process.stdout, "write").mockImplementation((chunk: unknown) => {
@@ -451,8 +461,8 @@ describe("busabase-cli commands", () => {
     // `airapps files` now comes from the shared task layer's CLI variant rather
     // than a hand-written command (placeholders there are uniformly `<value>`),
     // and it still has to win over the generator's `airapps list-files`.
-    expect(HELP).toContain("airapps files --node-id <value>");
-    expect(HELP).not.toContain("airapps list-files");
+    expect(HELP_ALL).toContain("airapps files --node-id <value>");
+    expect(HELP_ALL).not.toContain("airapps list-files");
   });
 
   it("keeps docs/files/folders list+get, and says list is now summaries only", () => {
@@ -461,7 +471,7 @@ describe("busabase-cli commands", () => {
     // unified Node surface rather than disappearing from the CLI.
     for (const group of ["docs", "files", "folders"]) {
       expect(HELP).toContain(`${group} list`);
-      expect(HELP).toContain(`${group} get --node-id <id>`);
+      expect(HELP_ALL).toContain(`${group} get --node-id <id>`);
     }
     // The one real behaviour change is stated in `--help`, not discovered at
     // runtime by a caller reading a field that is no longer populated.
@@ -469,8 +479,8 @@ describe("busabase-cli commands", () => {
     expect(HELP).toContain("List File nodes — summaries only (no Asset detail)");
     expect(HELP).toContain("List Folder nodes — summaries only (no children)");
     // Same story for the file-tree kinds, which the task layer renders.
-    expect(HELP).toContain("List Skill nodes (summaries;");
-    expect(HELP).not.toContain("with their file trees");
+    expect(HELP_ALL).toContain("List Skill nodes (summaries;");
+    expect(HELP_ALL).not.toContain("with their file trees");
   });
 
   it("serves docs/files/folders list+get from /nodes with exactly one request each", async () => {
@@ -3030,6 +3040,41 @@ describe("busabase-cli commands", () => {
           nodeId: "nod_1",
           agentPrompts: validPrompts,
         });
+      } finally {
+        await rm(dir, { force: true, recursive: true });
+      }
+    });
+
+    it("writes one skill field's prompts with --field-id, not the Base's", async () => {
+      const dir = await mkdtemp(join(tmpdir(), "busabase-cli-agent-prompts-"));
+      const file = join(dir, "prompts.json");
+      await writeFile(file, JSON.stringify(validPrompts));
+      const urls: string[] = [];
+      vi.spyOn(console, "log").mockImplementation(() => undefined);
+      global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = input instanceof Request ? input : new Request(input, init);
+        urls.push(`${request.method} ${request.url}`);
+        return jsonResponse({ fieldId: "bsf_1", agentPrompts: validPrompts });
+      }) as typeof fetch;
+
+      try {
+        const exitCode = await runCli([
+          "--base-url",
+          "http://localhost:15419",
+          "nodes",
+          "set-agent-prompts",
+          "--node-id",
+          "nod_1",
+          "--field-id",
+          "bsf_1",
+          "--file",
+          file,
+        ]);
+
+        expect(exitCode).toBe(0);
+        expect(urls).toEqual([
+          "PUT http://localhost:15419/api/v1/bases/nod_1/fields/bsf_1/agent-prompts",
+        ]);
       } finally {
         await rm(dir, { force: true, recursive: true });
       }

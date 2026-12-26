@@ -1,5 +1,6 @@
 import type { Command } from "commander";
 import { describe, expect, it } from "vitest";
+import { isLeftOutOfIndex } from "./help-index";
 import { buildProgram, HELP, HELP_ALL } from "./run";
 
 /**
@@ -127,8 +128,8 @@ describe("curated index", () => {
     }
   });
 
-  it("hides only what the MCP catalog already drops — nothing else", () => {
-    const hidden = [...all].filter((name) => !shown.has(name));
+  it("hides only what the MCP catalog already drops, plus the list in help-index.ts", () => {
+    const hidden = [...all].filter((name) => !shown.has(name) && !isLeftOutOfIndex(name));
     expect(hidden.sort()).toEqual([
       // Added by develop's bulk record update: `record_bulk_update_change_request`
       // supersedes it, and this list picked that up with no edit here — which is
