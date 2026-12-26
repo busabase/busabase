@@ -406,6 +406,30 @@ const collectAgentPrompts = async (
   }
 };
 
+/**
+ * One `skill` field's custom prompts. A Base's own field list leaves them out for
+ * size, so they take a read of their own — asked only of the fields that can have
+ * any. Not fatal, and separate from the node prompts' "stop asking" flag: a server
+ * without this route still has the other one.
+ */
+const collectFieldAgentPrompts = async (
+  client: PackageClient,
+  baseId: string,
+  field: { id: string; slug: string; type: string },
+  options: CollectOptions,
+): Promise<CustomAgentPrompts | undefined> => {
+  if (field.type !== "skill") return undefined;
+  try {
+    const result = await client.bases.getFieldAgentPrompts({ baseId, fieldId: field.id });
+    return result.agentPrompts?.length ? result.agentPrompts : undefined;
+  } catch (error) {
+    options.warn(
+      `Could not read agent prompts for field "${field.slug}": ${(error as Error).message}. Exported without them; the installed field will offer only the built-in prompts.`,
+    );
+    return undefined;
+  }
+};
+
 const collectNode = async (
   client: PackageClient,
   source: SourceNode,
@@ -497,16 +521,22 @@ const collectBase = async (
     options.baseResourceKeys ?? new Map(),
   );
 
-  const fields = [...base.fields]
-    .sort((a, b) => a.position - b.position)
-    .map((field) =>
-      toPackageField(field, {
-        fieldSlugById,
-        baseSlugById,
-        baseSlug: common.slug,
-        warn: options.warn,
+  const fields = await Promise.all(
+    [...base.fields]
+      .sort((a, b) => a.position - b.position)
+      .map(async (field) => {
+        const agentPrompts = await collectFieldAgentPrompts(client, base.id, field, options);
+        return {
+          ...toPackageField(field, {
+            fieldSlugById,
+            baseSlugById,
+            baseSlug: common.slug,
+            warn: options.warn,
+          }),
+          ...(agentPrompts ? { agentPrompts } : {}),
+        };
       }),
-    );
+  );
   const records = await collectRecords(client, base.id, base.fields, options);
 
   return {
