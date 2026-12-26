@@ -1,6 +1,7 @@
 import type { AssetAttachmentRef, BaseFieldVO, FieldType } from "busabase-contract/types";
 import { getDateFieldOptions } from "busabase-core/base/date-value";
 import { withDrivePaths } from "busabase-core/base/drive-field-value";
+import { isFolderFieldType } from "busabase-core/base/field-types";
 import { stringifyFieldValue } from "~/domains/review/utils/busabase-display";
 import { getAttachmentRefs } from "~/lib/attachment";
 import { fromDateFieldInputText, toDateFieldInputText } from "./date-input";
@@ -23,6 +24,7 @@ const EDITABLE_TYPES: ReadonlySet<FieldType> = new Set<FieldType>([
   "attachment",
   // Same refs as `attachment`, plus a `path` per file (see RecordDriveField).
   "drive",
+  "skill",
   // Editable here even though `relation` is not: a member picker is a short flat
   // roster (`NativeChoicePicker`), while a relation picker would have to search a
   // whole Base. See RecordMemberField for the full reasoning.
@@ -78,7 +80,7 @@ export function initialFieldValue(field: BaseFieldVO, value?: unknown): RecordFo
   // `getAttachmentRefs` keeps each ref object whole, so a drive ref's `path`
   // survives; `withDrivePaths` gives a path-less ref (written by an API caller
   // that only knows attachments) its explicit place at the root.
-  if (field.type === "drive") {
+  if (isFolderFieldType(field.type)) {
     return withDrivePaths(getAttachmentRefs(value));
   }
   // A day value opens as the day it names ("2026-10-02"), never shifted into the
@@ -155,7 +157,7 @@ export function normalizeFormValues(
       if (field.type === "attachment") {
         return [field.slug, Array.isArray(value) ? value : []];
       }
-      if (field.type === "drive") {
+      if (isFolderFieldType(field.type)) {
         const entries = withDrivePaths(getAttachmentRefs(value));
         // An untouched cell goes back exactly as stored — a path-less ref is
         // not re-sent with the root path it was only given for editing.
