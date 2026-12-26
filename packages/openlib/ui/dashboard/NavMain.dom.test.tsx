@@ -5,7 +5,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { SidebarProvider } from "kui/sidebar";
 import { Folder, LogIn } from "lucide-react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 import { NavMain } from "./NavMain";
@@ -218,5 +218,92 @@ describe("NavMain row extras are opt-in", () => {
     if (!arrow) throw new Error("no expand arrow");
     doubleClick(arrow);
     expect(onRowDoubleClick).not.toHaveBeenCalled();
+  });
+});
+
+describe("NavMain scrolls the row you navigated to into view", () => {
+  const LEAF = "/doc/leaf";
+  const tree = (withLeaf: boolean): NavGroup[] => [
+    {
+      label: "Workspace",
+      items: [
+        { title: "Projects", url: "/folder/projects", icon: Folder, items: [] },
+        ...(withLeaf ? [{ title: "Leaf", url: LEAF }] : []),
+      ],
+    },
+  ];
+
+  /** Mounts at `LEAF`; `load()` later adds the row, as a slow lazy fetch would. */
+  const mountTree = (withLeaf: boolean) => {
+    const location = memoryLocation({ path: LEAF });
+    const ui = (leaf: boolean) => (
+      <SidebarProvider>
+        <Router hook={location.hook} searchHook={location.searchHook}>
+          <NavMain items={tree(leaf)} />
+        </Router>
+      </SidebarProvider>
+    );
+    const view = render(ui(withLeaf));
+    return { load: () => view.rerender(ui(true)) };
+  };
+
+  const scrolled = vi.fn();
+  const originalScrollIntoView = Element.prototype.scrollIntoView;
+  const originalElementFromPoint = document.elementFromPoint;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    scrolled.mockReset();
+    Element.prototype.scrollIntoView = scrolled;
+    // jsdom has no layout, so nothing is "painted" at any point: the row always
+    // reads as off-screen, and every check that finds it would scroll to it.
+    document.elementFromPoint = () => null;
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    Element.prototype.scrollIntoView = originalScrollIntoView;
+    document.elementFromPoint = originalElementFromPoint;
+  });
+
+  it("scrolls to a row that is already there", () => {
+    mountTree(true);
+    expect(scrolled).toHaveBeenCalledTimes(1);
+  });
+
+  it("still scrolls to a row that only loads after several seconds", async () => {
+    const { load } = mountTree(false);
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(scrolled).not.toHaveBeenCalled();
+    load();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(scrolled).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops watching once the user scrolls the sidebar themselves", async () => {
+    const { load } = mountTree(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    fireEvent.wheel(rowOf("/folder/projects"));
+    load();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(scrolled).not.toHaveBeenCalled();
+  });
+
+  /** A real DOM change inside the tree, as a folder's children arriving would make. */
+  const mutateTree = () => {
+    rowOf(LEAF).parentElement?.appendChild(document.createElement("span"));
+  };
+
+  it("keeps correcting while the tree settles, then stops a few seconds after the row appeared", async () => {
+    mountTree(true);
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2000);
+    mutateTree();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(scrolled).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(3000);
+    mutateTree();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(scrolled).toHaveBeenCalledTimes(2);
   });
 });

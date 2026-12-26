@@ -477,22 +477,64 @@ function NavMainComponent({
   //
   // A MutationObserver has no such budget to guess: every time the tree's DOM
   // actually changes, it re-runs the same visibility check, however many
-  // times that takes, however long the underlying fetches take. It stops
-  // after `CORRECTION_WINDOW_MS` of no further mutations (or that much time
-  // has elapsed since navigation) so it doesn't fight a user who has since
-  // scrolled elsewhere on their own.
+  // times that takes, however long the underlying fetches take.
+  //
+  // How long it keeps watching is measured from when the row FIRST APPEARS,
+  // not from navigation: once it is there, only its own children arriving can
+  // still move it, so `SETTLE_MS` after that is enough. Until it appears, it
+  // waits up to `ROW_WAIT_MS` — a cold deep link into a large space can take
+  // well over a few seconds to load its ancestor chain, and a window counted
+  // from navigation ran out before the row even existed, leaving it below the
+  // fold. Scrolling the sidebar or pressing a key in it ends the watch at
+  // once, so it never fights a user who has started moving around themselves.
   const navContainerRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const CORRECTION_WINDOW_MS = 4000;
-    const deadline = Date.now() + CORRECTION_WINDOW_MS;
+    const ROW_WAIT_MS = 20_000;
+    const SETTLE_MS = 4000;
+    let deadline = Date.now() + ROW_WAIT_MS;
+    let rowSeen = false;
+    let stopped = false;
     let debounceId: ReturnType<typeof setTimeout> | undefined;
-    let stopId: ReturnType<typeof setTimeout>;
+    let stopId: ReturnType<typeof setTimeout> | undefined;
+    const container = navContainerRef.current;
+    // The whole sidebar, not just this tree: the scroll wrapper a host puts
+    // around it (and its empty space) is where a user's wheel usually lands.
+    const interactionRoot =
+      container?.closest<HTMLElement>('[data-sidebar="sidebar"]') ?? container;
+    const userEvents = ["wheel", "touchmove", "keydown"] as const;
+
+    const observer = new MutationObserver(() => {
+      if (Date.now() > deadline) {
+        stop();
+        return;
+      }
+      // Coalesce a burst of mutations (a folder's children arriving is
+      // several DOM insertions, not one) into a single re-check per burst.
+      clearTimeout(debounceId);
+      debounceId = setTimeout(evaluate, 50);
+    });
+
+    const stop = () => {
+      if (stopped) return;
+      stopped = true;
+      observer.disconnect();
+      clearTimeout(debounceId);
+      clearTimeout(stopId);
+      for (const type of userEvents) interactionRoot?.removeEventListener(type, stop);
+    };
 
     const evaluate = () => {
+      if (stopped) return;
       const headerEl = navContainerRef.current?.querySelector<HTMLElement>(
         `[data-nav-url="${CSS.escape(location)}"]`,
       );
       if (!headerEl) return;
+      if (!rowSeen) {
+        rowSeen = true;
+        deadline = Date.now() + SETTLE_MS;
+        clearTimeout(stopId);
+        stopId = setTimeout(stop, SETTLE_MS);
+      }
       // The `<li>` wrapping this row. For a leaf, `data-nav-url` already
       // lives on the `<li>` itself, so this is a no-op. For a FOLDER,
       // `data-nav-url` lives on its inner header `<div>` — the `<li>` also
@@ -544,27 +586,16 @@ function NavMainComponent({
       el.scrollIntoView({ block: "start" });
     };
 
-    const observer = new MutationObserver(() => {
-      if (Date.now() > deadline) {
-        observer.disconnect();
-        return;
-      }
-      // Coalesce a burst of mutations (a folder's children arriving is
-      // several DOM insertions, not one) into a single re-check per burst.
-      clearTimeout(debounceId);
-      debounceId = setTimeout(evaluate, 50);
-    });
-    if (navContainerRef.current) {
-      observer.observe(navContainerRef.current, { childList: true, subtree: true });
+    if (container) {
+      observer.observe(container, { childList: true, subtree: true });
     }
+    for (const type of userEvents) {
+      interactionRoot?.addEventListener(type, stop, { passive: true });
+    }
+    stopId = setTimeout(stop, ROW_WAIT_MS);
     evaluate(); // the "nothing more is going to change" case: no mutations, check once up front.
-    stopId = setTimeout(() => observer.disconnect(), CORRECTION_WINDOW_MS);
 
-    return () => {
-      observer.disconnect();
-      clearTimeout(debounceId);
-      clearTimeout(stopId);
-    };
+    return stop;
   }, [location]);
 
   const dragEnabled = Boolean(onNodeDrop);
