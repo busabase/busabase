@@ -327,6 +327,26 @@ A run acts as the key's owner, never beyond the key's permission level, and need
 start. `decide` is refused (403) unless the approval step has "Let agents decide" switched on; that
 step is otherwise a person's call. See [Workflows](https://busabase.com/docs/workflows).
 
+### Schedules
+
+A schedule is a workflow that starts on a timer. `schedules create` builds the whole workflow (a
+schedule trigger, one step, the end) from one command, so an agent never writes the graph by hand:
+
+```bash
+busabase-cli schedules list
+busabase-cli schedules create --name "Morning brief" \
+  --schedule-json '{"unit":"days","at":"08:30","timezone":"Asia/Shanghai"}' \
+  --action-json '{"kind":"agent","agentSlug":"claude-acp","prompt":"Write the morning brief for today."}'
+busabase-cli schedules update --node-id nod_123 --schedule-json '{"unit":"weeks","weekday":1,"at":"11:00","timezone":"Asia/Shanghai"}'
+busabase-cli schedules pause --node-id nod_123
+busabase-cli schedules resume --node-id nod_123
+```
+
+The action is one of `agent` (one of the space's connected agents, with an optional skill to read
+first), `function` (code, with Vault secrets by name) or `webhook` (call a URL). `list` includes
+workflows scheduled on their own canvas and paused ones, with each one's next run and last result.
+Run one now with `workflows start`. See [Schedules](https://busabase.com/docs/schedules).
+
 ## Getting the instructions, when the CLI is all you have
 
 Agents reach Busabase from four directions, and which one they land on is rarely a
@@ -340,7 +360,7 @@ busabase-cli skill              # the everyday manual, generated for your base U
 busabase-cli skill setup        # the one-time onboarding document
 busabase-cli skill install      # write it into your agent's skills directory
 busabase-cli skill link --node-id <id>  # point at a Skill node hosted in a workspace
-busabase-cli skill space        # install the skill this space's admin published (/chayan …)
+busabase-cli skill space        # install the skill this space's admin published (/nanfeng …)
 busabase-cli space overview     # what that skill reads live: the space's rules, Bases, apps, skills
 ```
 
@@ -349,7 +369,7 @@ the Skill nodes stored inside your workspace. Different things.
 
 `skill space` installs a space's own skill — but only when one of the space's admins
 has created it (Busabase Cloud: Settings → Agent access), with a name such as
-`chayan`, so "/chayan …" reaches that space. A space without one gets nothing. The
+`nanfeng`, so "/nanfeng …" reaches that space. A space without one gets nothing. The
 installed `<name>/SKILL.md` is a pointer: the space id and the server, never the
 space's tables, records, docs or skills. When it is used, the agent reads the space
 live with its own sign-in through `busabase-cli space overview`, so the file never
