@@ -30,7 +30,7 @@ This is a self-hosted Busabase instance, running at ${origin}.
 
 - [Official setup skill](${origin}/SETUP_SKILL.md): For "connect Busabase", "帮我连接 busabase",
   installation or reconnecting, read this host's live setup guide first. Reuse a verified existing
-  connection and workspace. The guide recommends choices; no API key is needed for this local edition.
+  connection and workspace. The guide recommends choices; no Agent key is needed for this local edition.
 
 Busabase is the system of record for AI agents — an open-source (MIT) context database and workspace where
 agents and people share the same data, docs, skills, and apps. Agents write into it through change

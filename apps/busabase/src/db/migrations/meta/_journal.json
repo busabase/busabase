@@ -400,6 +400,13 @@
       "when": 1798106882986,
       "tag": "0056_stormy_shinobi_shaw",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1798255589197,
+      "tag": "0057_black_thena",
+      "breakpoints": true
     }
   ]
 }
