@@ -60,7 +60,7 @@ Busabase はエージェントをステートレスのまま、仕事だけを�
 https://busabase.com/SETUP_SKILL.md を読んで、Busabase に接続してください。
 ```
 
-Busabase Cloud かデスクトップアプリをおすすめし、ブラウザのリンクでサインインして、Busabase skills を導入します。API キーを貼る必要はありません。自分でサーバーを動かす場合は、代わりに `http://localhost:15419/SETUP_SKILL.md` を読ませてください（下記参照）。
+Busabase Cloud かデスクトップアプリをおすすめし、ブラウザのリンクでサインインして、Busabase skills を導入します。エージェントキーを貼る必要はありません。自分でサーバーを動かす場合は、代わりに `http://localhost:15419/SETUP_SKILL.md` を読ませてください（下記参照）。
 
 ## クイックスタート
 

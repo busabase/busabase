@@ -12,7 +12,7 @@ You connect in two moves: **paste one prompt** to onboard, then **install a perm
 
 1. **Copy the prompt.** In the dashboard sidebar open **Agent Skills** and copy the short prompt. It points your agent at your local `http://localhost:15419/SETUP_SKILL.md` — a self-contained onboarding script — and tells it to reply in your language and to leave the merge decision to your permissions rather than picking one itself.
 2. **Paste it into your agent.** It opens with a short welcome, connects first, and only asks what you want to manage when this is a genuinely new workspace.
-3. **It connects.** No account or API key is needed locally; the agent confirms the local server is up and saves the base URL to `~/.busabase/.env` so every future session — and the installed skill — can read it.
+3. **It connects.** No account or Agent key is needed locally; the agent confirms the local server is up and saves the base URL to `~/.busabase/.env` so every future session — and the installed skill — can read it.
 4. **It preserves existing workspaces.** An existing workspace, including an intentionally empty one, is connected with zero structure or record writes. A new workspace receives a small starter structure automatically; see it in **Graph View**.
 
    ![Graph View — the structure the agent proposed, made concrete.](../public/assets/readme/busabase-graph-view.webp)

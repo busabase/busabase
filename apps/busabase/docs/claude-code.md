@@ -11,7 +11,7 @@ Choose the setup that matches where your workspace runs:
 
 | Your workspace | Recommended setup | Authentication |
 | --- | --- | --- |
-| **Busabase Desktop or local server** | Install the general Busabase skill | No account or API key |
+| **Busabase Desktop or local server** | Install the general Busabase skill | No account or Agent key |
 | **Busabase Cloud** | Install the Claude Code plugin from the PR #7 marketplace package | Browser OAuth |
 
 > The Cloud plugin connects to `https://busabase.com/api/mcp`. It does not replace the local
@@ -117,7 +117,7 @@ claude mcp login plugin:busabase:busabase
 ```
 
 Complete the Busabase sign-in and authorization flow in the browser. Claude Code stores and
-refreshes the OAuth session; do not create or paste an API key.
+refreshes the OAuth session; do not create or paste an Agent key.
 
 For SSH, containers, or another headless terminal:
 

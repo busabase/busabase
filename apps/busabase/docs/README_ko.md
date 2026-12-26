@@ -60,7 +60,7 @@ Busabase는 에이전트는 상태 없이, 일은 오래 남도록 합니다. �
 https://busabase.com/SETUP_SKILL.md 를 읽고 Busabase에 연결해 줘.
 ```
 
-Busabase Cloud나 데스크톱 앱을 추천하고, 브라우저 링크로 로그인한 뒤 Busabase skills를 설치합니다. API 키를 붙여 넣을 필요가 없습니다. 직접 서버를 운영한다면 대신 `http://localhost:15419/SETUP_SKILL.md`를 읽게 하세요(아래 참고).
+Busabase Cloud나 데스크톱 앱을 추천하고, 브라우저 링크로 로그인한 뒤 Busabase skills를 설치합니다. 에이전트 키를 붙여 넣을 필요가 없습니다. 직접 서버를 운영한다면 대신 `http://localhost:15419/SETUP_SKILL.md`를 읽게 하세요(아래 참고).
 
 ## 빠른 시작
 
