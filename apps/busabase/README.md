@@ -68,7 +68,7 @@ Busabase keeps the agents stateless and the work durable: connect any agent, and
 Read https://busabase.com/SETUP_SKILL.md and connect me to Busabase.
 ```
 
-It recommends Busabase Cloud or the desktop app, signs you in through a browser link and installs the Busabase skills — no API key to paste. Running your own server? Point the agent at `http://localhost:15419/SETUP_SKILL.md` instead (see below).
+It recommends Busabase Cloud or the desktop app, signs you in through a browser link and installs the Busabase skills — no Agent key to paste. Running your own server? Point the agent at `http://localhost:15419/SETUP_SKILL.md` instead (see below).
 
 ## Quick Start
 

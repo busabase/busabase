@@ -62,7 +62,7 @@ Busabase 让 Agent 保持无状态，让工作留得住：接入任意 Agent，�
 请读取 https://busabase.com/SETUP_SKILL.md，帮我连接 Busabase。
 ```
 
-它会推荐 Busabase Cloud 或桌面应用，用浏览器链接帮你登录，并装好 Busabase skills——不用粘贴 API key。自己跑服务器？改让 Agent 读 `http://localhost:15419/SETUP_SKILL.md`（见下文）。
+它会推荐 Busabase Cloud 或桌面应用，用浏览器链接帮你登录，并装好 Busabase skills——不用粘贴智能体密钥。自己跑服务器？改让 Agent 读 `http://localhost:15419/SETUP_SKILL.md`（见下文）。
 
 ## 快速开始
 
