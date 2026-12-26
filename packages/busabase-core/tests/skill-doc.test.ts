@@ -187,7 +187,7 @@ describe("generated Cloud onboarding", () => {
         .filter((line) => line.startsWith("npx --yes busabase-cli@latest login ")),
     ).toEqual([
       "npx --yes busabase-cli@latest login --no-wait --output json --base-url https://busabase.com",
-      "npx --yes busabase-cli@latest login --resume-code <resume_code> --output json --base-url https://busabase.com",
+      "npx --yes busabase-cli@latest login --resume --output json --base-url https://busabase.com",
     ]);
     expect(cloudBootstrap).not.toContain("--use-default-space");
     expect(localBootstrap).not.toContain("--use-default-space");
@@ -204,7 +204,7 @@ describe("generated Cloud onboarding", () => {
     // mid-command, so the old single-command flow timed out with the user none the wiser.
     expect(cloudBootstrap).toContain("It is two commands, one per conversational turn");
     expect(cloudBootstrap).toContain("even if your harness only delivers a turn's final message");
-    expect(cloudBootstrap).toContain("writes no credential yet");
+    expect(cloudBootstrap).toContain("keeps the rest of the sign-in on this computer");
     expect(cloudBootstrap).toContain("Then **end your turn**");
     expect(cloudBootstrap).toContain(
       "it is an opaque string, so never re-encode, trim, or re-wrap it",
@@ -281,7 +281,7 @@ describe("generated Cloud onboarding", () => {
 
     expect(cloudCliLines).toEqual([
       "npx --yes busabase-cli@latest login --no-wait --output json --base-url https://busabase.com",
-      "npx --yes busabase-cli@latest login --resume-code <resume_code> --output json --base-url https://busabase.com --space-id spc_x",
+      "npx --yes busabase-cli@latest login --resume --output json --base-url https://busabase.com --space-id spc_x",
       "npx --yes busabase-cli@latest whoami --output json --space-id spc_x",
       "npx --yes busabase-cli@latest skill space --space spc_x",
       // A brand-new space: named by its owner's own agent, no page to open.

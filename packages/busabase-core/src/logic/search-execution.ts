@@ -72,8 +72,20 @@ export interface SearchExecution {
    * `lateMs`: a scope that finishes up to this long after the deadline keeps
    * its result instead of being thrown away as a timeout. Its statement
    * timeouts still count from the deadline.
+   *
+   * `reserveMs`: statements stop this long before the deadline, for a step
+   * whose caller answers without it and needs time left to do so. With no time
+   * left before that point, the scope times out without running anything.
+   *
+   * `renewTimeout`: PostgreSQL times each statement on its own, so the timeout
+   * set when the scope opened lets a second statement run past the deadline by
+   * however long the first one took. Call it before every later statement
+   * whose cost grows with the data. It also does what `checkpoint()` does.
    */
-  query<T>(callback: (db: DbInstance) => Promise<T>, options?: { lateMs?: number }): Promise<T>;
+  query<T>(
+    callback: (db: DbInstance, renewTimeout: () => Promise<void>) => Promise<T>,
+    options?: { lateMs?: number; reserveMs?: number },
+  ): Promise<T>;
   /**
    * Unbudgeted read on the original database, without a transaction. Only for
    * bounded primary-key / id-list lookups whose cost does not grow with the
@@ -152,12 +164,19 @@ export async function withSearchExecution<T>(
       const scopeCheckpoint = () => checkpointWithin(options?.lateMs ?? 0);
       scopeCheckpoint();
       const pending = db.transaction(async (tx) => {
-        scopeCheckpoint();
-        // SET LOCAL affects only this SQL scope and cannot leak to the pool.
-        const remaining = Math.max(1, Math.min(statementMs, deadline - Date.now()));
-        await tx.execute(sql`select set_config('statement_timeout', ${String(remaining)}, true)`);
-        scopeCheckpoint();
-        const result = await runWithSearchDatabase(tx, () => runQuery(tx as unknown as DbInstance));
+        const renewTimeout = async () => {
+          scopeCheckpoint();
+          const left = deadline - (options?.reserveMs ?? 0) - Date.now();
+          if (options?.reserveMs && left <= 0) throw stopped("timeout");
+          const remaining = Math.max(1, Math.min(statementMs, left));
+          // SET LOCAL affects only this SQL scope and cannot leak to the pool.
+          await tx.execute(sql`select set_config('statement_timeout', ${String(remaining)}, true)`);
+          scopeCheckpoint();
+        };
+        await renewTimeout();
+        const result = await runWithSearchDatabase(tx, () =>
+          runQuery(tx as unknown as DbInstance, renewTimeout),
+        );
         // PGLite safely observes cancellation between synchronous statements.
         scopeCheckpoint();
         return result;

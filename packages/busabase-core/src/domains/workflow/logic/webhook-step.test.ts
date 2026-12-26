@@ -34,4 +34,19 @@ describe("buildWorkflowWebhookHeaders", () => {
     ]);
     expect(unsigned["x-busabase-signature"]).toBeUndefined();
   });
+
+  it("fills {{secrets.NAME}} in header values when it sends, leaving an unknown name as written", () => {
+    const headers = buildWorkflowWebhookHeaders(
+      [
+        { name: "Authorization", value: "Bearer {{ secrets.WECOM_KEY }}" },
+        { name: "X-Pair", value: "{{secrets.A_ID}}:{{secrets.A_ID}}" },
+        { name: "X-Other", value: "{{secrets.MISSING}}" },
+      ],
+      undefined,
+      { WECOM_KEY: "key-123456", A_ID: "abcd" },
+    );
+    expect(headers.authorization).toBe("Bearer key-123456");
+    expect(headers["x-pair"]).toBe("abcd:abcd");
+    expect(headers["x-other"]).toBe("{{secrets.MISSING}}");
+  });
 });

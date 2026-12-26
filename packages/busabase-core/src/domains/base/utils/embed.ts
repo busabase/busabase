@@ -15,7 +15,7 @@ export interface EmbedPreview {
 
 const ALLOWED_PROVIDER_NAMES = new Set<EmbedProvider>(["youtube", "google_drive", "generic"]);
 
-const isHttpUrl = (value: unknown): value is string => {
+export const isHttpUrl = (value: unknown): value is string => {
   if (typeof value !== "string") return false;
   try {
     const url = new URL(value);

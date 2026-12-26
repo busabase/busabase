@@ -38,6 +38,8 @@ export interface AirAppEnginePlanLock {
   lockedEngines: readonly AirAppRunnerKind[];
   /** The host's own name for the plan that unlocks them (Cloud: "Plus"). */
   planLabel: string;
+  /** Where a person upgrades, when the host sells plans: goes into the refusal an agent reads. */
+  upgradeUrl?: string;
   /** Publishing is paid separately from members-only Website previews. Omitted: no separate gate. */
   sitePublishingLocked?: boolean;
 }
@@ -183,6 +185,7 @@ export interface AirAppEnginePlanRefusalData {
   reason: typeof AIRAPP_ENGINE_PLAN_REQUIRED;
   engine: AirAppRunnerKind;
   planLabel: string;
+  upgradeUrl?: string;
 }
 
 /**

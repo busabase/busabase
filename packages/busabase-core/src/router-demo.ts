@@ -5,6 +5,9 @@ import {
   PlaybookSearchInputSchema,
 } from "busabase-contract/contract/playbook-schemas";
 import { COMMON_RECORD_FIND_FIELD_TYPES } from "busabase-contract/domains/base/contract/record-find";
+import { WorkflowScheduleSchema } from "busabase-contract/domains/rich-node/types";
+import { WORKFLOW_SCHEDULE_EVENT } from "busabase-contract/domains/workflow/run";
+import type { ScheduleVO } from "busabase-contract/domains/workflow/schedules";
 import {
   type BaseFieldVO,
   type BaseVO,
@@ -19,6 +22,7 @@ import {
   resolveActorId,
   resolveMemberRoster,
 } from "./context";
+import { DEMO_ACTOR_ID } from "./demo/dataset";
 import {
   cancelDemoAgentSession,
   closeDemoAgentSession,
@@ -68,6 +72,8 @@ import {
   startWorkflowRun,
   type WorkflowRuntimeDeps,
 } from "./domains/workflow/logic/runs";
+import { nextScheduledRun } from "./domains/workflow/utils/schedule";
+import { readScheduleWorkflow } from "./domains/workflow/utils/schedule-graph";
 import { buildActivityItemsFromVOs } from "./logic/activity";
 import {
   demoCloseChangeRequest,
@@ -117,7 +123,7 @@ import {
   demoSubmitForm,
 } from "./logic/demo-store";
 import type { ImplementedContractRouter } from "./logic/implemented-router-type";
-import { CURRENT_USER_ID, id } from "./logic/kernel";
+import { CURRENT_USER_ID, id, rootNodeIdForSpace } from "./logic/kernel";
 
 // Stateless demo router: the request boundary swaps to this
 // when `?demo` is present. It implements the SAME `busabaseContract` as the real
@@ -317,6 +323,20 @@ const demoWorkflowDeps = (): WorkflowRuntimeDeps => ({
     poll: async () => ({ done: true, ok: false, message: "Demo mode has no sandbox", logs: "" }),
     stop: async () => {},
   },
+  agentStep: {
+    start: async () => {
+      throw demoUnsupported("Asking an agent from a workflow");
+    },
+    poll: async () => {
+      throw demoUnsupported("Asking an agent from a workflow");
+    },
+    answer: async () => {
+      throw demoUnsupported("Asking an agent from a workflow");
+    },
+    cancel: async () => {},
+  },
+  // The demo visitor has no Vault: every name is missing.
+  readSecrets: async (names) => ({ values: {}, missing: [...names] }),
   resolveActorNames: async () => ({}),
   notify: async () => {},
   background: false,
@@ -342,6 +362,57 @@ const demoWorkflowDeps = (): WorkflowRuntimeDeps => ({
     durationMs: 0,
   }),
 });
+
+/**
+ * The demo's schedules: every seeded workflow with a schedule trigger, read off
+ * its graph the way the real list reads the trigger projection. The sample
+ * space is read-only, so none of them can be edited and none has run.
+ */
+const demoListSchedules = (): ScheduleVO[] => {
+  const spaceRoot = rootNodeIdForSpace(getContextSpaceId());
+  const nodes = demoListNodeSummaries(["workflow", "folder"]);
+  const names = new Map(nodes.map((node) => [node.id, node.name]));
+  const now = new Date();
+  const items = nodes.flatMap((node) => {
+    if (node.type !== "workflow") return [];
+    const detail = demoGetNodeDetail(node.id, "workflow");
+    if (detail.type !== "workflow") return [];
+    const document = detail.document;
+    const shape = readScheduleWorkflow(document);
+    const paused = document.settings.executionMode !== "event";
+    const parentId = node.parentId && node.parentId !== spaceRoot ? node.parentId : null;
+    return document.nodes.flatMap((step): ScheduleVO[] => {
+      if (step.kind !== "trigger" || step.eventName !== WORKFLOW_SCHEDULE_EVENT) return [];
+      const schedule = WorkflowScheduleSchema.parse(step.schedule ?? {});
+      return [
+        {
+          workflowNodeId: node.id,
+          name: node.name,
+          parentNodeId: parentId,
+          parentName: parentId ? (names.get(parentId) ?? null) : null,
+          triggerNodeId: step.id,
+          schedule,
+          paused,
+          nextRunAt: paused ? null : nextScheduledRun(schedule, now).toISOString(),
+          simple: shape.simple,
+          action: shape.action,
+          saveResult: shape.saveResult,
+          stepCount: shape.stepCount,
+          runsAs: { id: DEMO_ACTOR_ID, name: "Kelly" },
+          lastRun: null,
+          canEdit: false,
+        },
+      ];
+    });
+  });
+  return items.sort((a, b) =>
+    a.paused !== b.paused
+      ? a.paused
+        ? 1
+        : -1
+      : (a.nextRunAt ?? "").localeCompare(b.nextRunAt ?? "") || a.name.localeCompare(b.name),
+  );
+};
 
 // Annotated with the contract-derived router type, like `busabaseRouter`: the
 // inferred type is past TypeScript's declaration-serialization limit (TS7056)
@@ -908,6 +979,21 @@ export const busabaseDemoRouter: EnhancedRouter<
     resumeElapsed: os.workflows.resumeElapsed.handler(() =>
       resumeElapsedWorkflowRuns(demoWorkflowDeps()),
     ),
+  },
+  schedules: {
+    list: os.schedules.list.handler(() => ({ items: demoListSchedules() })),
+    create: os.schedules.create.handler(() => {
+      throw demoUnsupported("Create a schedule");
+    }),
+    update: os.schedules.update.handler(() => {
+      throw demoUnsupported("Change a schedule");
+    }),
+    pause: os.schedules.pause.handler(() => {
+      throw demoUnsupported("Pause a schedule");
+    }),
+    resume: os.schedules.resume.handler(() => {
+      throw demoUnsupported("Resume a schedule");
+    }),
   },
   files: {
     create: os.files.create.handler(() => {

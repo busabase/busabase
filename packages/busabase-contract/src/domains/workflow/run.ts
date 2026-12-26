@@ -24,6 +24,11 @@ export const WORKFLOW_FIND_RECORDS_MAX = 200;
 export const WORKFLOW_SANDBOX_TIMEOUT_MS = 10 * 60_000;
 /** How soon a run waiting on a sandbox is checked again. The scheduler's own tick can make it later. */
 export const WORKFLOW_SANDBOX_POLL_MS = 10_000;
+/**
+ * How often a run waiting on an agent is checked. The scheduler's own tick
+ * (a minute on Busabase Cloud) is the floor.
+ */
+export const WORKFLOW_AGENT_POLL_MS = 15_000;
 
 /**
  * A Find records step that runs the next steps once per record does not start
@@ -107,16 +112,34 @@ export const WorkflowStepOutputSchema = z.object({
 });
 export type WorkflowStepOutput = z.infer<typeof WorkflowStepOutputSchema>;
 
+/**
+ * What an Agent step is waiting for: the agent to be reachable (`online`), its
+ * answer (`reply`), or a person to answer a permission it asked for
+ * (`permission`). Shown on the run and on the Schedules page.
+ */
+export const WorkflowAgentWaitSchema = z.enum(["online", "reply", "permission"]);
+export type WorkflowAgentWait = z.infer<typeof WorkflowAgentWaitSchema>;
+
 export const WorkflowPauseSchema = z.object({
-  /** `sandbox`: a Function step's code is running on a sandbox machine. */
-  kind: z.enum(["wait", "approval", "sandbox"]),
+  /**
+   * `sandbox`: a Function step's code is running on a sandbox machine.
+   * `agent`: an Agent step is waiting on a conversation with an agent.
+   */
+  kind: z.enum(["wait", "approval", "sandbox", "agent"]),
   nodeId: z.string(),
-  /** ISO time the wait may resume, or a sandbox is next checked. Null for an approval pause. */
+  /**
+   * ISO time the wait may resume, or a sandbox or agent is next checked. Null
+   * for an approval pause.
+   */
   resumeAt: z.string().nullable(),
   /** For a sandbox pause: the machine running the code. */
   sandboxId: z.string().optional(),
-  /** For a sandbox pause: when the code is stopped if it has not finished. */
+  /** For a sandbox or agent pause: when the step fails if it has not finished. */
   deadlineAt: z.string().optional(),
+  /** For an agent pause: the conversation, once one is open. */
+  agentSessionId: z.string().optional(),
+  /** For an agent pause: what it is waiting for. */
+  agentWait: WorkflowAgentWaitSchema.optional(),
 });
 export type WorkflowPause = z.infer<typeof WorkflowPauseSchema>;
 
@@ -167,6 +190,11 @@ export const WorkflowRunSchema = z.object({
   outputs: z.record(z.string(), WorkflowStepOutputSchema),
   recordId: z.string().nullable(),
   payload: z.record(z.string(), z.unknown()),
+  /**
+   * Where a `waiting` or `waiting_approval` run is paused. A run that `failed`
+   * on an Agent step keeps that step's pause (no `resumeAt`) so its
+   * conversation can still be opened; any other finished run has none.
+   */
   pause: WorkflowPauseSchema.nullable(),
   error: z.string().nullable(),
   freshness: z.literal(WORKFLOW_DATA_FRESHNESS),

@@ -23,6 +23,12 @@ import type { WorkflowSandboxCall, WorkflowSandboxPoll } from "./runs";
  * JavaScript `require` and `await import()` load installed packages; in
  * Python the body is compiled as a function, so `return` works and installed
  * packages import normally.
+ *
+ * The step's Vault items reach the code as `secrets` (an object of names to
+ * values), through `secrets.json`, which the runner reads and deletes before
+ * the code starts; they are never in `input.json`. The runner replaces every
+ * value in what it writes back (the result, the logs, an error) with `••••`,
+ * and the run masks again what it reads, so a value does not reach the run.
  */
 
 const STEP_DIR = "/workspace/step";
@@ -38,6 +44,8 @@ const MAX_PACKAGES = 30;
 const PACKAGE_SPEC = /^[A-Za-z0-9@][A-Za-z0-9@._/=<>~^!*+-]{0,199}$/;
 
 const shellQuote = (value: string): string => `'${value.replaceAll("'", `'"'"'`)}'`;
+/** What a secret's value reads as in what the runner writes back. Same as the run's own mask. */
+const MASK = "••••";
 
 /** The packages a step asked for, or an error naming the first one that is not a package spec. */
 export const parseSandboxPackages = (text: string): string[] => {
@@ -53,11 +61,28 @@ export const parseSandboxPackages = (text: string): string[] => {
   return specs;
 };
 
-const JAVASCRIPT_RUNNER = String.raw`import { readFileSync, writeFileSync } from "node:fs";
+const JAVASCRIPT_RUNNER = String.raw`import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
 const here = (name) => new URL("./" + name, import.meta.url);
 const require = createRequire(here("package.json"));
+let secrets = {};
+try {
+  secrets = JSON.parse(readFileSync(here("secrets.json"), "utf8"));
+  unlinkSync(here("secrets.json"));
+} catch {}
+// A global, not a parameter, so code that declares its own secrets still runs.
+globalThis.secrets = Object.freeze(secrets);
+const needles = [...new Set(Object.values(secrets).filter((value) => typeof value === "string" && value.length >= 4))].sort((a, b) => b.length - a.length);
+const maskText = (text) => needles.reduce((masked, needle) => masked.split(needle).join("${MASK}"), text);
+const maskDeep = (value) =>
+  typeof value === "string"
+    ? maskText(value)
+    : Array.isArray(value)
+      ? value.map(maskDeep)
+      : value && typeof value === "object"
+        ? Object.fromEntries(Object.entries(value).map(([key, inner]) => [maskText(key), maskDeep(inner)]))
+        : value;
 const logs = [];
 const show = (value) => {
   if (typeof value === "string") return value;
@@ -90,13 +115,35 @@ try {
 } catch {
   text = JSON.stringify({ ok: false, error: "The returned value is not JSON-serializable", logs: out.logs });
 }
+// Masked after the round trip, so only strings change and the JSON stays valid.
+if (needles.length > 0) text = JSON.stringify(maskDeep(JSON.parse(text)));
 writeFileSync(here("result.json"), text);
 `;
 
-const PYTHON_RUNNER = String.raw`import ast, contextlib, io, json, sys
+const PYTHON_RUNNER = String.raw`import ast, contextlib, io, json, os, sys
 
 STEP = "${STEP_DIR}"
 sys.path.insert(0, STEP + "/pydeps")
+SECRETS = {}
+try:
+    with open(STEP + "/secrets.json") as handle:
+        SECRETS = json.load(handle)
+    os.remove(STEP + "/secrets.json")
+except Exception:
+    pass
+NEEDLES = sorted({value for value in SECRETS.values() if isinstance(value, str) and len(value) >= 4}, key=len, reverse=True)
+
+def mask(value):
+    if isinstance(value, str):
+        for needle in NEEDLES:
+            value = value.replace(needle, "${MASK}")
+        return value
+    if isinstance(value, list):
+        return [mask(item) for item in value]
+    if isinstance(value, dict):
+        return {mask(key): mask(item) for key, item in value.items()}
+    return value
+
 logs = io.StringIO()
 out = {}
 try:
@@ -111,7 +158,8 @@ try:
     function.body = body or [ast.Pass()]
     module = ast.Module(body=[function], type_ignores=[])
     ast.fix_missing_locations(module)
-    scope = {}
+    # A global of the step's function, so code that assigns its own secrets still runs.
+    scope = {"secrets": SECRETS}
     with contextlib.redirect_stdout(logs), contextlib.redirect_stderr(logs):
         exec(compile(module, "step.py", "exec"), scope)
         value = scope["__busabase_step"](step_input)
@@ -123,6 +171,8 @@ try:
     text = json.dumps(out)
 except Exception:
     text = json.dumps({"ok": False, "error": "The returned value is not JSON-serializable", "logs": out["logs"]})
+if NEEDLES:
+    text = json.dumps(mask(json.loads(text)))
 with open(STEP + "/result.json", "w") as handle:
     handle.write(text)
 `;
@@ -204,6 +254,8 @@ export const startSandboxFunction = async (
     }
     const python = call.language === "python";
     await api.fs.write(sandboxId, `${STEP_DIR}/input.json`, JSON.stringify(call.input ?? null));
+    // Apart from the input, so nothing that shows the input shows them.
+    await api.fs.write(sandboxId, `${STEP_DIR}/secrets.json`, JSON.stringify(call.secrets ?? {}));
     await api.fs.write(sandboxId, `${STEP_DIR}/${python ? "code.py" : "code.js"}`, call.code);
     await api.fs.write(
       sandboxId,

@@ -41,6 +41,12 @@ export const skillFileTreeConfig = {
       { path: "skill.json", content: `${manifest}\n` },
     ];
   },
+  // Discovery ranks on the node row, so without this a skill whose author wrote
+  // a good `description` in `SKILL.md` could only be found by its name until
+  // someone edited that file.
+  descriptionFromFiles: (files) =>
+    readSkillFrontmatter(files.find((file) => isSkillEntryPath(file.path))?.content ?? null)
+      ?.description,
 } satisfies FileTreeKindConfig;
 
 export const createSkill = (input: z.input<typeof createSkillInputSchema>) =>

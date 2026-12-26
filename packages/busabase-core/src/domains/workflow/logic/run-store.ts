@@ -45,11 +45,11 @@ export interface WorkflowRunStore {
   ): Promise<number>;
   /** Delete up to `limit` finished runs last touched before `before`. Returns how many went. */
   purgeFinished(before: number, limit: number): Promise<number>;
-  /** Waits in one space whose time has passed. */
+  /** Waits in one space whose time has passed (and sandbox or agent checks that are due). */
   listElapsedWaits(spaceId: string, now: number): Promise<WorkflowRun[]>;
   /** Runs in one space waiting on an approval, most recently updated first. */
   listWaitingApproval(spaceId: string, limit: number): Promise<WorkflowRun[]>;
-  /** Across spaces: queued event runs and elapsed Waits, oldest first. */
+  /** Across spaces: queued event runs, elapsed Waits, and due sandbox or agent checks, oldest first. */
   listDue(now: number, limit: number): Promise<WorkflowRun[]>;
   /**
    * `running` runs whose lease ran out: the worker that was advancing them is
@@ -77,9 +77,10 @@ export const FINISHED_WORKFLOW_RUN_STATUSES: readonly WorkflowRun["status"][] = 
 
 const clone = <T>(value: T): T => structuredClone(value);
 
+/** Pauses the scheduler comes back to at `resumeAt`: a Wait's end, or the next check on a sandbox or an agent. */
 const isElapsedWait = (run: WorkflowRun, now: number): boolean =>
   run.status === "waiting" &&
-  (run.pause?.kind === "wait" || run.pause?.kind === "sandbox") &&
+  (run.pause?.kind === "wait" || run.pause?.kind === "sandbox" || run.pause?.kind === "agent") &&
   run.pause.resumeAt !== null &&
   Date.parse(run.pause.resumeAt) <= now;
 

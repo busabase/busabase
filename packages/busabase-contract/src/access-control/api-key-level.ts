@@ -30,8 +30,8 @@ export const API_KEY_LEVEL_ORDER: Record<ApiKeyPermissionLevel, number> = {
 };
 
 /**
- * The OAuth consent screen pre-fills new credentials with this level.
- * The API-keys settings dialog separately derives its default from space roles.
+ * What a new key is pre-filled with when the person's space roles are not known.
+ * The consent screens and the API-keys settings dialog derive theirs from those roles.
  *
  * `write` lets integrations read and write data immediately. Users can still
  * explicitly select another level, including `changeRequest` for reviewed edits.
@@ -401,6 +401,15 @@ export const PROCEDURE_PERMISSION_POLICY: Record<string, ProcedurePermissionPoli
   // space manager) for a step that names one, write otherwise — and an agent
   // also needs a write-level key and a step with `allowAgents` on.
   "workflows.decide": node("read"),
+  // Schedules are workflows. Listing spans them and filters each by read on its
+  // workflow, like `workflows.waiting`. Creating one makes a workflow that will
+  // run on its own as the caller, and changing, pausing or resuming one is a
+  // write to that workflow, so they sit at write.
+  "schedules.list": node("read"),
+  "schedules.create": node("write"),
+  "schedules.update": node("write"),
+  "schedules.pause": node("write"),
+  "schedules.resume": node("write"),
   "nodes.readLines": node("read"),
 
   "forms.list": node("read"),

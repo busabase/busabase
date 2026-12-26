@@ -84,6 +84,11 @@ export async function getBusabaseOpenApiSpec(): Promise<OpenAPI.Document> {
           "See, start, cancel, and decide runs of a Workflow node. A run acts as the key's owner, capped by the key.",
       },
       {
+        name: "Schedules",
+        description:
+          "Every workflow that runs on a schedule, in one list, and the one-step kind set up in one call: ask a connected agent, run code, or call a URL. Runs act as whoever last turned the schedule on.",
+      },
+      {
         name: "Records",
         description: "The current rows of a Base, each written through a changeRequest.",
       },

@@ -25,7 +25,7 @@ import { spaceWelcomeContract } from "../domains/space-welcome/contract";
 import { templatesContract } from "../domains/templates/contract";
 import { vaultContract } from "../domains/vault/contract";
 import { webhookContract } from "../domains/webhook/contract";
-import { workflowRuntimeContract } from "../domains/workflow/contract";
+import { workflowRuntimeContract, workflowSchedulesContract } from "../domains/workflow/contract";
 import {
   activityItemSchema,
   listActivityPagedInputSchema,
@@ -845,6 +845,7 @@ const domainRoutes = {
   // inferred REST path is not served. Freshness: step outputs are snapshots;
   // a read_record action re-reads the record when that step runs.
   workflows: workflowRuntimeContract,
+  schedules: workflowSchedulesContract,
   files: fileContract,
   docs: docContract,
   // No `folders` key: the Folder domain's only two operations were `GET /folders`

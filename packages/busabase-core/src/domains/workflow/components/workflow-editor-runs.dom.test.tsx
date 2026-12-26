@@ -707,6 +707,30 @@ describe("workflow editor Runs tab", () => {
     }
   });
 
+  it("saves the method and URL typed in a webhook step", async () => {
+    const { container } = renderEditor("member");
+    await waitFor(() => {
+      if (!container.querySelector("[data-workflow-trigger-event]")) throw new Error("not ready");
+    });
+    fireEvent.change(screen.getByLabelText(messages.richNodes.type), {
+      target: { value: "webhook" },
+    });
+    fireEvent.change(await screen.findByLabelText(messages.richNodes.method), {
+      target: { value: "PUT" },
+    });
+    fireEvent.change(screen.getByLabelText(messages.richNodes.url), {
+      target: { value: "https://example.com/hook" },
+    });
+
+    fireEvent.click(
+      screen.getAllByRole("button", { name: messages.richNodes.save })[0] as HTMLElement,
+    );
+    await waitFor(() => expect(saveContent).toHaveBeenCalled());
+    expect(JSON.stringify(saveContent.mock.calls[0]?.[0])).toMatch(
+      /"method":"PUT","url":"https:\/\/example\.com\/hook"/,
+    );
+  });
+
   it("saves code written in a function step, and shows the step as code on the canvas", async () => {
     const { container } = renderEditor("member");
     await waitFor(() => {

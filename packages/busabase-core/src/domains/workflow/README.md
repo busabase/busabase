@@ -13,6 +13,8 @@ Busabase stores a workflow as `graph.json` and also **runs** that graph — by h
 | `logic/run-service.ts` | Real dependencies + the cross-space scheduler tick `processDueWorkflowRuns` |
 | `logic/triggers.ts` | Trigger sync on graph merge, and run queueing on record events |
 | `logic/webhook-step.ts` | A webhook step's single guarded HTTP request |
+| `logic/sandbox-step.ts` | A Function step's code on a sandbox machine |
+| `logic/agent-step.ts` | An Agent step's bridge to the Agents domain (open, send, read the turn, decline, stop) |
 | `logic/expression.ts` | The condition language |
 | `components/` | The canvas Runs panel |
 
@@ -40,8 +42,9 @@ Resume re-reads the graph for steps that have not run yet. Stored outputs are no
 | Approval | Pauses until `decide` with `approved` or `rejected` |
 | Action `read_record` | Reads the current record head |
 | Other actions | Recorded and skipped |
-| Function | Runs the saved `run_function` webhook rule in the webhook sandbox |
-| Webhook | One HTTP request, SSRF-guarded on every redirect hop; keeps `status` and `body` |
+| Function | Runs the step's code (or a saved `run_function` rule) in the webhook sandbox, or on a sandbox machine; reads the Vault items it names as `secrets` |
+| Webhook | One HTTP request, SSRF-guarded on every redirect hop; keeps `status` and `body`; fills `{{secrets.NAME}}` in header values when it sends |
+| Agent | Asks a connected agent as the person the run acts as; pauses until its turn ends, keeps the answer |
 | End | Completes the run |
 
 Function and webhook steps receive the same `input` (see `WorkflowStepInput`): `event: "workflow.step"`, `runId`, `workflowNodeId`, `stepId`, `payload`, `record`, `recordId`, `baseId`, `fields`, `steps`, `previous`. The `recordId`/`baseId`/`fields` names match a record webhook rule's payload so one function body serves both.
@@ -80,6 +83,22 @@ A run is one row. A worker takes it with a conditional lease update (`claim`) be
 
 A Function step with `runIn: "sandbox"` does not call `executeFunction`. `startSandboxStep` calls `deps.sandbox.start` (live: `startSandboxFunction` in `sandbox-step.ts`, over the AirApp engine's Sandock client and plan gate) and pauses the run with `kind: "sandbox"`. `run-store-db` writes `resume_at` for that pause as for a Wait, so `listDue` picks it up; `continueDueWorkflowRun` hands it to `continueSandboxStep`, which polls, re-pauses until `deadlineAt`, then deletes the machine and continues through `continueFrom` with the same output shape as an in-app function (`functionOutput`). `resumeElapsedWorkflowRuns` skips these pauses: they cannot be hurried. The runner writes `result.json` then `done` (`<phase> <status>`); an install failure or a crash without a result is reported from `install.log` / `run.log`.
 
+## Agent step
+
+`kind: "agent"` asks one of the space's connected agents (`agentSlug`, an Agents catalog id: a local Claude Code or Codex, a Buda connection, an ACPRouter computer) in the same kind of conversation a person opens in the Agents panel, owned by the person the run acts as. `runs.ts` only sees `deps.agentStep` (`start`, `poll`, `answer`, `cancel`); the live bridge is `agent-step.ts`, and the memory store and tests use a fake.
+
+- **Start** (`startAgentStep`). The message is the step's `prompt`, then: read and follow the skill `skillNodeId` (file `skillFilePath`, else `SKILL.md`) first, or stop and say so; with `keepInternal`, keep results in Busabase and send nothing outside; and a closing line that this is an unattended run of the workflow (`run <runId>, step <stepId>`, which also lets a poll find the message), so the agent asks nothing and ends with its complete answer. It goes under `workflowAgentCommandId(runId, stepId)`: sending it again for the same run is the same command (a supervised conversation returns the existing receipt), and a retried run has a new run id, so it asks again. The run pauses with `kind: "agent"`, `deadlineAt` = now + `timeoutMinutes`, `agentSessionId`, and `agentWait`.
+- **Not reachable.** The bridge sorts failures: an unknown agent, one not connected or signed out, a local agent on Cloud, or a person without write access is `refused`, and the step fails at once. A dropped connection, an offline computer, or a timeout is `unreachable`: the run waits with `agentWait: "online"` and sends again on every check until the deadline, then fails with "could not reach <agent> within N minutes".
+- **Waiting.** `continueAgentStep` polls every `WORKFLOW_AGENT_POLL_MS`. `agentWait: "reply"` while the agent works. When it asks permission: `onPermission: "decline"` answers with a `reject_once` option (any `reject*` otherwise; with none, the turn is stopped and the step fails), and questions get a decline; `"ask"` sets `agentWait: "permission"` and notifies the person once (`workflow_run.agent_needs_input`), who answers in the Agents panel. Past the deadline the turn is cancelled (the conversation stays) and the step fails.
+- **Done.** The output is `{ agentSlug, agentSessionId, reply, title, startedAt, finishedAt, durationMs }`. `reply` is the agent's last message in this run's turn. `title` is `<step label> <YYYY-MM-DD>`, the day the schedule was due in the schedule's `timezone` (payload), else UTC. An empty reply or a failed conversation fails the step; error policy `continue` stores `executed: false` and `error` as for other steps.
+- **`session: "continue"`** goes on in the `agentSessionId` this step kept in the latest earlier run (of the last 20), when that conversation still exists, talks to the same agent, and has not ended; otherwise a new one opens.
+- **Access.** The Busabase connection the agent gets is capped at `changeRequest`. `access: "read"` lowers it for a local agent, whose conversation lives in this process. A remote conversation can be reopened on any worker from what is stored, which holds no ceiling, so it keeps `changeRequest`.
+- `cancel` stops the agent's turn. `resumeElapsed` and force-resume never hurry an agent pause.
+
+## Vault items (secrets)
+
+A Function step's `secrets` (names) and a Webhook step's `{{secrets.NAME}}` header placeholders are read when the step runs, from the Vault of the person the run acts as, through `deps.readSecrets` (live: `readContextVaultRuntimeEnvForNames`, so a host that reads only named items gets exactly these). A missing name fails the step: "the Vault of <person> has no <NAME>". The values reach the code as `secrets` (`runFunction` binds a frozen global; a sandbox machine gets `secrets.json` beside `input.json`, read and deleted before the code starts) and the request headers at send time. They are never in the graph, `input`, or the run: every occurrence of a value of four or more characters is replaced with `••••` (`maskSecretValues`) in the step's output, logs, and error, and the sandbox runner masks what it writes back as well. Hosts bind the person's Vault for the scheduler (`WorkflowRunAs`); a run an API key started reads only named items through that key.
+
 ## Finding records
 
 `find_records` calls `deps.findRecords`, live: `findRecordsForWorkflow` in `run-service.ts`, which pages `listRecordsPage` (100 a page) as the acting person, so a View's filters and sort apply exactly as in the Base and only visible records come back. Without `forEach` the list is the step's output. With it, `runFindRecordsStep` returns `finish`: the run completes there and one queued run per record is inserted with a lapsed lease, starting at the step's success edge with a copy of the outputs (this step's `record` is that child's record) and `payload.parentRunId`. Children go through `startQueuedRun` like any queued run, so concurrency, the actor's access, and agent caps apply unchanged. The step refuses to fan out (no child inserted, error policy ignored) when more records match than `limit`, when the run is itself a child, or when 200 runs of the workflow are queued.
@@ -96,11 +115,11 @@ The open-source app has no auth on `/api/rpc`, so `agentSurface` guides agents t
 
 ## Cancelling
 
-`cancel` stops one run that is `queued`, `waiting`, or `waiting_approval`, and records `cancelledBy`. A run executing a step answers CONFLICT: the claim fails on its live lease, and a step already sent cannot be taken back. `cancelQueued` stops every queued run of a workflow in one conditional UPDATE, for the bulk import that queued too many.
+`cancel` stops one run that is `queued`, `waiting`, or `waiting_approval`, and records `cancelledBy`. A sandbox machine is deleted and an agent's running turn is stopped with it. A run executing a step answers CONFLICT: the claim fails on its live lease, and a step already sent cannot be taken back. `cancelQueued` stops every queued run of a workflow in one conditional UPDATE, for the bulk import that queued too many.
 
 ## Alerts
 
-`deps.notify` hands `workflow_run.approval_needed` and `workflow_run.failed` to the host's `onNotificationEvent` once the run is stored. `actorId` is whoever is at the keyboard, or null when the scheduler moved the run (`deps.background`), because then nobody is watching and nobody should be left out. Runs the tick fails outside any member context (interrupted, orphaned) go through `processDueWorkflowRuns({ notify })`. Recipients and coalescing belong to the host: see `node-subscription-notifications.ts` in the cloud app and its delivery policy. The links carry `#approval-<runId>` / `#failed-<runId>`, which `parseWorkflowRunLink` reads to open the Runs tab on that run.
+`deps.notify` hands `workflow_run.approval_needed`, `workflow_run.agent_needs_input` (to the run's `startedBy`), and `workflow_run.failed` to the host's `onNotificationEvent` once the run is stored. `actorId` is whoever is at the keyboard, or null when the scheduler moved the run (`deps.background`), because then nobody is watching and nobody should be left out. Runs the tick fails outside any member context (interrupted, orphaned) go through `processDueWorkflowRuns({ notify })`. Recipients and coalescing belong to the host: see `node-subscription-notifications.ts` in the cloud app and its delivery policy. The links carry `#approval-<runId>` / `#agent-<runId>` / `#failed-<runId>`, which `parseWorkflowRunLink` reads to open the Runs tab on that run.
 
 ## Paging and retention
 
@@ -118,7 +137,9 @@ The timeout is `min(rule.config.timeoutMs, settings.timeoutMs)`.
 
 ## Event triggers
 
-`syncWorkflowTriggers` runs inside the merge of a `workflow_document_update`: it deletes the workflow's rows and, when `settings.executionMode` is `event`, inserts one per trigger whose `eventName` is `record.created` or `record.updated` (with the trigger's optional `baseId`). After a record merge, `enqueueWorkflowRunsForRecordEvent` asks one indexed question; when something listens it inserts `queued` runs, skipping archived or deleted workflows. The scheduler starts them.
+`syncWorkflowTriggers` runs inside the merge of a `workflow_document_update`: it deletes the workflow's rows and, when `settings.executionMode` is `event`, inserts one per trigger whose `eventName` is `record.created` or `record.updated` (with the trigger's optional `baseId`), `schedule` (with its `nextRunAt`), or `webhook`. After a record merge, `enqueueWorkflowRunsForRecordEvent` asks one indexed question; when something listens it inserts `queued` runs, skipping archived or deleted workflows. The scheduler starts them.
+
+A workflow in Manual mode keeps its schedule rows, paused: `config.paused: true` and no `nextRunAt`, so a list of schedules still shows it. Nothing queues a paused row: `enqueueDueScheduledRuns` selects by `nextRunAt` and skips the flag too, and record-event and webhook rows are not kept in Manual mode at all. A scheduled run's payload is `{ event: "schedule", scheduledFor, timezone }`, the schedule's own time zone.
 
 ## Follow-ups
 

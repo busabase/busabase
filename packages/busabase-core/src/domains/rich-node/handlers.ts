@@ -21,7 +21,7 @@ import type { ChangeRequestVO, NodeVO } from "busabase-contract/types";
 import { eq } from "drizzle-orm";
 import { storage } from "openlib/storage";
 import type { z } from "zod";
-import { resolveActorId, withContextSourceMeta } from "../../context";
+import { getContextAgentCaller, resolveActorId, withContextSourceMeta } from "../../context";
 import { getDb } from "../../db";
 import {
   busabaseChangeRequests,
@@ -423,12 +423,18 @@ export const mergeRichNodeDocumentUpdate = async (
     const document = parseWorkflowDocument(fields.document);
     await writeRichNodeDocument(node.id, node.type, document);
     // Same transaction as the merge: a workflow's event subscriptions change
-    // exactly when its saved graph does, and act as whoever merged it.
+    // exactly when its saved graph does, and act as whoever merged it. An
+    // agent that merged it through a key arms it through that key, so the runs
+    // it starts never outgrow the key.
+    const agent = getContextAgentCaller();
     await syncWorkflowTriggers(ctx.db, {
       spaceId: node.spaceId,
       workflowNodeId: node.id,
       document,
       armedBy: ctx.actorId,
+      armedVia: agent
+        ? { apiKeyId: agent.apiKeyId, apiKeyName: agent.apiKeyName, channel: agent.channel }
+        : null,
       now: ctx.timestamp,
     });
     return;

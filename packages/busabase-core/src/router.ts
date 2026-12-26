@@ -45,7 +45,7 @@ import { spaceWelcomeRouter } from "./domains/space-welcome/router";
 import { templatesRouter } from "./domains/templates/router";
 import { vaultRouter } from "./domains/vault/router";
 import { webhookRouter } from "./domains/webhook/router";
-import { workflowRouter } from "./domains/workflow/router";
+import { scheduleRouter, workflowRouter } from "./domains/workflow/router";
 import { listActivityPaged, listRecordActivityPaged } from "./logic/activity";
 import {
   anonymousAccessKindFor,
@@ -360,6 +360,7 @@ const busabaseRouterImpl: EnhancedRouter<
   fileTrees: fileTreeRouter,
   airapps: airappRouter,
   workflows: workflowRouter,
+  schedules: scheduleRouter,
   files: fileRouter,
   docs: docRouter,
   forms: formRouter,

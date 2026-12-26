@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { parseWorkflowDocument } from "busabase-contract/domains/rich-node/types";
 import {
+  WORKFLOW_AGENT_POLL_MS,
   WORKFLOW_CREATE_RECORD_ACTION,
   WORKFLOW_DATA_FRESHNESS,
   WORKFLOW_DELETE_RECORD_ACTION,
@@ -24,11 +25,18 @@ import {
   getWorkflowRun,
   listWaitingWorkflowRuns,
   listWorkflowRuns,
+  maskSecretValues,
   resumeElapsedWorkflowRuns,
   resumeWorkflowRun,
   retryWorkflowRun,
   startWorkflowRun,
+  WORKFLOW_SECRET_MASK,
   type WorkflowAccessLevel,
+  type WorkflowAgentAnswer,
+  type WorkflowAgentCall,
+  type WorkflowAgentPoll,
+  type WorkflowAgentStart,
+  type WorkflowAgentTurn,
   type WorkflowFunctionCallResult,
   type WorkflowRuntimeDeps,
   type WorkflowSandboxCall,
@@ -147,6 +155,34 @@ const harness = (document = freshnessGraph()) => {
   const sandboxStops: string[] = [];
   let sandboxAnswer: WorkflowSandboxPoll = { done: false };
   let sandboxRefusal: string | null = null;
+  /**
+   * The fake agent host. A start answers the next queued reply (or sends);
+   * the agent gets one message per (conversation, command id), however often
+   * it is sent, as a host with command receipts does.
+   */
+  const agentCalls: WorkflowAgentCall[] = [];
+  const agentStartQueue: Array<
+    WorkflowAgentStart | ((call: WorkflowAgentCall) => WorkflowAgentStart)
+  > = [];
+  const agentInbox: string[] = [];
+  const agentSessions = new Set<string>();
+  const agentTurns: WorkflowAgentTurn[] = [];
+  const agentAnswers: WorkflowAgentAnswer[] = [];
+  const agentCancels: string[] = [];
+  let agentPollAnswer: WorkflowAgentPoll = { kind: "working" };
+  const deliverAgentMessage = (call: WorkflowAgentCall): string => {
+    const sessionId =
+      call.sessionId && agentSessions.has(call.sessionId)
+        ? call.sessionId
+        : `ags_${agentSessions.size + 1}`;
+    agentSessions.add(sessionId);
+    const key = `${sessionId} ${call.commandId}`;
+    if (!agentInbox.includes(key)) agentInbox.push(key);
+    return sessionId;
+  };
+  /** The acting person's Vault, and the names each step asked it for. */
+  const vault: Record<string, string> = {};
+  const secretReads: string[][] = [];
   const deps: WorkflowRuntimeDeps = {
     spaceId: "spc_test",
     actorId: "usr_ada",
@@ -243,6 +279,36 @@ const harness = (document = freshnessGraph()) => {
         sandboxStops.push(sandboxId);
       },
     },
+    agentStep: {
+      start: async (call) => {
+        agentCalls.push(structuredClone(call));
+        const queued = agentStartQueue.shift();
+        if (typeof queued === "function") return queued(call);
+        if (queued) return structuredClone(queued);
+        return { kind: "sent", sessionId: deliverAgentMessage(call), agentName: "Claude Code" };
+      },
+      poll: async (turn) => {
+        agentTurns.push(structuredClone(turn));
+        return structuredClone(agentPollAnswer);
+      },
+      answer: async (_turn, answer) => {
+        agentAnswers.push(structuredClone(answer));
+      },
+      cancel: async (sessionId) => {
+        agentCancels.push(sessionId);
+      },
+    },
+    readSecrets: async (names) => {
+      secretReads.push([...names]);
+      const values: Record<string, string> = {};
+      const missing: string[] = [];
+      for (const name of names) {
+        const value = vault[name];
+        if (value === undefined) missing.push(name);
+        else values[name] = value;
+      }
+      return { values, missing };
+    },
   };
   return {
     deps,
@@ -272,6 +338,19 @@ const harness = (document = freshnessGraph()) => {
     refuseSandbox: (message: string | null) => {
       sandboxRefusal = message;
     },
+    agentCalls,
+    agentStartQueue,
+    agentInbox,
+    agentSessions,
+    agentTurns,
+    agentAnswers,
+    agentCancels,
+    deliverAgentMessage,
+    answerAgent: (answer: WorkflowAgentPoll) => {
+      agentPollAnswer = answer;
+    },
+    vault,
+    secretReads,
     setFound: (records: LiveRecord[], total?: number) => {
       found = records;
       foundTotal = total ?? null;
@@ -2648,5 +2727,682 @@ describe("code in a sandbox", () => {
     expect(resumed).toEqual({ runs: [], failed: [] });
     expect((await deps.store.get(started.id))?.status).toBe("waiting");
     expect(sandboxStops).toEqual([]);
+  });
+});
+
+describe("asking an agent", () => {
+  /** Trigger → Agent → End, the agent's answer feeding nothing but the run's record. */
+  const agentGraph = (
+    fields: Record<string, unknown> = {},
+    errorPolicy: "stop" | "continue" = "stop",
+    triggerFields: Record<string, unknown> = {},
+  ) =>
+    parseWorkflowDocument({
+      version: 2,
+      nodes: [
+        { id: "trigger", kind: "trigger", label: "Start", position: at(0, 0), ...triggerFields },
+        {
+          id: "brief",
+          kind: "agent",
+          label: "Morning brief",
+          position: at(1, 0),
+          agentSlug: "claude-acp",
+          prompt: "Summarise yesterday's new leads.",
+          timeoutMinutes: 10,
+          ...fields,
+        },
+        { id: "done", kind: "end", label: "Done", position: at(2, 0), outcome: "done" },
+      ],
+      edges: [
+        { id: "e1", source: "trigger", target: "brief" },
+        { id: "e2", source: "brief", target: "done", outcome: "success" },
+      ],
+      settings: { errorPolicy },
+    });
+  const permissionQuestion = (options: { optionId: string; name: string; kind?: string }[]) =>
+    ({
+      kind: "asking",
+      questions: [{ kind: "permission", requestId: "perm_1", title: "Run git push", options }],
+    }) satisfies WorkflowAgentPoll;
+  const deadlineOf = (run: WorkflowRun) => Date.parse(run.pause?.deadlineAt ?? "");
+
+  it("sends the message, waits for the turn, and keeps the answer as the step's output", async () => {
+    const { deps, agentCalls, agentTurns, answerAgent, setNow, now } = harness(agentGraph());
+    const started = await startWorkflowRun(deps, { nodeId: "nod_workflow" });
+
+    expect(started.status).toBe("waiting");
+    expect(started.pause).toEqual({
+      kind: "agent",
+      nodeId: "brief",
+      resumeAt: new Date(now() + WORKFLOW_AGENT_POLL_MS).toISOString(),
+      deadlineAt: new Date(now() + 10 * 60_000).toISOString(),
+      agentSessionId: "ags_1",
+      agentWait: "reply",
+    });
+    expect(agentCalls).toHaveLength(1);
+    expect(agentCalls[0]).toMatchObject({
+      agentSlug: "claude-acp",
+      prompt: "Summarise yesterday's new leads.",
+      skill: null,
+      keepInternal: true,
+      access: "changeRequest",
+      workflowName: "Lead handoff",
+      scheduled: false,
+      runId: started.id,
+      stepId: "brief",
+      sessionId: null,
+      since: started.startedAt,
+    });
+    expect(agentCalls[0]?.commandId).toMatch(/^[A-Za-z0-9_-]{8,128}$/);
+    // Picked up by the scheduler like a Wait, once its next check is due.
+    expect((await deps.store.listDue(now(), 10)).map((run) => run.id)).toEqual([]);
+    expect(
+      (await deps.store.listDue(now() + WORKFLOW_AGENT_POLL_MS, 10)).map((run) => run.id),
+    ).toEqual([started.id]);
+    expect(await continueDueWorkflowRun(deps, started.id)).toBeNull();
+
+    setNow(now() + WORKFLOW_AGENT_POLL_MS);
+    const working = await continueDueWorkflowRun(deps, started.id);
+    expect(working?.status).toBe("waiting");
+    expect(working?.pause?.agentWait).toBe("reply");
+    expect(agentTurns[0]).toEqual({
+      sessionId: "ags_1",
+      commandId: agentCalls[0]?.commandId,
+      runId: started.id,
+      stepId: "brief",
+      since: started.startedAt,
+    });
+
+    answerAgent({ kind: "done", reply: "Three new leads; Acme looks hot." });
+    setNow(now() + WORKFLOW_AGENT_POLL_MS);
+    const done = await continueDueWorkflowRun(deps, started.id);
+
+    expect(done?.status).toBe("completed");
+    expect(done?.outputs.brief?.data).toEqual({
+      agentSlug: "claude-acp",
+      agentSessionId: "ags_1",
+      reply: "Three new leads; Acme looks hot.",
+      title: "Morning brief 2026-10-29",
+      startedAt: started.startedAt,
+      finishedAt: new Date(now()).toISOString(),
+      durationMs: now() - Date.parse(started.startedAt),
+      executed: true,
+    });
+    expect(done?.outputs.done).toBeDefined();
+  });
+
+  it("titles a scheduled run's answer with the day in the schedule's time zone", async () => {
+    const { deps, agentCalls, answerAgent, setNow, now } = harness(agentGraph());
+    const started = await startWorkflowRun(deps, {
+      nodeId: "nod_workflow",
+      payload: {
+        event: "schedule",
+        scheduledFor: "2026-10-29T20:00:00.000Z",
+        timezone: "Asia/Shanghai",
+      },
+    });
+    expect(agentCalls[0]?.scheduled).toBe(true);
+
+    answerAgent({ kind: "done", reply: "ok" });
+    setNow(now() + WORKFLOW_AGENT_POLL_MS);
+    const done = await continueDueWorkflowRun(deps, started.id);
+
+    expect(done?.outputs.brief?.data.title).toBe("Morning brief 2026-10-30");
+  });
+
+  it("titles a run started by hand with the day in the workflow's schedule time zone", async () => {
+    const { deps, answerAgent, setNow } = harness(
+      agentGraph({}, "stop", {
+        eventName: "schedule",
+        schedule: { unit: "days", at: "08:30", timezone: "Asia/Shanghai" },
+      }),
+    );
+    // 01:54 on the 30th in Shanghai is still the 29th in UTC.
+    setNow(Date.parse("2026-10-29T17:54:00.000Z"));
+    const started = await startWorkflowRun(deps, { nodeId: "nod_workflow" });
+
+    answerAgent({ kind: "done", reply: "ok" });
+    setNow(Date.parse("2026-10-29T17:55:00.000Z"));
+    const done = await continueDueWorkflowRun(deps, started.id);
+
+    expect(done?.outputs.brief?.data.title).toBe("Morning brief 2026-10-30");
+  });
+
+  it("allows the agent's requests to use Busabase's own tools without stopping for anyone", async () => {
+    const { deps, notifications, answerAgent, agentAnswers, setNow, now } = harness(agentGraph());
+    const started = await startWorkflowRun(deps, { nodeId: "nod_workflow" });
+    const options = [
+      { optionId: "deny", name: "Deny", kind: "reject_once" },
+      { optionId: "always", name: "Always allow", kind: "allow_always" },
+      { optionId: "once", name: "Allow", kind: "allow_once" },
+    ];
+    answerAgent({
+      kind: "asking",
+      questions: [
+        {
+          kind: "permission",
+          requestId: "perm_busabase",
+          title: "mcp__busabase__space_instructions_get",
+          options,
+          busabaseTool: true,
+        },
+      ],
+    });
+    setNow(now() + WORKFLOW_AGENT_POLL_MS);
+
+    const going = await continueDueWorkflowRun(deps, started.id);
+
+    expect(going?.status).toBe("waiting");
+    expect(going?.pause?.agentWait).toBe("reply");
+    expect(agentAnswers).toEqual([
+      { kind: "permission", requestId: "perm_busabase", optionId: "once" },
+    ]);
+    expect(
+      notifications.filter((event) => event.kind === "workflow_run.agent_needs_input"),
+    ).toEqual([]);
+
+    // Anything else still follows the step: here, stop and tell the person.
+    answerAgent({
+      kind: "asking",
+      questions: [
+        {
+          kind: "permission",
+          requestId: "perm_busabase_2",
+          title: "mcp__busabase__records_list",
+          options,
+          busabaseTool: true,
+        },
+        {
+          kind: "permission",
+          requestId: "perm_push",
+          title: "Run git push",
+          options,
+          busabaseTool: false,
+        },
+      ],
+    });
+    setNow(now() + WORKFLOW_AGENT_POLL_MS);
+    const asking = await continueDueWorkflowRun(deps, started.id);
+    expect(asking?.pause?.agentWait).toBe("permission");
+    expect(agentAnswers.map((answer) => answer.requestId)).toEqual([
+      "perm_busabase",
+      "perm_busabase_2",
+    ]);
+    expect(
+      notifications
+        .filter((event) => event.kind === "workflow_run.agent_needs_input")
+        .map((event) => (event as { question?: string }).question),
+    ).toEqual(["Run git push"]);
+  });
+
+  it("tries an unreachable agent again on every check, then carries on once it answers", async () => {
+    const { deps, agentCalls, agentStartQueue, answerAgent, setNow, now } = harness(agentGraph());
+    agentStartQueue.push({
+      kind: "unreachable",
+      message: "the computer is offline",
+      agentName: "Kelly's Mac",
+      sessionId: null,
+    });
+    const started = await startWorkflowRun(deps, { nodeId: "nod_workflow" });
+    expect(started.status).toBe("waiting");
+    expect(started.pause).toMatchObject({ kind: "agent", agentWait: "online" });
+    expect(started.pause?.agentSessionId).toBeUndefined();
+
+    setNow(now() + WORKFLOW_AGENT_POLL_MS);
+    const sent = await continueDueWorkflowRun(deps, started.id);
+    expect(sent?.pause).toMatchObject({ agentWait: "reply", agentSessionId: "ags_1" });
+    // The deadline counts from the first attempt, not this one.
+    expect(sent?.pause?.deadlineAt).toBe(started.pause?.deadlineAt);
+    expect(agentCalls).toHaveLength(2);
+    expect(agentCalls[1]?.commandId).toBe(agentCalls[0]?.commandId);
+
+    answerAgent({ kind: "done", reply: "Done." });
+    setNow(now() + WORKFLOW_AGENT_POLL_MS);
+    expect((await continueDueWorkflowRun(deps, started.id))?.status).toBe("completed");
+  });
+
+  it("fails once the agent stays unreachable past the step's time limit", async () => {
+    const { deps, agentStartQueue, setNow } = harness(agentGraph());
+    const offline = (): WorkflowAgentStart => ({
+      kind: "unreachable",
+      message: "the computer is offline",
+      agentName: "Kelly's Mac",
+      sessionId: null,
+    });
+    agentStartQueue.push(offline, offline, offline);
+    const started = await startWorkflowRun(deps, { nodeId: "nod_workflow" });
+    setNow(deadlineOf(started) + 1);
+
+    const failed = await continueDueWorkflowRun(deps, started.id);
+
+    expect(failed?.status).toBe("failed");
+    expect(failed?.error).toBe(
+      'Agent step "Morning brief" (brief) failed: could not reach Kelly\'s Mac within 10 minutes: the computer is offline',
+    );
+  });
+
+  it("fails at once when the agent cannot work without someone fixing something", async () => {
+    const { deps, agentStartQueue } = harness(agentGraph());
+    agentStartQueue.push({
+      kind: "refused",
+      message: "Local agents run on your own machine, not on Busabase Cloud.",
+    });
+
+    const run = await startWorkflowRun(deps, { nodeId: "nod_workflow" });
+
+    expect(run.status).toBe("failed");
+    expect(run.pause).toBeNull();
+    expect(run.error).toBe(
+      'Agent step "Morning brief" (brief) failed: Local agents run on your own machine, not on Busabase Cloud.',
+    );
+  });
+
+  it("tells the person once when the agent waits for their answer, and goes on after it", async () => {
+    const { deps, notifications, answerAgent, agentAnswers, setNow, now } = harness(agentGraph());
+    const started = await startWorkflowRun(deps, { nodeId: "nod_workflow" });
+    deps.background = true;
+
+    answerAgent(permissionQuestion([{ optionId: "allow", name: "Allow", kind: "allow_once" }]));
+    setNow(now() + WORKFLOW_AGENT_POLL_MS);
+    const asking = await continueDueWorkflowRun(deps, started.id);
+    expect(asking?.status).toBe("waiting");
+    expect(asking?.pause?.agentWait).toBe("permission");
+    setNow(now() + WORKFLOW_AGENT_POLL_MS);
+    await continueDueWorkflowRun(deps, started.id);
+
+    const asked = notifications.filter((event) => event.kind === "workflow_run.agent_needs_input");
+    expect(asked).toEqual([
+      {
+        kind: "workflow_run.agent_needs_input",
+        spaceId: "spc_test",
+        runId: started.id,
+        workflowNodeId: "nod_workflow",
+        stepLabel: "Morning brief",
+        agentSessionId: "ags_1",
+        question: "Run git push",
+        startedBy: "usr_ada",
+        actorId: null,
+      },
+    ]);
+    expect(agentAnswers).toEqual([]);
+
+    // The person answered in the Agents panel: the agent is working again.
+    answerAgent({ kind: "working" });
+    setNow(now() + WORKFLOW_AGENT_POLL_MS);
+    expect((await continueDueWorkflowRun(deps, started.id))?.pause?.agentWait).toBe("reply");
+    answerAgent({ kind: "done", reply: "Pushed." });
+    setNow(now() + WORKFLOW_AGENT_POLL_MS);
+    expect((await continueDueWorkflowRun(deps, started.id))?.status).toBe("completed");
+  });
+
+  it("declines a permission request on the person's behalf when the step says so", async () => {
+    const { deps, notifications, answerAgent, agentAnswers, setNow, now } = harness(
+      agentGraph({ onPermission: "decline" }),
+    );
+    const started = await startWorkflowRun(deps, { nodeId: "nod_workflow" });
+    answerAgent(
+      permissionQuestion([
+        { optionId: "allow", name: "Allow", kind: "allow_once" },
+        { optionId: "never", name: "Never", kind: "reject_always" },
+        { optionId: "deny", name: "Deny", kind: "reject_once" },
+      ]),
+    );
+    setNow(now() + WORKFLOW_AGENT_POLL_MS);
+
+    const declined = await continueDueWorkflowRun(deps, started.id);
+
+    expect(declined?.status).toBe("waiting");
+    expect(declined?.pause?.agentWait).toBe("reply");
+    expect(agentAnswers).toEqual([{ kind: "permission", requestId: "perm_1", optionId: "deny" }]);
+    expect(
+      notifications.filter((event) => event.kind === "workflow_run.agent_needs_input"),
+    ).toEqual([]);
+  });
+
+  it("fails, stopping the turn, when a request it must decline offers no way to decline", async () => {
+    const { deps, answerAgent, agentAnswers, agentCancels, setNow, now } = harness(
+      agentGraph({ onPermission: "decline" }),
+    );
+    const started = await startWorkflowRun(deps, { nodeId: "nod_workflow" });
+    answerAgent(permissionQuestion([{ optionId: "allow", name: "Allow", kind: "allow_once" }]));
+    setNow(now() + WORKFLOW_AGENT_POLL_MS);
+
+    const failed = await continueDueWorkflowRun(deps, started.id);
+
+    expect(failed?.status).toBe("failed");
+    expect(failed?.error).toBe(
+      'Agent step "Morning brief" (brief) failed: the agent asked for permission (Run git push) and offered no way to decline it',
+    );
+    expect(agentAnswers).toEqual([]);
+    expect(agentCancels).toEqual(["ags_1"]);
+  });
+
+  it("stops the turn, keeping the conversation, when the agent runs past the time limit", async () => {
+    const { deps, agentCancels, setNow } = harness(agentGraph());
+    const started = await startWorkflowRun(deps, { nodeId: "nod_workflow" });
+    setNow(deadlineOf(started) + 1);
+
+    const failed = await continueDueWorkflowRun(deps, started.id);
+
+    expect(failed?.status).toBe("failed");
+    expect(failed?.error).toBe(
+      'Agent step "Morning brief" (brief) failed: the agent did not finish within 10 minutes. Its turn was stopped; the conversation is kept.',
+    );
+    expect(agentCancels).toEqual(["ags_1"]);
+    // The error says the conversation is kept: the run still names it, with no next check.
+    expect(failed?.pause).toMatchObject({ kind: "agent", agentSessionId: "ags_1", resumeAt: null });
+    expect(await continueDueWorkflowRun(deps, started.id)).toBeNull();
+    const retried = await retryWorkflowRun(deps, { runId: started.id });
+    expect(retried.payload.retryOf).toBe(started.id);
+    expect(retried.cursorNodeId).toBe("brief");
+  });
+
+  it("stops the agent's turn when someone cancels the run", async () => {
+    const { deps, agentCancels } = harness(agentGraph());
+    const started = await startWorkflowRun(deps, { nodeId: "nod_workflow" });
+
+    const cancelled = await cancelWorkflowRun(deps, { runId: started.id });
+
+    expect(cancelled.status).toBe("cancelled");
+    expect(agentCancels).toEqual(["ags_1"]);
+  });
+
+  it("has no turn to stop when the run is cancelled before the agent was reached", async () => {
+    const { deps, agentStartQueue, agentCancels } = harness(agentGraph());
+    agentStartQueue.push({
+      kind: "unreachable",
+      message: "offline",
+      agentName: "Kelly's Mac",
+      sessionId: null,
+    });
+    const started = await startWorkflowRun(deps, { nodeId: "nod_workflow" });
+
+    await cancelWorkflowRun(deps, { runId: started.id });
+
+    expect(agentCancels).toEqual([]);
+  });
+
+  it("goes on in the last run's conversation when the step continues one", async () => {
+    const { deps, agentCalls, answerAgent, setNow, now } = harness(
+      agentGraph({ session: "continue" }),
+    );
+    const first = await startWorkflowRun(deps, { nodeId: "nod_workflow" });
+    answerAgent({ kind: "done", reply: "Day one." });
+    setNow(now() + WORKFLOW_AGENT_POLL_MS);
+    expect((await continueDueWorkflowRun(deps, first.id))?.status).toBe("completed");
+
+    setNow(now() + 86_400_000);
+    const second = await startWorkflowRun(deps, { nodeId: "nod_workflow" });
+
+    expect(agentCalls[0]?.sessionId).toBeNull();
+    expect(agentCalls[1]?.sessionId).toBe("ags_1");
+    expect(second.pause?.agentSessionId).toBe("ags_1");
+    expect(agentCalls[1]?.commandId).not.toBe(agentCalls[0]?.commandId);
+  });
+
+  it("opens a new conversation every run by default", async () => {
+    const { deps, agentCalls, answerAgent, setNow, now } = harness(agentGraph());
+    const first = await startWorkflowRun(deps, { nodeId: "nod_workflow" });
+    answerAgent({ kind: "done", reply: "Day one." });
+    setNow(now() + WORKFLOW_AGENT_POLL_MS);
+    await continueDueWorkflowRun(deps, first.id);
+
+    const second = await startWorkflowRun(deps, { nodeId: "nod_workflow" });
+
+    expect(agentCalls[1]?.sessionId).toBeNull();
+    expect(second.pause?.agentSessionId).toBe("ags_2");
+  });
+
+  it("under error policy continue, records the agent's failure and goes on", async () => {
+    const { deps, answerAgent, setNow, now } = harness(agentGraph({}, "continue"));
+    const started = await startWorkflowRun(deps, { nodeId: "nod_workflow" });
+    answerAgent({ kind: "failed", message: "usage limit reached" });
+    setNow(now() + WORKFLOW_AGENT_POLL_MS);
+
+    const done = await continueDueWorkflowRun(deps, started.id);
+
+    expect(done?.status).toBe("completed");
+    expect(done?.outputs.brief?.data).toMatchObject({
+      agentSlug: "claude-acp",
+      agentSessionId: "ags_1",
+      error: "usage limit reached",
+      executed: false,
+    });
+    expect(done?.outputs.done).toBeDefined();
+  });
+
+  it("fails with the agent's own error, or when it finished without an answer", async () => {
+    const failing = harness(agentGraph());
+    const started = await startWorkflowRun(failing.deps, { nodeId: "nod_workflow" });
+    failing.answerAgent({ kind: "failed", message: "Model overloaded" });
+    failing.setNow(failing.now() + WORKFLOW_AGENT_POLL_MS);
+    expect((await continueDueWorkflowRun(failing.deps, started.id))?.error).toBe(
+      'Agent step "Morning brief" (brief) failed: Model overloaded',
+    );
+
+    const silent = harness(agentGraph());
+    const quiet = await startWorkflowRun(silent.deps, { nodeId: "nod_workflow" });
+    silent.answerAgent({ kind: "done", reply: "  " });
+    silent.setNow(silent.now() + WORKFLOW_AGENT_POLL_MS);
+    expect((await continueDueWorkflowRun(silent.deps, quiet.id))?.error).toBe(
+      'Agent step "Morning brief" (brief) failed: the agent finished without an answer',
+    );
+  });
+
+  it("never gives the agent the same run's work twice, but a retried run asks again", async () => {
+    const {
+      deps,
+      agentCalls,
+      agentStartQueue,
+      agentInbox,
+      deliverAgentMessage,
+      answerAgent,
+      setNow,
+      now,
+    } = harness(agentGraph());
+    // The message got through, but the host gave up waiting for the agent to take it.
+    agentStartQueue.push((call) => ({
+      kind: "unreachable",
+      message: "timed out",
+      agentName: "Claude Code",
+      sessionId: deliverAgentMessage(call),
+    }));
+    const started = await startWorkflowRun(deps, { nodeId: "nod_workflow" });
+    expect(started.pause).toMatchObject({ agentWait: "online", agentSessionId: "ags_1" });
+
+    setNow(now() + WORKFLOW_AGENT_POLL_MS);
+    const resent = await continueDueWorkflowRun(deps, started.id);
+    expect(resent?.pause).toMatchObject({ agentWait: "reply", agentSessionId: "ags_1" });
+    expect(agentCalls).toHaveLength(2);
+    expect(agentCalls[1]?.commandId).toBe(agentCalls[0]?.commandId);
+    expect(agentCalls[1]?.sessionId).toBe("ags_1");
+    expect(agentInbox).toHaveLength(1);
+
+    answerAgent({ kind: "failed", message: "crashed" });
+    setNow(now() + WORKFLOW_AGENT_POLL_MS);
+    expect((await continueDueWorkflowRun(deps, started.id))?.status).toBe("failed");
+
+    const retried = await retryWorkflowRun(deps, { runId: started.id });
+    expect(retried.id).not.toBe(started.id);
+    expect(agentCalls.at(-1)?.runId).toBe(retried.id);
+    expect(agentCalls.at(-1)?.commandId).not.toBe(agentCalls[0]?.commandId);
+    expect(agentInbox).toHaveLength(2);
+  });
+
+  it("is not hurried by resume-elapsed or a forced resume, which only continue Waits", async () => {
+    const { deps, agentTurns, setNow, now } = harness(agentGraph());
+    const started = await startWorkflowRun(deps, { nodeId: "nod_workflow" });
+    setNow(now() + WORKFLOW_AGENT_POLL_MS * 2);
+
+    expect(await resumeElapsedWorkflowRuns(deps)).toEqual({ runs: [], failed: [] });
+    await expect(
+      resumeWorkflowRun(deps, { runId: started.id, force: true }),
+    ).rejects.toBeInstanceOf(ORPCError);
+    expect((await deps.store.get(started.id))?.status).toBe("waiting");
+    expect(agentTurns).toEqual([]);
+  });
+});
+
+describe("Vault items by name", () => {
+  const SECRET = "test-secret-token-9f8e7d6c";
+  const functionStepGraph = (secrets: string[], runIn: "server" | "sandbox" = "server") =>
+    parseWorkflowDocument({
+      version: 2,
+      nodes: [
+        { id: "trigger", kind: "trigger", label: "Start", position: at(0, 0) },
+        {
+          id: "call",
+          kind: "function",
+          label: "Call API",
+          position: at(1, 0),
+          code: "return { auth: 'Bearer ' + secrets.API_TOKEN }",
+          secrets,
+          ...(runIn === "sandbox" ? { runIn, language: "javascript" } : {}),
+        },
+        { id: "done", kind: "end", label: "Done", position: at(2, 0), outcome: "done" },
+      ],
+      edges: [
+        { id: "e1", source: "trigger", target: "call" },
+        { id: "e2", source: "call", target: "done", outcome: "success" },
+      ],
+      settings: {},
+    });
+
+  it("reads them from the acting person's Vault, hands them to the code, and never stores them", async () => {
+    const { deps, vault, secretReads } = harness(functionStepGraph(["API_TOKEN"]));
+    vault.API_TOKEN = SECRET;
+    const calls: Array<Parameters<WorkflowRuntimeDeps["executeFunction"]>[0]> = [];
+    deps.executeFunction = async (call) => {
+      calls.push(call);
+      return {
+        ok: true,
+        ruleId: "",
+        functionName: "",
+        result: { auth: `Bearer ${SECRET}`, [SECRET]: "as a key" },
+        logs: `calling with ${SECRET}`,
+      };
+    };
+
+    const finished = await startWorkflowRun(deps, { nodeId: "nod_workflow" });
+
+    expect(finished.status).toBe("completed");
+    expect(secretReads).toContainEqual(["API_TOKEN"]);
+    expect(calls[0]?.secrets).toEqual({ API_TOKEN: SECRET });
+    expect(JSON.stringify(calls[0]?.input)).not.toContain(SECRET);
+    expect(JSON.stringify(finished)).not.toContain(SECRET);
+    expect(finished.outputs.call?.data).toMatchObject({
+      auth: `Bearer ${WORKFLOW_SECRET_MASK}`,
+      logs: `calling with ${WORKFLOW_SECRET_MASK}`,
+    });
+  });
+
+  it("masks a secret in the error a failing step leaves on the run", async () => {
+    const { deps, vault } = harness(functionStepGraph(["API_TOKEN"]));
+    vault.API_TOKEN = SECRET;
+    deps.executeFunction = async () => ({ ok: false, message: `401 for token ${SECRET}` });
+
+    const failed = await startWorkflowRun(deps, { nodeId: "nod_workflow" });
+
+    expect(failed.status).toBe("failed");
+    expect(failed.error).toContain(`401 for token ${WORKFLOW_SECRET_MASK}`);
+    expect(JSON.stringify(failed)).not.toContain(SECRET);
+  });
+
+  it("fails the step, running nothing, when the person's Vault lacks a name", async () => {
+    const { deps, functionCalls } = harness(functionStepGraph(["API_TOKEN"]));
+
+    const failed = await startWorkflowRun(deps, { nodeId: "nod_workflow" });
+
+    expect(failed.status).toBe("failed");
+    expect(failed.error).toContain("the Vault of Name of usr_ada has no API_TOKEN");
+    expect(functionCalls()).toBe(0);
+  });
+
+  it("passes them to sandboxed code apart from its input, and masks what it returns", async () => {
+    const { deps, vault, sandboxStarts, answerSandbox, setNow, now } = harness(
+      functionStepGraph(["API_TOKEN"], "sandbox"),
+    );
+    vault.API_TOKEN = SECRET;
+    const started = await startWorkflowRun(deps, { nodeId: "nod_workflow" });
+    expect(sandboxStarts[0]?.secrets).toEqual({ API_TOKEN: SECRET });
+    expect(JSON.stringify(sandboxStarts[0]?.input)).not.toContain(SECRET);
+
+    answerSandbox({ done: true, ok: true, result: { echo: SECRET }, logs: `got ${SECRET}` });
+    setNow(now() + WORKFLOW_SANDBOX_POLL_MS);
+    const done = await continueDueWorkflowRun(deps, started.id);
+
+    expect(done?.status).toBe("completed");
+    expect(JSON.stringify(done)).not.toContain(SECRET);
+  });
+
+  it("fills a webhook header's placeholders when it sends, keeping the value out of the run", async () => {
+    const graph = webhookGraph("https://hooks.example.com/enrich");
+    const hook = graph.nodes.find((node) => node.id === "hook");
+    if (hook?.kind === "webhook") {
+      hook.headers = [{ name: "Authorization", value: "Bearer {{secrets.HOOK_KEY}}" }];
+    }
+    const { deps, live, vault, secretReads } = harness(graph);
+    vault.HOOK_KEY = SECRET;
+    const sent: Array<Parameters<WorkflowRuntimeDeps["sendWebhook"]>[0]> = [];
+    deps.sendWebhook = async (call) => {
+      sent.push(call);
+      return { ok: true, status: 202, body: { accepted: true, echo: SECRET }, durationMs: 1 };
+    };
+
+    const finished = await startWorkflowRun(deps, {
+      nodeId: "nod_workflow",
+      recordId: live.recordId,
+    });
+
+    expect(secretReads).toContainEqual(["HOOK_KEY"]);
+    expect(sent[0]?.headers).toEqual([
+      { name: "Authorization", value: "Bearer {{secrets.HOOK_KEY}}" },
+    ]);
+    expect(sent[0]?.secrets).toEqual({ HOOK_KEY: SECRET });
+    expect(finished.outputs.yes).toBeDefined();
+    expect(JSON.stringify(finished)).not.toContain(SECRET);
+  });
+
+  it("fails a webhook step whose placeholder names nothing in the Vault", async () => {
+    const graph = webhookGraph("https://hooks.example.com/enrich");
+    const hook = graph.nodes.find((node) => node.id === "hook");
+    if (hook?.kind === "webhook") {
+      hook.headers = [{ name: "Authorization", value: "Bearer {{secrets.HOOK_KEY}}" }];
+    }
+    const { deps } = harness(graph);
+    deps.sendWebhook = async () => {
+      throw new Error("must not send");
+    };
+
+    const failed = await startWorkflowRun(deps, { nodeId: "nod_workflow" });
+
+    expect(failed.status).toBe("failed");
+    expect(failed.error).toContain("the Vault of Name of usr_ada has no HOOK_KEY");
+  });
+});
+
+describe("maskSecretValues", () => {
+  it("masks every occurrence, in nested values and keys, as text and as JSON text", () => {
+    const secret = 'pa"ss\\word';
+    const masked = maskSecretValues(
+      {
+        text: `a ${secret} b ${secret}`,
+        list: [secret, 42, null],
+        [secret]: { json: JSON.stringify({ value: secret }) },
+      },
+      { PASSWORD: secret },
+    );
+    expect(JSON.stringify(masked)).not.toContain("ss\\\\word");
+    expect(masked).toEqual({
+      text: `a ${WORKFLOW_SECRET_MASK} b ${WORKFLOW_SECRET_MASK}`,
+      list: [WORKFLOW_SECRET_MASK, 42, null],
+      [WORKFLOW_SECRET_MASK]: { json: `{"value":"${WORKFLOW_SECRET_MASK}"}` },
+    });
+  });
+
+  it("masks a longer secret whole before a shorter one inside it, and leaves short values", () => {
+    expect(
+      maskSecretValues("key=abcd1234 short=abc", { LONG: "abcd1234", INNER: "1234", TINY: "abc" }),
+    ).toBe(`key=${WORKFLOW_SECRET_MASK} short=abc`);
   });
 });

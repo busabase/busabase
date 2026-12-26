@@ -1,4 +1,13 @@
 import { z } from "zod";
+import { VaultItemKeySchema } from "../vault/types";
+
+/** The longest an Agent step may wait, in minutes: reachable, then finished. */
+export const WORKFLOW_AGENT_MAX_TIMEOUT_MINUTES = 240;
+/** An Agent step's default wait, in minutes. */
+export const WORKFLOW_AGENT_DEFAULT_TIMEOUT_MINUTES = 30;
+
+/** A Vault item's name, as `secrets.NAME` reads it: the Vault's own key format. */
+export const WorkflowSecretNameSchema = VaultItemKeySchema;
 
 const positionSchema = z.object({
   x: z.number().finite(),
@@ -46,6 +55,68 @@ export const WorkflowWebhookHeaderSchema = z.object({
 });
 export type WorkflowWebhookHeader = z.infer<typeof WorkflowWebhookHeaderSchema>;
 
+/**
+ * What an Agent step does, apart from where it sits on the canvas. Shared with
+ * the Schedules form (`ScheduleActionSchema`), which builds the same step.
+ */
+export const WorkflowAgentStepFieldsSchema = z.object({
+  /**
+   * Which of the space's connected agents does the work: an id from the
+   * Agents catalog (`agents.catalog`), such as `claude-acp` or a Buda
+   * connection's slug. The run opens a conversation with it as the person
+   * the run acts as, so it is the same agent that person can open by hand.
+   */
+  agentSlug: z.string().max(200).default(""),
+  /** What to ask. Sent as the conversation's message. */
+  prompt: z.string().max(20_000).default(""),
+  /** A skill node the agent reads and follows first. Empty: no skill. */
+  skillNodeId: z.string().max(160).default(""),
+  /** A file inside that skill, such as `modules/morning-brief/SKILL.md`. Empty: its `SKILL.md`. */
+  skillFilePath: z.string().max(500).default(""),
+  /**
+   * The most the agent may do in Busabase through the connection the run
+   * hands it: read, or propose changes for review. An agent that reaches
+   * Busabase through a connection of its own is limited by that connection's
+   * key instead.
+   */
+  access: z.enum(["read", "changeRequest"]).default("changeRequest"),
+  /**
+   * Minutes the step waits, for the agent to be reachable and then to
+   * finish, before it fails. The conversation is kept either way.
+   */
+  timeoutMinutes: z
+    .number()
+    .int()
+    .min(1)
+    .max(WORKFLOW_AGENT_MAX_TIMEOUT_MINUTES)
+    .default(WORKFLOW_AGENT_DEFAULT_TIMEOUT_MINUTES),
+  /** `new` opens a conversation every run. `continue` goes on in the one the last run used. */
+  session: z.enum(["new", "continue"]).default("new"),
+  /**
+   * When the agent asks before using one of its own tools (running a command,
+   * editing a file): `ask` pauses for a person, who answers in the
+   * conversation; `decline` answers no and lets the agent carry on without it.
+   */
+  onPermission: z.enum(["ask", "decline"]).default("ask"),
+  /**
+   * Adds a closing line to the message: put results only in Busabase, and
+   * send nothing to group chats, email, or other outside services.
+   */
+  keepInternal: z.boolean().default(true),
+});
+export type WorkflowAgentStepFields = z.infer<typeof WorkflowAgentStepFieldsSchema>;
+
+/** How a Webhook step calls its URL. */
+export const WorkflowHttpMethodSchema = z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]);
+export type WorkflowHttpMethod = z.infer<typeof WorkflowHttpMethodSchema>;
+
+/** Where a Function step's code runs: the app's own runtime, or a machine for the run. */
+export const WorkflowRunInSchema = z.enum(["server", "sandbox"]);
+export type WorkflowRunIn = z.infer<typeof WorkflowRunInSchema>;
+
+export const WorkflowCodeLanguageSchema = z.enum(["javascript", "python"]);
+export type WorkflowCodeLanguage = z.infer<typeof WorkflowCodeLanguageSchema>;
+
 export const WorkflowNodeSchema = z.discriminatedUnion("kind", [
   z.object({
     ...workflowNodeBase,
@@ -80,11 +151,14 @@ export const WorkflowNodeSchema = z.discriminatedUnion("kind", [
   z.object({
     ...workflowNodeBase,
     kind: z.literal("webhook"),
-    method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]).default("POST"),
+    method: WorkflowHttpMethodSchema.default("POST"),
     url: z.string().max(2_000).default(""),
     /**
      * Sent with the request, such as `Authorization`. Stored in the workflow,
-     * so anyone who can open it can read them.
+     * so anyone who can open it can read them. A value may name a Vault item
+     * instead of holding the secret: `Bearer {{secrets.WECOM_KEY}}` is filled in
+     * from the Vault of the person the run acts as, when the request is sent,
+     * and never stored in the graph or the run.
      */
     headers: z.array(WorkflowWebhookHeaderSchema).max(20).optional(),
     /**
@@ -113,11 +187,23 @@ export const WorkflowNodeSchema = z.discriminatedUnion("kind", [
      * run: JavaScript or Python, packages installed first, minutes of time, and
      * the run waits for it like a Wait.
      */
-    runIn: z.enum(["server", "sandbox"]).optional(),
+    runIn: WorkflowRunInSchema.optional(),
     /** For `runIn: "sandbox"`: the language `code` is written in. Default JavaScript. */
-    language: z.enum(["javascript", "python"]).optional(),
+    language: WorkflowCodeLanguageSchema.optional(),
     /** For `runIn: "sandbox"`: npm or pip packages to install first, separated by spaces or commas. */
     packages: z.string().max(1_000).optional(),
+    /**
+     * Vault items the code reads as `secrets.NAME`. Only the names are stored:
+     * the values come from the Vault of the person the run acts as, when the
+     * step runs, and are masked wherever they would show in the step's output
+     * or logs. A name that person has not saved fails the step.
+     */
+    secrets: z.array(WorkflowSecretNameSchema).max(20).optional(),
+  }),
+  z.object({
+    ...workflowNodeBase,
+    kind: z.literal("agent"),
+    ...WorkflowAgentStepFieldsSchema.shape,
   }),
   z.object({
     ...workflowNodeBase,

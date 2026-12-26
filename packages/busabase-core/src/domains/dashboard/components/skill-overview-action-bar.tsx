@@ -6,24 +6,12 @@ import { Button } from "kui/button";
 import { cn } from "kui/utils";
 import { ArrowRight, Plus, Sparkles } from "lucide-react";
 import { useCoreI18n } from "../../../i18n";
-import type { NodePrompt } from "../helpers/node-agent-prompts";
+import { pickSkillOverviewActions } from "../helpers/skill-overview-actions";
 import { useNodeAgentPrompts } from "../hooks/use-node-agent-prompts";
 import type { LoadedNode } from "../node-detail-registry";
 import { useWorkspacePermissionLevel } from "./split-submit-button";
 
-/** How many prompts the bar offers before "All prompts" takes over. */
-const MAX_ACTIONS = 2;
-
-/**
- * The prompts worth a button, best first: the skill's own custom prompts in the
- * order their author put them, then the built-in "Use this skill" so a skill
- * nobody has written prompts for still has one action.
- */
-export const pickSkillOverviewActions = (scenarios: NodePrompt[]): NodePrompt[] => {
-  const custom = scenarios.filter((prompt) => prompt.source === "custom-scenario");
-  const run = scenarios.find((prompt) => prompt.key === "skill-run");
-  return [...custom, ...(run ? [run] : [])].slice(0, MAX_ACTIONS);
-};
+export { pickSkillOverviewActions };
 
 /**
  * The bar pinned under a Skill's README. It owns no copy of any prompt: it reads

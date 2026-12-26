@@ -216,11 +216,13 @@ const requireUsableHost = async (publishing = false) => {
   await assertEngineIncludedInPlan("site");
   const access = await resolveSiteAccess(host);
   if (publishing && access.publicationLock) {
+    const upgradeUrl = (await resolveContextAirAppEngineLock())?.upgradeUrl;
     throw new ORPCError("FORBIDDEN", {
-      message: `Website previews are included in this space's plan. Upgrade to ${access.publicationLock.planLabel} to publish a public website.`,
+      message: `Website previews are included in this space's plan. Upgrade to ${access.publicationLock.planLabel} to publish a public website${upgradeUrl ? `: ${upgradeUrl}` : "."}`,
       data: {
         reason: "AIRAPP_SITE_PUBLISH_PLAN_REQUIRED",
         planLabel: access.publicationLock.planLabel,
+        ...(upgradeUrl ? { upgradeUrl } : {}),
       },
     });
   }

@@ -4,9 +4,11 @@
 // with busabase-cloud) and carries library metadata (name, space). Records/Docs
 // reference the stable `assetId`; the underlying `attachmentId` can be repointed
 // to "replace the file everywhere" without touching every reference.
+import { sql } from "drizzle-orm";
 import { boolean, index, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import { busabaseNodes } from "../../../db/schema";
 import { spaceIdColumn } from "../../../db/space-column";
+import { fileIdentityText, fileRecencyWorkspace } from "./file-identity-expression";
 
 export type AssetContentKind = "text" | "binary";
 export type AssetUsageOwnerType = "drive" | "skill" | "airapp" | "base" | "doc" | "file_node";
@@ -35,6 +37,7 @@ export const busabaseAssets = pgTable(
   (asset) => [
     index("busabase_assets_space_idx").on(asset.spaceId),
     index("busabase_assets_space_attachment_idx").on(asset.spaceId, asset.attachmentId),
+    index("busabase_assets_name_trgm_idx").using("gin", sql`${asset.name} gin_trgm_ops`),
   ],
 );
 
@@ -74,6 +77,15 @@ export const busabaseAssetUsages = pgTable(
     index("busabase_asset_usages_node_idx").on(usage.nodeId),
     index("busabase_asset_usages_record_space_idx").on(usage.recordId, usage.spaceId),
     index("busabase_asset_usages_node_path_idx").on(usage.nodeId, usage.path),
+    index("busabase_asset_usages_space_updated_idx").on(
+      fileRecencyWorkspace(usage.spaceId),
+      usage.updatedAt,
+      usage.id,
+    ),
+    index("busabase_asset_usages_identity_trgm_idx").using(
+      "gin",
+      sql`(${fileIdentityText(usage.path, sql`${usage.metadata} ->> 'displayName'`)}) gin_trgm_ops`,
+    ),
     uniqueIndex("busabase_asset_usages_uniq").on(
       usage.ownerType,
       usage.assetId,

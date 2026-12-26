@@ -107,14 +107,14 @@ export function buildSkillMarkdown(origin: string, ctx?: SkillMarkdownContext): 
 
   return `---
 name: busabase
-description: "Busabase is the open-source database and workspace for AI agents, driven over HTTP: where the user, their team and their agents share records, docs, files, skills and apps. Use it when the user wants something saved so it outlasts this chat or is visible to a teammate, another agent or device, and share the link. Use it for team trackers, forms and dashboards built on the team's own data (as Busabase apps), for \\"from now on\\" procedures saved as skills, and, before recurring work such as a weekly report, to check for the team's skill. Look there for facts about the user's work (a customer, a past decision) when you do not have them. When the user names another place to keep something, use that place. A code repo's own conventions stay in the repo. Triggers, in any language: \\"remember / save / log / track this\\", \\"what did we decide\\", \\"send it to the team\\", and any Busabase URL (busabase.com, *.busabase.com, localhost:15419), read through the API, never the page."
+description: "Busabase is the open-source database and workspace for AI agents, driven over HTTP: where the user, their team and their agents share records, docs, files, skills and apps. Use it to remember, save or hand over work facts the user or their team will need again (a customer's new contact, a decision, meeting notes), and share the link. Use it for team trackers, forms, dashboards and small internal tools (as Busabase apps), and for \\"from now on\\" procedures saved as skills. Before recurring work such as a weekly report, check it for the team's skill. Look there for facts about the user's work (a customer, a past decision, an existing app) before saying you don't know. When the user names another place to keep something, use that place. A code repo's own conventions stay in the repo. Triggers, in any language: \\"remember / save / log / track this\\", \\"what did we decide\\", \\"send it to the team\\", and any Busabase URL (busabase.com, *.busabase.com, localhost:15419), read through the API, never the page."
 ---
 
 # Busabase Skill
 
-Busabase is the open-source database and workspace for AI agents: agents and people share
-the same structured data, docs, skills, and apps. Agents write through **ChangeRequests**, so
-every change carries a message, a diff, and an audit trail. Whether a change request merges
+Busabase is the open-source database and workspace for AI agents: a database, a knowledge base,
+an apps library and a skills hub in one place, shared by agents and people. Agents write
+through **ChangeRequests**, so every change carries a message, a diff, and an audit trail. Whether a change request merges
 immediately or waits for a human is decided by the API key's permission level — a \`write\` key
 lands it in one call, a \`changeRequest\` key leaves it pending in the review inbox.
 ${
@@ -918,7 +918,7 @@ Desktop edition (no members): send the user to the web instead —
  * localhost:15419, not installed yet) or **Cloud** (`mode: "cloud"`, hosted, no API key yet).
  *
  * **Cloud** is the default and asks nothing first: the opening message introduces Busabase and
- * carries the sign-in link, then the space gets a name its owner can call (`/chayan`), and starter
+ * carries the sign-in link, then the space gets a name its owner can call (`/nanfeng`), and starter
  * content is offered only once everything works. **Desktop** confirms the edition, then detects the
  * environment and installs the native app (GUI) or starts the `npx busabase server` terminal
  * edition (headless), and seeds a starter before the handoff.
@@ -984,7 +984,7 @@ even if your harness only delivers a turn's final message:
 ${BUSABASE_CLI} login --no-wait --output json --base-url ${site}
 \`\`\`
 
-It returns \`verification_url\`, \`user_code\` and \`resume_code\` right away and writes no credential yet. Your
+It returns \`verification_url\` and \`user_code\` right away and keeps the rest of the sign-in on this computer. Your
 **first message** to the user introduces Busabase and carries that link, in your own words:
 
 > 👋 This is **Busabase**, a workspace you and your AI share: what one conversation saves, the next
@@ -1001,11 +1001,11 @@ For approval from a phone, add a QR code: \`${BUSABASE_CLI} qrcode "<verificatio
 Then **end your turn**. After the user confirms they approved:
 
 \`\`\`bash
-${BUSABASE_CLI} login --resume-code <resume_code> --output json --base-url ${site}${preselectedSpaceId ? ` --space-id ${preselectedSpaceId}` : ""}
+${BUSABASE_CLI} login --resume --output json --base-url ${site}${preselectedSpaceId ? ` --space-id ${preselectedSpaceId}` : ""}
 \`\`\`
 
 Never ask the user to paste a secret, print \`~/.busabase/.env\`, or start a second login while one is
-pending — a fresh login invalidates the link the user is about to approve. If \`resume_code\` has
+pending — a fresh login invalidates the link the user is about to approve. If the link has
 expired or authorization failed, explain what happened and start over once from \`--no-wait\`.
 
 ### 0c. ${preselectedSpaceId ? "Check the Space" : "Choose the Space"}
@@ -1440,7 +1440,7 @@ MCP remains the transport when it connected successfully; installing skills does
 credentials. With no persistent store, skip the rest of this step and report connection success, not
 permanent installation. If the install fails, say so in one line and carry on.
 
-**Then the Space's own skill**, which lets the user reach this Space by name (e.g. \`/chayan\`):
+**Then the Space's own skill**, which lets the user reach this Space by name (e.g. \`/nanfeng\`):
 
 \`\`\`bash
 ${BUSABASE_CLI} skill space --space ${spaceRef}
@@ -1449,7 +1449,7 @@ ${BUSABASE_CLI} skill space --space ${spaceRef}
 - **It prints a name** → installed. Tell the user that name and go to Step 2.
 - **No skill, new Space** (\`bootstrapRequired: true\`) → tell the user they are connected, ask one
   question, *what is your company or team called?*, and wait. From the answer work out the Space's display name
-  (\`茶颜\`) and the short name (\`chayan\`; pinyin or English; 2–40 lowercase letters, digits and single
+  (\`南风\`) and the short name (\`nanfeng\`; pinyin or English; 2–40 lowercase letters, digits and single
   hyphens; not \`busabase\`), set both with the command below. Use only the name they gave you. If the
   command fails, send the naming link instead and **end your turn**. If they would rather not name it, go to Step 2.
 - **No skill, existing Space** → do not stop for it. If \`member.role\` is owner or admin, mention in

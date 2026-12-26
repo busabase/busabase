@@ -1,3 +1,5 @@
+import { BlobWriter, TextReader, ZipWriter } from "@zip.js/zip.js";
+import { extractZip, parseGithubUrl } from "busabase-package/github";
 import { describe, expect, it } from "vitest";
 import { createSetupSkillUrl } from "../src/domains/dashboard/components/agent-skill-button";
 import {
@@ -30,15 +32,30 @@ describe("agent install prompt", () => {
   };
 
   it("installs template resources and the local skill from the same main ref", () => {
-    expect(buildAgentInstallCommand(templateSource)).toBe(
-      "npx --yes busabase-cli@latest install https://github.com/busabase/templates/tree/main/templates/busa-email\nnpx skills add https://github.com/busabase/templates/tree/main/templates/busa-email",
-    );
-    expect(buildAgentInstallCommand({ ...templateSource, ref: undefined })).toBe(
-      "npx --yes busabase-cli@latest install https://github.com/busabase/templates/tree/main/templates/busa-email\nnpx skills add https://github.com/busabase/templates/tree/main/templates/busa-email",
-    );
+    const url = "https://github.com/busabase/templates/tree/main/templates/busa-email";
+    const expected = `npx --yes busabase-cli@latest install ${url}\nnpx skills add ${url}`;
+    expect(buildAgentInstallCommand(templateSource)).toBe(expected);
+    expect(buildAgentInstallCommand({ ...templateSource, ref: undefined })).toBe(expected);
     expect(buildAgentInstallCommand({ ...templateSource, subdir: "/templates/busa-email/" })).toBe(
-      "npx --yes busabase-cli@latest install https://github.com/busabase/templates/tree/main/templates/busa-email\nnpx skills add https://github.com/busabase/templates/tree/main/templates/busa-email",
+      expected,
     );
+  });
+
+  it("scopes the CLI file limit to the selected template before package discovery", async () => {
+    const command = buildAgentInstallCommand({ ...templateSource, subdir: "templates/b2b-crm" });
+    const [install] = command.split("\n");
+    const { subdir } = parseGithubUrl(
+      install.replace("npx --yes busabase-cli@latest install ", ""),
+    );
+    const writer = new ZipWriter(new BlobWriter("application/zip"));
+    await writer.add("repo/templates/b2b-crm/busabase.json", new TextReader("crm"));
+    await writer.add("repo/templates/other/busabase.json", new TextReader("other"));
+    const blob = await writer.close();
+    const zip = Buffer.from(await blob.arrayBuffer());
+
+    await expect(extractZip(zip, { maxFiles: 1 })).rejects.toThrow("above the 1-file limit");
+    const files = await extractZip(zip, { subdir, maxFiles: 1 });
+    expect(files.get("busabase.json")?.toString()).toBe("crm");
   });
 
   it("preserves non-default template versions with the CLI's GitHub tree URL", () => {

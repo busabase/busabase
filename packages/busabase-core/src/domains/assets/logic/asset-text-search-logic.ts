@@ -485,8 +485,11 @@ export const textWithoutSlotAssetIds = (db: Db, spaceId: string) =>
 export const assetTextCoverageGap = async (
   db: Db,
   spaceId: string,
+  /** Runs before the second statement, for a caller that budgets each one. */
+  betweenStatements?: () => Promise<void>,
 ): Promise<{ incompleteText: boolean; textWithoutSlot: boolean }> => {
   const [incomplete] = await incompleteTextAssetIds(db, spaceId).limit(1);
+  await betweenStatements?.();
   const [withoutSlot] = await textWithoutSlotAssetIds(db, spaceId).limit(1);
   return { incompleteText: incomplete !== undefined, textWithoutSlot: withoutSlot !== undefined };
 };

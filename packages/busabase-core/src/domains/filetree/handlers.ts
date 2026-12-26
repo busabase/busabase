@@ -117,6 +117,10 @@ export interface FileTreeKindConfig {
   label: string;
   entryFile: string;
   seedFiles: (input: FileTreeSeedInput) => FileTreeSeedFile[];
+  /** A new node's description as its own files state it; used when the caller gives none. */
+  descriptionFromFiles?: (
+    files: readonly { path: string; content?: string }[],
+  ) => string | undefined;
 }
 
 interface StoredFileInput {
@@ -522,7 +526,12 @@ export const createFileTreeNode = async (
 > => {
   await ensureReady();
   const db = await getDb();
-  const parsed = createFileTreeInputSchema.parse(input);
+  const parsedInput = createFileTreeInputSchema.parse(input);
+  const parsed = {
+    ...parsedInput,
+    description:
+      parsedInput.description.trim() || config.descriptionFromFiles?.(parsedInput.files) || "",
+  };
 
   const parentNodeId = parsed.parentNodeId ?? rootNodeIdForSpace(getContextSpaceId());
   const [parentNodeRow] = await db
@@ -1599,7 +1608,12 @@ export const makeMaterializer =
     const nodeId = id("nod");
     const slug = fields.slug as string;
     const name = fields.name as string;
-    const description = fields.description ?? "";
+    const description =
+      fields.description?.trim() ||
+      config.descriptionFromFiles?.(
+        Array.isArray(fields.initialFiles) ? fields.initialFiles : [],
+      ) ||
+      "";
     const metadata =
       typeof fields.metadata === "object" && fields.metadata !== null ? fields.metadata : {};
     const version =

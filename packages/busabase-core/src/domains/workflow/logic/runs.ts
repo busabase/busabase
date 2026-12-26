@@ -22,6 +22,7 @@ import {
   type ResumeWorkflowRunInput,
   type RetryWorkflowRunInput,
   type StartWorkflowRunInput,
+  WORKFLOW_AGENT_POLL_MS,
   WORKFLOW_CREATE_RECORD_ACTION,
   WORKFLOW_DATA_FRESHNESS,
   WORKFLOW_DELETE_RECORD_ACTION,
@@ -88,6 +89,8 @@ export interface WorkflowFunctionCall {
   /** Workflow `settings.timeoutMs`. The rule's own timeout is a tighter cap. */
   timeoutMs: number;
   input: WorkflowStepInput;
+  /** The step's Vault items by name, read as `secrets.NAME`. Never part of `input`. */
+  secrets: Record<string, string>;
 }
 
 /**
@@ -138,6 +141,8 @@ export interface WorkflowWebhookCall {
   headers: readonly { name: string; value: string }[];
   /** Signs the request when set (`X-Busabase-Signature`). Never copied into the run's outputs. */
   signingSecret: string | null;
+  /** Values for the `{{secrets.NAME}}` placeholders in `headers`, filled in when the request is sent. */
+  secrets: Record<string, string>;
 }
 
 /** A Function step's code to run on a sandbox machine instead of in the app. */
@@ -150,6 +155,101 @@ export interface WorkflowSandboxCall {
   input: WorkflowStepInput;
   /** How long the code itself may run once packages are installed. */
   timeoutMs: number;
+  /** The step's Vault items by name. Given to the code as `secrets`, never written into `input`. */
+  secrets: Record<string, string>;
+}
+
+/**
+ * What an Agent step asks of the host: open (or go on in) a conversation with
+ * one of the space's connected agents as the acting person, and send it one
+ * message. The host builds the message from these parts
+ * (`buildWorkflowAgentMessage`) once it knows the skill's name.
+ */
+export interface WorkflowAgentCall {
+  agentSlug: string;
+  prompt: string;
+  /** A skill the agent reads and follows first, or null. */
+  skill: { nodeId: string; filePath: string } | null;
+  keepInternal: boolean;
+  /** The most the agent may do in Busabase through the connection the run hands it. */
+  access: "read" | "changeRequest";
+  workflowName: string;
+  /** A run that started from a schedule, rather than by hand or from an event. */
+  scheduled: boolean;
+  runId: string;
+  stepId: string;
+  /**
+   * Stable for this run and step: sending it again is recognised as the same
+   * message, so the agent never does the work twice. A retried run has a new
+   * run id and so sends anew.
+   */
+  commandId: string;
+  /**
+   * A conversation to go on in: this step's own earlier attempt, or for
+   * `session: "continue"` the one the last run used. The host opens a new one
+   * when it is gone, failed, or belongs to another agent.
+   */
+  sessionId: string | null;
+  /** ISO time the step started: the message is no older than this. */
+  since: string;
+}
+
+/** How starting an Agent step went. */
+export type WorkflowAgentStart =
+  | { kind: "sent"; sessionId: string; agentName: string }
+  /**
+   * The agent could not be reached this time (offline, a connection that
+   * failed): try again later. `sessionId` is a conversation already opened.
+   */
+  | { kind: "unreachable"; message: string; agentName: string; sessionId: string | null }
+  /** It never will be without someone fixing something: unknown agent, not connected, signed out. */
+  | { kind: "refused"; message: string };
+
+/** One turn of an Agent step: the conversation, and how to find this run's message in it. */
+export interface WorkflowAgentTurn {
+  sessionId: string;
+  commandId: string;
+  runId: string;
+  stepId: string;
+  /** ISO time the step started: the message is no older than this. */
+  since: string;
+}
+
+/** Something the agent asked of a person mid-turn. */
+export type WorkflowAgentQuestion =
+  | {
+      kind: "permission";
+      requestId: string;
+      title: string;
+      options: { optionId: string; name: string; kind?: string }[];
+      /**
+       * The agent asks to use Busabase's own tools, the connection the run
+       * handed it. What those may do is already capped by the step's access,
+       * so the run allows them itself instead of stopping for a person.
+       */
+      busabaseTool?: boolean;
+    }
+  | { kind: "input"; requestId: string; message: string };
+
+/** Where an Agent step's turn is. */
+export type WorkflowAgentPoll =
+  | { kind: "working" }
+  | { kind: "asking"; questions: WorkflowAgentQuestion[] }
+  | { kind: "done"; reply: string }
+  /** The agent got the message and failed (or the conversation is gone). */
+  | { kind: "failed"; message: string }
+  /** The message never reached the agent: the conversation could not connect. Send it again. */
+  | { kind: "unreachable"; message: string };
+
+/** An answer to a question, given on a person's behalf: always no. */
+export type WorkflowAgentAnswer =
+  | { kind: "permission"; requestId: string; optionId: string }
+  | { kind: "input"; requestId: string };
+
+/** Vault items the acting person has under these names, and the names they do not. */
+export interface WorkflowSecretsRead {
+  values: Record<string, string>;
+  missing: string[];
 }
 
 /** Where sandboxed code is: still going, or finished with what it returned or why it failed. */
@@ -221,6 +321,25 @@ export interface WorkflowRuntimeDeps {
     poll: (sandboxId: string) => Promise<WorkflowSandboxPoll>;
     stop: (sandboxId: string) => Promise<void>;
   };
+  /**
+   * A conversation with a connected agent, as the acting person. `start` sends
+   * the message and returns once the agent has it (or why not), without
+   * waiting for the answer; the run then waits and the scheduler calls `poll`.
+   * `answer` declines a question on the person's behalf and throws when the
+   * agent does not take it. `cancel` stops the current turn, keeps the
+   * conversation, and never throws.
+   */
+  agentStep: {
+    start: (call: WorkflowAgentCall) => Promise<WorkflowAgentStart>;
+    poll: (turn: WorkflowAgentTurn) => Promise<WorkflowAgentPoll>;
+    answer: (turn: WorkflowAgentTurn, answer: WorkflowAgentAnswer) => Promise<void>;
+    cancel: (sessionId: string) => Promise<void>;
+  };
+  /**
+   * Vault items of the acting person, by name: values for the names they
+   * have, and the names they do not. Throws when the Vault cannot be read.
+   */
+  readSecrets: (names: readonly string[]) => Promise<WorkflowSecretsRead>;
   createId: () => string;
   /**
    * Set fields on one record as the acting person. `merged: false` means the
@@ -372,10 +491,11 @@ const fail = async (
   deps: WorkflowRuntimeDeps,
   run: WorkflowRun,
   message: string,
+  kept: WorkflowRun["pause"] = null,
 ): Promise<WorkflowRun> => {
   run.status = "failed";
   run.error = message;
-  run.pause = null;
+  run.pause = kept;
   const stored = await remember(deps, run);
   await deps.notify(workflowRunFailedEvent(stored, personAtKeyboard(deps)));
   return stored;
@@ -537,7 +657,127 @@ const executeNode = async (
 
   if (node.kind === "webhook") return runWebhookStep(deps, document, run, node);
 
+  if (node.kind === "agent") return startAgentStep(deps, document, run, node);
+
   return runFunctionStep(deps, document, run, node);
+};
+
+/** What a secret's value is replaced with wherever a step would show it. */
+export const WORKFLOW_SECRET_MASK = "••••";
+/** Shorter values are too likely to appear by chance in ordinary text to mask. */
+const MIN_MASKED_SECRET_CHARS = 4;
+
+/**
+ * `value` with every occurrence of each secret's value replaced by
+ * `WORKFLOW_SECRET_MASK`, in every string inside it (object keys too). A value
+ * is also found as it reads inside JSON text, quotes and backslashes escaped.
+ * Values shorter than four characters are left alone.
+ */
+export const maskSecretValues = <T>(value: T, secrets: Readonly<Record<string, string>>): T => {
+  const needles = new Set<string>();
+  for (const secret of Object.values(secrets)) {
+    if (secret.length < MIN_MASKED_SECRET_CHARS) continue;
+    needles.add(secret);
+    needles.add(JSON.stringify(secret).slice(1, -1));
+  }
+  if (needles.size === 0) return value;
+  // Longest first, so a secret that contains another is masked whole.
+  const ordered = [...needles].sort((a, b) => b.length - a.length);
+  const maskText = (text: string): string =>
+    ordered.reduce((masked, needle) => masked.split(needle).join(WORKFLOW_SECRET_MASK), text);
+  const walk = (item: unknown): unknown => {
+    if (typeof item === "string") return maskText(item);
+    if (Array.isArray(item)) return item.map(walk);
+    if (isPlainObject(item)) {
+      return Object.fromEntries(
+        Object.entries(item).map(([key, inner]) => [maskText(key), walk(inner)]),
+      );
+    }
+    return item;
+  };
+  return walk(value) as T;
+};
+
+/** `{{secrets.NAME}}` in a webhook header value. */
+const SECRET_PLACEHOLDER = /\{\{\s*secrets\.([A-Z_][A-Z0-9_]*)\s*\}\}/g;
+
+/** The Vault item names a step's header values refer to, each once. */
+export const secretPlaceholderNames = (
+  headers: readonly { name: string; value: string }[],
+): string[] => [
+  ...new Set(
+    headers.flatMap((header) =>
+      [...header.value.matchAll(SECRET_PLACEHOLDER)].flatMap((match) =>
+        match[1] ? [match[1]] : [],
+      ),
+    ),
+  ),
+];
+
+/** A header value with its `{{secrets.NAME}}` placeholders filled in. A name with no value stays as written. */
+export const fillSecretPlaceholders = (
+  value: string,
+  secrets: Readonly<Record<string, string>>,
+): string =>
+  value.replace(SECRET_PLACEHOLDER, (placeholder, name: string) =>
+    Object.hasOwn(secrets, name) ? (secrets[name] as string) : placeholder,
+  );
+
+/** The acting person's name, for a message about their Vault. */
+const actingPersonName = async (deps: WorkflowRuntimeDeps): Promise<string> => {
+  try {
+    return (await deps.resolveActorNames([deps.actorId]))[deps.actorId] ?? deps.actorId;
+  } catch {
+    return deps.actorId;
+  }
+};
+
+/**
+ * A step's Vault items, read by name from the person the run acts as when the
+ * step runs. A name they have not saved fails the step: running without it
+ * would send a request or run code that cannot work.
+ */
+const loadStepSecrets = async (
+  deps: WorkflowRuntimeDeps,
+  names: readonly string[],
+): Promise<{ ok: true; values: Record<string, string> } | { ok: false; message: string }> => {
+  const wanted = [...new Set(names)];
+  if (wanted.length === 0) return { ok: true, values: {} };
+  let read: WorkflowSecretsRead;
+  try {
+    read = await deps.readSecrets(wanted);
+  } catch (error) {
+    return {
+      ok: false,
+      message: `could not read the Vault: ${errorMessage(error, "unavailable")}`,
+    };
+  }
+  const missing = wanted.filter(
+    (name) => read.missing.includes(name) || !Object.hasOwn(read.values, name),
+  );
+  if (missing.length > 0) {
+    return {
+      ok: false,
+      message: `the Vault of ${await actingPersonName(deps)} has no ${missing.join(", ")}`,
+    };
+  }
+  return {
+    ok: true,
+    values: Object.fromEntries(wanted.map((name) => [name, read.values[name] as string])),
+  };
+};
+
+/** The same values again, only to mask what a step sends back. Whatever can be read; never throws. */
+const secretsForMasking = async (
+  deps: WorkflowRuntimeDeps,
+  names: readonly string[],
+): Promise<Record<string, string>> => {
+  if (names.length === 0) return {};
+  try {
+    return (await deps.readSecrets([...new Set(names)])).values;
+  } catch {
+    return {};
+  }
 };
 
 /** Failure under error policy `continue`: record it on the step, take the success branch. */
@@ -842,6 +1082,20 @@ const runWebhookStep = async (
     });
   }
 
+  const headers = node.headers ?? [];
+  const loadedSecrets = await loadStepSecrets(deps, secretPlaceholderNames(headers));
+  if (!loadedSecrets.ok) {
+    return failOrContinue(
+      deps,
+      document,
+      "webhook",
+      record,
+      `${label} failed: ${loadedSecrets.message}`,
+      { method: node.method, url, error: loadedSecrets.message },
+    );
+  }
+  const secrets = loadedSecrets.values;
+
   let outcome: WorkflowWebhookCallResult;
   try {
     outcome = await deps.sendWebhook({
@@ -849,8 +1103,9 @@ const runWebhookStep = async (
       url,
       timeoutMs: document.settings.timeoutMs,
       body: stepInput(run, node, record),
-      headers: node.headers ?? [],
+      headers,
       signingSecret: node.signingSecret ?? null,
+      secrets,
     });
   } catch (error) {
     outcome = {
@@ -861,6 +1116,8 @@ const runWebhookStep = async (
       durationMs: 0,
     };
   }
+  // A receiver that echoes the request back must not put a secret into the run.
+  outcome = maskSecretValues(outcome, secrets);
 
   const data = {
     method: node.method,
@@ -914,7 +1171,22 @@ const runFunctionStep = async (
   const loaded = await recordForStep(deps, run);
   if (loaded && "error" in loaded) return { kind: "fail", message: loaded.error };
   const record = loaded;
-  if (node.runIn === "sandbox") return startSandboxStep(deps, document, run, node, record);
+  const loadedSecrets = await loadStepSecrets(deps, node.secrets ?? []);
+  if (!loadedSecrets.ok) {
+    return failOrContinue(
+      deps,
+      document,
+      "function",
+      record,
+      `Function step "${node.label}" (${node.id}) failed: ${loadedSecrets.message}`,
+      {
+        error: loadedSecrets.message,
+        ...(node.runIn === "sandbox" ? { runIn: "sandbox" } : {}),
+      },
+    );
+  }
+  const secrets = loadedSecrets.values;
+  if (node.runIn === "sandbox") return startSandboxStep(deps, document, run, node, record, secrets);
 
   let outcome: WorkflowFunctionCallResult;
   try {
@@ -925,10 +1197,13 @@ const runFunctionStep = async (
       recordBaseId: record?.baseId ?? null,
       timeoutMs: document.settings.timeoutMs,
       input: stepInput(run, node, record),
+      secrets,
     });
   } catch (error) {
     outcome = { ok: false, message: errorMessage(error, "Function step failed") };
   }
+  // What the code returned, logged, or threw never shows a secret's value.
+  outcome = maskSecretValues(outcome, secrets);
 
   if (!outcome.ok) {
     const message = `Function step "${node.label}" (${node.id}) failed: ${outcome.message}`;
@@ -975,6 +1250,7 @@ const startSandboxStep = async (
   run: WorkflowRun,
   node: Extract<WorkflowNode, { kind: "function" }>,
   record: WorkflowRecordSnapshot | null,
+  secrets: Record<string, string>,
 ): Promise<StepResult> => {
   const label = `Function step "${node.label}" (${node.id})`;
   const code = node.code ?? "";
@@ -993,9 +1269,10 @@ const startSandboxStep = async (
       packages: node.packages ?? "",
       input: stepInput(run, node, record),
       timeoutMs: WORKFLOW_SANDBOX_TIMEOUT_MS,
+      secrets,
     }));
   } catch (error) {
-    const reason = errorMessage(error, "Could not start a sandbox");
+    const reason = maskSecretValues(errorMessage(error, "Could not start a sandbox"), secrets);
     return failOrContinue(deps, document, "function", record, `${label} failed: ${reason}`, {
       error: reason,
       runIn: "sandbox",
@@ -1062,6 +1339,8 @@ const continueSandboxStep = async (
     };
   }
   await deps.sandbox.stop(sandboxId);
+  // The machine masks too; this covers output it could not (a crash's own log).
+  polled = maskSecretValues(polled, await secretsForMasking(deps, node.secrets ?? []));
 
   if (polled.ok) {
     return continueFrom(deps, document, run, node, "success", {
@@ -1078,6 +1357,468 @@ const continueSandboxStep = async (
     });
   }
   return fail(deps, run, `Function step "${node.label}" (${node.id}) failed: ${polled.message}`);
+};
+
+type AgentNode = Extract<WorkflowNode, { kind: "agent" }>;
+
+const agentStepLabel = (node: AgentNode): string => `Agent step "${node.label}" (${node.id})`;
+
+/** 32-bit FNV-1a, as hex. Only for ids that must be stable, never for anything secret. */
+const fnv1a = (text: string, seed: number): string => {
+  let hash = seed >>> 0;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0");
+};
+
+/**
+ * The command id an Agent step sends its message under: the same for one run
+ * and step however often it is sent, so the agent's host can recognise a
+ * repeat; different for a retried run. Fits `AgentSessionCommandIdSchema`.
+ */
+export const workflowAgentCommandId = (runId: string, stepId: string): string => {
+  const key = `${runId}\n${stepId}`;
+  const readable = runId.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 80);
+  return `wf_${readable}_${fnv1a(key, 0x811c9dc5)}${fnv1a(key, 0x9e3779b9)}`;
+};
+
+/** The words in an Agent step's message that say which run and step sent it. */
+export const workflowAgentMessageMarker = (runId: string, stepId: string): string =>
+  `run ${runId}, step ${stepId}`;
+
+/**
+ * The message an Agent step sends: the step's prompt, then what the run asks
+ * of every unattended agent. In English, like the agents' own instructions.
+ */
+export const buildWorkflowAgentMessage = (
+  call: WorkflowAgentCall,
+  context: { spaceId: string; skillName: string | null },
+): string => {
+  const parts = [call.prompt.trim()];
+  if (call.skill) {
+    const file = call.skill.filePath.trim() || "SKILL.md";
+    const name = context.skillName ? `"${context.skillName}" ` : "";
+    parts.push(
+      `Before you start, read the Busabase skill ${name}(node ${call.skill.nodeId}, file ${file}, in Busabase space ${context.spaceId}) and follow it strictly. If you cannot read it, stop and say so instead of doing the task without it.`,
+    );
+  }
+  if (call.keepInternal) {
+    parts.push(
+      "Put your results only in Busabase. Do not send anything to group chats, email, or any other outside service.",
+    );
+  }
+  parts.push(
+    `This is an unattended ${call.scheduled ? "scheduled " : ""}run of the Busabase workflow "${call.workflowName}" (${workflowAgentMessageMarker(call.runId, call.stepId)}). Nobody is watching to answer questions, so do not ask any: make reasonable choices. Your last message is saved as the result exactly as you write it, so make it the complete result and nothing else: no notes on how you got there (the conversation keeps those).`,
+  );
+  return parts.join("\n\n");
+};
+
+/** When the step started: the step before it finished then, or the run began. */
+const agentStepStartedAt = (run: WorkflowRun): number => {
+  const previous = run.previousNodeId ? run.outputs[run.previousNodeId]?.capturedAt : undefined;
+  const previousMs = previous ? Date.parse(previous) : Number.NaN;
+  const runMs = Date.parse(run.startedAt);
+  return Number.isNaN(previousMs) ? runMs : Math.max(previousMs, runMs);
+};
+
+/** YYYY-MM-DD in `timeZone`, or in UTC when it is not one. */
+const dayIn = (ms: number, timeZone: unknown): string => {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: typeof timeZone === "string" && timeZone ? timeZone : "UTC",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(ms);
+    const part = (type: string) => parts.find((item) => item.type === type)?.value ?? "";
+    return `${part("year")}-${part("month")}-${part("day")}`;
+  } catch {
+    return new Date(ms).toISOString().slice(0, 10);
+  }
+};
+
+/** The title a finished Agent step gives its answer: the step's name and the run's day. */
+const agentReplyTitle = (
+  document: WorkflowDocument,
+  node: AgentNode,
+  run: WorkflowRun,
+  startedAt: number,
+): string => {
+  const scheduledFor =
+    typeof run.payload.scheduledFor === "string"
+      ? Date.parse(run.payload.scheduledFor)
+      : Number.NaN;
+  // A run started by hand has no schedule time: its day is still the one in
+  // the workflow's schedule time zone, the day the people reading it live in.
+  const trigger = document.nodes.find((item) => item.kind === "trigger" && item.schedule);
+  const timeZone =
+    run.payload.timezone ?? (trigger?.kind === "trigger" ? trigger.schedule?.timezone : undefined);
+  const day = dayIn(Number.isNaN(scheduledFor) ? startedAt : scheduledFor, timeZone);
+  return `${node.label} ${day}`;
+};
+
+/** Earlier runs looked at for the conversation a `continue` step goes on in. */
+const CONTINUE_SESSION_SCAN = 20;
+
+/** The conversation this step used in the most recent earlier run of the workflow, if any. */
+const lastAgentSession = async (
+  deps: WorkflowRuntimeDeps,
+  run: WorkflowRun,
+  stepId: string,
+): Promise<string | null> => {
+  const runs = await deps.store.listForWorkflow(
+    deps.spaceId,
+    run.workflowNodeId,
+    CONTINUE_SESSION_SCAN,
+  );
+  for (const other of runs) {
+    if (other.id === run.id || other.startedAt > run.startedAt) continue;
+    const sessionId = other.outputs[stepId]?.data.agentSessionId;
+    if (typeof sessionId === "string" && sessionId) return sessionId;
+  }
+  return null;
+};
+
+const agentCall = async (
+  deps: WorkflowRuntimeDeps,
+  run: WorkflowRun,
+  node: AgentNode,
+  sessionId: string | null,
+): Promise<WorkflowAgentCall> => {
+  let workflowName = "this workflow";
+  try {
+    workflowName = (await deps.describeWorkflow(run.workflowNodeId)).name;
+  } catch {
+    // The name only labels the message.
+  }
+  const skillNodeId = node.skillNodeId.trim();
+  return {
+    agentSlug: node.agentSlug.trim(),
+    prompt: node.prompt,
+    skill: skillNodeId ? { nodeId: skillNodeId, filePath: node.skillFilePath.trim() } : null,
+    keepInternal: node.keepInternal,
+    access: node.access,
+    workflowName,
+    scheduled: run.payload.event === "schedule",
+    runId: run.id,
+    stepId: node.id,
+    commandId: workflowAgentCommandId(run.id, node.id),
+    sessionId,
+    since: iso(agentStepStartedAt(run)),
+  };
+};
+
+/** Send the step's message. A host that throws is treated as an agent it could not reach. */
+const sendAgentMessage = async (
+  deps: WorkflowRuntimeDeps,
+  run: WorkflowRun,
+  node: AgentNode,
+  sessionId: string | null,
+): Promise<WorkflowAgentStart> => {
+  try {
+    return await deps.agentStep.start(await agentCall(deps, run, node, sessionId));
+  } catch (error) {
+    return {
+      kind: "unreachable",
+      message: errorMessage(error, "the agent did not answer"),
+      agentName: node.agentSlug,
+      sessionId,
+    };
+  }
+};
+
+/**
+ * Ask a connected agent, as the person the run acts as, and pause the run.
+ * The scheduler checks every `WORKFLOW_AGENT_POLL_MS` (or its own tick) and
+ * `continueAgentStep` carries on once the agent has answered. An agent that is
+ * offline is tried again on every check until the step's time runs out; one
+ * that cannot work without someone fixing it fails the step at once.
+ */
+const startAgentStep = async (
+  deps: WorkflowRuntimeDeps,
+  document: WorkflowDocument,
+  run: WorkflowRun,
+  node: AgentNode,
+): Promise<StepResult> => {
+  const label = agentStepLabel(node);
+  const agentSlug = node.agentSlug.trim();
+  if (!agentSlug) {
+    return failOrContinue(deps, document, "agent", null, `${label} has no agent to ask.`, {
+      agentSlug,
+      error: "no agent",
+    });
+  }
+  if (!node.prompt.trim()) {
+    return failOrContinue(deps, document, "agent", null, `${label} has nothing to ask.`, {
+      agentSlug,
+      error: "no prompt",
+    });
+  }
+  const now = deps.now();
+  const deadlineAt = iso(now + node.timeoutMinutes * 60_000);
+  const reuse = node.session === "continue" ? await lastAgentSession(deps, run, node.id) : null;
+  const started = await sendAgentMessage(deps, run, node, reuse);
+  if (started.kind === "refused") {
+    return failOrContinue(deps, document, "agent", null, `${label} failed: ${started.message}`, {
+      agentSlug,
+      error: started.message,
+    });
+  }
+  const sessionId = started.sessionId ?? undefined;
+  return {
+    kind: "pause",
+    status: "waiting",
+    pause: {
+      kind: "agent",
+      nodeId: node.id,
+      resumeAt: iso(now + WORKFLOW_AGENT_POLL_MS),
+      deadlineAt,
+      ...(sessionId ? { agentSessionId: sessionId } : {}),
+      agentWait: started.kind === "sent" ? "reply" : "online",
+    },
+  };
+};
+
+/**
+ * Allow the agent's requests to use Busabase's own tools, once each: the run
+ * handed it that connection capped at the step's access, so asking a person
+ * would only stop an unattended run for nothing. The rest stay open.
+ */
+const allowBusabaseToolQuestions = async (
+  deps: WorkflowRuntimeDeps,
+  turn: WorkflowAgentTurn,
+  questions: readonly WorkflowAgentQuestion[],
+): Promise<WorkflowAgentQuestion[]> => {
+  const rest: WorkflowAgentQuestion[] = [];
+  for (const question of questions) {
+    const option =
+      question.kind === "permission" && question.busabaseTool
+        ? (question.options.find((item) => item.kind === "allow_once") ??
+          question.options.find((item) => item.kind?.startsWith("allow")))
+        : undefined;
+    if (!option) {
+      rest.push(question);
+      continue;
+    }
+    try {
+      await deps.agentStep.answer(turn, {
+        kind: "permission",
+        requestId: question.requestId,
+        optionId: option.optionId,
+      });
+    } catch {
+      // Not taken this time: the question is still open on the next check.
+    }
+  }
+  return rest;
+};
+
+/** Turn the step's questions down on the person's behalf, or say why one cannot be. */
+const declineAgentQuestions = async (
+  deps: WorkflowRuntimeDeps,
+  turn: WorkflowAgentTurn,
+  questions: readonly WorkflowAgentQuestion[],
+): Promise<{ ok: true } | { ok: false; message: string }> => {
+  for (const question of questions) {
+    let answer: WorkflowAgentAnswer;
+    if (question.kind === "input") {
+      answer = { kind: "input", requestId: question.requestId };
+    } else {
+      const option =
+        question.options.find((item) => item.kind === "reject_once") ??
+        question.options.find((item) => item.kind?.startsWith("reject"));
+      if (!option) {
+        return {
+          ok: false,
+          message: `the agent asked for permission (${question.title}) and offered no way to decline it`,
+        };
+      }
+      answer = { kind: "permission", requestId: question.requestId, optionId: option.optionId };
+    }
+    try {
+      await deps.agentStep.answer(turn, answer);
+    } catch {
+      // Not taken this time: the question is still open on the next check.
+    }
+  }
+  return { ok: true };
+};
+
+/** The step failed: under error policy `continue` the run goes on with the error recorded. */
+const agentStepFailed = (
+  deps: WorkflowRuntimeDeps,
+  document: WorkflowDocument,
+  run: WorkflowRun,
+  node: AgentNode,
+  message: string,
+  data: Record<string, unknown>,
+): Promise<WorkflowRun> => {
+  if (document.settings.errorPolicy === "continue") {
+    return continueFrom(deps, document, run, node, "success", { ...data, executed: false });
+  }
+  // The error says the conversation is kept: keep where to find it, with no next check.
+  const sessionId = typeof data.agentSessionId === "string" ? data.agentSessionId : null;
+  const kept =
+    sessionId && run.pause?.kind === "agent"
+      ? { ...run.pause, resumeAt: null, agentSessionId: sessionId }
+      : null;
+  return fail(deps, run, `${agentStepLabel(node)} failed: ${message}`, kept);
+};
+
+/** A pause whose turn belongs to this run: the agent has the message. */
+const agentTurnOf = (pause: WorkflowRun["pause"]): string | null =>
+  pause?.kind === "agent" && pause.agentSessionId && pause.agentWait !== "online"
+    ? pause.agentSessionId
+    : null;
+
+/**
+ * Check on a run waiting for an agent. The caller holds the run. Not reached
+ * yet: try again, until the deadline. Working or asking: look again, declining
+ * or telling the person as the step says, until the deadline stops the turn.
+ * Done: keep the answer and continue.
+ */
+const continueAgentStep = async (
+  deps: WorkflowRuntimeDeps,
+  run: WorkflowRun,
+): Promise<WorkflowRun> => {
+  const pause = run.pause;
+  if (!pause) return fail(deps, run, "This run lost track of its agent");
+  const ourTurn = agentTurnOf(pause);
+  let document: WorkflowDocument;
+  try {
+    await deps.authorizeWorkflow(run.workflowNodeId, "write");
+    document = await deps.loadDocument(run.workflowNodeId);
+  } catch (error) {
+    if (ourTurn) await deps.agentStep.cancel(ourTurn);
+    return fail(deps, run, `Could not resume: ${errorMessage(error, "workflow unavailable")}`);
+  }
+  const node = document.nodes.find((item) => item.id === pause.nodeId);
+  if (!node || node.kind !== "agent") {
+    if (ourTurn) await deps.agentStep.cancel(ourTurn);
+    return fail(deps, run, `Step "${pause.nodeId}" is no longer an Agent step`);
+  }
+
+  const now = deps.now();
+  const deadline = pause.deadlineAt ? Date.parse(pause.deadlineAt) : now;
+  const late = now >= deadline;
+  const minutes = node.timeoutMinutes;
+  const agentSlug = node.agentSlug.trim();
+  const next = iso(now + WORKFLOW_AGENT_POLL_MS);
+  const failed = (message: string, sessionId: string | null) =>
+    agentStepFailed(deps, document, run, node, message, {
+      agentSlug,
+      ...(sessionId ? { agentSessionId: sessionId } : {}),
+      error: message,
+    });
+
+  if (!ourTurn) {
+    const started = await sendAgentMessage(deps, run, node, pause.agentSessionId ?? null);
+    if (started.kind === "refused") return failed(started.message, pause.agentSessionId ?? null);
+    if (started.kind === "unreachable") {
+      if (late) {
+        return failed(
+          `could not reach ${started.agentName} within ${minutes} minutes: ${started.message}`,
+          started.sessionId,
+        );
+      }
+      const { agentSessionId: _previous, ...rest } = pause;
+      run.pause = {
+        ...rest,
+        resumeAt: next,
+        agentWait: "online",
+        ...(started.sessionId ? { agentSessionId: started.sessionId } : {}),
+      };
+      return remember(deps, run);
+    }
+    run.pause = { ...pause, resumeAt: next, agentWait: "reply", agentSessionId: started.sessionId };
+    return remember(deps, run);
+  }
+
+  const startedAt = agentStepStartedAt(run);
+  const turn: WorkflowAgentTurn = {
+    sessionId: ourTurn,
+    commandId: workflowAgentCommandId(run.id, node.id),
+    runId: run.id,
+    stepId: node.id,
+    since: iso(startedAt),
+  };
+  let polled: WorkflowAgentPoll;
+  try {
+    polled = await deps.agentStep.poll(turn);
+  } catch {
+    // The host did not answer this time. Look again, within the deadline.
+    polled = { kind: "working" };
+  }
+
+  if (polled.kind === "done") {
+    if (!polled.reply.trim()) return failed("the agent finished without an answer", ourTurn);
+    return continueFrom(deps, document, run, node, "success", {
+      agentSlug,
+      agentSessionId: ourTurn,
+      reply: polled.reply,
+      title: agentReplyTitle(document, node, run, startedAt),
+      startedAt: iso(startedAt),
+      finishedAt: iso(now),
+      durationMs: Math.max(0, now - startedAt),
+      executed: true,
+    });
+  }
+  if (polled.kind === "failed") return failed(polled.message, ourTurn);
+  if (polled.kind === "unreachable") {
+    // The conversation never connected, so the agent never had the message: send it again.
+    if (late) {
+      return failed(
+        `could not reach ${agentSlug} within ${minutes} minutes: ${polled.message}`,
+        ourTurn,
+      );
+    }
+    run.pause = { ...pause, resumeAt: next, agentWait: "online" };
+    return remember(deps, run);
+  }
+  if (late) {
+    await deps.agentStep.cancel(ourTurn);
+    return failed(
+      `the agent did not finish within ${minutes} minutes. Its turn was stopped; the conversation is kept.`,
+      ourTurn,
+    );
+  }
+  const questions =
+    polled.kind === "asking" ? await allowBusabaseToolQuestions(deps, turn, polled.questions) : [];
+  if (polled.kind === "asking" && questions.length > 0) {
+    if (node.onPermission === "decline") {
+      const declined = await declineAgentQuestions(deps, turn, questions);
+      if (!declined.ok) {
+        // Nobody will answer it, so the agent would wait until the deadline.
+        await deps.agentStep.cancel(ourTurn);
+        return failed(declined.message, ourTurn);
+      }
+      run.pause = { ...pause, resumeAt: next, agentWait: "reply" };
+      return remember(deps, run);
+    }
+    const firstAsk = pause.agentWait !== "permission";
+    run.pause = { ...pause, resumeAt: next, agentWait: "permission" };
+    const stored = await remember(deps, run);
+    if (firstAsk) {
+      const question = questions[0];
+      await deps.notify({
+        kind: "workflow_run.agent_needs_input",
+        spaceId: stored.spaceId,
+        runId: stored.id,
+        workflowNodeId: stored.workflowNodeId,
+        stepLabel: node.label,
+        agentSessionId: ourTurn,
+        question:
+          question?.kind === "permission" ? question.title : (question?.message ?? "a question"),
+        startedBy: stored.startedBy,
+        actorId: personAtKeyboard(deps),
+      });
+    }
+    return stored;
+  }
+  run.pause = { ...pause, resumeAt: next, agentWait: "reply" };
+  return remember(deps, run);
 };
 
 const advance = async (
@@ -1663,6 +2404,7 @@ export const cancelWorkflowRun = async (
       });
     }
     const sandboxId = run.pause?.kind === "sandbox" ? run.pause.sandboxId : undefined;
+    const agentSessionId = agentTurnOf(run.pause);
     run.status = "cancelled";
     run.cancelledBy = deps.actorId;
     run.pause = null;
@@ -1670,6 +2412,8 @@ export const cancelWorkflowRun = async (
     const cancelled = await remember(deps, run);
     // The code would otherwise keep running, on a machine someone pays for.
     if (sandboxId) await deps.sandbox.stop(sandboxId);
+    // So would the agent's turn. The conversation is kept.
+    if (agentSessionId) await deps.agentStep.cancel(agentSessionId);
     return cancelled;
   } finally {
     await deps.store.release(stored.id);
@@ -1743,6 +2487,10 @@ export const continueDueWorkflowRun = async (
       if (!run.pause.resumeAt || Date.parse(run.pause.resumeAt) > now) return null;
       return await continueSandboxStep(deps, run);
     }
+    if (run.status === "waiting" && run.pause?.kind === "agent") {
+      if (!run.pause.resumeAt || Date.parse(run.pause.resumeAt) > now) return null;
+      return await continueAgentStep(deps, run);
+    }
     if (
       run.status !== "waiting" ||
       run.pause?.kind !== "wait" ||
@@ -1813,7 +2561,7 @@ export const failWorkflowRunFromHost = async (
 export const resumeElapsedWorkflowRuns = async (
   deps: WorkflowRuntimeDeps,
 ): Promise<ResumeElapsedWorkflowRunsOutput> => {
-  // Sandboxed code is not a Wait: the scheduler checks on it, and it cannot be hurried.
+  // Sandboxed code and agents are not Waits: the scheduler checks on them, and they cannot be hurried.
   const due = (await deps.store.listElapsedWaits(deps.spaceId, deps.now())).filter(
     (run) => run.pause?.kind === "wait",
   );

@@ -226,6 +226,8 @@ interface LiveSession {
   /** Runtime identity is scoped to the actual host database, not only row IDs. */
   readonly database: DbInstance;
   id: string;
+  /** The ceiling sent with the injected Busabase MCP server (see `CreateSessionArgs`). */
+  mcpPermissionCeiling?: "read" | "changeRequest";
   /** Diagnostic identity is captured independently of request lifetimes. */
   diagnosticContext?: AgentSessionDiagnosticContext;
   operationDiagnosticContext?: AgentSessionDiagnosticContext;
@@ -1710,6 +1712,15 @@ export interface CreateSessionArgs {
   slug: string;
   spaceId: string;
   commandId?: string;
+  /**
+   * Lower the injected Busabase MCP server's ceiling below `changeRequest`,
+   * for a session a workflow step opens. Honoured only for a `local-subprocess`
+   * agent: its session lives in this process and is never reopened elsewhere,
+   * so the value cannot be lost. A remote session can be reattached on any
+   * worker from what is stored, which holds no ceiling, so it keeps the fixed
+   * `changeRequest` rather than risk a later reattach raising it.
+   */
+  mcpPermissionCeiling?: "read" | "changeRequest";
 }
 
 interface OpenAgentSessionArgs extends CreateSessionArgs {
@@ -1730,6 +1741,7 @@ async function openAgentSession({
   persistedId,
   journalLease,
   journalRuntime,
+  mcpPermissionCeiling,
 }: OpenAgentSessionArgs): Promise<LiveSession> {
   const database = await getDb();
   const actorId = guard ? guard.scope.actorId : (getContextActorId() ?? null);
@@ -1788,6 +1800,10 @@ async function openAgentSession({
   const session: LiveSession = {
     id,
     database,
+    mcpPermissionCeiling:
+      launch.transport === "local-subprocess" && !resume && mcpPermissionCeiling === "read"
+        ? "read"
+        : "changeRequest",
     diagnosticContext,
     ...(journalLease && journalRuntime
       ? {
@@ -2371,7 +2387,9 @@ async function openAgentSession({
                     // not a hostile one — that distinction is real and is why
                     // this is worth doing anyway.
                     name: BUSABASE_RELAY_PERMISSION_LEVEL_HEADER,
-                    value: "changeRequest" satisfies ApiKeyPermissionLevel,
+                    // Never above changeRequest; `read` only where it cannot be lost.
+                    value: (session.mcpPermissionCeiling ??
+                      "changeRequest") satisfies ApiKeyPermissionLevel,
                   },
                 ],
               },
@@ -3085,6 +3103,43 @@ export async function createAgentSession(args: CreateSessionArgs): Promise<Agent
     }
   }
   return toVO(await openAgentSession(args));
+}
+
+/**
+ * The MCP ceiling of a session live in this process for the current request's
+ * space and actor, or null when it is not live here.
+ */
+export function agentSessionMcpPermissionCeiling(
+  sessionId: string,
+): "read" | "changeRequest" | null {
+  const session = sessions().get(sessionId);
+  if (!session || !isLiveSessionVisibleToCurrentRequest(session)) return null;
+  return session.mcpPermissionCeiling ?? "changeRequest";
+}
+
+/**
+ * A local conversation as the process running it sees it, or null when it is
+ * not running here. A local agent's status lives in memory (the stored row is
+ * only a hint, the way `listAgentSessions` merges them), and its newest events
+ * are written in batches at turn boundaries. A reader of the stored
+ * transcript adds `unsaved`, the events not written yet, to see what a person
+ * watching the conversation sees, such as a second permission request that
+ * arrived while the first was still open.
+ */
+export function liveLocalAgentSession(sessionId: string): {
+  status: AgentSessionStatus;
+  error: string | null;
+  unsaved: AgentSessionEventVO[];
+} | null {
+  const session = sessions().get(sessionId);
+  if (!session || !isLiveSessionVisibleToCurrentRequest(session)) return null;
+  if (session.transport === "remote-websocket") return null;
+  return {
+    status: session.status,
+    error: session.error ?? null,
+    // The buffer only ever drops events already written, so this is complete.
+    unsaved: session.buffer.filter((event) => event.seq > session.persistedSeq),
+  };
 }
 
 function toVO(s: LiveSession): AgentSessionVO {

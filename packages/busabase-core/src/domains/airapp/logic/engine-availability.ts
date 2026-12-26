@@ -136,9 +136,10 @@ export const assertEngineIncludedInPlan = async (engine: AirAppRunnerKind): Prom
     reason: AIRAPP_ENGINE_PLAN_REQUIRED,
     engine,
     planLabel: lock.planLabel,
+    ...(lock.upgradeUrl ? { upgradeUrl: lock.upgradeUrl } : {}),
   };
   throw new ORPCError("FORBIDDEN", {
-    message: `AirApp engine "${engine}" is not included in this space's plan. Upgrade to ${lock.planLabel} to run apps on it.`,
+    message: `AirApp engine "${engine}" is not included in this space's plan. Upgrade to ${lock.planLabel} to run apps on it${lock.upgradeUrl ? `: ${lock.upgradeUrl}` : "."}`,
     data,
   });
 };

@@ -3,6 +3,8 @@ import { z } from "zod";
 import { cloudAppUsersRoutes } from "./app-users";
 import { busabaseContractRoutes } from "./busabase";
 import { cloudIntegrationsRoutes } from "./integrations";
+import { cloudSpaceBillingRoutes } from "./space-billing";
+import { cloudSpaceSettingsRoutes, cloudSpacesRoutes } from "./space-settings";
 import { cloudSpaceSkillRoutes } from "./space-skill";
 
 /**
@@ -436,11 +438,17 @@ const cloudExtraRoutes = {
   // Cloud only: the named skill a space admin published (`./space-skill.ts`).
   // Desktop and open source answer 404, which the CLI reads as "no space skill".
   spaceSkill: cloudSpaceSkillRoutes,
+  // Cloud only: create a space, and what an owner or admin decides about one
+  // (`./space-settings.ts`). Desktop and open source have a single space.
+  spaces: { ...busabaseContractRoutes.spaces, ...cloudSpacesRoutes },
+  spaceSettings: cloudSpaceSettingsRoutes,
+  // Cloud only, read-only: the plan, its expiry, and checkout links (`./space-billing.ts`).
+  spaceBilling: cloudSpaceBillingRoutes,
 };
 
 export const cloudContract: ReturnType<
   typeof oc.router<
-    Omit<typeof busabaseContractRoutes, "vault" | "embedLinks"> & typeof cloudExtraRoutes
+    Omit<typeof busabaseContractRoutes, "vault" | "embedLinks" | "spaces"> & typeof cloudExtraRoutes
   >
 > = oc.prefix("/api/v1").router({
   ...cloudWorkbenchRoutes,

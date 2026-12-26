@@ -1,6 +1,6 @@
 /** Shared introduction and post-connection choices for shell and MCP onboarding. */
 export const BUSABASE_ONBOARDING_INTRO =
-  "Busabase is an open-source database and workspace for AI agents: turn agent output into data, docs, skills, and apps you can actually use. Like a shared space station: one agent researches, another drafts.";
+  "Busabase is an open-source database and workspace for AI agents: a database, knowledge base, apps library and skills hub in one place. Like a shared space station: one agent researches, another drafts.";
 
 export interface OnboardingNextStepsContext {
   mode: "cloud" | "local";

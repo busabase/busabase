@@ -7,8 +7,10 @@ import { spaceIdColumn } from "../../../db/space-column";
  * rewritten for one workflow every time its document merges, so a record
  * merge asks one indexed question instead of opening every workflow file.
  *
- * Only `executionMode: "event"` workflows have rows, one per trigger step
- * whose `eventName` is a record event, `schedule`, or `webhook`. `armedBy` is the actor
+ * An `executionMode: "event"` workflow has one row per trigger step whose
+ * `eventName` is a record event, `schedule`, or `webhook`. A Manual-mode
+ * workflow keeps only its schedule rows, marked paused (`config.paused`, no
+ * `nextRunAt`), so paused schedules are still listed. `armedBy` is the actor
  * who merged that version; the runs it starts act as them.
  */
 export const busabaseWorkflowTriggers = pgTable(
@@ -43,6 +45,17 @@ export type WorkflowTriggerConfig = {
   schedule?: WorkflowSchedule;
   /** Webhook rows: the secret part of the trigger's URL. */
   hookToken?: string;
+  /**
+   * Schedule rows of a workflow in Manual mode: listed, never queued.
+   * `nextRunAt` is null while it is set.
+   */
+  paused?: boolean;
+  /**
+   * The API key (or agent channel) that saved this version, when an agent did.
+   * Runs this trigger starts carry it as `startedVia`, so they stay within that
+   * key: revoking or lowering the key stops them, like a run the key started.
+   */
+  armedVia?: { apiKeyId: string | null; apiKeyName: string | null; channel: string | null };
 };
 
 export type WorkflowTriggerPO = typeof busabaseWorkflowTriggers.$inferSelect;
