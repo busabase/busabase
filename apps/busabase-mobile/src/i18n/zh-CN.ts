@@ -1,3 +1,9 @@
+import { choicePickerZhCN } from "./choice-picker";
+import { fileTreeViewZhCN } from "./file-tree-view";
+import { formViewZhCN } from "./form-view";
+import { docNodeZhCN, fileNodeZhCN } from "./node-content";
+import { recordFindZhCN } from "./record-find";
+import { recordGroupsZhCN } from "./record-groups";
 import { recordViewZhCN, statusLabelsZhCN } from "./record-view";
 import type { CoreMessages } from "./types";
 
@@ -13,6 +19,7 @@ export const zhCN: CoreMessages = {
     retry: "重试",
     loading: "加载中",
     close: "关闭",
+    dismiss: "知道了",
     edit: "编辑",
     open: "打开",
     yes: "是",
@@ -593,6 +600,13 @@ export const zhCN: CoreMessages = {
   },
   recordView: recordViewZhCN,
   status: statusLabelsZhCN,
+  formView: formViewZhCN,
+  recordFind: recordFindZhCN,
+  fileTreeView: fileTreeViewZhCN,
+  choicePicker: choicePickerZhCN,
+  recordGroups: recordGroupsZhCN,
+  fileNode: fileNodeZhCN,
+  docNode: docNodeZhCN,
   dateField: {
     timeZoneHint: "时区：{zone}",
     enteredAs: "录入时为 {value}",

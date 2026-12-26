@@ -23,7 +23,7 @@ function DriveDetailContent() {
 
   return (
     <FileTreeScreen
-      title="Drive"
+      title=""
       entityLabel="Drive"
       fileTree={drive}
       loading={driveQuery.isLoading}

@@ -60,6 +60,33 @@ describe("buildFormSubmissionValues", () => {
   });
 });
 
+describe("files and web-only fields in a generated form", () => {
+  it("submits uploaded files, and an empty list when none were added", () => {
+    const fields = new Map([
+      ["photos", field("attachment", "photos")],
+      ["folder", field("drive", "folder")],
+    ]);
+    const ref = { id: "a1", fileName: "现场.jpg", url: "/api/storage/a1" };
+    expect(
+      buildFormSubmissionValues([binding("photos"), binding("folder")], fields, { photos: [ref] }),
+    ).toEqual({ photos: [ref], folder: [] });
+  });
+
+  it("asks for a file when the Form requires one", () => {
+    const required = [{ ...binding("photos"), required: true }];
+    expect(hasMissingRequiredFormValue(required, { photos: [] })).toBe(true);
+    expect(hasMissingRequiredFormValue(required, { photos: [{ id: "a1" }] })).toBe(false);
+  });
+
+  it("never offers a text box for a structured value, and leaves it out of the answer", () => {
+    for (const type of ["relation", "member", "whiteboard"] as const) {
+      expect(getFormControlKind(field(type, "x"))).toBe("webOnly");
+    }
+    const fields = new Map([["owner", field("member", "owner")]]);
+    expect(buildFormSubmissionValues([binding("owner")], fields, {})).toEqual({});
+  });
+});
+
 describe("date fields in a generated form", () => {
   it("submits typed day text as the day it names", () => {
     const fields = new Map([["due", field("date", "due")]]);

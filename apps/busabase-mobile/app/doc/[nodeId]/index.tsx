@@ -1,23 +1,28 @@
-import { skipToken, useQuery } from "@tanstack/react-query";
+import { skipToken, useMutation, useQuery } from "@tanstack/react-query";
 import { asNodeDetail } from "busabase-core/dashboard/node-detail";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { ChevronDown, ChevronUp, Pencil } from "lucide-react-native";
+import { ChevronDown, ChevronUp, FileDown, Pencil } from "lucide-react-native";
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useBusabaseOrpc } from "~/api/use-busabase-orpc";
 import { CollapsedMarkdown } from "~/components/MarkdownView";
 import {
   NativeActionBar,
+  NativeActionItem,
+  NativeActionRow,
   NativeEmptyState,
   NativeErrorState,
+  NativeInlineError,
   NativeLoadingState,
   NativeRow,
   NativeSection,
 } from "~/components/native-screen";
 import { Button } from "~/components/ui/Button";
+import { useConnection } from "~/connection/connection-store";
 import { ConnectionGuard } from "~/domains/workspace/components/ConnectionGuard";
 import { DrawerScaffold } from "~/domains/workspace/components/DrawerScaffold";
 import { useI18n } from "~/i18n";
+import { exportDocToPdf } from "~/lib/doc-pdf";
 import { formatDate } from "~/lib/format";
 import { typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
@@ -25,15 +30,10 @@ import { useTokens } from "~/theme/use-tokens";
 const COLLAPSED_BODY_LINES = 12;
 
 function getDocBodyStats(body: string) {
-  const trimmed = body.trim();
-  const empty = trimmed.length === 0;
+  const empty = body.trim().length === 0;
   const lineCount = body.length === 0 ? 0 : body.split(/\r\n|\r|\n/).length;
 
-  return {
-    empty,
-    lineCount,
-    text: empty ? "Empty doc." : body,
-  };
+  return { empty, lineCount };
 }
 
 function DocDetailContent() {
@@ -43,6 +43,8 @@ function DocDetailContent() {
   const router = useRouter();
   const { t } = useI18n();
   const buda = useBusabaseOrpc();
+  const { state } = useConnection();
+  const serverUrl = state.status === "connected" ? state.connection.serverUrl : null;
   const [bodyExpanded, setBodyExpanded] = useState(false);
 
   const docQuery = useQuery(
@@ -57,29 +59,57 @@ function DocDetailContent() {
   const doc = asNodeDetail(docQuery.data, "doc");
   const bodyStats = doc ? getDocBodyStats(doc.body) : null;
   const isLongBody = (bodyStats?.lineCount ?? 0) > COLLAPSED_BODY_LINES;
+  const exportPdf = useMutation({
+    mutationFn: async () => {
+      if (doc) await exportDocToPdf({ title: doc.node.name, body: doc.body, serverUrl });
+    },
+  });
 
   return (
     <DrawerScaffold
       subtitle={doc?.node.description || undefined}
-      title={doc?.node.name ?? "Doc"}
+      title={doc?.node.name ?? t.docNode.title}
       titleNumberOfLines={2}
       refreshing={docQuery.isRefetching}
       onRefresh={() => void docQuery.refetch()}
       footer={
         doc ? (
           <NativeActionBar>
-            <Button
-              label={t.common.edit}
-              variant="secondary"
-              fullWidth
-              leadingIcon={<Pencil size={18} color={tokens.foreground} />}
-              onPress={() => router.push({ pathname: "/doc/[nodeId]/edit", params: { nodeId } })}
-            />
+            {exportPdf.isError ? (
+              <NativeInlineError
+                message={t.docNode.exportFailed}
+                onReset={() => exportPdf.reset()}
+              />
+            ) : null}
+            <NativeActionRow>
+              <NativeActionItem>
+                <Button
+                  label={t.docNode.exportPdf}
+                  variant="secondary"
+                  fullWidth
+                  disabled={bodyStats?.empty}
+                  loading={exportPdf.isPending}
+                  leadingIcon={<FileDown size={18} color={tokens.foreground} />}
+                  onPress={() => exportPdf.mutate()}
+                />
+              </NativeActionItem>
+              <NativeActionItem>
+                <Button
+                  label={t.common.edit}
+                  variant="secondary"
+                  fullWidth
+                  leadingIcon={<Pencil size={18} color={tokens.foreground} />}
+                  onPress={() =>
+                    router.push({ pathname: "/doc/[nodeId]/edit", params: { nodeId } })
+                  }
+                />
+              </NativeActionItem>
+            </NativeActionRow>
           </NativeActionBar>
         ) : undefined
       }
     >
-      {docQuery.isLoading ? <NativeLoadingState label="Loading doc" /> : null}
+      {docQuery.isLoading ? <NativeLoadingState label={t.docNode.loading} /> : null}
       {docQuery.error ? (
         <NativeErrorState
           message={docQuery.error.message}
@@ -87,15 +117,15 @@ function DocDetailContent() {
         />
       ) : null}
       {!docQuery.isLoading && !docQuery.error && !doc ? (
-        <NativeEmptyState title="Doc not found" />
+        <NativeEmptyState title={t.docNode.notFound} />
       ) : null}
 
       {doc ? (
-        <NativeSection title="Content" caption={formatDate(doc.node.updatedAt)}>
+        <NativeSection title={t.docNode.content} caption={formatDate(doc.node.updatedAt)}>
           <View style={styles.bodyWrap}>
             {bodyStats?.empty ? (
               <Text style={[typography.body, styles.body, { color: tokens.mutedForeground }]}>
-                {bodyStats.text}
+                {t.docNode.empty}
               </Text>
             ) : (
               <CollapsedMarkdown
@@ -108,7 +138,7 @@ function DocDetailContent() {
           </View>
           {isLongBody ? (
             <NativeRow
-              title={bodyExpanded ? "Show less" : "Show more"}
+              title={bodyExpanded ? t.recordView.showLess : t.recordView.showMore}
               leading={
                 bodyExpanded ? (
                   <ChevronUp size={18} color={tokens.mutedForeground} />

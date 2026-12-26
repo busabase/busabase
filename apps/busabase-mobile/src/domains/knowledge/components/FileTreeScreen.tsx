@@ -1,7 +1,10 @@
-import { FilePlus2, Settings2 } from "lucide-react-native";
+import { FilePlus2, ScrollText, Settings2 } from "lucide-react-native";
+import type { ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import {
   NativeActionBar,
+  NativeActionItem,
+  NativeActionRow,
   NativeEmptyState,
   NativeErrorState,
   NativeInlineError,
@@ -9,11 +12,12 @@ import {
 } from "~/components/native-screen";
 import { Button } from "~/components/ui/Button";
 import { DrawerScaffold } from "~/domains/workspace/components/DrawerScaffold";
+import { fmt, useI18n } from "~/i18n";
 import { mobile, radius } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
 import { useFileTreeController } from "../hooks/use-file-tree-controller";
 import type { FileTreeScreenProps } from "../types/file-tree";
-import { getVisibilityLabel } from "../utils/file-tree";
+import { formatFileTreeSummary } from "../utils/file-tree";
 import { FileActionSheets } from "./FileActionSheets";
 import { FileEditorSheet } from "./FileEditorSheet";
 import { FileTreeList } from "./FileTreeList";
@@ -30,8 +34,25 @@ export function FileTreeScreen({
   onReadFile,
   onCreateChangeRequest,
   onChangeRequestCreated,
-}: FileTreeScreenProps) {
+  overview,
+  footerPrimary,
+  onOpenAllPrompts,
+}: FileTreeScreenProps & {
+  /** Shown above the root folder's files (a Skill's README). */
+  overview?: ReactNode;
+  /** Pinned above the footer buttons (a Skill's common prompts). */
+  footerPrimary?: ReactNode;
+  /** Adds "All prompts" beside "New file". */
+  onOpenAllPrompts?: () => void;
+}) {
   const tokens = useTokens();
+  const { t } = useI18n();
+  const entity = entityLabel === "Skill" ? t.nodeTypeNames.skill : t.nodeTypeNames.drive;
+  const visibilityLabels = {
+    private: t.fileTreeView.visibilityPrivate,
+    workspace: t.fileTreeView.visibilityWorkspace,
+    public: t.fileTreeView.visibilityPublic,
+  } as const;
   const controller = useFileTreeController({
     entityLabel,
     fileTree,
@@ -42,12 +63,12 @@ export function FileTreeScreen({
 
   return (
     <DrawerScaffold
-      title={fileTree?.node.name ?? title}
+      title={fileTree?.node.name ?? (title || entity)}
       titleNumberOfLines={2}
       subtitle={
         fileTree
-          ? `${controller.itemSummary} · ${getVisibilityLabel(fileTree.visibility)}`
-          : entityLabel
+          ? `${formatFileTreeSummary(controller.itemCounts, t.fileTreeView)} · ${visibilityLabels[fileTree.visibility] ?? fileTree.visibility}`
+          : entity
       }
       refreshing={refreshing}
       onRefresh={onRefresh}
@@ -55,7 +76,7 @@ export function FileTreeScreen({
         fileTree ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Edit ${entityLabel.toLowerCase()} settings`}
+            accessibilityLabel={fmt(t.fileTreeView.editSettings, { entity })}
             hitSlop={mobile.hitSlop}
             style={[styles.settingsButton, { backgroundColor: tokens.primaryMuted }]}
             onPress={controller.startMetadataEdit}
@@ -67,25 +88,42 @@ export function FileTreeScreen({
       footer={
         fileTree ? (
           <NativeActionBar>
-            <Button
-              label="New file"
-              variant="secondary"
-              leadingIcon={<FilePlus2 size={18} color={tokens.foreground} />}
-              fullWidth
-              onPress={controller.startNewFile}
-            />
+            {footerPrimary}
+            <NativeActionRow>
+              {onOpenAllPrompts ? (
+                <NativeActionItem>
+                  <Button
+                    label={t.fileTreeView.actionsAll}
+                    variant="secondary"
+                    leadingIcon={<ScrollText size={18} color={tokens.foreground} />}
+                    fullWidth
+                    onPress={onOpenAllPrompts}
+                  />
+                </NativeActionItem>
+              ) : null}
+              <NativeActionItem>
+                <Button
+                  label={t.fileTreeView.newFile}
+                  variant="secondary"
+                  leadingIcon={<FilePlus2 size={18} color={tokens.foreground} />}
+                  fullWidth
+                  onPress={controller.startNewFile}
+                />
+              </NativeActionItem>
+            </NativeActionRow>
           </NativeActionBar>
         ) : undefined
       }
     >
-      {loading ? <NativeLoadingState label={`Loading ${entityLabel.toLowerCase()}`} /> : null}
+      {loading ? <NativeLoadingState label={fmt(t.fileTreeView.loading, { entity })} /> : null}
       {error ? <NativeErrorState message={error.message} onRetry={onRefresh} /> : null}
       {!loading && !error && !fileTree ? (
-        <NativeEmptyState title={`${entityLabel} not found`} />
+        <NativeEmptyState title={fmt(t.fileTreeView.notFound, { entity })} />
       ) : null}
 
       {fileTree ? (
         <>
+          {controller.currentFolder === "" ? overview : null}
           <FileTreeList
             currentFolder={controller.currentFolder}
             fileItems={controller.fileItems}

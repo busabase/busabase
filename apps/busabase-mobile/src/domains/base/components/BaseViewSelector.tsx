@@ -15,10 +15,9 @@ import { mobile, radius, spacing, typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
 import type { BaseDetailController } from "../hooks/use-base-detail-controller";
 
-/** Only Gallery/Calendar actually change the renderer on mobile today (see
- * `BaseDetailScreen`) — Kanban/Gantt still fall back to List/Table, but get
- * their own icon here too so a saved Kanban/Gantt view isn't shown as if it
- * were a plain table. */
+/** Gallery, Calendar and Kanban have their own renderer (see `BaseDetailScreen`).
+ * Gantt still falls back to List/Table, but gets its own icon here too so a
+ * saved Gantt view isn't shown as if it were a plain table. */
 const VIEW_TYPE_ICON: Record<ViewType, typeof Table2> = {
   table: Table2,
   gallery: Images,

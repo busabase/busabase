@@ -1,6 +1,12 @@
 import type { FileTreeFileVO } from "busabase-contract/types";
 import { describe, expect, it } from "vitest";
-import { buildFileTreeListItems, getFolderForFile, getFolderItemCount } from "./file-tree";
+import { fileTreeViewEn, fileTreeViewZhCN } from "~/i18n/file-tree-view";
+import {
+  buildFileTreeListItems,
+  formatFileTreeSummary,
+  getFolderForFile,
+  getFolderItemCount,
+} from "./file-tree";
 
 const file = (path: string) =>
   ({
@@ -43,5 +49,28 @@ describe("which items a folder view lists", () => {
     const items = buildFileTreeListItems(["specs/2026/q3.md", "specs/overview.md"].map(file));
     expect(getFolderItemCount(items, "specs")).toBe(2); // overview.md + 2026/
     expect(getFolderItemCount(items, "specs/2026")).toBe(1);
+  });
+});
+
+describe("the header's file and folder summary", () => {
+  it("reads in the app's language", () => {
+    expect(formatFileTreeSummary({ total: 12, loaded: 12, folders: 3 }, fileTreeViewZhCN)).toBe(
+      "12 个文件 · 3 个文件夹",
+    );
+    expect(formatFileTreeSummary({ total: 12, loaded: 12, folders: 3 }, fileTreeViewEn)).toBe(
+      "12 files · 3 folders",
+    );
+  });
+
+  it("keeps the singular in English", () => {
+    expect(formatFileTreeSummary({ total: 1, loaded: 1, folders: 1 }, fileTreeViewEn)).toBe(
+      "1 file · 1 folder",
+    );
+  });
+
+  it("says how many are on the phone when the tree is only partly loaded", () => {
+    expect(formatFileTreeSummary({ total: 500, loaded: 200, folders: 4 }, fileTreeViewZhCN)).toBe(
+      "500 个文件（已加载 200 个） · 4 个文件夹",
+    );
   });
 });

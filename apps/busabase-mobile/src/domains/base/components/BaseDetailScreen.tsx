@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { List, MoreHorizontal, Plus, Table2 } from "lucide-react-native";
-import { Pressable, StyleSheet } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import {
   NativeActionBar,
   NativeEmptyState,
@@ -12,15 +12,20 @@ import { Button } from "~/components/ui/Button";
 import { ConnectionGuard } from "~/domains/workspace/components/ConnectionGuard";
 import { DrawerScaffold } from "~/domains/workspace/components/DrawerScaffold";
 import { useI18n } from "~/i18n";
-import { mobile, radius } from "~/theme/tokens";
+import { mobile, radius, spacing } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
 import { type BaseDisplayMode, useBaseDetailController } from "../hooks/use-base-detail-controller";
+import { recordFindErrorKey } from "../utils/record-find-fields";
 import { BaseActionsSheet } from "./BaseActionsSheet";
 import { BaseCalendarView } from "./BaseCalendarView";
 import { BaseGalleryView } from "./BaseGalleryView";
+import { BaseKanbanView } from "./BaseKanbanView";
 import { BaseRecordList } from "./BaseRecordList";
 import { BaseRecordTable } from "./BaseRecordTable";
 import { BaseViewSelector } from "./BaseViewSelector";
+import { GroupedRecords } from "./GroupedRecords";
+import { RecordFindBar } from "./RecordFindBar";
+import { ViewSummaryBar } from "./ViewSummaryBar";
 
 function BaseDetailContent() {
   const params = useLocalSearchParams<{ slug?: string }>();
@@ -30,6 +35,7 @@ function BaseDetailContent() {
   const controller = useBaseDetailController(slug);
   const { t } = useI18n();
   const viewType = controller.activeView?.type ?? "table";
+  const ownRenderer = viewType === "gallery" || viewType === "calendar" || viewType === "kanban";
 
   const openRecord = (id: string) => router.push({ pathname: "/records/[id]", params: { id } });
   const openNewRecord = () => {
@@ -44,7 +50,7 @@ function BaseDetailContent() {
 
   return (
     <DrawerScaffold
-      title={controller.base?.name ?? "Base"}
+      title={controller.base?.name ?? t.nodeTypeNames.base}
       refreshing={controller.refreshing}
       onRefresh={controller.refresh}
       headerAction={
@@ -75,7 +81,14 @@ function BaseDetailContent() {
     >
       {controller.loading ? <NativeLoadingState label={t.recordView.loadingBase} /> : null}
       {controller.error ? (
-        <NativeErrorState message={controller.error.message} onRetry={controller.refresh} />
+        <NativeErrorState
+          message={
+            controller.findActive && recordFindErrorKey(controller.error)
+              ? t.recordFind[recordFindErrorKey(controller.error) ?? "unsupported"]
+              : controller.error.message
+          }
+          onRetry={controller.refresh}
+        />
       ) : null}
       {!controller.loading && !controller.error && !controller.base ? (
         <NativeEmptyState
@@ -98,21 +111,59 @@ function BaseDetailContent() {
               controller.setViewPickerOpen(false);
             }}
           />
-          {/* Gallery/Calendar views are typed on the saved View itself (like web's
-              renderer switch in `base-table.tsx`) — the List/Table toggle only
-              applies when the View doesn't already dictate a renderer. */}
-          {viewType !== "gallery" && viewType !== "calendar" ? (
-            <NativeSegmentedControl<BaseDisplayMode>
-              value={controller.displayMode}
-              options={[
-                { value: "list" as const, label: t.recordView.listMode, Icon: List },
-                { value: "table" as const, label: t.recordView.tableMode, Icon: Table2 },
-              ]}
-              onChange={controller.setDisplayMode}
+          {/* Gallery/Calendar/Kanban views are typed on the saved View itself (like
+              web's renderer switch in `base-table.tsx`) — the List/Table toggle
+              only applies when the View doesn't already dictate a renderer. */}
+          {!ownRenderer ? (
+            <View style={styles.displayMode}>
+              <NativeSegmentedControl<BaseDisplayMode>
+                value={controller.displayMode}
+                options={[
+                  { value: "list" as const, label: t.recordView.listMode, Icon: List },
+                  { value: "table" as const, label: t.recordView.tableMode, Icon: Table2 },
+                ]}
+                onChange={controller.setDisplayMode}
+              />
+            </View>
+          ) : null}
+          {controller.findEnabled ? (
+            <RecordFindBar
+              find={controller.find}
+              finding={controller.finding}
+              fields={controller.base.fields}
+              viewConfig={controller.activeView?.config}
             />
           ) : null}
 
-          {viewType === "calendar" ? (
+          <ViewSummaryBar
+            summaries={controller.summaries}
+            bucket={controller.summaryBucket}
+            failed={controller.summaryFailed}
+          />
+
+          {viewType === "kanban" ? (
+            <BaseKanbanView
+              key={controller.selectedViewId}
+              base={controller.base}
+              activeView={controller.activeView}
+              fields={controller.previewFields}
+              find={controller.findInput}
+              onOpenRecord={openRecord}
+            />
+          ) : controller.grouping && controller.groups && controller.groups.length > 0 ? (
+            <GroupedRecords
+              key={controller.selectedViewId}
+              baseId={controller.base.id}
+              viewId={controller.selectedViewId}
+              grouping={controller.grouping}
+              groups={controller.groups}
+              summaries={controller.summaries}
+              find={controller.findInput}
+              displayMode={controller.displayMode}
+              fields={controller.previewFields}
+              onOpenRecord={openRecord}
+            />
+          ) : viewType === "calendar" ? (
             <BaseCalendarView
               base={controller.base}
               activeView={controller.activeView}
@@ -120,7 +171,11 @@ function BaseDetailContent() {
               onOpenRecord={openRecord}
             />
           ) : controller.records.length === 0 ? (
-            <NativeEmptyState title={t.recordView.noRecords} />
+            controller.loading || controller.error ? null : (
+              <NativeEmptyState
+                title={controller.findActive ? t.recordFind.empty : t.recordView.noRecords}
+              />
+            )
           ) : viewType === "gallery" ? (
             <BaseGalleryView
               base={controller.base}
@@ -143,9 +198,9 @@ function BaseDetailContent() {
             />
           )}
 
-          {/* Calendar drains its own month-scoped query independently —
-              `recordsQuery`'s pagination is unrelated to what it's showing. */}
-          {viewType !== "calendar" && controller.recordsQuery.hasNextPage ? (
+          {/* Boards, groups and the calendar page their own slices —
+              `recordsQuery`'s pagination is unrelated to what they show. */}
+          {controller.listVisible && controller.recordsQuery.hasNextPage ? (
             <NativeActionBar>
               <Button
                 label={t.recordView.loadMoreRecords}
@@ -176,6 +231,7 @@ export default function BaseDetailScreen() {
 }
 
 const styles = StyleSheet.create({
+  displayMode: { marginBottom: spacing[2] },
   moreButton: {
     width: 36,
     height: 36,

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { useI18n } from "~/i18n";
 import { mobile, radius, spacing, typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
 import { Button } from "./ui/Button";
@@ -68,8 +69,18 @@ export function NativeActionItem({ children }: { children: ReactNode }) {
   return <View style={styles.actionItem}>{children}</View>;
 }
 
-export function NativeInlineError({ message, onReset }: { message: string; onReset?: () => void }) {
+export function NativeInlineError({
+  message,
+  onReset,
+  resetLabel,
+}: {
+  message: string;
+  onReset?: () => void;
+  /** Defaults to "Dismiss"; name the action when it does more than clear the message. */
+  resetLabel?: string;
+}) {
   const tokens = useTokens();
+  const { t } = useI18n();
   return (
     <View style={[styles.inlineError, { borderColor: tokens.destructive }]}>
       <Text
@@ -80,7 +91,9 @@ export function NativeInlineError({ message, onReset }: { message: string; onRes
       </Text>
       {onReset ? (
         <Pressable accessibilityRole="button" hitSlop={mobile.hitSlop} onPress={onReset}>
-          <Text style={[typography.small, { color: tokens.foreground }]}>Reset</Text>
+          <Text style={[typography.small, { color: tokens.foreground }]}>
+            {resetLabel ?? t.common.dismiss}
+          </Text>
         </Pressable>
       ) : null}
     </View>

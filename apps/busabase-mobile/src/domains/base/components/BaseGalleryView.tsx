@@ -6,11 +6,11 @@ import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { NativeEmptyState } from "~/components/native-screen";
 import { useConnection } from "~/connection/connection-store";
 import { useI18n } from "~/i18n";
-import { getAttachmentRefs, isImageRef, resolveAttachmentUrl } from "~/lib/attachment";
 import { radius, spacing, typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
 import type { BaseDetailController } from "../hooks/use-base-detail-controller";
 import { LinkedRecordsProvider } from "../hooks/use-linked-record-titles";
+import { coverImageUrl } from "../utils/cover-image";
 import { collectRelationRecordIds } from "../utils/relation-ids";
 import { FieldValue } from "./FieldValue";
 
@@ -18,16 +18,6 @@ import { FieldValue } from "./FieldValue";
  * column count per size preset stands in — chosen for a phone-width screen,
  * not a port of web's own minmax breakpoints. */
 const COLUMNS_BY_SIZE: Record<GalleryCardSize, number> = { small: 2, medium: 2, large: 1 };
-
-const firstImageUrl = (
-  record: RecordVO,
-  coverField: BaseFieldVO | null,
-  serverUrl: string | null,
-): string | null => {
-  if (!coverField) return null;
-  const ref = getAttachmentRefs(record.headCommit.payload[coverField.slug]).find(isImageRef);
-  return ref ? resolveAttachmentUrl(serverUrl, ref.url) : null;
-};
 
 function chunk<T>(items: T[], size: number): T[][] {
   const rows: T[][] = [];
@@ -50,7 +40,7 @@ function GalleryCard({ record, bodyFields, coverField, showFieldLabels, onPress 
   const { state } = useConnection();
   const serverUrl = state.status === "connected" ? state.connection.serverUrl : null;
   const title = getRecordTitle(record);
-  const coverUrl = firstImageUrl(record, coverField, serverUrl);
+  const coverUrl = coverImageUrl(record, coverField, serverUrl);
 
   return (
     <Pressable

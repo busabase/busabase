@@ -45,6 +45,27 @@ export const normalizeRecordsPage = (
   return page;
 };
 
+/** A find inside the open view: the server searches before it counts and pages. */
+export interface RecordFind {
+  query: string;
+  fieldId?: string;
+}
+
+/**
+ * Older servers have no `listPage`, so their fallback listing cannot search.
+ * Keep the page bounded and narrow it here by any value containing the query —
+ * best effort, since it only sees the page it was given.
+ */
+export const recordMatchesFindLocally = (record: RecordVO, find: RecordFind): boolean => {
+  const needle = find.query.trim().toLowerCase();
+  if (!needle) return true;
+  return Object.values(record.headCommit.payload ?? {}).some((value) =>
+    (typeof value === "string" ? value : JSON.stringify(value ?? ""))
+      .toLowerCase()
+      .includes(needle),
+  );
+};
+
 /** The two record listings this screen can use, narrowed off the real client. */
 export interface RecordPagingClient {
   listPage: (input: {
@@ -52,6 +73,7 @@ export interface RecordPagingClient {
     viewId?: string;
     page: number;
     pageSize: number;
+    find?: RecordFind;
   }) => Promise<{ records: RecordVO[]; total: number; totalPages: number; page: number }>;
   list: (input: {
     baseId: string;
@@ -100,12 +122,14 @@ export const fetchRecordPage = async (
   baseId: string,
   viewId: string | null,
   pageParam: RecordPageParam,
+  find?: RecordFind,
 ): Promise<RecordPage> => {
   if (pageParam.kind === "page") {
     try {
       const page = await client.listPage({
         baseId,
         ...(viewId ? { viewId } : {}),
+        ...(find?.query ? { find } : {}),
         page: pageParam.page,
         pageSize: RECORDS_PAGE_SIZE,
       });
@@ -136,7 +160,10 @@ export const fetchRecordPage = async (
   // server can answer with the WHOLE collection and no cursor, and this screen
   // must stay bounded either way.
   const page = normalizeRecordsPage(raw, cursor);
-  return { mode: "legacy", records: page.records, nextCursor: page.nextCursor };
+  const records = find?.query
+    ? page.records.filter((record) => recordMatchesFindLocally(record, find))
+    : page.records;
+  return { mode: "legacy", records, nextCursor: page.nextCursor };
 };
 
 export const nextRecordPageParam = (lastPage: RecordPage): RecordPageParam | undefined => {

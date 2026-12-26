@@ -1,3 +1,9 @@
+import { choicePickerEn } from "./choice-picker";
+import { fileTreeViewEn } from "./file-tree-view";
+import { formViewEn } from "./form-view";
+import { docNodeEn, fileNodeEn } from "./node-content";
+import { recordFindEn } from "./record-find";
+import { recordGroupsEn } from "./record-groups";
 import { recordViewEn, statusLabelsEn } from "./record-view";
 
 // Message catalog for the mobile app. English is the source of truth; every other
@@ -15,6 +21,7 @@ export const en = {
     retry: "Retry",
     loading: "Loading",
     close: "Close",
+    dismiss: "Dismiss",
     edit: "Edit",
     open: "Open",
     yes: "Yes",
@@ -680,6 +687,13 @@ export const en = {
   },
   recordView: recordViewEn,
   status: statusLabelsEn,
+  formView: formViewEn,
+  recordFind: recordFindEn,
+  fileTreeView: fileTreeViewEn,
+  choicePicker: choicePickerEn,
+  recordGroups: recordGroupsEn,
+  fileNode: fileNodeEn,
+  docNode: docNodeEn,
   // How a `date` field value is shown and typed (see busabase-core/base/date-value).
   dateField: {
     timeZoneHint: "Time zone: {zone}",
