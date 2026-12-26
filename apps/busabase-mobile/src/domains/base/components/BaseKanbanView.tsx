@@ -1,5 +1,5 @@
 import type { BaseFieldVO, BaseVO, RecordVO, ViewVO } from "busabase-contract/types";
-import { isFileFieldType } from "busabase-core/base/field-types";
+import { isCoverFieldType } from "busabase-core/base/field-types";
 import { getRecordTitle } from "busabase-core/dashboard/change-request";
 import { resolveStackByField } from "busabase-core/domains/base/utils/view-field-resolution";
 import { useRouter } from "expo-router";
@@ -53,7 +53,7 @@ export function BaseKanbanView({
   // field must not get taller cards.
   const coverField = config?.coverFieldSlug
     ? (base.fields.find(
-        (field) => isFileFieldType(field.type) && field.slug === config.coverFieldSlug,
+        (field) => isCoverFieldType(field.type) && field.slug === config.coverFieldSlug,
       ) ?? null)
     : null;
   const cardFields = fields.filter((field) => field.slug !== stackField.slug);

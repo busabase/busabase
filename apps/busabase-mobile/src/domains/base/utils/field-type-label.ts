@@ -26,6 +26,7 @@ const labelByFieldType: Record<FieldType, string> = {
   phone: "Phone",
   relation: "Relation",
   select: "Select",
+  skill: "Skill",
   text: "Text",
   updated_by: "Updated by",
   updated_time: "Updated time",

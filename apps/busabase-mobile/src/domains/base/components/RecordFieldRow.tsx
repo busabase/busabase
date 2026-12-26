@@ -1,6 +1,7 @@
 import type { AssetAttachmentRef, BaseFieldVO } from "busabase-contract/types";
 import { formatTimeZoneLabel, getDateFieldOptions } from "busabase-core/base/date-value";
 import { withDrivePaths } from "busabase-core/base/drive-field-value";
+import { isFolderFieldType } from "busabase-core/base/field-types";
 import { iStringParse } from "openlib/i18n/i-string";
 import { StyleSheet, Switch, Text, View } from "react-native";
 import { TextInput } from "~/components/ui/TextInput";
@@ -82,7 +83,7 @@ export function RecordFieldRow({ field, value, onChange, last, layout }: RecordF
     );
   }
 
-  if (field.type === "drive") {
+  if (isFolderFieldType(field.type)) {
     return (
       <View style={rowStyle}>
         {label}

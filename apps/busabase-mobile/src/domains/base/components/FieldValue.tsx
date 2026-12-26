@@ -1,7 +1,12 @@
 import type { BaseFieldVO, LookupComputedVO, UserRefVO } from "busabase-contract/types";
 import { choiceUsesDarkText, getChoicePreset } from "busabase-core/base/choice-colors";
 import { describeDateFieldValue, getDateFieldOptions } from "busabase-core/base/date-value";
-import { getMemberIds, isFileFieldType, isPeopleFieldType } from "busabase-core/base/field-types";
+import {
+  getMemberIds,
+  isFileFieldType,
+  isFolderFieldType,
+  isPeopleFieldType,
+} from "busabase-core/base/field-types";
 import { getFieldChipEntries, getFieldPreviewText } from "busabase-core/dashboard/field";
 import { formatMemberChipLabel, isFormerMember } from "busabase-core/dashboard/format";
 import { stripHtmlTags } from "busabase-core/dashboard/html";
@@ -111,7 +116,11 @@ export function FieldValue({
 
   if (field && isFileFieldType(field.type)) {
     return (
-      <AttachmentValue value={value} interactive={interactive} drive={field.type === "drive"} />
+      <AttachmentValue
+        value={value}
+        interactive={interactive}
+        drive={isFolderFieldType(field.type)}
+      />
     );
   }
 
