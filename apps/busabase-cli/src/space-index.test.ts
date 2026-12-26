@@ -365,7 +365,7 @@ describe("retiring the old per-space index", () => {
       "/t/busabase-space-b/SKILL.md": legacyIndex("spc_2"),
       "/s/busabase-space-hand/SKILL.md": "hand-written",
       "/s/busabase/SKILL.md": "x",
-      "/s/chayan/SKILL.md": legacyIndex("spc_1"),
+      "/s/nanfeng/SKILL.md": legacyIndex("spc_1"),
     });
     expect(removeLegacySpaceIndexes({ dirs: ["/s", "/t"], fs }).sort()).toEqual([
       "/s/busabase-space-vika-team/SKILL.md",
@@ -374,7 +374,7 @@ describe("retiring the old per-space index", () => {
     expect([...fs.files.keys()].sort()).toEqual([
       "/s/busabase-space-hand/SKILL.md",
       "/s/busabase/SKILL.md",
-      "/s/chayan/SKILL.md",
+      "/s/nanfeng/SKILL.md",
     ]);
   });
 

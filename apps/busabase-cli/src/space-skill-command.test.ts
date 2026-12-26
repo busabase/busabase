@@ -22,9 +22,9 @@ let home: string;
 let cwd: string;
 let originalHome: string | undefined;
 
-const SPACE = { id: "spc_1", name: "茶颜 AI 大脑", slug: "chayan" };
+const SPACE = { id: "spc_1", name: "南风 AI 大脑", slug: "nanfeng" };
 const OTHER = { id: "spc_2", name: "Side Project", slug: "side" };
-const SKILL = { name: "chayan", displayName: "茶颜 skill", description: "门店与库存。" };
+const SKILL = { name: "nanfeng", displayName: "南风 skill", description: "门店与库存。" };
 
 const summary = (id: string, type: string, name: string) => ({
   id,
@@ -97,7 +97,7 @@ const stubServer = (options: StubOptions = {}): Seen[] => {
   return seen;
 };
 
-const skillPath = (dir: string, name = "chayan") => join(dir, name, "SKILL.md");
+const skillPath = (dir: string, name = "nanfeng") => join(dir, name, "SKILL.md");
 const claudeSkills = () => join(home, ".claude", "skills");
 
 const base = ["--base-url", "http://localhost:15419"];
@@ -144,11 +144,11 @@ describe("skill space", () => {
     stubServer();
     expect(await runCli([...base, "skill", "space"])).toBe(0);
     const doc = await readFile(skillPath(claudeSkills()), "utf8");
-    expect(doc).toContain("name: chayan");
+    expect(doc).toContain("name: nanfeng");
     expect(doc).toContain("space overview --space-id spc_1");
     expect(doc).not.toContain("门店日报");
-    expect(readSpaceSkillMarker(doc)).toEqual({ spaceId: "spc_1", name: "chayan" });
-    expect(stdout.join("\n")).toContain('Installed "茶颜 skill" (/chayan)');
+    expect(readSpaceSkillMarker(doc)).toEqual({ spaceId: "spc_1", name: "nanfeng" });
+    expect(stdout.join("\n")).toContain('Installed "南风 skill" (/nanfeng)');
   });
 
   it("installs into WorkBuddy too when WorkBuddy is on this machine", async () => {
@@ -233,11 +233,11 @@ describe("skill space", () => {
   });
 
   it("never overwrites a hand-written skill of the same name without --force", async () => {
-    await mkdir(join(claudeSkills(), "chayan"), { recursive: true });
-    await writeFile(skillPath(claudeSkills()), "my own chayan");
+    await mkdir(join(claudeSkills(), "nanfeng"), { recursive: true });
+    await writeFile(skillPath(claudeSkills()), "my own nanfeng");
     stubServer();
     expect(await runCli([...base, "skill", "space"])).not.toBe(0);
-    expect(await readFile(skillPath(claudeSkills()), "utf8")).toBe("my own chayan");
+    expect(await readFile(skillPath(claudeSkills()), "utf8")).toBe("my own nanfeng");
     expect(await runCli([...base, "skill", "space", "--force"])).toBe(0);
     expect(await readFile(skillPath(claudeSkills()), "utf8")).toContain("busabase-space-skill");
   });

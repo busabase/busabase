@@ -52,6 +52,12 @@ export function requiredLevelFor(id: string): {
   level: ApiKeyPermissionLevel;
   declared: boolean;
 } {
+  // Same for a space's creation and settings (Cloud's `domains/openapi/auth.ts`).
+  if (id === "spaceSettings.get" || id === "spaceBilling.get")
+    return { level: "read", declared: true };
+  if (id.startsWith("spaceSettings.") || id === "spaces.create") {
+    return { level: "manage", declared: true };
+  }
   if (id.startsWith("members.")) return { level: MEMBERS_API_MIN_KEY_LEVEL, declared: true };
   return {
     level: resolveRequiredLevel(id.split("."), undefined),

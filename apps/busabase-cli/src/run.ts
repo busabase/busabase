@@ -2036,15 +2036,15 @@ Default target when neither is present: ${skillsDirDefaultHint()}`,
       "after",
       `
 A space has a skill only when one of its admins creates it (Busabase Cloud:
-Connect agents → Invite teammates): a name such as \`chayan\`, a display name and one
-sentence. This installs it for your agents, so "/chayan …" reaches that space.
+Connect agents → Invite teammates): a name such as \`nanfeng\`, a display name and one
+sentence. This installs it for your agents, so "/nanfeng …" reaches that space.
 A space without one gets nothing, and a skill installed earlier whose admin has
 since removed it is deleted here.
 
   busabase-cli skill space                     # the space this CLI targets
   busabase-cli skill space --space "Vika Team" # another of this account's spaces
   busabase-cli skill space --remove            # delete it from this machine
-  busabase-cli skill space --set-name chayan --set-display-name 茶颜   # a new space, once
+  busabase-cli skill space --set-name nanfeng --set-display-name 南风   # a new space, once
 
 --set-name works once, for the space your sign-up created, within 24 hours, by its
 owner. After that an admin names it in the web app.
@@ -4275,6 +4275,15 @@ function explainUnsupportedCommand(
     const message = `${base} does not support primary custom domains yet (404: no such route).`;
     const hint =
       "This server predates primary domains: every custom domain bound to the website keeps serving it directly. Upgrade the server, or check again after it updates.";
+    return { message, hint, prose: [message, `  ${hint}`].join("\n") };
+  }
+  if (
+    state.procedureId === "spaces.create" ||
+    state.procedureId === "spaceBilling.get" ||
+    state.procedureId?.startsWith("spaceSettings.")
+  ) {
+    const message = `${base} does not support this command (404: no such route).`;
+    const hint = `This is an older Busabase Cloud server, or the open-source / Desktop edition, which has one space, no join address and no plans. On Busabase Cloud, do it on the web instead: open ${base}/dashboard (space menu → New space, or Space Settings, which also has Billing).`;
     return { message, hint, prose: [message, `  ${hint}`].join("\n") };
   }
   if (!state.procedureId?.startsWith("members.")) return undefined;

@@ -17,7 +17,7 @@ import {
  * `busabase-cli skill space` — install the space skill a space admin published.
  *
  * A space has a skill only when its admin creates one (Connect agents → Invite teammates):
- * a name (`chayan`), a display name ("茶颜 skill") and one sentence. What lands on
+ * a name (`nanfeng`), a display name ("南风 skill") and one sentence. What lands on
  * disk is a POINTER with that name: which space, which server, and how to read it.
  * It names none of the space's contents. The tables, the team's skills and the
  * space's rules change; a local copy of them would go stale and could leak with a
