@@ -106,7 +106,11 @@ function WorkspaceSection({ workspace, onRefresh, onSelectWorkspace }: Workspace
     <>
       {workspace.hasLoadError ? (
         <View style={styles.inlineErrorWrap}>
-          <NativeInlineError message={t.workspaceSelector.loadError} onReset={onRefresh} />
+          <NativeInlineError
+            message={t.workspaceSelector.loadError}
+            resetLabel={t.common.retry}
+            onReset={onRefresh}
+          />
         </View>
       ) : null}
       <NativeSection

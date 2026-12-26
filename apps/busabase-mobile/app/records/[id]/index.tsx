@@ -5,9 +5,7 @@ import { formatMemberChipLabel } from "busabase-core/dashboard/format";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import {
   ArrowLeft,
-  ChevronDown,
   ChevronRight,
-  ChevronUp,
   GitPullRequest,
   MoreHorizontal,
   Pencil,
@@ -27,8 +25,9 @@ import {
   NativeSection,
 } from "~/components/native-screen";
 import { Button } from "~/components/ui/Button";
-import { FieldList } from "~/domains/base/components/FieldList";
+import { RecordReadingFields } from "~/domains/base/components/RecordReadingFields";
 import { LinkedRecordsProvider } from "~/domains/base/hooks/use-linked-record-titles";
+import { useRecordLayouts } from "~/domains/base/hooks/use-record-layouts";
 import { pendingChangeRequestId } from "~/domains/base/utils/change-request-result";
 import { collectRelationRecordIds } from "~/domains/base/utils/relation-ids";
 import { CommentsSection } from "~/domains/review/components/CommentsSection";
@@ -63,13 +62,13 @@ function RecordDetailContent() {
   const recordId = typeof params.id === "string" ? params.id : "";
   const [actionsSheetOpen, setActionsSheetOpen] = useState(false);
   const [deleteSheetOpen, setDeleteSheetOpen] = useState(false);
-  const [fieldsExpanded, setFieldsExpanded] = useState(false);
 
   const recordQuery = useQuery(
     buda && recordId
       ? buda.orpc.records.get.queryOptions({ input: { recordId } })
       : { queryKey: ["no-connection", "record", recordId], queryFn: skipToken },
   );
+  const recordLayouts = useRecordLayouts(recordQuery.data?.baseId);
   const historyQuery = useQuery(
     buda && recordId
       ? buda.orpc.records.listChangeRequests.queryOptions({
@@ -170,17 +169,7 @@ function RecordDetailContent() {
     );
   }
 
-  const primaryFieldSlug = record.base.fields[0]?.slug;
-  const detailFields = Object.fromEntries(
-    Object.entries(record.headCommit.payload).filter(([slug]) => slug !== primaryFieldSlug),
-  );
-  const detailDefinitions = record.base.fields.slice(1);
-  const initialDefinitions = detailDefinitions.filter(
-    (field, index) => index < 7 || field.required,
-  );
-  const hiddenFieldCount = detailDefinitions.length - initialDefinitions.length;
-  const linkedRecordIds = collectRelationRecordIds([record.headCommit.payload], detailDefinitions);
-  const visibleDefinitions = fieldsExpanded ? detailDefinitions : initialDefinitions;
+  const linkedRecordIds = collectRelationRecordIds([record.headCommit.payload], record.base.fields);
 
   return (
     <DrawerScaffold
@@ -232,33 +221,13 @@ function RecordDetailContent() {
 
       <NativeSection title={t.recordView.fieldsSection}>
         <LinkedRecordsProvider ids={linkedRecordIds}>
-          <FieldList
-            fields={detailFields}
-            definitions={visibleDefinitions}
-            fieldUsers={record.fieldUsers}
-            computedFields={record.computedFields}
-            limitToDefinitions
-            variant="grouped"
+          <RecordReadingFields
+            record={record}
+            layouts={recordLayouts.layouts}
+            layout={recordLayouts.layout}
+            onSelectLayout={recordLayouts.select}
           />
         </LinkedRecordsProvider>
-        {hiddenFieldCount > 0 ? (
-          <NativeRow
-            title={
-              fieldsExpanded
-                ? t.recordView.showFewerFields
-                : fmt(t.recordView.showMoreFields, { count: hiddenFieldCount })
-            }
-            leading={
-              fieldsExpanded ? (
-                <ChevronUp size={18} color={tokens.mutedForeground} />
-              ) : (
-                <ChevronDown size={18} color={tokens.mutedForeground} />
-              )
-            }
-            last
-            onPress={() => setFieldsExpanded((current) => !current)}
-          />
-        ) : null}
       </NativeSection>
 
       <NativeSection title={t.recordView.reviewHistorySection}>

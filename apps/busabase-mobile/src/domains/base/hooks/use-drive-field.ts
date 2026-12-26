@@ -53,10 +53,10 @@ export function useDriveField({ field, entries, onChange }: UseDriveFieldOptions
   const [sheet, setSheet] = useState<DriveSheet | null>(null);
   const view = { entries, folder };
 
-  // Same picker, upload and `maxFiles` rule as the attachment editor; only
+  // Same picker, upload and file limits as the attachment editor; only
   // where the new file lands differs — the folder being viewed.
   const upload = useAttachmentField({
-    maxFiles: field.options.attachment?.maxFiles,
+    limits: field.options.attachment,
     refs: entries,
     onChange: (refs: AssetAttachmentRef[]) => onChange(withDrivePaths(refs)),
     placeUploaded: (kept, uploaded) => addDriveEntries(kept, [uploaded], folder),

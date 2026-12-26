@@ -22,6 +22,8 @@ export async function uploadAttachment(
   serverUrl: string,
   file: PickedFile,
   headers: Record<string, string> = {},
+  /** What the file is for, as the web names it: a record field, a Form answer, a File node. */
+  context: "record-field" | "form-field" | "file-node" = "record-field",
 ) {
   const mimeType = file.mimeType || "application/octet-stream";
   return completeAttachmentUpload(
@@ -29,7 +31,7 @@ export async function uploadAttachment(
       fileName: file.name,
       mimeType,
       sizeBytes: file.size,
-      context: "record-field",
+      context,
     },
     {
       createUploadUrl: (input) => client.assets.createUploadUrl(input),

@@ -4,8 +4,10 @@ import { iStringParse } from "openlib/i18n/i-string";
 import { StyleSheet, Switch, Text, View } from "react-native";
 import { NativeChoicePicker } from "~/components/native-screen";
 import { TextInput } from "~/components/ui/TextInput";
+import { RecordAttachmentField } from "~/domains/base/components/RecordAttachmentField";
 import { dateFieldPlaceholder } from "~/domains/base/utils/date-input";
 import { fmt, useI18n } from "~/i18n";
+import { getAttachmentRefs } from "~/lib/attachment";
 import { spacing, typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
 import { formStringValue, getFormControlKind, getFormDateOptions } from "../utils/form-fields";
@@ -88,6 +90,17 @@ export function GeneratedFormField({
           }}
           onClear={() => onChange(kind === "multiselect" ? [] : "")}
         />
+      ) : kind === "attachment" ? (
+        <RecordAttachmentField
+          context="form-field"
+          field={{ options: { attachment: field?.attachment } }}
+          refs={getAttachmentRefs(value)}
+          onChange={onChange}
+        />
+      ) : kind === "webOnly" ? (
+        <Text style={[typography.small, { color: tokens.mutedForeground }]}>
+          {t.formView.webOnlyField}
+        </Text>
       ) : (
         <TextInput
           accessibilityLabel={label}

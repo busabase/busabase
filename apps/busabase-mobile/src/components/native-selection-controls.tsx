@@ -3,6 +3,7 @@ import { Check, ChevronDown } from "lucide-react-native";
 import type { ComponentType, ReactNode } from "react";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { fmt, useI18n } from "~/i18n";
 import { radius, spacing, typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
 import { NativeBottomSheet } from "./native-bottom-sheet";
@@ -34,16 +35,17 @@ export function NativeChoicePicker({
   onClear,
 }: NativeChoicePickerProps) {
   const tokens = useTokens();
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const selectedChoices = choices.filter((choice) => selected.includes(choice.id));
   const summary =
     selectedChoices.length === 0
       ? multiple
-        ? "Select options"
-        : "Select an option"
+        ? t.choicePicker.selectMany
+        : t.choicePicker.selectOne
       : selectedChoices.length === 1
         ? selectedChoices[0]?.name
-        : `${selectedChoices.length} selected`;
+        : fmt(t.choicePicker.selected, { count: selectedChoices.length });
 
   const clear = () => {
     onClear();
@@ -71,7 +73,7 @@ export function NativeChoicePicker({
           numberOfLines={1}
           style={[typography.body, styles.choiceValue, { color: tokens.foreground }]}
         >
-          {choices.length === 0 ? "No options" : summary}
+          {choices.length === 0 ? t.choicePicker.none : summary}
         </Text>
         <ChevronDown size={18} color={tokens.mutedForeground} />
       </Pressable>
@@ -85,9 +87,11 @@ export function NativeChoicePicker({
         footer={
           multiple || (!required && selected.length > 0) ? (
             <NativeActionBar>
-              {multiple ? <Button label="Done" fullWidth onPress={() => setOpen(false)} /> : null}
+              {multiple ? (
+                <Button label={t.choicePicker.done} fullWidth onPress={() => setOpen(false)} />
+              ) : null}
               {!required && selected.length > 0 ? (
-                <Button label="Clear selection" variant="ghost" fullWidth onPress={clear} />
+                <Button label={t.choicePicker.clear} variant="ghost" fullWidth onPress={clear} />
               ) : null}
             </NativeActionBar>
           ) : undefined

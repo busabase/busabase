@@ -112,6 +112,37 @@ describe("fetchRecordPage", () => {
     expect(client.list).toHaveBeenCalledWith({ baseId: "base_1", limit: RECORDS_PAGE_SIZE });
   });
 
+  it("hands a find to the server, which searches before it counts and pages", async () => {
+    const client = stub();
+    await fetchRecordPage(client, "base_1", "view_1", FIRST_RECORD_PAGE, {
+      query: "蓝鲸",
+      fieldId: "fld_name",
+    });
+    expect(client.listPage).toHaveBeenCalledWith(
+      expect.objectContaining({ find: { query: "蓝鲸", fieldId: "fld_name" } }),
+    );
+  });
+
+  it("sends no find for an empty query", async () => {
+    const client = stub();
+    await fetchRecordPage(client, "base_1", "view_1", FIRST_RECORD_PAGE, { query: "" });
+    expect(client.listPage).toHaveBeenCalledWith(
+      expect.not.objectContaining({ find: expect.anything() }),
+    );
+  });
+
+  it("narrows the fallback page by value on a server that cannot search", async () => {
+    const client = stub({
+      listPage: vi.fn(async () => {
+        throw missingRoute();
+      }),
+    });
+    const page = await fetchRecordPage(client, "base_1", "view_1", FIRST_RECORD_PAGE, {
+      query: "done",
+    });
+    expect(page.records.map((item) => item.id)).toEqual(["r2"]);
+  });
+
   it("surfaces a real refusal instead of quietly degrading", async () => {
     const client = stub({
       listPage: vi.fn(async () => {

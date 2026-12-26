@@ -25,6 +25,8 @@ interface NodeAgentPromptsSheetProps {
   /** Resolved from `auth.verify` by the caller; the prompts name it as the target. */
   spaceId?: string | null;
   spaceName?: string | null;
+  /** The prompt to show selected when the sheet opens (a Skill's pinned button). */
+  initialPromptKey?: string | null;
   onClose: () => void;
   onBack: () => void;
 }
@@ -49,6 +51,7 @@ export function NodeAgentPromptsSheet({
   node,
   spaceId,
   spaceName,
+  initialPromptKey,
   onClose,
   onBack,
 }: NodeAgentPromptsSheetProps) {
@@ -57,6 +60,15 @@ export function NodeAgentPromptsSheet({
   const [selected, setSelected] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
+
+  // Each opening starts on the prompt the caller asked for (or the first one),
+  // never on whatever was picked the last time the sheet was up.
+  useEffect(() => {
+    if (!visible) return;
+    setSelected(initialPromptKey ?? null);
+    setCopied(false);
+    setCopyFailed(false);
+  }, [visible, initialPromptKey]);
 
   // Only while the sheet is open: these belong to one node, and a closed sheet
   // has no reason to hold a request for it.

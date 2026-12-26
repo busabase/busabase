@@ -16,10 +16,12 @@ const COLUMN_WIDTH = 140;
 interface Props {
   fields: BaseDetailController["previewFields"];
   records: BaseDetailController["records"];
+  /** Rows only: a group's own header already carries the name and the count. */
+  bare?: boolean;
   onOpenRecord: (recordId: string) => void;
 }
 
-export function BaseRecordTable({ fields, records, onOpenRecord }: Props) {
+export function BaseRecordTable({ fields, records, bare, onOpenRecord }: Props) {
   const tokens = useTokens();
   const { t } = useI18n();
   const linkedRecordIds = collectRelationRecordIds(
@@ -29,7 +31,7 @@ export function BaseRecordTable({ fields, records, onOpenRecord }: Props) {
 
   return (
     <NativeSection
-      title={t.recordView.tableSection}
+      title={bare ? undefined : t.recordView.tableSection}
       caption={fmt(t.recordView.fieldCount, { count: fields.length })}
     >
       <LinkedRecordsProvider ids={linkedRecordIds}>

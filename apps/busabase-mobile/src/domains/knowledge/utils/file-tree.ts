@@ -83,9 +83,6 @@ export const formatTextChangeSummary = (before: string, after: string) => {
 
 export const resolveMessage = (message: string, fallback: string) => message.trim() || fallback;
 
-export const getVisibilityLabel = (visibility: FileTreeVisibility) =>
-  visibilityOptions.find((option) => option.value === visibility)?.label ?? visibility;
-
 export const metadataChanged = (fileTree: FileTreeNodeVO | null, draft: MetadataDraft | null) =>
   !!fileTree &&
   !!draft &&
@@ -171,4 +168,38 @@ export const buildFileTreeListItems = (files: FileTreeFileVO[]): FileTreeListIte
     }
   }
   return [...folders.values(), ...files.map((file) => ({ ...file, type: "file" as const }))];
+};
+
+export interface FileTreeItemCounts {
+  total: number;
+  loaded: number;
+  folders: number;
+}
+
+export interface FileTreeSummaryLabels {
+  oneFile: string;
+  files: string;
+  oneFolder: string;
+  folders: string;
+  loaded: string;
+}
+
+const fillCount = (template: string, count: number) =>
+  template.replace("{count}", count.toLocaleString());
+
+/**
+ * "12 files · 3 folders", in the app's language. `files` is a page, not the
+ * whole tree, so when fewer are loaded than the node counts the summary says
+ * how many are on the phone; folders can only be counted from what is loaded.
+ */
+export const formatFileTreeSummary = (
+  counts: FileTreeItemCounts,
+  labels: FileTreeSummaryLabels,
+) => {
+  const files = counts.total === 1 ? labels.oneFile : fillCount(labels.files, counts.total);
+  const folders =
+    counts.folders === 1 ? labels.oneFolder : fillCount(labels.folders, counts.folders);
+  return counts.loaded === counts.total
+    ? `${files} · ${folders}`
+    : `${files}${fillCount(labels.loaded, counts.loaded)} · ${folders}`;
 };

@@ -12,7 +12,6 @@ import type {
 import { isReadOnlyAsset } from "../utils/file-content-kind";
 import {
   buildFileTreeListItems,
-  formatCount,
   formatTextChangeSummary,
   formatTextStats,
   getFolderForFile,
@@ -56,10 +55,7 @@ export const useFileTreeController = ({
   // so the summary quotes the node's own count; folders can only be counted
   // from what is loaded.
   const totalFileCount = Math.max(fileTree?.fileCount ?? 0, files.length);
-  const itemSummary =
-    files.length === totalFileCount
-      ? `${formatCount(totalFileCount, "file")} · ${formatCount(folderCount, "folder")}`
-      : `${formatCount(totalFileCount, "file")} (${formatCount(files.length, "loaded")}) · ${formatCount(folderCount, "folder")}`;
+  const itemCounts = { total: totalFileCount, loaded: files.length, folders: folderCount };
   const visibleFiles = sortFilesForMobile(
     fileItems.filter((file) => getFolderForFile(file) === currentFolder),
     currentFolder,
@@ -327,7 +323,7 @@ export const useFileTreeController = ({
     fileEditorSummary,
     fileItems,
     files,
-    itemSummary,
+    itemCounts,
     metadataChangeMessage,
     totalFileCount,
     metadataDraft,

@@ -245,6 +245,8 @@ const workflowNodeMeta = (node: WorkflowNode): string => {
       return `${node.method} ${node.url || "Not configured"}`;
     case "function":
       return node.functionName || "Function not configured";
+    case "agent":
+      return node.agentSlug ? `Agent ${node.agentSlug}` : "Agent not configured";
     case "condition":
       return node.expression || "Condition not configured";
     case "wait":

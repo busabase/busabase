@@ -9,6 +9,7 @@ import type { NodeVO } from "busabase-contract/types";
 import { asNodeDetail } from "busabase-core/dashboard/node-detail";
 import { useLocalSearchParams } from "expo-router";
 import {
+  Bot,
   CircleCheck,
   CodeXml,
   Eye,
@@ -53,6 +54,8 @@ const workflowNodeMeta = (node: WorkflowNode): string => {
       return `${node.method} ${node.url || "Not configured"}`;
     case "function":
       return node.functionName || "Function not configured";
+    case "agent":
+      return node.agentSlug ? `Agent ${node.agentSlug}` : "Agent not configured";
     case "condition":
       return node.expression || "Condition not configured";
     case "wait":
@@ -71,6 +74,7 @@ const workflowIcon = (kind: WorkflowNode["kind"]) => {
   if (kind === "condition") return GitBranch;
   if (kind === "wait") return Timer;
   if (kind === "end") return CircleCheck;
+  if (kind === "agent") return Bot;
   return Workflow;
 };
 

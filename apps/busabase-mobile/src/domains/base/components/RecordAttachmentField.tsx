@@ -13,17 +13,25 @@ import { useAttachmentField } from "../hooks/use-attachment-field";
 import { AttachmentPickerSheet } from "./AttachmentPickerSheet";
 
 interface RecordAttachmentFieldProps {
-  field: BaseFieldVO;
+  /** Only the file limits are read, so a Form's bound field can be passed too. */
+  field: { options: Pick<BaseFieldVO["options"], "attachment"> };
+  context?: "record-field" | "form-field";
   refs: AssetAttachmentRef[];
   onChange: (refs: AssetAttachmentRef[]) => void;
 }
 
-export function RecordAttachmentField({ field, refs, onChange }: RecordAttachmentFieldProps) {
+export function RecordAttachmentField({
+  field,
+  context,
+  refs,
+  onChange,
+}: RecordAttachmentFieldProps) {
   const tokens = useTokens();
   const { t } = useI18n();
   const kindLabel = useAttachmentKindLabel();
   const attachment = useAttachmentField({
-    maxFiles: field.options.attachment?.maxFiles,
+    limits: field.options.attachment,
+    context,
     refs,
     onChange,
   });
@@ -92,7 +100,7 @@ export function RecordAttachmentField({ field, refs, onChange }: RecordAttachmen
       <AttachmentPickerSheet
         attachment={attachment}
         title={t.recordView.addAttachment}
-        description="Choose a photo or a file to upload into this record field."
+        description={t.recordView.addAttachmentBody}
       />
 
       <NativeBottomSheet

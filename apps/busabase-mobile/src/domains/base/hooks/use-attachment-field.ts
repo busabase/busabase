@@ -1,13 +1,18 @@
-import type { AssetAttachmentRef } from "busabase-contract/types";
-import * as DocumentPicker from "expo-document-picker";
-import * as ImagePicker from "expo-image-picker";
+import type { AssetAttachmentRef, BaseFieldVO } from "busabase-contract/types";
 import { useState } from "react";
 import { useBusabaseOrpc } from "~/api/use-busabase-orpc";
 import { useConnection } from "~/connection/connection-store";
+import { fmt, useI18n } from "~/i18n";
 import { type PickedFile, uploadAttachment } from "~/lib/attachment-upload";
+import { formatBytes } from "~/lib/format";
+import { pickDocument as pickFile, pickPhoto } from "~/lib/pick-files";
+import { attachmentRefusal, documentPickerTypes } from "../utils/attachment-limits";
 
 interface UseAttachmentFieldOptions {
-  maxFiles?: number;
+  /** The field's own limits: how many files, how big, and of which types. */
+  limits?: BaseFieldVO["options"]["attachment"];
+  /** A Form answer is uploaded as `form-field`; every other editor writes a record field. */
+  context?: "record-field" | "form-field";
   refs: AssetAttachmentRef[];
   onChange: (refs: AssetAttachmentRef[]) => void;
   /**
@@ -28,12 +33,15 @@ const appendUploaded = (kept: AssetAttachmentRef[], uploaded: AssetAttachmentRef
 ];
 
 export function useAttachmentField({
-  maxFiles,
+  limits,
+  context = "record-field",
   refs,
   onChange,
   placeUploaded = appendUploaded,
 }: UseAttachmentFieldOptions) {
   const buda = useBusabaseOrpc();
+  const { t } = useI18n();
+  const maxFiles = limits?.maxFiles;
   const { getCloudAuthorizationHeaders, state } = useConnection();
   const serverUrl = state.status === "connected" ? state.connection.serverUrl : null;
   const connectionMode = state.status === "connected" ? state.connection.mode : null;
@@ -44,49 +52,41 @@ export function useAttachmentField({
 
   const upload = async (file: PickedFile) => {
     if (!buda || !serverUrl) {
-      setError("Not connected");
+      setError(t.recordView.notConnected);
+      return;
+    }
+    const refusal = attachmentRefusal(file, limits);
+    if (refusal) {
+      setError(
+        refusal === "size"
+          ? fmt(t.recordView.fileTooLarge, { limit: formatBytes(limits?.maxFileSize ?? 0) })
+          : t.recordView.fileTypeNotAllowed,
+      );
       return;
     }
     setUploading(true);
     setError(null);
     try {
       const headers = connectionMode === "cloud" ? await getCloudAuthorizationHeaders() : {};
-      const ref = await uploadAttachment(buda.client, serverUrl, file, headers);
+      const ref = await uploadAttachment(buda.client, serverUrl, file, headers, context);
       // A single-file field swaps its file instead of growing past the limit.
       onChange(placeUploaded(maxFiles === 1 ? [] : refs, ref));
       setPickerOpen(false);
     } catch (uploadError) {
-      setError(uploadError instanceof Error ? uploadError.message : "Upload failed");
+      setError(uploadError instanceof Error ? uploadError.message : t.recordView.uploadFailed);
     } finally {
       setUploading(false);
     }
   };
 
   const pickImage = async () => {
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"],
-      quality: 0.9,
-    });
-    if (result.canceled || result.assets.length === 0) return;
-    const asset = result.assets[0];
-    await upload({
-      uri: asset.uri,
-      name: asset.fileName ?? `image-${asset.assetId ?? "upload"}.jpg`,
-      mimeType: asset.mimeType ?? "image/jpeg",
-      size: asset.fileSize ?? 0,
-    });
+    const file = await pickPhoto(0.9);
+    if (file) await upload(file);
   };
 
   const pickDocument = async () => {
-    const result = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true });
-    if (result.canceled || result.assets.length === 0) return;
-    const asset = result.assets[0];
-    await upload({
-      uri: asset.uri,
-      name: asset.name,
-      mimeType: asset.mimeType ?? "application/octet-stream",
-      size: asset.size ?? 0,
-    });
+    const file = await pickFile(documentPickerTypes(limits?.allowedMimeTypes));
+    if (file) await upload(file);
   };
 
   const removeSelected = () => {

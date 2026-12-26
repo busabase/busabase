@@ -36,7 +36,11 @@ export function AttachmentPickerSheet({
       title={title}
       description={description}
       showCloseButton
-      onClose={() => attachment.setPickerOpen(false)}
+      // Closing mid-upload would hide the progress, and a Form could then be
+      // sent before its file is attached.
+      onClose={() => {
+        if (!attachment.uploading) attachment.setPickerOpen(false);
+      }}
       footer={
         <NativeActionBar>
           {attachment.uploading ? (
@@ -66,14 +70,14 @@ export function AttachmentPickerSheet({
       <View style={styles.sheetRows}>
         <NativeRow
           title={t.attachment.addImage}
-          subtitle="Pick from the photo library."
+          subtitle={t.recordView.pickPhotoHint}
           leading={<ImagePlus size={18} color={tokens.primary} />}
           disabled={attachment.uploading}
           onPress={() => void attachment.pickImage()}
         />
         <NativeRow
           title={t.attachment.add}
-          subtitle="Browse files on this device."
+          subtitle={t.recordView.pickFileHint}
           leading={<Paperclip size={18} color={tokens.primary} />}
           disabled={attachment.uploading}
           last
