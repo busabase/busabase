@@ -68,7 +68,7 @@ export const localeCopyFr: {
       "Supprimer une liaison conserve l’élément d’origine du Coffre-fort de l’espace.",
 
     manageRequired:
-      "Ce site utilise des éléments du Coffre-fort de l’espace. Un propriétaire ou administrateur doit préparer les aperçus, publier ou restaurer le site. Les clés API doivent aussi disposer d’un accès de gestion.",
+      "Ce site utilise des éléments du Coffre-fort de l’espace. Un propriétaire ou administrateur doit préparer les aperçus, publier ou restaurer le site. Les clés d'agent doivent aussi disposer d’un accès de gestion.",
     forbidden:
       "Vous n’avez pas la permission de gérer ce site. Demandez l’accès à un propriétaire ou administrateur de l’espace.",
     unauthorized: "Reconnectez-vous pour gérer ce site.",
@@ -90,7 +90,7 @@ export const localeCopyFr: {
     directRuntimeDisabled:
       "L’accès à l’exécution est désactivé. Activez-le dans le Coffre-fort ou supprimez l’élément.",
     openVault: "Ouvrir le Coffre-fort",
-    openApiKeyVault: "Ouvrir le Coffre-fort de la clé API",
+    openApiKeyVault: "Ouvrir le Coffre-fort de la clé d'agent",
 
     title: "secrets et variables",
     description:

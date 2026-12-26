@@ -35,18 +35,20 @@ const VALID_INPUT_KINDS = new Set([
   "appUser",
   "attachment",
   "drive",
+  "skill",
   "tags",
   "whiteboard",
   "computed",
 ]);
 
 describe("FIELD_TYPES registry — complete & well-formed for every field type", () => {
-  it("has exactly 31 field types", () => {
+  it("has exactly 32 field types", () => {
     // 28 → 29 when `member` landed (the person-picker field; see
     // content/spec/member-field.md); 29 → 30 with `drive` (attachment refs
     // organised in folders by a per-file path); 30 → 31 with `appUser` (one
-    // app user id, shown as the person's email on Busabase Cloud).
-    expect(ALL_FIELD_TYPES).toHaveLength(31);
+    // app user id, shown as the person's email on Busabase Cloud); 31 → 32 with
+    // `skill` (a drive value that opens as a Skill, on its README).
+    expect(ALL_FIELD_TYPES).toHaveLength(32);
   });
 
   it("appUser holds one id as text and displays through the host resolver", () => {
@@ -168,6 +170,7 @@ describe("FIELD_TYPES registry — complete & well-formed for every field type",
       "checkbox",
       "chips",
       "attachment",
+      "skill",
       "relation",
       "member",
       "appUser",

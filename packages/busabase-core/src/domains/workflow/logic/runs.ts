@@ -40,6 +40,13 @@ import {
   type WorkflowStepOutput,
 } from "busabase-contract/domains/workflow/run";
 import type { BusabaseNotificationEvent } from "../../../context";
+import {
+  type AgentTurnAnswer,
+  type AgentTurnPoll,
+  type AgentTurnQuestion,
+  type AgentTurnStart,
+  allowBusabaseToolQuestions,
+} from "../../agents/utils/agent-turn";
 import { type ExpressionScope, evaluateCondition, evaluateValue } from "./expression";
 import {
   FINISHED_WORKFLOW_RUN_STATUSES,
@@ -195,15 +202,7 @@ export interface WorkflowAgentCall {
 }
 
 /** How starting an Agent step went. */
-export type WorkflowAgentStart =
-  | { kind: "sent"; sessionId: string; agentName: string }
-  /**
-   * The agent could not be reached this time (offline, a connection that
-   * failed): try again later. `sessionId` is a conversation already opened.
-   */
-  | { kind: "unreachable"; message: string; agentName: string; sessionId: string | null }
-  /** It never will be without someone fixing something: unknown agent, not connected, signed out. */
-  | { kind: "refused"; message: string };
+export type WorkflowAgentStart = AgentTurnStart;
 
 /** One turn of an Agent step: the conversation, and how to find this run's message in it. */
 export interface WorkflowAgentTurn {
@@ -215,36 +214,11 @@ export interface WorkflowAgentTurn {
   since: string;
 }
 
-/** Something the agent asked of a person mid-turn. */
-export type WorkflowAgentQuestion =
-  | {
-      kind: "permission";
-      requestId: string;
-      title: string;
-      options: { optionId: string; name: string; kind?: string }[];
-      /**
-       * The agent asks to use Busabase's own tools, the connection the run
-       * handed it. What those may do is already capped by the step's access,
-       * so the run allows them itself instead of stopping for a person.
-       */
-      busabaseTool?: boolean;
-    }
-  | { kind: "input"; requestId: string; message: string };
-
 /** Where an Agent step's turn is. */
-export type WorkflowAgentPoll =
-  | { kind: "working" }
-  | { kind: "asking"; questions: WorkflowAgentQuestion[] }
-  | { kind: "done"; reply: string }
-  /** The agent got the message and failed (or the conversation is gone). */
-  | { kind: "failed"; message: string }
-  /** The message never reached the agent: the conversation could not connect. Send it again. */
-  | { kind: "unreachable"; message: string };
+export type WorkflowAgentPoll = AgentTurnPoll;
 
-/** An answer to a question, given on a person's behalf: always no. */
-export type WorkflowAgentAnswer =
-  | { kind: "permission"; requestId: string; optionId: string }
-  | { kind: "input"; requestId: string };
+/** An answer to a question, given on a person's behalf: no, or yes to a Busabase tool. */
+export type WorkflowAgentAnswer = AgentTurnAnswer;
 
 /** Vault items the acting person has under these names, and the names they do not. */
 export interface WorkflowSecretsRead {
@@ -1581,45 +1555,11 @@ const startAgentStep = async (
   };
 };
 
-/**
- * Allow the agent's requests to use Busabase's own tools, once each: the run
- * handed it that connection capped at the step's access, so asking a person
- * would only stop an unattended run for nothing. The rest stay open.
- */
-const allowBusabaseToolQuestions = async (
-  deps: WorkflowRuntimeDeps,
-  turn: WorkflowAgentTurn,
-  questions: readonly WorkflowAgentQuestion[],
-): Promise<WorkflowAgentQuestion[]> => {
-  const rest: WorkflowAgentQuestion[] = [];
-  for (const question of questions) {
-    const option =
-      question.kind === "permission" && question.busabaseTool
-        ? (question.options.find((item) => item.kind === "allow_once") ??
-          question.options.find((item) => item.kind?.startsWith("allow")))
-        : undefined;
-    if (!option) {
-      rest.push(question);
-      continue;
-    }
-    try {
-      await deps.agentStep.answer(turn, {
-        kind: "permission",
-        requestId: question.requestId,
-        optionId: option.optionId,
-      });
-    } catch {
-      // Not taken this time: the question is still open on the next check.
-    }
-  }
-  return rest;
-};
-
 /** Turn the step's questions down on the person's behalf, or say why one cannot be. */
 const declineAgentQuestions = async (
   deps: WorkflowRuntimeDeps,
   turn: WorkflowAgentTurn,
-  questions: readonly WorkflowAgentQuestion[],
+  questions: readonly AgentTurnQuestion[],
 ): Promise<{ ok: true } | { ok: false; message: string }> => {
   for (const question of questions) {
     let answer: WorkflowAgentAnswer;
@@ -1785,7 +1725,11 @@ const continueAgentStep = async (
     );
   }
   const questions =
-    polled.kind === "asking" ? await allowBusabaseToolQuestions(deps, turn, polled.questions) : [];
+    polled.kind === "asking"
+      ? await allowBusabaseToolQuestions(polled.questions, (answer) =>
+          deps.agentStep.answer(turn, answer),
+        )
+      : [];
   if (polled.kind === "asking" && questions.length > 0) {
     if (node.onPermission === "decline") {
       const declined = await declineAgentQuestions(deps, turn, questions);
@@ -1967,7 +1911,7 @@ const agentRefusal = (
     return `"${node.label}" takes a person's decision. Turn on "Let agents decide" on the step to allow this.`;
   }
   if (!hasApiKeyLevel(deps.agent.ceiling, "write")) {
-    return `This API key's permission level (${deps.agent.ceiling}) cannot decide approvals. It needs write.`;
+    return `This Agent key's permission level (${deps.agent.ceiling}) cannot decide approvals. It needs write.`;
   }
   return null;
 };

@@ -37,7 +37,7 @@ export const uploaderAttributionFields = {
     .string()
     .optional()
     .describe(
-      "Actor id that first uploaded this file: a user, or an agent / API key acting for one. Replacing a Drive file's content at the same path keeps the first uploader. Absent on public-share and embed reads, and on older servers.",
+      "Actor id that first uploaded this file: a user, or an agent or Agent key acting for one. Replacing a Drive file's content at the same path keeps the first uploader. Absent on public-share and embed reads, and on older servers.",
     ),
   createdByUser: FileUploaderVOSchema.nullable()
     .optional()

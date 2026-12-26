@@ -20,7 +20,7 @@ import type { AirAppMountedFile, AirAppRunner } from "./types";
  * Same-origin paths that belong to the Busabase host and must never be served
  * by a pod. Handed to Nodepod's official `reservedHostPaths` boot option
  * (`NodepodOptions.reservedHostPaths`, added upstream in 1.10.x, unchanged in
- * 1.11.2) so the host no longer needs hand-written guards in the Service
+ * 1.12.0) so the host no longer needs hand-written guards in the Service
  * Worker for them.
  *
  * A running pod claims a broad path — usually `/` — so without this
@@ -44,7 +44,7 @@ import type { AirAppMountedFile, AirAppRunner } from "./types";
  *
  * DELIBERATELY ABSENT: `/api/v1`. Busabase's public REST surface is handled
  * end-to-end by the `[busabase patch]` guard in
- * `patches/@r1ck404__nodepod@1.11.2.patch`, which does something
+ * `patches/@r1ck404__nodepod@1.12.0.patch`, which does something
  * `reservedHostPaths` cannot — it answers **403** while an embed pod is alive,
  * so a request that bypassed the embed runtime's injected fetch override (a
  * raw `XMLHttpRequest`, say) can never reach the backend carrying the viewer's
@@ -267,7 +267,7 @@ export class NodepodRunner implements AirAppRunner {
       preloadEsbuild: true,
       // Always serve the preview at `/__virtual__/{pod}/{port}` on the host
       // origin. Upstream's default ("auto", new in 1.10.x and still the
-      // default in 1.11.2) tries a per-pod origin (`{pod}-{port}.localhost`)
+      // default in 1.12.0) tries a per-pod origin (`{pod}-{port}.localhost`)
       // first whenever the page is on localhost — Desktop, OSS self-host,
       // local dev — by loading
       // `/__nodepod_bridge__.html` there. We do not serve that document, so the
@@ -301,7 +301,8 @@ export class NodepodRunner implements AirAppRunner {
     // whatever timing changed upstream. Safe no-op if boot() already got it
     // right.
     //
-    // Re-checked statically on the 1.11.2 upgrade (unchanged from 1.10.1):
+    // Re-checked statically on the 1.11.2 upgrade (unchanged from 1.10.1), and by
+    // the same e2e check on 1.12.0:
     //   * boot() forwards the option the same way 1.9.20 did. The guard is
     //     the same expression: `(headless && watermark !== true ||
     //     watermark === false) && proxy.setWatermark(false)`. It runs right

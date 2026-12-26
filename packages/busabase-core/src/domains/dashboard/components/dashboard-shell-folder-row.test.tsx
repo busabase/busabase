@@ -13,6 +13,7 @@ const labels: NavItemLabels = {
   moveLabel: "Move to",
   agentPromptsLabel: "Agent prompts",
   copyForAgentLabel: "Copy for Agent",
+  installSkillLabel: "Install in my agent",
   shareLabel: "Share",
   sharedMarkerLabel: "Shared",
   restrictedMarkerLabel: "Restricted",
@@ -118,5 +119,20 @@ describe("member sidebar folder rows", () => {
     expect(row?.rowAction).toBeUndefined();
     expect(row?.onRowDoubleClick).toBeUndefined();
     expect(row?.actions?.map((action) => action.title)).toEqual(["Rename"]);
+  });
+});
+
+describe("Install in my agent", () => {
+  const titles = (type: string, onInstallSkill?: () => void) =>
+    buildNavItem(
+      node({ id: "nod_x", slug: "x", name: "X", type }),
+      context({ onInstallSkill, onOpenAgentPrompts: vi.fn(), onOpenSettings: vi.fn() }),
+    )[0]?.actions?.map((action) => action.title);
+
+  it("is on Skill rows, last of the agent actions, and on no other type", () => {
+    expect(titles("skill", vi.fn())?.slice(0, 2)).toEqual(["Agent prompts", "Install in my agent"]);
+    for (const type of ["doc", "base", "drive", "airapp", "folder"]) {
+      expect(titles(type, vi.fn())).not.toContain("Install in my agent");
+    }
   });
 });

@@ -15,6 +15,7 @@ export const GRID_FIELD_PRESENTATION = {
   whiteboard: "media",
   attachment: "media",
   drive: "media",
+  skill: "media",
   relation: "collection",
   member: "collection",
   appUser: "collection",

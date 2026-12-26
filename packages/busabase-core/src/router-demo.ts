@@ -841,6 +841,14 @@ export const busabaseDemoRouter: EnhancedRouter<
       throw demoUnsupported(`${operationLabel(input.operation)} Base change request`);
     }),
     listDeletedFields: os.bases.listDeletedFields.handler(() => []),
+    // Readable, like `nodes.getAgentPrompts`: opening a skill cell asks for it.
+    getFieldAgentPrompts: os.bases.getFieldAgentPrompts.handler(({ input }) => ({
+      fieldId: input.fieldId,
+      agentPrompts: null,
+    })),
+    updateFieldAgentPrompts: os.bases.updateFieldAgentPrompts.handler(() => {
+      throw demoUnsupported("Update field agent prompts");
+    }),
   },
   fileTrees: {
     previewConfig: os.fileTrees.previewConfig.handler(() => ({
@@ -1158,6 +1166,18 @@ export const busabaseDemoRouter: EnhancedRouter<
     }),
   },
   agents: {
+    // No real agent can run in the demo, and the scripted one waits for a click
+    // in the page, so over the API there is nobody to ask.
+    list: os.agents.list.handler(() => ({ items: [] })),
+    ask: os.agents.ask.handler(() => {
+      throw demoUnsupported("Ask an agent");
+    }),
+    getAnswer: os.agents.getAnswer.handler(() => {
+      throw demoUnsupported("Read an agent's answer");
+    }),
+    stop: os.agents.stop.handler(() => {
+      throw demoUnsupported("Stop an agent");
+    }),
     routerEnrollment: {
       grants: os.agents.routerEnrollment.grants.handler(() => []),
       mint: os.agents.routerEnrollment.mint.handler(() => {

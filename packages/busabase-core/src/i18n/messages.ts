@@ -2767,6 +2767,19 @@ export const coreMessagesEn = {
         'This removes "{folder}" and the {count} file{plural} in it from this field. Nothing changes until you save the record.',
       emptyFolderHint: "Empty folders are not saved. Add files to keep this folder.",
     },
+    /** The `skill` field: opening a cell, and the state before one is written. */
+    skill: {
+      open: "Open skill",
+      emptyTitle: "No skill here yet",
+      emptyBody:
+        "Describe how to do this record's job once, and any agent can follow it. A skill is a folder with a SKILL.md for agents and a README.html for people.",
+      askAi: "Ask AI to write it",
+      uploadFolder: "Upload a folder",
+      manageFiles: "Manage files",
+      fileCount: "{count} files",
+      changedElsewhere:
+        "Someone else changed this file while you were editing. Copy your text, reopen the skill, and edit again.",
+    },
     properties: "Properties",
     source: "Source",
     openFullPage: "Open full page",
@@ -2978,6 +2991,10 @@ export const coreMessagesEn = {
     saveFailed: "Couldn't save this scenario. Your draft is still here.",
     deleteScenario: "Delete scenario",
     deleteConfirmTitle: "Delete this custom scenario?",
+    columnSharedNote:
+      "Every record in this column gets this prompt. It always names the record you open it from.",
+    deleteFromColumnBody:
+      "“{name}” will be removed for every record in this column. Built-in scenarios are unaffected.",
     deleteConfirmBody:
       "“{name}” will be removed from this node. Built-in scenarios are unaffected.",
     nameRequired: "Enter a scenario name.",
@@ -2994,6 +3011,12 @@ export const coreMessagesEn = {
     locatorExampleCopied: "Copied with “{request}”",
     locatorCopyFailed: "Couldn't copy the locator. Try again, or open Agent prompts.",
     copyForAgent: "Copy for Agent",
+    installSkill: "Install in my agent",
+    installSkillRequest:
+      "Install this skill for me, so I can call it by name in any conversation. Run:\n\n{command}\n\nIt only adds a small pointer file on this computer. The skill stays in Busabase and is read fresh each time, so do not copy its contents. Then tell me in a sentence or two what you installed and what I type to use it. If you cannot run commands here, tell me so and stop.",
+    installSkillCopiedTitle: "Install prompt copied",
+    installSkillCopiedBody:
+      "Paste it into your agent. It adds a shortcut to this skill on your computer; the skill itself stays here, so later edits take effect right away.",
     identifierCopyHint: "Click to copy a locator for your agent",
     footerIncluded: "Included: {parts}",
     footerPartReplyLanguage: "reply language",
@@ -3027,6 +3050,7 @@ export const coreMessagesEn = {
     lookup: "Lookup",
     attachment: "File",
     drive: "Drive",
+    skill: "Skill",
     ai_summary: "AI summary",
     ai_tags: "AI tags",
     created_time: "Created at",
@@ -3275,7 +3299,7 @@ export const coreMessagesEn = {
       "Member emails, separated by commas. Only they (and space admins) can approve or reject this step, even without edit access to the workflow. With no email here, anyone who can edit the workflow decides; a plain name is just a label. Any one named approver can decide.",
     allowAgents: "Let agents decide",
     allowAgentsHint:
-      "Off: only people can approve or reject this step. On: an agent using a write-level API key can too, if its owner meets the rule above.",
+      "Off: only people can approve or reject this step. On: an agent whose key is write-level can too, if its owner meets the rule above.",
     actionName: "Action name",
     readRecordHint:
       "Reloads the run's record when this step runs. Put it after a Wait when the next branch must see current values.",

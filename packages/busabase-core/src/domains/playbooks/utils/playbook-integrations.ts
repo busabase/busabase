@@ -94,8 +94,8 @@ const connectedHint = (integration: PlaybookIntegrationVO): string => {
     return `${why} Do this before starting the skill, not halfway through it.`;
   }
   return integration.scope === "personal"
-    ? `${integration.name} is connected, but this credential cannot call its tools: that needs a write-level or higher API key. Tell the user before starting the skill.`
-    : `${integration.name} is connected for the space, but this credential cannot call its tools: that needs write access to the space and a write-level or higher API key. Tell the user before starting the skill.`;
+    ? `${integration.name} is connected, but this credential cannot call its tools: that needs a write-level or higher Agent key. Tell the user before starting the skill.`
+    : `${integration.name} is connected for the space, but this credential cannot call its tools: that needs write access to the space and a write-level or higher Agent key. Tell the user before starting the skill.`;
 };
 
 const notConnectedHint = (declared: string, knownProvider: boolean): string =>

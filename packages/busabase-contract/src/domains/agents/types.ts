@@ -574,3 +574,92 @@ export const SetAgentSessionConfigOptionInputSchema = z.object({
 export type SetAgentSessionConfigOptionInput = z.infer<
   typeof SetAgentSessionConfigOptionInputSchema
 >;
+
+// ── Asking an agent from outside the dashboard (REST, CLI, MCP) ─────────────
+
+/** The longest message `agents.ask` sends. */
+export const ASK_AGENT_MAX_PROMPT = 20_000;
+/** The longest one `agents.getAnswer` call holds the request open. */
+export const AGENT_ANSWER_MAX_WAIT_SECONDS = 30;
+
+/** One agent a message can be sent to, or one that could be connected here and why it is not. */
+export const AgentListItemVOSchema = z.object({
+  slug: z.string().describe("Pass this as `agentSlug`."),
+  name: z.string(),
+  via: z
+    .string()
+    .nullable()
+    .describe(
+      "The connection it is reached through, such as a Buda account. Null: an agent of its own.",
+    ),
+  available: z.boolean().describe("Whether it can be asked now."),
+  unavailableReason: z
+    .string()
+    .nullable()
+    .describe("What a person has to do first, when it is not available."),
+});
+export type AgentListItemVO = z.infer<typeof AgentListItemVOSchema>;
+export const ListAgentsOutputSchema = z.object({ items: AgentListItemVOSchema.array() });
+export type ListAgentsOutput = z.infer<typeof ListAgentsOutputSchema>;
+
+/** The most a called agent may do in Busabase. Never `write`: no called agent changes data unreviewed. */
+export const AgentAccessSchema = z.enum(["read", "changeRequest"]);
+export type AgentAccess = z.infer<typeof AgentAccessSchema>;
+
+export const AskAgentInputSchema = z.object({
+  agentSlug: z.string().trim().min(1).max(200).describe("A `slug` from the list of agents."),
+  prompt: z
+    .string()
+    .trim()
+    .min(1)
+    .max(ASK_AGENT_MAX_PROMPT)
+    .describe("The message, as the user agreed to it. The agent sees nothing else of your chat."),
+  conversationId: z
+    .string()
+    .trim()
+    .min(1)
+    .max(160)
+    .optional()
+    .describe("Go on in this conversation with the same agent. Omit to start a new one."),
+  access: AgentAccessSchema.default("read").describe(
+    "The most the agent may do in Busabase through the connection the conversation hands it: read, or propose changes for review. An agent that reaches Busabase through a connection of its own is limited by that connection's key instead.",
+  ),
+});
+export type AskAgentInput = z.input<typeof AskAgentInputSchema>;
+
+export const GetAgentAnswerInputSchema = z.object({
+  conversationId: z.string().trim().min(1).max(160),
+  messageId: AgentSessionCommandIdSchema.describe("The `messageId` the ask returned."),
+  waitSeconds: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(AGENT_ANSWER_MAX_WAIT_SECONDS)
+    .default(20)
+    .describe("How long to wait for the agent before answering `working`. 0 answers at once."),
+});
+export type GetAgentAnswerInput = z.input<typeof GetAgentAnswerInputSchema>;
+
+export const StopAgentInputSchema = z.object({
+  conversationId: z.string().trim().min(1).max(160),
+});
+export type StopAgentInput = z.input<typeof StopAgentInputSchema>;
+
+export const AgentAnswerVOSchema = z.object({
+  conversationId: z.string(),
+  messageId: z.string().describe("Names this message when reading its answer."),
+  agentSlug: z.string(),
+  agentName: z.string(),
+  status: z
+    .enum(["working", "needs_person", "done", "failed"])
+    .describe(
+      "`needs_person`: the agent asked before doing something, and only a person can answer, on the Agents page.",
+    ),
+  answer: z.string().nullable().describe("The agent's last message, once `done`."),
+  questions: z
+    .array(z.string())
+    .default([])
+    .describe("What the agent is waiting for a person to answer."),
+  error: z.string().nullable().describe("Why it failed, when it did."),
+});
+export type AgentAnswerVO = z.infer<typeof AgentAnswerVOSchema>;

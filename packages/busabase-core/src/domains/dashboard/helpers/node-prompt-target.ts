@@ -245,6 +245,34 @@ const SCOPE_LINES: Record<CoreLocale, ScopeLineBuilders> = {
   },
 };
 
+/**
+ * A `skill` cell gets its own sentence instead of the "ONE value only" fence: the
+ * files in it are instructions to follow, and following them may well mean
+ * updating the rest of the record. What stays fenced is the skill itself.
+ */
+const SKILL_CELL_LINES: Record<CoreLocale, (scope: ScopeOf<"cell">) => string> = {
+  en: (s) =>
+    ` The skill to use is the folder of files stored in the "${s.fieldName}" field (fieldSlug: ${s.fieldSlug}, type: skill) of the record ${s.recordTitle ? `"${s.recordTitle}" ` : ""}(recordId: ${s.recordId}). It belongs to this one record, so read the record first: each file in that field has a \`path\` and an \`assetId\` (read its text with \`assets_read_text_lines\`, or \`busabase-cli assets read-lines\`), and the record's other fields are the background for the job. To change the skill, upload the new file and update only this field, keeping every other file's entry and \`path\` as they are. Never change this field on another record.`,
+  "zh-CN": (s) =>
+    ` 要用的技能，是记录 ${s.recordTitle ? `「${s.recordTitle}」` : ""}（recordId: ${s.recordId}）的「${s.fieldName}」字段（fieldSlug: ${s.fieldSlug}，类型：skill）里存的那个文件夹。它只属于这一条记录，所以先读这条记录：该字段里每个文件都有 \`path\` 和 \`assetId\`（用 \`assets_read_text_lines\` 或 \`busabase-cli assets read-lines\` 读正文），记录的其他字段是这件事的背景。要改技能时，上传新文件后只更新这个字段，其他文件的条目和 \`path\` 原样保留。其他记录的这个字段一律不要动。`,
+  "zh-TW": (s) =>
+    ` 要用的技能，是記錄 ${s.recordTitle ? `「${s.recordTitle}」` : ""}（recordId: ${s.recordId}）的「${s.fieldName}」欄位（fieldSlug: ${s.fieldSlug}，型別：skill）裡存的那個資料夾。它只屬於這一筆記錄，所以先讀這筆記錄：該欄位裡每個檔案都有 \`path\` 和 \`assetId\`（用 \`assets_read_text_lines\` 或 \`busabase-cli assets read-lines\` 讀正文），記錄的其他欄位是這件事的背景。要改技能時，上傳新檔案後只更新這個欄位，其他檔案的項目和 \`path\` 原樣保留。其他記錄的這個欄位一律不要動。`,
+  ja: (s) =>
+    ` 使うスキルは、レコード ${s.recordTitle ? `「${s.recordTitle}」` : ""}（recordId: ${s.recordId}）の「${s.fieldName}」フィールド（fieldSlug: ${s.fieldSlug}、型：skill）に保存されたフォルダーです。このレコード専用なので、まずレコードを読んでください。フィールド内の各ファイルには \`path\` と \`assetId\` があり（本文は \`assets_read_text_lines\` または \`busabase-cli assets read-lines\` で読めます）、レコードの他のフィールドはこの作業の背景情報です。スキルを変更するときは新しいファイルをアップロードしてこのフィールドだけを更新し、他のファイルの項目と \`path\` はそのまま残してください。他のレコードのこのフィールドには触れないでください。`,
+  ko: (s) =>
+    ` 사용할 스킬은 레코드 ${s.recordTitle ? `"${s.recordTitle}" ` : ""}(recordId: ${s.recordId})의 "${s.fieldName}" 필드 (fieldSlug: ${s.fieldSlug}, 유형: skill)에 저장된 폴더입니다. 이 레코드 전용이므로 먼저 레코드를 읽어 주세요. 필드의 각 파일에는 \`path\`와 \`assetId\`가 있고(본문은 \`assets_read_text_lines\` 또는 \`busabase-cli assets read-lines\`로 읽음), 레코드의 다른 필드는 이 작업의 배경 정보입니다. 스킬을 바꿀 때는 새 파일을 업로드한 뒤 이 필드만 업데이트하고, 다른 파일의 항목과 \`path\`는 그대로 두세요. 다른 레코드의 이 필드는 건드리지 마세요.`,
+  es: (s) =>
+    ` La skill que debes usar es la carpeta de archivos guardada en el campo «${s.fieldName}» (fieldSlug: ${s.fieldSlug}, tipo: skill) del registro ${s.recordTitle ? `«${s.recordTitle}» ` : ""}(recordId: ${s.recordId}). Pertenece solo a este registro, así que lee primero el registro: cada archivo de ese campo tiene un \`path\` y un \`assetId\` (lee su texto con \`assets_read_text_lines\` o \`busabase-cli assets read-lines\`), y los demás campos del registro son el contexto del trabajo. Para cambiar la skill, sube el archivo nuevo y actualiza solo este campo, dejando igual la entrada y el \`path\` de los demás archivos. No cambies nunca este campo en otro registro.`,
+  pt: (s) =>
+    ` A skill a usar é a pasta de arquivos guardada no campo “${s.fieldName}” (fieldSlug: ${s.fieldSlug}, tipo: skill) do registro ${s.recordTitle ? `“${s.recordTitle}” ` : ""}(recordId: ${s.recordId}). Ela pertence só a este registro, então leia primeiro o registro: cada arquivo desse campo tem um \`path\` e um \`assetId\` (leia o texto com \`assets_read_text_lines\` ou \`busabase-cli assets read-lines\`), e os outros campos do registro são o contexto do trabalho. Para mudar a skill, envie o arquivo novo e atualize só este campo, mantendo a entrada e o \`path\` dos outros arquivos. Nunca mude este campo em outro registro.`,
+  vi: (s) =>
+    ` Kỹ năng cần dùng là thư mục tệp lưu trong trường “${s.fieldName}” (fieldSlug: ${s.fieldSlug}, kiểu: skill) của bản ghi ${s.recordTitle ? `“${s.recordTitle}” ` : ""}(recordId: ${s.recordId}). Kỹ năng này chỉ thuộc về bản ghi đó, nên hãy đọc bản ghi trước: mỗi tệp trong trường có \`path\` và \`assetId\` (đọc nội dung bằng \`assets_read_text_lines\` hoặc \`busabase-cli assets read-lines\`), các trường khác của bản ghi là bối cảnh của công việc. Khi cần sửa kỹ năng, hãy tải tệp mới lên và chỉ cập nhật trường này, giữ nguyên mục và \`path\` của các tệp khác. Không bao giờ đổi trường này ở bản ghi khác.`,
+  fr: (s) =>
+    ` La compétence à utiliser est le dossier de fichiers stocké dans le champ « ${s.fieldName} » (fieldSlug: ${s.fieldSlug}, type : skill) de l'enregistrement ${s.recordTitle ? `« ${s.recordTitle} » ` : ""}(recordId: ${s.recordId}). Elle n'appartient qu'à cet enregistrement : lisez-le donc d'abord. Chaque fichier de ce champ a un \`path\` et un \`assetId\` (lisez son texte avec \`assets_read_text_lines\` ou \`busabase-cli assets read-lines\`), et les autres champs de l'enregistrement donnent le contexte du travail. Pour modifier la compétence, importez le nouveau fichier et ne mettez à jour que ce champ, en gardant l'entrée et le \`path\` des autres fichiers. Ne modifiez jamais ce champ dans un autre enregistrement.`,
+  de: (s) =>
+    ` Der zu verwendende Skill ist der Ordner im Feld „${s.fieldName}“ (fieldSlug: ${s.fieldSlug}, Typ: skill) des Datensatzes ${s.recordTitle ? `„${s.recordTitle}“ ` : ""}(recordId: ${s.recordId}). Er gehört nur zu diesem Datensatz, lesen Sie also zuerst den Datensatz: Jede Datei in diesem Feld hat einen \`path\` und eine \`assetId\` (Text lesen mit \`assets_read_text_lines\` oder \`busabase-cli assets read-lines\`), und die anderen Felder des Datensatzes sind der Hintergrund der Aufgabe. Um den Skill zu ändern, laden Sie die neue Datei hoch und aktualisieren nur dieses Feld; Eintrag und \`path\` der anderen Dateien bleiben unverändert. Ändern Sie dieses Feld nie in einem anderen Datensatz.`,
+};
+
 export const scopeLine = (locale: CoreLocale, scope: NodePromptScope): string => {
   const builders = SCOPE_LINES[locale];
   switch (scope.kind) {
@@ -253,7 +281,7 @@ export const scopeLine = (locale: CoreLocale, scope: NodePromptScope): string =>
     case "record":
       return builders.record(scope);
     case "cell":
-      return builders.cell(scope);
+      return scope.fieldType === "skill" ? SKILL_CELL_LINES[locale](scope) : builders.cell(scope);
     default:
       return "";
   }

@@ -9,7 +9,7 @@ import type {
 import { Popover, PopoverContent, PopoverTrigger } from "kui/popover";
 import { ChevronLeft, ChevronRight, Paperclip, Plus, Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { type FieldInputKind, fieldInputKind } from "../../base/field-types";
+import { type FieldInputKind, fieldInputKind, isFolderFieldType } from "../../base/field-types";
 import { withDrivePaths } from "../../base/utils/drive-field-value";
 import { AttachmentFieldEditor } from "../../dashboard/components/attachment-field-editor";
 import { ChoiceFieldEditor } from "../../dashboard/components/choice-field";
@@ -406,7 +406,7 @@ function FormAttachmentField({
       const limited = options?.maxFiles ? next.slice(-options.maxFiles) : next;
       // A form has no folder tree: files sent to a drive field land at its root,
       // each with an explicit path (`name (2).pdf` when a name repeats).
-      onChange(field.type === "drive" ? withDrivePaths(limited) : limited);
+      onChange(isFolderFieldType(field.type) ? withDrivePaths(limited) : limited);
     } catch {
       setError("Could not upload file. Please try again.");
     } finally {
@@ -524,7 +524,7 @@ export function GeneratedFormField({
         onUploadAttachment={onUploadAttachment}
         value={value}
       />
-    ) : controlKind === "drive" && field ? (
+    ) : (controlKind === "drive" || controlKind === "skill") && field ? (
       <FormAttachmentField
         field={field}
         inputId={inputId}

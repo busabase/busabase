@@ -78,8 +78,10 @@ describe("website permission refusals", () => {
   it("explains both the workspace role and API key manage-access requirement", () => {
     const message = siteAccessMessage(siteEnvironmentMessages.en, "space-vault-manage");
     expect(message).toContain("workspace owner or admin");
-    expect(message).toContain("API keys also need manage access");
+    expect(message).toContain("Agent keys also need manage access");
     for (const copy of Object.values(siteEnvironmentMessages))
-      expect(copy.manageRequired).toMatch(/API/);
+      expect(copy.manageRequired).toMatch(
+        /agent|智能体密钥|智能體金鑰|エージェントキー|에이전트 키|tác nhân/i,
+      );
   });
 });

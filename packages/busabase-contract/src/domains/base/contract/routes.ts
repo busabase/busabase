@@ -11,9 +11,12 @@ import {
   baseSchema,
   createBaseFieldInputSchema,
   createBaseInputSchema,
+  fieldAgentPromptsSchema,
   fieldChangeRequestInputSchema,
+  getFieldAgentPromptsInputSchema,
   previewFieldConversionInputSchema,
   previewFieldConversionOutputSchema,
+  updateFieldAgentPromptsInputSchema,
 } from "./base-schemas";
 import {
   createRecordLayoutInputSchema,
@@ -166,6 +169,28 @@ export const baseContract = {
     })
     .input(z.object({ baseId: z.string() }))
     .output(z.array(baseFieldSchema)),
+  getFieldAgentPrompts: oc
+    .route({
+      method: "GET",
+      path: "/bases/{baseId}/fields/{fieldId}/agent-prompts",
+      tags: ["Bases"],
+      summary: "Get a skill field's custom agent prompts",
+      successDescription:
+        "The custom prompts of one `skill` field, offered in every record's cell of that field after the built-in ones. `null` means none have been set. Read separately because a Base's fields travel with every record listing. Requires read access on the Base.",
+    })
+    .input(getFieldAgentPromptsInputSchema)
+    .output(fieldAgentPromptsSchema),
+  updateFieldAgentPrompts: oc
+    .route({
+      method: "PUT",
+      path: "/bases/{baseId}/fields/{fieldId}/agent-prompts",
+      tags: ["Bases"],
+      summary: "Replace a skill field's custom agent prompts",
+      successDescription:
+        "Replaced the custom prompts of one `skill` field — the whole list, not a merge — for every record of the Base. Send `null` to clear them. To change how ONE record's skill works, edit that cell's `SKILL.md` instead. Requires write access on the Base.",
+    })
+    .input(updateFieldAgentPromptsInputSchema)
+    .output(fieldAgentPromptsSchema),
   listViews: oc
     .route({
       method: "GET",

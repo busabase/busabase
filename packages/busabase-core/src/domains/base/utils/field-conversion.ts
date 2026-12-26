@@ -1,7 +1,7 @@
 // Pure, isomorphic field-type conversion via text as intermediate form.
 // No DB, no React, no server-only imports — safe to use on both client and server.
 import type { FieldType } from "busabase-contract/types";
-import { isFileFieldType, isSystemFieldType } from "../field-types";
+import { isFileFieldType, isFolderFieldType, isSystemFieldType } from "../field-types";
 import { normalizeDateFieldText } from "./date-value";
 import { withDrivePaths, withoutDrivePaths } from "./drive-field-value";
 import { EMPTY_WHITEBOARD_FIELD_VALUE } from "./whiteboard-value";
@@ -38,6 +38,7 @@ const UNCONVERTIBLE_FROM: ReadonlySet<FieldType> = new Set([
   "relation",
   "attachment",
   "drive",
+  "skill",
   "member",
 ]);
 
@@ -47,8 +48,9 @@ export const isUnconvertibleFieldType = (type: FieldType): boolean => UNCONVERTI
  * Whether a column of `fromType` can be converted to `toType` — the ONE gate the
  * server (`field-ops.ts`) and the field editor both ask. Text-convertible types
  * convert through text; file refs never become text, but they do move between
- * the two file-holding types: `attachment` → `drive` lands every file at the
- * root, `drive` → `attachment` drops the folders and keeps every file.
+ * the file-holding types: `attachment` → `drive` / `skill` lands every file at
+ * the root, `drive` ⇄ `skill` keeps every file and folder, and either one →
+ * `attachment` drops the folders and keeps every file.
  */
 export const canConvertFieldType = (fromType: FieldType, toType: FieldType): boolean => {
   if (isSystemFieldType(fromType) || isSystemFieldType(toType)) return false;
@@ -68,7 +70,7 @@ export const canConvertFieldType = (fromType: FieldType, toType: FieldType): boo
 const isAppUserTextPair = (fromType: FieldType, toType: FieldType): boolean =>
   (fromType === "appUser" && toType === "text") || (fromType === "text" && toType === "appUser");
 
-/** attachment ⇄ drive: same refs, with or without a path. Non-ref items are dropped. */
+/** Between file fields: same refs, with a path (`drive`, `skill`) or without (`attachment`). Non-ref items are dropped. */
 const convertFileRefs = (value: unknown, toType: FieldType): unknown[] => {
   const refs = (Array.isArray(value) ? value : []).filter(
     (item): item is { fileName: string; path?: unknown } =>
@@ -76,7 +78,7 @@ const convertFileRefs = (value: unknown, toType: FieldType): unknown[] => {
       item !== null &&
       typeof (item as { fileName?: unknown }).fileName === "string",
   );
-  return toType === "drive" ? withDrivePaths(refs) : withoutDrivePaths(refs);
+  return isFolderFieldType(toType) ? withDrivePaths(refs) : withoutDrivePaths(refs);
 };
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

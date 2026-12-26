@@ -85,7 +85,7 @@ export const siteEnvironmentMessages: Record<CoreLocale, SiteEnvironmentMessages
     bindingRemovalDescription: "Removing a binding keeps the original Space Vault item.",
 
     manageRequired:
-      "This website uses Space Vault items. A workspace owner or admin must prepare previews, publish, or roll back. API keys also need manage access.",
+      "This website uses Space Vault items. A workspace owner or admin must prepare previews, publish, or roll back. Agent keys also need manage access.",
     forbidden:
       "You do not have permission to manage this website. Ask a workspace owner or admin for access.",
     unauthorized: "Sign in again to manage this website.",
@@ -106,7 +106,7 @@ export const siteEnvironmentMessages: Record<CoreLocale, SiteEnvironmentMessages
     directRuntimeDisabled:
       "Runtime access is disabled for this value. Enable it in Vault or remove this item.",
     openVault: "Open Vault",
-    openApiKeyVault: "Open API key Vault",
+    openApiKeyVault: "Open Agent key Vault",
 
     title: "Secrets & Variables",
     description:

@@ -8,7 +8,7 @@ import { ArrowRight, Plus, Sparkles } from "lucide-react";
 import { useCoreI18n } from "../../../i18n";
 import { pickSkillOverviewActions } from "../helpers/skill-overview-actions";
 import { useNodeAgentPrompts } from "../hooks/use-node-agent-prompts";
-import type { LoadedNode } from "../node-detail-registry";
+import type { SkillPromptTarget } from "./node-detail-views";
 import { useWorkspacePermissionLevel } from "./split-submit-button";
 
 export { pickSkillOverviewActions };
@@ -24,23 +24,19 @@ export { pickSkillOverviewActions };
  * there, and the person sees the exact words before anything leaves.
  */
 export function SkillOverviewActionBar({
-  node,
+  target,
   orpc,
   onOpen,
 }: {
-  node: LoadedNode;
+  /** The Skill node, or the `skill` cell, the prompts act on. */
+  target: SkillPromptTarget;
   orpc: BusabaseQueryUtils;
   /** Switch to the prompts tab; `key` selects that prompt, omitted opens it as is. */
   onOpen: (key?: string) => void;
 }) {
   const messages = useCoreI18n();
   const permissionLevel = useWorkspacePermissionLevel();
-  const { scenarios, customPrompts, loading } = useNodeAgentPrompts({
-    nodeId: node.id,
-    nodeName: node.name,
-    nodeType: "skill",
-    orpc,
-  });
+  const { scenarios, customPrompts, loading } = useNodeAgentPrompts({ ...target, orpc });
   const actions = pickSkillOverviewActions(scenarios);
   const canAddPrompt = customPrompts.length === 0 && hasApiKeyLevel(permissionLevel, "write");
 
@@ -75,7 +71,9 @@ export function SkillOverviewActionBar({
                 variant="ghost"
               >
                 <Plus className="size-3.5" />
-                {messages.nodeDetail.skillActionsAdd}
+                {target.promptField
+                  ? messages.agentPrompts.addPrompt
+                  : messages.nodeDetail.skillActionsAdd}
               </Button>
             ) : null}
           </div>

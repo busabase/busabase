@@ -37,7 +37,7 @@ import { describeCaller } from "../../logic/caller-provenance";
 import { id } from "../../logic/kernel";
 import { hasNodePermission, hasWorkspacePermission } from "../../logic/node-acl";
 import { ensureReady } from "../../logic/seed";
-import { isFileFieldType } from "../base/field-types";
+import { isFileFieldType, isFolderFieldType } from "../base/field-types";
 import { driveEntryPath } from "../base/utils/drive-field-value";
 import { dispatchWebhookEvent } from "../webhook/logic/dispatch";
 import { resolveAssetContent } from "./logic/asset-content-logic";
@@ -1186,7 +1186,7 @@ export const syncBatchRecordAssetUsages = async (
         fieldRows.filter((field) => isFileFieldType(field.type)).map((field) => field.slug),
       ),
       driveSlugs: new Set(
-        fieldRows.filter((field) => field.type === "drive").map((field) => field.slug),
+        fieldRows.filter((field) => isFolderFieldType(field.type)).map((field) => field.slug),
       ),
     };
     cache?.set(baseId, config);

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useContentNavigationHandler } from "../../dashboard/content-navigation-context";
+import { HTML_DOCUMENT_SANDBOX } from "../../dashboard/helpers/html";
 import { useWorkbenchLinkResolver } from "../../dashboard/workbench-link-context";
 import {
   buildHtmlPreviewDocument,
@@ -9,11 +10,17 @@ import {
 } from "../utils/html-preview-navigation";
 
 interface HtmlPreviewFrameProps {
+  /**
+   * `false` for a page stored in a record's file field: those can come from an
+   * anonymous form, so they follow the HTML field policy — CSS renders, scripts
+   * never run. A node's page is written by members and keeps its scripts.
+   */
+  allowScripts?: boolean;
   source: string;
   title: string;
 }
 
-export function HtmlPreviewFrame({ source, title }: HtmlPreviewFrameProps) {
+export function HtmlPreviewFrame({ allowScripts = true, source, title }: HtmlPreviewFrameProps) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const resolveWorkbenchLink = useWorkbenchLinkResolver();
   const handleContentNavigation = useContentNavigationHandler();
@@ -52,6 +59,18 @@ export function HtmlPreviewFrame({ source, title }: HtmlPreviewFrameProps) {
     });
     return () => window.removeEventListener("message", onMessage);
   }, [source, resolveWorkbenchLink, handleContentNavigation]);
+
+  if (!allowScripts) {
+    return (
+      <iframe
+        className="block h-full w-full border-0 bg-card"
+        referrerPolicy="no-referrer"
+        sandbox={HTML_DOCUMENT_SANDBOX}
+        srcDoc={source}
+        title={title}
+      />
+    );
+  }
 
   if (!preview) return null;
 

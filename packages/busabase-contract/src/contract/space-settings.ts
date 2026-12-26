@@ -128,7 +128,7 @@ export const cloudSpacesRoutes = {
       tags: ["Spaces"],
       summary: "Create a space",
       description:
-        "Creates a new space owned by the API key's owner, with the same quota as creating one in the web app (a Free account owns one space; a paid plan raises or removes the limit). Requires an API key that is `manage`-level and not bound to a space: a `write` key is refused with 403 and told how to get a manage key, and so is a key bound to one space. Browser sessions are not accepted. A reached quota is 403 with `data.code` `USAGE_LIMIT_EXCEEDED`. Every creation is recorded with the user, the key, the IP address, and the user agent. Then send the returned `id` as `x-busabase-space` to work in the new space with the same key.",
+        "Creates a new space owned by the Agent key's owner, with the same quota as creating one in the web app (a Free account owns one space; a paid plan raises or removes the limit). Requires an Agent key that is `manage`-level and not bound to a space: a `write` key is refused with 403 and told how to get a manage key, and so is a key bound to one space. Browser sessions are not accepted. A reached quota is 403 with `data.code` `USAGE_LIMIT_EXCEEDED`. Every creation is recorded with the user, the key, the IP address, and the user agent. Then send the returned `id` as `x-busabase-space` to work in the new space with the same key.",
       successDescription: "The new space. The key's owner is its owner.",
       spec: (operation) => ({ ...operation, security: [{ bearerAuth: [] }] }),
     })
@@ -158,7 +158,7 @@ export const cloudSpaceSettingsRoutes = {
       tags: ["Space settings"],
       summary: "Change the space's name, description or short name",
       description:
-        "Changes only the fields sent. Needs an owner or admin with a `manage`-level API key. The description is public to anyone holding an invite link. Every change is recorded with the user and the key.",
+        "Changes only the fields sent. Needs an owner or admin with a `manage`-level Agent key. The description is public to anyone holding an invite link. Every change is recorded with the user and the key.",
       successDescription: "The space's settings after the change.",
       spec: (operation) => ({ ...operation, security: [{ bearerAuth: [] }] }),
     })
@@ -172,7 +172,7 @@ export const cloudSpaceSettingsRoutes = {
       tags: ["Space settings"],
       summary: "Turn the space's join address on or off",
       description:
-        "On, anyone with the address can join as a member, after approval unless `requiresApproval` is false; a link turned on for the first time requires approval. Off, the address stops working at once. Needs an owner or admin with a `manage`-level API key. This opens the space to people outside it: an agent asks the user first. Every change is recorded with the user and the key.",
+        "On, anyone with the address can join as a member, after approval unless `requiresApproval` is false; a link turned on for the first time requires approval. Off, the address stops working at once. Needs an owner or admin with a `manage`-level Agent key. This opens the space to people outside it: an agent asks the user first. Every change is recorded with the user and the key.",
       successDescription: "The space's settings after the change, with the join address.",
       spec: (operation) => ({ ...operation, security: [{ bearerAuth: [] }] }),
     })

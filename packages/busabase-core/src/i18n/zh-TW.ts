@@ -2522,6 +2522,17 @@ export const dashboardZhTW: CoreI18nMessages = {
         "這會從此欄位中移除「{folder}」及其中的 {count} 個檔案。儲存記錄之前不會有任何變更。",
       emptyFolderHint: "空資料夾不會被儲存。新增檔案後才會保留這個資料夾。",
     },
+    skill: {
+      open: "開啟技能",
+      emptyTitle: "這裡還沒有技能",
+      emptyBody:
+        "把這一列的做法寫清楚一次，以後任何智慧代理都能照著做。技能是一個資料夾：SKILL.md 給智慧代理看，README.html 給人看。",
+      askAi: "讓 AI 寫一份",
+      uploadFolder: "上傳資料夾",
+      manageFiles: "管理檔案",
+      fileCount: "{count} 個檔案",
+      changedElsewhere: "你編輯的時候，別人改了這個檔案。請先複製你寫的內容，重新開啟技能後再改。",
+    },
     properties: "屬性",
     source: "來源",
     openFullPage: "開啟完整頁面",
@@ -2713,6 +2724,8 @@ export const dashboardZhTW: CoreI18nMessages = {
     saveFailed: "無法儲存這個場景，你的草稿仍保留在這裡。",
     deleteScenario: "刪除場景",
     deleteConfirmTitle: "刪除這個自訂場景？",
+    columnSharedNote: "這一欄的所有記錄都會用到。從哪筆記錄開啟，提示詞就會寫明是哪筆。",
+    deleteFromColumnBody: "將從這一欄的所有記錄移除「{name}」，內建場景不會受到影響。",
     deleteConfirmBody: "將從目前節點移除「{name}」，內建場景不會受到影響。",
     nameRequired: "請輸入場景名稱。",
     nameTooLong: "場景名稱最多 80 個字元。",
@@ -2728,6 +2741,12 @@ export const dashboardZhTW: CoreI18nMessages = {
     locatorExampleCopied: "已複製，並附上「{request}」",
     locatorCopyFailed: "定位複製失敗，請重試，或開啟 Agent 提示詞。",
     copyForAgent: "複製給 Agent",
+    installSkill: "安裝到我的 Agent",
+    installSkillRequest:
+      "請幫我安裝這個 Skill，讓我以後在任何對話裡都能直接叫它的名字來用。執行：\n\n{command}\n\n它只會在這台電腦上放一個很小的指標檔案，Skill 本身仍在 Busabase，每次使用時即時讀取，所以不要把內容複製下來。裝好後用一兩句話告訴我裝了什麼、以後怎麼叫它。如果你在這裡不能執行命令，直接告訴我，不用做別的。",
+    installSkillCopiedTitle: "已複製安裝提示詞",
+    installSkillCopiedBody:
+      "貼給你的 Agent 就能安裝。電腦上只會多一個捷徑，Skill 仍在這裡，之後有修改會馬上生效。",
     identifierCopyHint: "點擊複製給 Agent 用的定位",
     footerIncluded: "附帶：{parts}",
     footerPartReplyLanguage: "回覆語言",
@@ -2761,6 +2780,7 @@ export const dashboardZhTW: CoreI18nMessages = {
     lookup: "引用",
     attachment: "檔案",
     drive: "雲端硬碟",
+    skill: "技能",
     ai_summary: "AI 摘要",
     ai_tags: "AI 標籤",
     created_time: "建立時間",
@@ -2997,7 +3017,7 @@ export const dashboardZhTW: CoreI18nMessages = {
       "填寫成員電子郵件，多個用逗號分隔。只有這些人（以及空間管理員）能核准或駁回這一步，即使他們沒有這個工作流程的編輯權限。不填電子郵件時，能編輯這個工作流程的人都能審批；只寫名字只是個標籤。 任一指定審批人即可決定。",
     allowAgents: "允許智能體決定",
     allowAgentsHint:
-      "關閉時只有人能核准或駁回這一步。開啟後，使用寫入權限 API key 的智能體也可以決定，前提是 key 的擁有者符合上面的審批規則。",
+      "關閉時只有人能核准或駁回這一步。開啟後，金鑰有寫入權限的智能體也可以決定，前提是金鑰的擁有者符合上面的審批規則。",
     actionName: "動作名稱",
     readRecordHint:
       "這一步會重新讀取本次執行的記錄。下一個分支需要看到最新值時，把它放在等待之後。",

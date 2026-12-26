@@ -492,7 +492,7 @@ export const airappRuntimeContract = {
       tags: ["AirApp Previews"],
       summary: "Get this caller's AirApp preview status, address, and logs",
       successDescription:
-        "Reads only this caller's preview without starting or restarting it. Returns stopped when no session exists, a bounded log tail, and a previewUrl only after readiness while the run remains available. On Cloud, fetch that URL with the same Bearer credential and x-busabase-space header; API-key preview inspection supports GET and HEAD only. A failed or exited run keeps its diagnostic output briefly; previewStart retries it. Needs node read access. Website previews use siteState and siteDeployPreview instead.",
+        "Reads only this caller's preview without starting or restarting it. Returns stopped when no session exists, a bounded log tail, and a previewUrl only after readiness while the run remains available. On Cloud, fetch that URL with the same Bearer credential and x-busabase-space header; Agent-key preview inspection supports GET and HEAD only. A failed or exited run keeps its diagnostic output briefly; previewStart retries it. Needs node read access. Website previews use siteState and siteDeployPreview instead.",
     })
     .input(airAppStopLocalInputSchema)
     .output(airAppPreviewStateSchema),

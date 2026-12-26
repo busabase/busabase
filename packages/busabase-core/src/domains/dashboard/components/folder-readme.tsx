@@ -54,10 +54,13 @@ export function FolderReadme({ body: storedBody, bodyFormat, node }: Props) {
  * tab and Markdown reads at full length instead of folding.
  */
 export function ReadmePage({
+  allowScripts,
   body: storedBody,
   format,
   node,
 }: {
+  /** See `HtmlPreviewFrame`. */
+  allowScripts?: boolean;
   body: string;
   format: FolderBodyFormat;
   /** The node the readme belongs to — names the HTML frame for assistive tech. */
@@ -68,7 +71,12 @@ export function ReadmePage({
   if (format === "html") {
     return (
       <div className="h-full min-h-[28rem] overflow-hidden" data-readme-format="html">
-        <HtmlPreviewSurface fullscreenState={fullscreenState} node={node} source={body} />
+        <HtmlPreviewSurface
+          allowScripts={allowScripts}
+          fullscreenState={fullscreenState}
+          node={node}
+          source={body}
+        />
       </div>
     );
   }

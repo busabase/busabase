@@ -69,7 +69,7 @@ export const localeCopyDe: {
       "Beim Entfernen einer Bindung bleibt der ursprüngliche Eintrag im Space-Tresor erhalten.",
 
     manageRequired:
-      "Diese Website verwendet Einträge aus dem Space-Tresor. Vorschauen, Veröffentlichung und Wiederherstellung erfordern einen Workspace-Inhaber oder Administrator. API-Schlüssel benötigen zusätzlich Verwaltungszugriff.",
+      "Diese Website verwendet Einträge aus dem Space-Tresor. Vorschauen, Veröffentlichung und Wiederherstellung erfordern einen Workspace-Inhaber oder Administrator. Agent-Schlüssel benötigen zusätzlich Verwaltungszugriff.",
     forbidden:
       "Du darfst diese Website nicht verwalten. Bitte einen Workspace-Inhaber oder Administrator um Zugriff.",
     unauthorized: "Melde dich erneut an, um diese Website zu verwalten.",
@@ -90,7 +90,7 @@ export const localeCopyDe: {
     directRuntimeDisabled:
       "Der Laufzeitzugriff ist deaktiviert. Aktiviere ihn im Tresor oder entferne den Eintrag.",
     openVault: "Tresor öffnen",
-    openApiKeyVault: "API-Schlüssel-Tresor öffnen",
+    openApiKeyVault: "Agent-Schlüssel-Tresor öffnen",
 
     title: "Geheimnisse & Variablen",
     description:

@@ -4007,9 +4007,13 @@ function BusabaseDashboardContent({
           )
         ) : null}
         <div className="min-h-0 min-w-0 flex-1 overflow-hidden" data-dashboard-active-view>
-          <RecordLayoutProvider {...layoutProviderProps}>
-            {dashboardActiveView}
-          </RecordLayoutProvider>
+          {/* A Skill cell opens from inside a table, a card or a record page, and
+            reaches the API through this context like every other leaf. */}
+          <DashboardOrpcProvider orpc={orpc}>
+            <RecordLayoutProvider {...layoutProviderProps}>
+              {dashboardActiveView}
+            </RecordLayoutProvider>
+          </DashboardOrpcProvider>
         </div>
       </div>
     );

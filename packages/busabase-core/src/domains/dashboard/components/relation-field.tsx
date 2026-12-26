@@ -16,7 +16,7 @@ import {
 } from "react";
 import { type CoreI18nMessages, fmt, useCoreI18n, useCoreLocale, useIString } from "../../../i18n";
 import { relationFieldMessages } from "../../../i18n/relation-field";
-import { getMemberIds, isPeopleFieldType } from "../../base/field-types";
+import { getMemberIds, isFileFieldType, isPeopleFieldType } from "../../base/field-types";
 import { getPrimaryField } from "../../base/utils/primary-field";
 import { getFieldChipEntries, getFieldPreviewText, getRelationRecordIds } from "../helpers/field";
 import { formatUserRefLabel } from "../helpers/format";
@@ -485,7 +485,7 @@ function RelationRecordDetails({
   const isAttachment = (field: BaseFieldVO) => {
     const displayField =
       field.type === "lookup" ? record.computedFields?.[field.slug]?.targetField : field;
-    return displayField?.type === "attachment" || displayField?.type === "drive";
+    return displayField !== undefined && isFileFieldType(displayField.type);
   };
   const orderedFields = [...fields].sort(
     (left, right) => Number(isAttachment(left)) - Number(isAttachment(right)),
@@ -547,9 +547,7 @@ function RelationPreviewValue({
     if (displayField) {
       if (
         rollup === "values" &&
-        (displayField.type === "attachment" ||
-          displayField.type === "drive" ||
-          displayField.type === "relation")
+        (isFileFieldType(displayField.type) || displayField.type === "relation")
       ) {
         return (
           <RelationPreviewValue
@@ -583,7 +581,7 @@ function RelationPreviewValue({
     }
     value = computed.value;
   }
-  if (field.type === "attachment" || field.type === "drive") {
+  if (isFileFieldType(field.type)) {
     return (
       <AttachmentValuePreview maxVisible={1} presentation="grid" rowHeight={48} value={value} />
     );

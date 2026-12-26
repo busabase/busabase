@@ -247,6 +247,8 @@ export const PROCEDURE_PERMISSION_POLICY: Record<string, ProcedurePermissionPoli
   "changeRequests.close": node("write"),
   "bases.create": node("write"),
   "bases.createField": node("write"),
+  // Same level as `nodes.updateAgentPrompts`, which it is the column version of.
+  "bases.updateFieldAgentPrompts": node("write"),
   "docs.create": node("write"),
   "fileTrees.create": node("write"),
   "files.create": node("write"),
@@ -344,6 +346,7 @@ export const PROCEDURE_PERMISSION_POLICY: Record<string, ProcedurePermissionPoli
   "bases.list": node("read"),
   "bases.get": node("read"),
   "bases.listDeletedFields": node("read"),
+  "bases.getFieldAgentPrompts": node("read"),
   "bases.listViews": node("read"),
   "bases.listRecordLayouts": node("read"),
   "bases.getRecordLayout": node("read"),
@@ -472,7 +475,17 @@ export const PROCEDURE_PERMISSION_POLICY: Record<string, ProcedurePermissionPoli
 
   // ---- agents: spawning/driving an external ACP agent (Claude Code, Codex,
   // …) is arbitrary local code execution, not scoped to any one node — every
-  // procedure in this family sits at the ceiling, same tier as vault/webhooks.
+  // procedure in this family sits at the ceiling, same tier as vault/webhooks,
+  // except the four published ones. A `write` key already reaches the same
+  // agents by creating a schedule and running it, with the same cap on what the
+  // agent may do here (read or propose); its own permission prompts still go to
+  // a person. `write` is also what stops an agent on this machine from asking
+  // another: the connection Busabase hands it is capped at `changeRequest`. A
+  // remote agent comes back with a key of its own, so that key's level decides.
+  "agents.list": workspace("write"),
+  "agents.ask": workspace("write"),
+  "agents.getAnswer": workspace("write"),
+  "agents.stop": workspace("write"),
   "agents.catalog": workspace("manage"),
   "agents.connections.list": workspace("manage"),
   "agents.connections.connectBuda": workspace("manage"),

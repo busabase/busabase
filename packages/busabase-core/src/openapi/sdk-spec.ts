@@ -42,7 +42,7 @@ export async function getBusabaseSdkOpenApiSpec(): Promise<OpenAPI.Document> {
       // the API does — not on every release bump.
       version: "v1",
       description:
-        "REST API for Busabase, the shared data source people and AI agents work in. Works against Busabase Cloud (https://busabase.com) and any self-hosted Busabase server. Authenticate with `Authorization: Bearer <API key>` (a local self-hosted server accepts unauthenticated requests). Workbench endpoints are space-scoped: pass the `x-busabase-space` header to target a space when your key belongs to more than one. The `System`, `Users` and `Agent Tasks` endpoints exist only on Busabase Cloud.",
+        "REST API for Busabase, the shared data source people and AI agents work in. Works against Busabase Cloud (https://busabase.com) and any self-hosted Busabase server. Authenticate with `Authorization: Bearer <Agent key>` (a local self-hosted server accepts unauthenticated requests). Workbench endpoints are space-scoped: pass the `x-busabase-space` header to target a space when your key belongs to more than one. The `System`, `Users` and `Agent Tasks` endpoints exist only on Busabase Cloud.",
     },
     servers: [{ url: "https://busabase.com", description: "Busabase Cloud" }],
     components: {
@@ -50,7 +50,7 @@ export async function getBusabaseSdkOpenApiSpec(): Promise<OpenAPI.Document> {
         bearerAuth: {
           type: "http",
           scheme: "bearer",
-          description: "A Busabase API key.",
+          description: "A Busabase Agent key.",
         },
       },
     },

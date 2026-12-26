@@ -1,6 +1,7 @@
 import { iStringRecordSchema } from "openlib/i18n/i-string";
 import { z } from "zod";
 import { destructiveAutoMerge } from "../../../contract/auto-merge";
+import { customAgentPromptsSchema } from "../../../contract/node-agent-prompt-schemas";
 
 // Base-owned field + base Zod schemas. Pure leaf: imports nothing from the kernel
 // contract, so the kernel can embed `baseSchema` eagerly with no import cycle.
@@ -24,6 +25,7 @@ export const fieldTypeSchema = z.enum([
   "html",
   "attachment",
   "drive",
+  "skill",
   "relation",
   "member",
   "appUser",
@@ -383,6 +385,30 @@ export const updateFieldChangeRequestInputSchema = z.object({
   message: z.string().optional(),
   submittedBy: z.string().optional().default("local-editor"),
   autoMerge: fieldAutoMergeSchema,
+});
+
+/**
+ * A `skill` column's custom agent prompts — the column's own version of a node's
+ * (`nodes.getAgentPrompts`): same format, same limits, one list that every
+ * record's cell in the column shares.
+ *
+ * Kept out of `baseFieldSchema.options` on purpose, although that is where they
+ * are stored: a Base's fields travel with every record listing and to anonymous
+ * visitors of a shared Base, and 50 prompts x 8 KiB belong in neither.
+ */
+export const getFieldAgentPromptsInputSchema = z.object({
+  baseId: z.string(),
+  fieldId: z.string(),
+});
+
+export const updateFieldAgentPromptsInputSchema = getFieldAgentPromptsInputSchema.extend({
+  /** Replaces the whole list — this is not a merge. Send `null` to clear. */
+  agentPrompts: customAgentPromptsSchema.nullable(),
+});
+
+export const fieldAgentPromptsSchema = z.object({
+  fieldId: z.string(),
+  agentPrompts: customAgentPromptsSchema.nullable(),
 });
 
 export const previewFieldConversionInputSchema = z.object({

@@ -93,17 +93,9 @@ vi.mock("../../agents/logic/agent-session-manager", () => ({
   },
 }));
 
-const {
-  agentReplyOf,
-  answerWorkflowAgent,
-  cancelWorkflowAgentTurn,
-  isBusabaseToolRequest,
-  isTransientAgentFailure,
-  openAgentQuestions,
-  pollWorkflowAgent,
-  startWorkflowAgent,
-  turnEvents,
-} = await import("./agent-step");
+const { answerWorkflowAgent, cancelWorkflowAgentTurn, pollWorkflowAgent, startWorkflowAgent } =
+  await import("./agent-step");
+const { isTransientAgentFailure } = await import("../../agents/logic/agent-turn");
 
 const call: WorkflowAgentCall = {
   agentSlug: "claude-acp",
@@ -142,7 +134,6 @@ const userMessage = (text: string) => event({ acpUpdate: { sessionUpdate: "user_
 const ourMessage = () => userMessage(`Do it.\n\n(${workflowAgentMessageMarker("wfr_1", "brief")})`);
 const chunk = (text: string) =>
   event({ acpUpdate: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } } });
-const toolCall = () => event({ acpUpdate: { sessionUpdate: "tool_call", toolCallId: "t1" } });
 
 beforeEach(() => {
   Object.assign(agents, {
@@ -201,92 +192,6 @@ describe("the Agent step's message", () => {
       workflowAgentCommandId("wfr_1", "brief"),
     );
     expect(workflowAgentCommandId(`wfr_${"x".repeat(300)}`, "s")).toMatch(/^[A-Za-z0-9_-]{8,128}$/);
-  });
-});
-
-describe("reading the turn", () => {
-  it("keeps the agent's last message of this run's turn, not what came before or after", () => {
-    const events = [
-      userMessage("an earlier question"),
-      chunk("an earlier answer"),
-      ourMessage(),
-      chunk("Let me look. "),
-      toolCall(),
-      chunk("Three new leads"),
-      chunk("; Acme looks hot."),
-      userMessage("a later question"),
-      chunk("a later answer"),
-    ];
-    const ours = turnEvents(events, turn);
-    expect(ours.found).toBe(true);
-    expect(agentReplyOf(ours.events)).toBe("Three new leads; Acme looks hot.");
-  });
-
-  it("finds the message by its command id too, and reports when it is not there", () => {
-    const byCommand = event({
-      commandId: turn.commandId,
-      acpUpdate: { sessionUpdate: "user_message", text: "no marker" },
-    });
-    expect(turnEvents([byCommand, chunk("hi")], turn).events).toHaveLength(1);
-    expect(turnEvents([userMessage("someone else"), chunk("hi")], turn).found).toBe(false);
-  });
-
-  it("lists questions nobody answered yet, from both event shapes", () => {
-    const questions = openAgentQuestions([
-      event({
-        kind: "permissionRequest",
-        permissionRequest: {
-          requestId: "p1",
-          title: "Run git push",
-          options: [{ optionId: "deny", name: "Deny", kind: "reject_once" }],
-        },
-      }),
-      event({
-        kind: "permissionRequest",
-        permissionRequest: { requestId: "p2", options: [] },
-      }),
-      event({ kind: "permissionResolved", permissionRequestId: "p2", permissionOptionId: "x" }),
-      event({
-        kind: "acpExtension",
-        acpExtension: {
-          method: "_buda.im/session_event",
-          params: {
-            event: {
-              type: "input_request",
-              requestId: "i1",
-              message: "Which repo?",
-              requestedSchema: {},
-            },
-          },
-        },
-      }),
-    ]);
-    expect(questions).toEqual([
-      {
-        kind: "permission",
-        requestId: "p1",
-        title: "Run git push",
-        options: [{ optionId: "deny", name: "Deny", kind: "reject_once" }],
-        busabaseTool: false,
-      },
-      { kind: "input", requestId: "i1", message: "Which repo?" },
-    ]);
-  });
-
-  it("tells a request to use Busabase's own tools from any other", () => {
-    expect(isBusabaseToolRequest("mcp__busabase__space_instructions_get")).toBe(true);
-    expect(
-      isBusabaseToolRequest("Read workspace", {
-        _meta: { claudeCode: { toolName: "mcp__busabase__records_list" } },
-      }),
-    ).toBe(true);
-    expect(isBusabaseToolRequest("busabase.records_list")).toBe(true);
-    expect(isBusabaseToolRequest("Tool: busabase/nodes_get")).toBe(true);
-
-    expect(isBusabaseToolRequest("mcp__github__create_issue")).toBe(false);
-    expect(isBusabaseToolRequest("Run busabase-cli records list")).toBe(false);
-    expect(isBusabaseToolRequest("mcp__busabase_evil__records_list")).toBe(false);
-    expect(isBusabaseToolRequest(undefined)).toBe(false);
   });
 });
 

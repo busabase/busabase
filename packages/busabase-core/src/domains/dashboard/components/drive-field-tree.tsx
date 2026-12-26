@@ -240,8 +240,22 @@ export function DriveFieldTree({ value, heading }: { value: unknown; heading?: R
  * A drive cell as the paths of its files, one per line and sorted — what a
  * change-request diff shows, so a file that only MOVED reads as a change
  * instead of the same file name on both sides.
+ *
+ * Given the other side, a file that stayed in place but holds different content
+ * is marked: its path alone would read as "nothing happened here".
  */
-export function DriveFieldPathList({ value }: { value: unknown }) {
+export function DriveFieldPathList({
+  changedLabel,
+  compareWith,
+  value,
+}: {
+  changedLabel?: string;
+  compareWith?: unknown;
+  value: unknown;
+}) {
+  const otherIds = new Map(
+    getDriveFieldEntries(compareWith).map((entry) => [entry.path, entry.id]),
+  );
   const entries = getDriveFieldEntries(value).sort((a, b) => a.path.localeCompare(b.path));
   if (entries.length === 0) return <span className="text-muted-foreground">-</span>;
   return (
@@ -250,6 +264,11 @@ export function DriveFieldPathList({ value }: { value: unknown }) {
         <li className="flex min-w-0 items-center gap-1.5 font-mono text-xs" key={entry.path}>
           <FileText aria-hidden className="size-3.5 shrink-0 opacity-70" />
           <span className="break-all">{entry.path}</span>
+          {changedLabel && otherIds.has(entry.path) && otherIds.get(entry.path) !== entry.id ? (
+            <span className="shrink-0 rounded border border-border px-1 font-sans text-[10px]">
+              {changedLabel}
+            </span>
+          ) : null}
         </li>
       ))}
     </ul>

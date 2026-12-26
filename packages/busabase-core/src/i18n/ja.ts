@@ -2633,6 +2633,18 @@ export const dashboardJa: CoreI18nMessages = {
       emptyFolderHint:
         "空のフォルダーは保存されません。このフォルダーを残すにはファイルを追加してください。",
     },
+    skill: {
+      open: "スキルを開く",
+      emptyTitle: "スキルはまだありません",
+      emptyBody:
+        "このレコードの作業手順を一度書いておけば、どのエージェントもそのとおりに進められます。スキルはフォルダーで、SKILL.md はエージェント用、README.html は人が読むためのページです。",
+      askAi: "AI に書いてもらう",
+      uploadFolder: "フォルダーをアップロード",
+      manageFiles: "ファイルを管理",
+      fileCount: "{count} 個のファイル",
+      changedElsewhere:
+        "編集中に他の人がこのファイルを変更しました。入力した内容をコピーし、スキルを開き直してから編集してください。",
+    },
     properties: "プロパティ",
     source: "ソース",
     openFullPage: "ページ全体を開く",
@@ -2838,6 +2850,10 @@ export const dashboardJa: CoreI18nMessages = {
     saveFailed: "保存できませんでした。下書きはこの画面に残っています。",
     deleteScenario: "シナリオを削除",
     deleteConfirmTitle: "このカスタムシナリオを削除しますか？",
+    columnSharedNote:
+      "この列のすべてのレコードで使われます。どのレコードから開いたかは、プロンプトに自動で入ります。",
+    deleteFromColumnBody:
+      "「{name}」をこの列のすべてのレコードから削除します。組み込みシナリオには影響しません。",
     deleteConfirmBody: "「{name}」をこのノードから削除します。組み込みシナリオには影響しません。",
     nameRequired: "シナリオ名を入力してください。",
     nameTooLong: "シナリオ名は 80 文字以内で入力してください。",
@@ -2854,6 +2870,12 @@ export const dashboardJa: CoreI18nMessages = {
     locatorCopyFailed:
       "位置情報をコピーできませんでした。もう一度試すか、Agent プロンプトを開いてください。",
     copyForAgent: "エージェント用にコピー",
+    installSkill: "自分のエージェントにインストール",
+    installSkillRequest:
+      "この Skill をインストールして、どの会話でも名前で呼び出せるようにしてください。次を実行します：\n\n{command}\n\nこのパソコンに小さなポインターファイルを 1 つ置くだけです。Skill 本体は Busabase に残り、使うたびに最新の内容を読み込むので、中身はコピーしないでください。終わったら、何をインストールしたか、どう呼び出せばよいかを 1〜2 文で教えてください。ここでコマンドを実行できない場合は、そう伝えて終了してください。",
+    installSkillCopiedTitle: "インストール用プロンプトをコピーしました",
+    installSkillCopiedBody:
+      "エージェントに貼り付けてください。パソコンにはショートカットだけが追加されます。Skill 本体はここに残るので、後の変更もすぐに反映されます。",
     identifierCopyHint: "クリックしてエージェント用の位置情報をコピー",
     footerIncluded: "同梱：{parts}",
     footerPartReplyLanguage: "返信言語",
@@ -2887,6 +2909,7 @@ export const dashboardJa: CoreI18nMessages = {
     lookup: "参照",
     attachment: "ファイル",
     drive: "ドライブ",
+    skill: "スキル",
     ai_summary: "AI 要約",
     ai_tags: "AI タグ",
     created_time: "作成日時",
@@ -3137,7 +3160,7 @@ export const dashboardJa: CoreI18nMessages = {
       "メンバーのメールアドレスをカンマ区切りで入力します。承認・却下できるのはこの人たち（とスペース管理者）だけで、ワークフローの編集権限は不要です。メールアドレスがなければ、このワークフローを編集できる人が判断します。名前だけならラベルとして扱います。 指定された承認者のうち一人が決定できます。",
     allowAgents: "エージェントの判断を許可",
     allowAgentsHint:
-      "オフ: このステップを承認・却下できるのは人だけです。オン: 書き込み権限の API キーを使うエージェントも判断できます（キーの所有者が上のルールを満たす場合）。",
+      "オフ: このステップを承認・却下できるのは人だけです。オン: 書き込み権限のキーを持つエージェントも判断できます（キーの所有者が上のルールを満たす場合）。",
     actionName: "アクション名",
     readRecordHint:
       "このステップで実行のレコードを読み直します。次の分岐で最新の値が必要なときは待機のあとに置きます。",

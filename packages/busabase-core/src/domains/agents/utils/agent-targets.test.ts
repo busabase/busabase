@@ -1,6 +1,6 @@
 import type { AgentCatalogEntryVO } from "busabase-contract/domains/agents/types";
 import { describe, expect, it } from "vitest";
-import { chooseAgentTarget, normalizeAgentTargets } from "./agent-targets";
+import { agentListItems, chooseAgentTarget, normalizeAgentTargets } from "./agent-targets";
 
 const entry = (over: Partial<AgentCatalogEntryVO>): AgentCatalogEntryVO => ({
   slug: "claude-acp",
@@ -15,6 +15,21 @@ const entry = (over: Partial<AgentCatalogEntryVO>): AgentCatalogEntryVO => ({
   connectedAgentName: null,
   connectedAgents: [],
   ...over,
+});
+
+const ready = (slug: string, name: string, via: string | null) => ({
+  slug,
+  name,
+  via,
+  available: true,
+  unavailableReason: null,
+});
+const missing = (slug: string, name: string, unavailableReason: string) => ({
+  slug,
+  name,
+  via: null,
+  available: false,
+  unavailableReason,
 });
 
 describe("normalizeAgentTargets", () => {
@@ -108,5 +123,47 @@ describe("chooseAgentTarget", () => {
       entry({ slug: "codex-acp", name: "Codex CLI", available: true }),
     ]);
     expect(chooseAgentTarget(targets)).toEqual({ kind: "choose", targets });
+  });
+});
+
+describe("agentListItems", () => {
+  it("lists what can be asked first, one row per connected agent, then what is missing and why", () => {
+    const items = agentListItems([
+      entry({ slug: "codex-acp", name: "Codex CLI", unavailableReason: "Install Node.js." }),
+      entry({ slug: "claude-acp", available: true }),
+      entry({
+        slug: "buda",
+        name: "Buda AI Agent",
+        available: true,
+        connectedAgents: [
+          { slug: "buda:research", name: "Research" },
+          { slug: "buda:unnamed", name: "" },
+        ],
+      }),
+      entry({ slug: "acprouter", name: "ACPRouter" }),
+      entry({ slug: "someday", comingSoon: true, unavailableReason: "Coming soon." }),
+    ]);
+
+    expect(items).toEqual([
+      ready("claude-acp", "Claude Code", null),
+      ready("buda:research", "Research", "Buda AI Agent"),
+      ready("buda:unnamed", "Buda AI Agent", "Buda AI Agent"),
+      missing("codex-acp", "Codex CLI", "Install Node.js."),
+      missing("acprouter", "ACPRouter", "ACPRouter is not connected here."),
+    ]);
+  });
+
+  // A connection whose connector is switched off cannot be launched.
+  it("does not offer the agents of a connector that is unavailable", () => {
+    const items = agentListItems([
+      entry({
+        slug: "acprouter",
+        name: "ACPRouter",
+        available: false,
+        unavailableReason: "Not configured.",
+        connectedAgents: [{ slug: "acprouter:1", name: "Laptop" }],
+      }),
+    ]);
+    expect(items).toEqual([missing("acprouter", "ACPRouter", "Not configured.")]);
   });
 });

@@ -192,7 +192,7 @@ const securedOperation = <T extends object>(operation: T) => ({
 });
 
 const MEMBERS_PERMISSION_NOTE =
-  "The person behind the credential must be an owner or admin of the space. A `write`-level API key may grant the `member` role; granting `admin` needs a `manage`-level key.";
+  "The person behind the credential must be an owner or admin of the space. A `write`-level Agent key may grant the `member` role; granting `admin` needs a `manage`-level key.";
 
 /**
  * Cloud's `/api/v1/members/*`, relative like every route here. Exported so the

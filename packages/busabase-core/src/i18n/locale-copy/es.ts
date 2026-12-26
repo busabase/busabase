@@ -68,7 +68,7 @@ export const localeCopyEs: {
       "Eliminar un vínculo conserva el elemento original de la Bóveda del espacio.",
 
     manageRequired:
-      "Este sitio usa elementos de la Bóveda del espacio. Solo un propietario o administrador puede preparar vistas previas, publicar o restaurar. Las claves API también necesitan acceso de gestión.",
+      "Este sitio usa elementos de la Bóveda del espacio. Solo un propietario o administrador puede preparar vistas previas, publicar o restaurar. Las claves de agente también necesitan acceso de gestión.",
     forbidden:
       "No tienes permiso para gestionar este sitio. Solicita acceso al propietario o administrador del espacio.",
     unauthorized: "Inicia sesión de nuevo para gestionar este sitio.",
@@ -89,7 +89,7 @@ export const localeCopyEs: {
     directRuntimeDisabled:
       "El acceso en ejecución está desactivado. Actívalo en la Bóveda o quita el elemento.",
     openVault: "Abrir la Bóveda",
-    openApiKeyVault: "Abrir la Bóveda de la clave API",
+    openApiKeyVault: "Abrir la Bóveda de la clave de agente",
 
     title: "secretos y variables",
     description:

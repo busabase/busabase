@@ -47,6 +47,7 @@ import { LazyStreamdown } from "./lazy-streamdown";
 import { DialogContent } from "./localized-dialog-content";
 import { MemberChips } from "./member-field";
 import { CheckboxBadge } from "./primitives";
+import { SkillCellValue } from "./skill-cell";
 
 export type SkillCodeLanguage = ComponentProps<typeof CodeBlock>["language"];
 
@@ -569,6 +570,10 @@ export function FieldValuePreview({
   const chips = field ? getFieldChipEntries(field, value) : [];
   if (chips.length > 0) {
     return <FieldBadgeList chips={chips} className={className} />;
+  }
+
+  if (kind === "skill" && field) {
+    return <SkillCellValue className={className} field={field} record={record} value={value} />;
   }
 
   if (kind === "attachment") {

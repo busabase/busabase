@@ -154,7 +154,7 @@ Connect Codex to Busabase so generated code reads and writes against a live, typ
 
 ## How it connects
 1. **Create a Busabase base** with the tables Codex will read from and write to.
-2. **Issue a scoped API key** and point Codex at the REST API (\`/api/v1\`).
+2. **Issue a scoped Agent key** and point Codex at the REST API (\`/api/v1\`).
 3. **Let the agent run** — every change is versioned and auditable in Busabase.
 
 ## Example use cases
@@ -179,11 +179,11 @@ Add Busabase as a tool source in Cursor so its agent can inspect tables, run que
 ## What you can do
 - **Schema-aware completions** — Cursor reads your Busabase field definitions, so suggestions match the actual columns and types.
 - **Inline data queries** — Ask Cursor for a slice of records and it calls the Busabase API and pastes the result back in context.
-- **Safe writes** — Mutations go through scoped API keys and are logged in Busabase, so editor-driven edits stay reviewable.
+- **Safe writes** — Mutations go through scoped Agent keys and are logged in Busabase, so editor-driven edits stay reviewable.
 
 ## How it connects
 1. **Create a Busabase base** for the data Cursor should reach.
-2. **Issue a scoped API key** and point Cursor at the REST API (\`/api/v1\`).
+2. **Issue a scoped Agent key** and point Cursor at the REST API (\`/api/v1\`).
 3. **Let the agent run** — reads and writes stay scoped and auditable.
 
 ## Example use cases
@@ -212,7 +212,7 @@ Expose Busabase to Claude Code over MCP so it can plan against real records, sto
 
 ## How it connects
 1. **Create a Busabase base** for the task's records.
-2. **Issue a scoped API key** and add the Busabase MCP endpoint to Claude Code.
+2. **Issue a scoped Agent key** and add the Busabase MCP endpoint to Claude Code.
 3. **Let the agent run** — progress is persisted and every change is tracked.
 
 ## Example use cases
@@ -241,7 +241,7 @@ Point Hermes Agent at Busabase to drive scheduled, event-driven workflows — it
 
 ## How it connects
 1. **Create a Busabase base** that holds the workflow's records.
-2. **Issue a scoped API key** and point Hermes Agent at the REST API (\`/api/v1\`).
+2. **Issue a scoped Agent key** and point Hermes Agent at the REST API (\`/api/v1\`).
 3. **Let the agent run** — reactions and results are versioned and auditable.
 
 ## Example use cases
@@ -270,7 +270,7 @@ Send OpenClaw's browsing and extraction output straight into Busabase, so messy 
 
 ## How it connects
 1. **Create a Busabase base** whose columns match your extraction schema.
-2. **Issue a scoped API key** and point OpenClaw at the REST API (\`/api/v1\`).
+2. **Issue a scoped Agent key** and point OpenClaw at the REST API (\`/api/v1\`).
 3. **Let the agent run** — crawl results upsert into typed, auditable records.
 
 ## Example use cases
@@ -299,7 +299,7 @@ Buda's business agents use Busabase as their operational datastore — CRM, proj
 
 ## How it connects
 1. **Create a Busabase base** for the business domain (CRM, projects, marketplace).
-2. **Issue a scoped API key** and connect the Buda AI Agent over the REST API (\`/api/v1\`).
+2. **Issue a scoped Agent key** and connect the Buda AI Agent over the REST API (\`/api/v1\`).
 3. **Let the agent run** — decisions are written back and fully auditable.
 
 ## Example use cases

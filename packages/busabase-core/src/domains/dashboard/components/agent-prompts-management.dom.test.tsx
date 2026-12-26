@@ -339,6 +339,24 @@ describe("AgentPromptsView management", () => {
     );
   });
 
+  it("says so wherever a prompt belongs to the whole column", async () => {
+    const save = vi.fn(async () => {});
+    renderView({ management: makeManagement({ save, sharedBy: "column" }) });
+    expect(screen.getByTestId("agent-prompts-shared-note").textContent).toMatch(/^Every record/);
+
+    fireEvent.click(screen.getByRole("button", { name: "New prompt" }));
+    expect(screen.getByTestId("agent-prompt-shared-note").textContent).toMatch(/^Every record/);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    openPromptActions();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete scenario" }));
+    expect(screen.getByText(/removed for every record in this column/)).toBeTruthy();
+
+    cleanup();
+    renderView();
+    expect(screen.queryByTestId("agent-prompts-shared-note")).toBeNull();
+  });
+
   it("shows validation in the modal without submitting", () => {
     const save = vi.fn(async (_prompts: CustomAgentPrompts) => {});
     renderView({ management: makeManagement({ save }) });

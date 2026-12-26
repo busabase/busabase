@@ -1,5 +1,6 @@
 import "server-only";
 
+export * from "./logic/field-agent-prompts";
 export * from "./logic/field-ops";
 export * from "./logic/merge/base";
 export * from "./logic/merge/field";

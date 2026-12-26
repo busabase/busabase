@@ -212,3 +212,24 @@ with an explanatory note. This changes presentation, not model token cost.
 
 A Cloud demo without a real target workspace cannot create a Cloud prompt envelope
 and retains the ordinary full-text handoff.
+
+## Asking an agent from outside the web app
+
+`agents.list`, `agents.ask`, `agents.getAnswer` and `agents.stop` are the only
+published procedures of this domain (REST, CLI, MCP). `logic/ask-agent.ts` opens or
+continues an ordinary conversation of the caller, so it appears on their Agents page,
+and reads the answer back by the message id it sent.
+
+- **Consent.** `ask` acts at once, on the account of whoever connected the agent. The rule
+  "only with the user's explicit yes" is in the contract descriptions, which is what the
+  CLI help and the MCP tool show. MCP reads `successDescription`, not `description`.
+- **Access.** `access` is `read` or `changeRequest`, never `write`. It caps the connection
+  handed to an agent on this machine. A remote agent uses its own key, whose level decides.
+- **Permission requests** are answered by a person in the web app. `getAnswer` returns
+  `needs_person` with the question and cannot answer it. Busabase's own tools are allowed
+  automatically, as in a workflow's Agent step.
+- **One implementation.** `logic/agent-turn.ts` starts, polls and answers one turn for both
+  this and `workflow/logic/agent-step.ts`; `utils/agent-turn.ts` is its pure half.
+- **The Busabase Cloud app** serves only the procedures its public router lists by name
+  (`publicAgentsRouter`), so publishing another one here needs a line there too. A test in
+  that app fails when a published operation is not served.

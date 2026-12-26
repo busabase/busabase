@@ -66,7 +66,7 @@ export const localeCopyZhCN: {
     bindingRemovalDescription: "移除绑定会保留 空间保险库中的原条目。",
 
     manageRequired:
-      "此网站使用了空间保险库条目，预览、发布或回滚须由空间所有者或管理员执行；使用 API 密钥 时还须具备管理权限。",
+      "此网站使用了空间保险库条目，预览、发布或回滚须由空间所有者或管理员执行；使用智能体密钥时还须具备管理权限。",
     forbidden: "你没有管理此网站的权限，请联系空间所有者或管理员。",
     unauthorized: "请重新登录后管理此网站。",
 
@@ -84,7 +84,7 @@ export const localeCopyZhCN: {
     directMissing: "此值已被删除，请输入替代值或移除此条目。",
     directRuntimeDisabled: "此值不允许运行时使用，请在保险库中启用，或移除此条目。",
     openVault: "打开保险库",
-    openApiKeyVault: "打开 API 密钥 保险库",
+    openApiKeyVault: "打开智能体密钥保险库",
 
     title: "密钥与变量",
     description:

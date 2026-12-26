@@ -66,7 +66,7 @@ export const localeCopyZhTW: {
     bindingRemovalDescription: "移除綁定會保留 空間保險庫中的原項目。",
 
     manageRequired:
-      "此網站使用了空間保險庫項目，預覽、發佈或回復版本須由空間擁有者或管理員執行；使用 API 金鑰 時還須具備管理權限。",
+      "此網站使用了空間保險庫項目，預覽、發佈或回復版本須由空間擁有者或管理員執行；使用智能體金鑰時還須具備管理權限。",
     forbidden: "你沒有管理此網站的權限，請聯絡空間擁有者或管理員。",
     unauthorized: "請重新登入後管理此網站。",
 
@@ -84,7 +84,7 @@ export const localeCopyZhTW: {
     directMissing: "此值已被刪除，請輸入替代值或移除此項目。",
     directRuntimeDisabled: "此值不允許執行階段使用，請在保險庫中啟用，或移除此項目。",
     openVault: "開啟保險庫",
-    openApiKeyVault: "開啟 API 金鑰 保險庫",
+    openApiKeyVault: "開啟智能體金鑰保險庫",
 
     title: "密鑰與變數",
     description:

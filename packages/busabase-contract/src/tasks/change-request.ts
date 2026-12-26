@@ -57,7 +57,8 @@ export const changeRequestQueryTask: TaskDefinition<ChangeRequestQueryInput> = {
     {
       name: "status",
       kind: "string",
-      description: "Filter by status, e.g. `in_review`, `approved`, `merged`.",
+      description:
+        "Keep only this status: `in_review` (waiting for a reviewer), `changes_requested`, `approved`, `merged`, `rejected`. Separate several with commas.",
     },
     { name: "mine", kind: "boolean", description: "Only change requests you submitted." },
     {
@@ -81,8 +82,13 @@ export const changeRequestQueryTask: TaskDefinition<ChangeRequestQueryInput> = {
   ],
   execute: async (client: BusabaseTaskClient, input: ChangeRequestQueryInput) => {
     if (input.countsOnly) return client.changeRequests.counts();
+    // The endpoint takes a list; a bare string is refused with a 400.
+    const status = input.status
+      ?.split(",")
+      .map((value) => value.trim())
+      .filter(Boolean);
     return client.changeRequests.list({
-      ...(input.status ? { status: input.status } : {}),
+      ...(status?.length ? { status } : {}),
       ...(input.mine !== undefined ? { mine: input.mine } : {}),
       ...(input.affectsNodeId ? { affectsNodeId: input.affectsNodeId } : {}),
       ...(input.limit !== undefined ? { limit: input.limit } : {}),
