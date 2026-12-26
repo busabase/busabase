@@ -24,9 +24,9 @@ patchedDependencies:
   '@ffmpeg/ffmpeg@0.12.15':
     hash: 814e4912c2ce8855cedd46afeb3ca7f09c43d64cbec4a58b50c264f13e5b75ae
     path: patches/@ffmpeg__ffmpeg@0.12.15.patch
-  '@r1ck404/nodepod@1.11.2':
+  '@r1ck404/nodepod@1.12.0':
     hash: 2c638f598520a95fb2a620bac4199fb27795597b272ab5d496742060fba3efd1
-    path: patches/@r1ck404__nodepod@1.11.2.patch
+    path: patches/@r1ck404__nodepod@1.12.0.patch
   '@react-native-cookies/cookies@6.2.1':
     hash: b09ca6391bd8bbbebd3636254f0b90ca48724fd2b23dad03ab598522f3ad0127
     path: patches/@react-native-cookies__cookies@6.2.1.patch
@@ -79,8 +79,8 @@ importers:
         specifier: ^1.56.1
         version: 1.58.2
       '@r1ck404/nodepod':
-        specifier: ^1.11.2
-        version: 1.11.2(patch_hash=2c638f598520a95fb2a620bac4199fb27795597b272ab5d496742060fba3efd1)(@xterm/addon-serialize@0.14.0)(next@16.4.5(patch_hash=c347eb8d12f3bd8d7b6b553b8fc38fc8a78f29a94a3fe26a948fd44b27c6020c)(@babel/core@7.29.7)(@opentelemetry/api@1.10.0)(@playwright/test@1.58.2)(@types/node@26.4.1)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(sass@1.108.2))(vite@7.1.9(@types/node@26.4.1)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.32.0)(sass-embedded@1.108.2)(sass@1.108.2)(stylus@0.64.0)(terser@5.49.0)(tsx@4.21.0)(yaml@2.9.0))
+        specifier: ^1.12.0
+        version: 1.12.0(patch_hash=2c638f598520a95fb2a620bac4199fb27795597b272ab5d496742060fba3efd1)(@xterm/addon-serialize@0.14.0)(next@16.4.5(patch_hash=c347eb8d12f3bd8d7b6b553b8fc38fc8a78f29a94a3fe26a948fd44b27c6020c)(@babel/core@7.29.7)(@opentelemetry/api@1.10.0)(@playwright/test@1.58.2)(@types/node@26.4.1)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(sass@1.108.2))(vite@7.1.9(@types/node@26.4.1)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.32.0)(sass-embedded@1.108.2)(sass@1.108.2)(stylus@0.64.0)(terser@5.49.0)(tsx@4.21.0)(yaml@2.9.0))
       '@tailwindcss/postcss':
         specifier: ^4.3.3
         version: 4.3.3
@@ -835,8 +835,8 @@ importers:
         specifier: ^1.14.6
         version: 1.14.6(@opentelemetry/api@1.10.0)(@orpc/contract@1.14.6(@opentelemetry/api@1.10.0))(@orpc/server@1.14.6(@opentelemetry/api@1.10.0)(ws@8.21.0(bufferutil@4.1.0)(utf-8-validate@6.0.6)))(ws@8.21.0(bufferutil@4.1.0)(utf-8-validate@6.0.6))(zod@4.5.4)
       '@r1ck404/nodepod':
-        specifier: ^1.11.2
-        version: 1.11.2(patch_hash=2c638f598520a95fb2a620bac4199fb27795597b272ab5d496742060fba3efd1)(@xterm/addon-serialize@0.14.0)(next@16.4.5(patch_hash=c347eb8d12f3bd8d7b6b553b8fc38fc8a78f29a94a3fe26a948fd44b27c6020c)(@babel/core@7.29.7)(@opentelemetry/api@1.10.0)(@playwright/test@1.58.2)(@types/node@26.4.1)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(sass@1.108.2))(vite@7.1.9(@types/node@26.4.1)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.32.0)(sass-embedded@1.108.2)(sass@1.108.2)(stylus@0.64.0)(terser@5.49.0)(tsx@4.21.0)(yaml@2.9.0))
+        specifier: ^1.12.0
+        version: 1.12.0(patch_hash=2c638f598520a95fb2a620bac4199fb27795597b272ab5d496742060fba3efd1)(@xterm/addon-serialize@0.14.0)(next@16.4.5(patch_hash=c347eb8d12f3bd8d7b6b553b8fc38fc8a78f29a94a3fe26a948fd44b27c6020c)(@babel/core@7.29.7)(@opentelemetry/api@1.10.0)(@playwright/test@1.58.2)(@types/node@26.4.1)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(sass@1.108.2))(vite@7.1.9(@types/node@26.4.1)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.32.0)(sass-embedded@1.108.2)(sass@1.108.2)(stylus@0.64.0)(terser@5.49.0)(tsx@4.21.0)(yaml@2.9.0))
       '@radix-ui/react-dialog':
         specifier: ^1.1.23
         version: 1.1.23(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
@@ -4126,10 +4126,6 @@ packages:
       next: 16.4.5
       react: ^18.2.0 || 19.0.0-rc-de68d2f4-20241204 || ^19.0.0
 
-  '@noble/hashes@1.8.0':
-    resolution: {integrity: sha512-jCs9ldd7NwzpgXDIf6P3+NrHh9/sD6CQdxHyjQI+h/6rDNo88ypBxxz45UDuZHz9r3tNz7N/VInSVoVdtXEI4A==}
-    engines: {node: ^14.21.3 || >=16}
-
   '@noble/hashes@2.2.0':
     resolution: {integrity: sha512-IYqDGiTXab6FniAgnSdZwgWbomxpy9FtYvLKs7wCUs2a8RkITG+DFGO1DM9cr+E3/RgADRpFjrKVaJ1z6sjtEg==}
     engines: {node: '>= 20.19.0'}
@@ -4372,21 +4368,33 @@ packages:
   '@quansync/fs@1.0.0':
     resolution: {integrity: sha512-4TJ3DFtlf1L5LDMaM6CanJ/0lckGNtJcMjQ1NAV6zDmA0tEHKZtxNKin8EgPaVX1YzljbxckyT2tJrpQKAtngQ==}
 
-  '@r1ck404/fast-acorn-jsx@5.3.3':
-    resolution: {integrity: sha512-c+2rDo9O6sdKnrTIrk/bLjCSeojZ96TdVXQdrg2iR/0tp3bXMfXbM5UwdlbDt1P9DkbQBeubGDrwPRC4LjjH/Q==}
+  '@r1ck404/fast-acorn-jsx@5.3.4':
+    resolution: {integrity: sha512-yOCe6sFQxsMICUm357o+rX3ETof5buK9xwPT12Hvi61f8oCBrMfV5ZcpegPHQTYUs/1DvAc1gSBmVh8NrNQC0g==}
     peerDependencies:
       acorn: ^6.0.0 || ^7.0.0 || ^8.0.0
 
-  '@r1ck404/fast-acorn@8.18.1':
-    resolution: {integrity: sha512-DIZTPu6gr/krGhx2XRYZaBmk3E3P4icbPa7DTZQCKMA1a61jEzF4IEdg9POxr2O2Nu+KDO/sdQlXWewkrNTjRA==}
+  '@r1ck404/fast-acorn@8.18.2':
+    resolution: {integrity: sha512-PQrnSkrAj74zi0imC/SuOHk7z+ugNdCleUdLZlQURWSZPmB1Kgy+ne3vJb2nSlxFYK3pq/e38FKFRO9sLVHwQQ==}
     engines: {node: '>=18'}
 
-  '@r1ck404/fast-brotli-wasm@3.0.2':
-    resolution: {integrity: sha512-tK3HFBnjqRiZu1IiBjqX928Wc7+ycrHOFTr0sBD1C6t8GgNjysK8ubKWJKmNZmvgC/UmwFOI97MKc9QQWTKUMg==}
+  '@r1ck404/fast-brotli-wasm@3.0.3':
+    resolution: {integrity: sha512-pQgb0HEve6UNPn0CNgdywh8aWDZqBF7vSDDZ1pp4nhhUEYoY5YuPs5BTfTxGkwgGku+hJKuK1QCGqdzGZuGxvg==}
     engines: {node: '>=20.19'}
 
-  '@r1ck404/nodepod@1.11.2':
-    resolution: {integrity: sha512-zpAa74OS0bQn4l8vnpqoGwjmWcHLUwm05SXcIzat83BqZ+L805opN0VKQNiliylmNrO08/Tnf5E35OudpgYlSQ==}
+  '@r1ck404/fast-es-module-lexer@1.7.2':
+    resolution: {integrity: sha512-wQU8E5Rbc9ZizYWiYfNSMrANscBQzDjrSq4NdynqdtA32oiByJnEU4ANJZTL+X97srMpF1LTqSdvqcwIws6ZYw==}
+    engines: {node: '>=18'}
+
+  '@r1ck404/fast-noble-hashes@1.8.2':
+    resolution: {integrity: sha512-vSEY0/fQK3UrYHAhL/pWFKO8UBHCO0fXde0pZsh1TDpt53Lw2X/BLV64BEGIvI9dsXHymR7UK7NmzAHVAzmS/A==}
+    engines: {node: ^14.21.3 || >=16}
+
+  '@r1ck404/fast-pako@2.1.2':
+    resolution: {integrity: sha512-mkh0gr8EljzJzsN5w3aewxeZUTKULETUYRa4PfJhdVQW2lYzY14acxlQbJWtjfIY0vPvzml60tGZVawKfDaZxQ==}
+    engines: {node: '>=18'}
+
+  '@r1ck404/nodepod@1.12.0':
+    resolution: {integrity: sha512-cNPN2+3rA8t43hnecqIzOLyWNVaZXyY+SWwPyZyDCgtzjSmkcplhlqOJpoRbMpTFh1R0XFNtlx6y9BIu/rotTw==}
     engines: {node: '>=20.0.0', pnpm: '>=10.34.5'}
     peerDependencies:
       '@xterm/addon-fit': ^0.11.0
@@ -8590,9 +8598,6 @@ packages:
   es-errors@1.3.0:
     resolution: {integrity: sha512-Zf5H2Kxt2xjTvbJvP2ZWLEICxA6j+hAmMzIlypy4xcBg1vKVnx89Wy0GbS+kf5cwCVFFzdCFh2XSCFNULS6csw==}
     engines: {node: '>= 0.4'}
-
-  es-module-lexer@1.7.0:
-    resolution: {integrity: sha512-jEQoCwk8hyb2AZziIOLhDqpm5+2ww5uIE6lkO/6jcOCusfk6LhMHpXXfBLXTZ7Ydyt0j4VoUQv6uGNYbdW+kBA==}
 
   es-module-lexer@2.0.0:
     resolution: {integrity: sha512-5POEcUuZybH7IdmGsD8wlf0AI55wMecM9rVBTI/qEAy2c1kTOm3DjFYjrBdI2K3BaJjJYfYFeRtM0t9ssnRuxw==}
@@ -17205,8 +17210,6 @@ snapshots:
       react: 19.2.7
       third-party-capital: 1.0.20
 
-  '@noble/hashes@1.8.0': {}
-
   '@noble/hashes@2.2.0':
     optional: true
 
@@ -17586,24 +17589,30 @@ snapshots:
     dependencies:
       quansync: 1.0.0
 
-  '@r1ck404/fast-acorn-jsx@5.3.3(@r1ck404/fast-acorn@8.18.1)':
+  '@r1ck404/fast-acorn-jsx@5.3.4(@r1ck404/fast-acorn@8.18.2)':
     dependencies:
-      acorn: '@r1ck404/fast-acorn@8.18.1'
+      acorn: '@r1ck404/fast-acorn@8.18.2'
 
-  '@r1ck404/fast-acorn@8.18.1': {}
+  '@r1ck404/fast-acorn@8.18.2': {}
 
-  '@r1ck404/fast-brotli-wasm@3.0.2': {}
+  '@r1ck404/fast-brotli-wasm@3.0.3': {}
 
-  '@r1ck404/nodepod@1.11.2(patch_hash=2c638f598520a95fb2a620bac4199fb27795597b272ab5d496742060fba3efd1)(@xterm/addon-serialize@0.14.0)(next@16.4.5(patch_hash=c347eb8d12f3bd8d7b6b553b8fc38fc8a78f29a94a3fe26a948fd44b27c6020c)(@babel/core@7.29.7)(@opentelemetry/api@1.10.0)(@playwright/test@1.58.2)(@types/node@26.4.1)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(sass@1.108.2))(vite@7.1.9(@types/node@26.4.1)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.32.0)(sass-embedded@1.108.2)(sass@1.108.2)(stylus@0.64.0)(terser@5.49.0)(tsx@4.21.0)(yaml@2.9.0))':
+  '@r1ck404/fast-es-module-lexer@1.7.2': {}
+
+  '@r1ck404/fast-noble-hashes@1.8.2': {}
+
+  '@r1ck404/fast-pako@2.1.2': {}
+
+  '@r1ck404/nodepod@1.12.0(patch_hash=2c638f598520a95fb2a620bac4199fb27795597b272ab5d496742060fba3efd1)(@xterm/addon-serialize@0.14.0)(next@16.4.5(patch_hash=c347eb8d12f3bd8d7b6b553b8fc38fc8a78f29a94a3fe26a948fd44b27c6020c)(@babel/core@7.29.7)(@opentelemetry/api@1.10.0)(@playwright/test@1.58.2)(@types/node@26.4.1)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(sass@1.108.2))(vite@7.1.9(@types/node@26.4.1)(jiti@2.7.0)(less@4.9.1)(lightningcss@1.32.0)(sass-embedded@1.108.2)(sass@1.108.2)(stylus@0.64.0)(terser@5.49.0)(tsx@4.21.0)(yaml@2.9.0))':
     dependencies:
-      '@noble/hashes': 1.8.0
-      acorn: '@r1ck404/fast-acorn@8.18.1'
-      acorn-jsx: '@r1ck404/fast-acorn-jsx@5.3.3(@r1ck404/fast-acorn@8.18.1)'
+      '@noble/hashes': '@r1ck404/fast-noble-hashes@1.8.2'
+      acorn: '@r1ck404/fast-acorn@8.18.2'
+      acorn-jsx: '@r1ck404/fast-acorn-jsx@5.3.4(@r1ck404/fast-acorn@8.18.2)'
       brotli: 1.3.3
-      brotli-wasm: '@r1ck404/fast-brotli-wasm@3.0.2'
+      brotli-wasm: '@r1ck404/fast-brotli-wasm@3.0.3'
       comlink: 4.4.2
-      es-module-lexer: 1.7.0
-      pako: 2.1.0
+      es-module-lexer: '@r1ck404/fast-es-module-lexer@1.7.2'
+      pako: '@r1ck404/fast-pako@2.1.2'
       resolve.exports: 2.0.3
       set-cookie-parser: 3.1.2
     optionalDependencies:
@@ -22388,8 +22397,6 @@ snapshots:
   es-define-property@1.0.1: {}
 
   es-errors@1.3.0: {}
-
-  es-module-lexer@1.7.0: {}
 
   es-module-lexer@2.0.0: {}
 

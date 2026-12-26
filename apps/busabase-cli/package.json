@@ -1,6 +1,6 @@
 {
   "name": "busabase-cli",
-  "version": "1.18.0",
+  "version": "1.19.0",
   "description": "Command-line client for Busabase, the open-source database and workspace for AI agents: a database, a knowledge base, an apps library and a skills hub in one place. Talks to a local or remote `busabase server`. To connect an AI agent, have it read https://busabase.com/SETUP_SKILL.md.",
   "keywords": [
     "busabase",
