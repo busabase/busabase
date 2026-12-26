@@ -1894,6 +1894,64 @@ const CELL_SCENARIOS: PromptDef[] = [
   },
 ];
 
+/**
+ * A `skill` cell is a skill that lives in a record, so it offers exactly what a
+ * Skill node offers, plus the one thing a node never needs: writing it from the
+ * record it belongs to. `skill-cell-write` is the key an empty cell opens on.
+ */
+const SKILL_CELL_SCENARIOS: PromptDef[] = [
+  ...SKILL_SCENARIOS,
+  {
+    key: "skill-cell-write",
+    label: {
+      en: "Write this record's skill",
+      "zh-CN": "让 AI 写这一行的技能",
+      "zh-TW": "讓 AI 寫這一列的技能",
+      ja: "このレコードのスキルを書く",
+      ko: "이 레코드의 스킬 작성하기",
+      es: "Escribir la skill de este registro",
+      pt: "Escrever a skill deste registro",
+      vi: "Viết kỹ năng cho bản ghi này",
+      fr: "Écrire la compétence de cet enregistrement",
+      de: "Skill für diesen Datensatz schreiben",
+    },
+    outcome: {
+      en: "A `SKILL.md` for agents and a `README.html` for people, saved in this cell.",
+      "zh-CN": "给智能体看的 `SKILL.md` 和给人看的 `README.html`，存进这一格。",
+      "zh-TW": "給智慧代理看的 `SKILL.md` 和給人看的 `README.html`，存進這一格。",
+      ja: "エージェント用の `SKILL.md` と、人が読む `README.html` をこのセルに保存。",
+      ko: "에이전트용 `SKILL.md`와 사람이 읽는 `README.html`을 이 셀에 저장합니다.",
+      es: "Un `SKILL.md` para agentes y un `README.html` para personas, guardados en esta celda.",
+      pt: "Um `SKILL.md` para agentes e um `README.html` para pessoas, salvos nesta célula.",
+      vi: "`SKILL.md` cho tác nhân và `README.html` cho người đọc, lưu ngay trong ô này.",
+      fr: "Un `SKILL.md` pour les agents et un `README.html` pour les personnes, enregistrés dans cette cellule.",
+      de: "Eine `SKILL.md` für Agenten und eine `README.html` für Menschen, in dieser Zelle gespeichert.",
+    },
+    body: {
+      en: (t) =>
+        `${t}\n\nWrite the skill for this record. Read the record's other fields and anything they link to, then work out how this particular job is done here: what is delivered and where it lives, the steps in order and whether a person or an agent does each one, how to tell it is done right, how to keep it running, and what must not be touched. Ask me about anything you cannot find instead of guessing, and mark what is still unknown. Never write passwords or keys into it.\n\nSave two files in this field: \`SKILL.md\` (start it with frontmatter holding \`name\` and a one-line \`description\`) for the next agent, and \`README.html\`, one self-contained page a person can read, following the Busabase guide \`skill-readme\` (\`busabase_guide\` over MCP, or \`busabase-cli guide skill-readme\`). If the field already holds files, improve them rather than starting over. Show me the outline before you save.`,
+      "zh-CN": (t) =>
+        `${t}\n\n请为这条记录写一份技能。先读这条记录的其他字段和它们关联的内容，弄清楚这件事在这里具体怎么做：交付什么、东西在哪；按顺序有哪些步骤，每一步是人做还是智能体做；怎样算做对了；之后怎么运维；哪些东西不能动。查不到的先问我，不要猜，还不知道的写明「待补」。不要把密码或密钥写进去。\n\n在这个字段里存两个文件：给下一个智能体看的 \`SKILL.md\`（开头用 frontmatter 写好 \`name\` 和一句话的 \`description\`），以及给人看的 \`README.html\`，单独一页、能直接打开，按 Busabase 指南 \`skill-readme\` 来写（MCP 用 \`busabase_guide\`，或 \`busabase-cli guide skill-readme\`）。如果这个字段里已经有文件，就在原有基础上改进，不要推倒重来。保存前先给我看提纲。`,
+      "zh-TW": (t) =>
+        `${t}\n\n請為這筆記錄寫一份技能。先讀這筆記錄的其他欄位和它們關聯的內容，弄清楚這件事在這裡具體怎麼做：交付什麼、東西在哪；按順序有哪些步驟，每一步是人做還是智慧代理做；怎樣算做對了；之後怎麼維運；哪些東西不能動。查不到的先問我，不要猜，還不知道的寫明「待補」。不要把密碼或金鑰寫進去。\n\n在這個欄位裡存兩個檔案：給下一個智慧代理看的 \`SKILL.md\`（開頭用 frontmatter 寫好 \`name\` 和一句話的 \`description\`），以及給人看的 \`README.html\`，單獨一頁、能直接開啟，依照 Busabase 指南 \`skill-readme\` 來寫（MCP 用 \`busabase_guide\`，或 \`busabase-cli guide skill-readme\`）。如果這個欄位裡已經有檔案，就在原有基礎上改進，不要全部重寫。儲存前先給我看大綱。`,
+      ja: (t) =>
+        `${t}\n\nこのレコードのスキルを書いてください。まずレコードの他のフィールドとリンク先を読み、この仕事がここで具体的にどう進むのかを把握してください：何を納品し、どこにあるか。順番どおりの手順と、それぞれ人とエージェントのどちらが行うか。正しくできたと判断する基準。その後の運用方法。触ってはいけないもの。見つからないことは推測せずに私に確認し、未確定の点は未確定と明記してください。パスワードや鍵は書かないでください。\n\nこのフィールドに 2 つのファイルを保存してください。次のエージェント用の \`SKILL.md\`（冒頭の frontmatter に \`name\` と 1 行の \`description\`）と、人が読む単独ページの \`README.html\` です。\`README.html\` は Busabase ガイド \`skill-readme\`（MCP の \`busabase_guide\`、または \`busabase-cli guide skill-readme\`）に従ってください。すでにファイルがある場合は、作り直さずに改善してください。保存する前に構成案を見せてください。`,
+      ko: (t) =>
+        `${t}\n\n이 레코드의 스킬을 작성해 주세요. 먼저 레코드의 다른 필드와 연결된 내용을 읽고, 이 일이 여기서 구체적으로 어떻게 진행되는지 파악해 주세요: 무엇을 전달하고 어디에 있는지, 순서대로 어떤 단계가 있고 각 단계를 사람과 에이전트 중 누가 하는지, 제대로 됐는지 어떻게 확인하는지, 이후 어떻게 운영하는지, 무엇을 건드리면 안 되는지. 찾을 수 없는 내용은 추측하지 말고 저에게 묻고, 아직 모르는 것은 그렇게 표시해 주세요. 비밀번호나 키는 쓰지 마세요.\n\n이 필드에 두 파일을 저장해 주세요. 다음 에이전트를 위한 \`SKILL.md\`(맨 앞 frontmatter에 \`name\`과 한 줄 \`description\`)와, 사람이 읽는 독립된 한 페이지 \`README.html\`입니다. \`README.html\`은 Busabase 가이드 \`skill-readme\`(MCP의 \`busabase_guide\` 또는 \`busabase-cli guide skill-readme\`)를 따라 주세요. 이미 파일이 있으면 새로 쓰지 말고 개선해 주세요. 저장하기 전에 개요를 보여 주세요.`,
+      es: (t) =>
+        `${t}\n\nEscribe la skill de este registro. Lee los demás campos del registro y lo que enlacen, y averigua cómo se hace aquí este trabajo en concreto: qué se entrega y dónde está, los pasos en orden y si cada uno lo hace una persona o un agente, cómo saber que está bien hecho, cómo mantenerlo en marcha y qué no se debe tocar. Pregúntame lo que no encuentres en lugar de suponerlo y marca lo que aún no se sepa. No escribas nunca contraseñas ni claves.\n\nGuarda dos archivos en este campo: \`SKILL.md\` (empieza con un frontmatter con \`name\` y una \`description\` de una línea) para el próximo agente, y \`README.html\`, una página autónoma que pueda leer una persona, siguiendo la guía de Busabase \`skill-readme\` (\`busabase_guide\` por MCP, o \`busabase-cli guide skill-readme\`). Si el campo ya tiene archivos, mejóralos en vez de empezar de cero. Enséñame el esquema antes de guardar.`,
+      pt: (t) =>
+        `${t}\n\nEscreva a skill deste registro. Leia os outros campos do registro e o que eles vinculam, e descubra como este trabalho específico é feito aqui: o que é entregue e onde fica, os passos em ordem e se cada um é feito por uma pessoa ou por um agente, como saber que está certo, como manter funcionando e o que não pode ser mexido. Pergunte-me o que não encontrar em vez de supor e marque o que ainda não se sabe. Nunca escreva senhas ou chaves.\n\nSalve dois arquivos neste campo: \`SKILL.md\` (comece com um frontmatter com \`name\` e uma \`description\` de uma linha) para o próximo agente, e \`README.html\`, uma página independente que uma pessoa possa ler, seguindo o guia do Busabase \`skill-readme\` (\`busabase_guide\` via MCP, ou \`busabase-cli guide skill-readme\`). Se o campo já tiver arquivos, melhore-os em vez de recomeçar. Mostre-me o esboço antes de salvar.`,
+      vi: (t) =>
+        `${t}\n\nHãy viết kỹ năng cho bản ghi này. Đọc các trường khác của bản ghi và những gì chúng liên kết tới, rồi tìm hiểu công việc cụ thể này được làm thế nào: bàn giao cái gì và nằm ở đâu, các bước theo thứ tự và mỗi bước do người hay tác nhân làm, làm sao biết là đã đúng, vận hành về sau ra sao, và những gì không được động vào. Điều gì không tìm thấy thì hỏi tôi, đừng đoán, và ghi rõ những gì còn chưa biết. Tuyệt đối không ghi mật khẩu hay khóa.\n\nLưu hai tệp vào trường này: \`SKILL.md\` (mở đầu bằng frontmatter có \`name\` và \`description\` một dòng) cho tác nhân tiếp theo, và \`README.html\`, một trang độc lập cho người đọc, theo hướng dẫn \`skill-readme\` của Busabase (\`busabase_guide\` qua MCP, hoặc \`busabase-cli guide skill-readme\`). Nếu trường đã có tệp thì cải thiện chúng thay vì làm lại từ đầu. Cho tôi xem dàn ý trước khi lưu.`,
+      fr: (t) =>
+        `${t}\n\nÉcrivez la compétence de cet enregistrement. Lisez ses autres champs et ce qu'ils relient, puis déterminez comment ce travail précis se fait ici : ce qui est livré et où cela se trouve, les étapes dans l'ordre et si chacune revient à une personne ou à un agent, comment vérifier que c'est bien fait, comment le maintenir, et ce qu'il ne faut pas toucher. Posez-moi les questions dont vous ne trouvez pas la réponse au lieu de deviner, et signalez ce qui reste inconnu. N'y écrivez jamais de mot de passe ni de clé.\n\nEnregistrez deux fichiers dans ce champ : \`SKILL.md\` (avec en tête un frontmatter contenant \`name\` et une \`description\` d'une ligne) pour le prochain agent, et \`README.html\`, une page autonome lisible par une personne, en suivant le guide Busabase \`skill-readme\` (\`busabase_guide\` via MCP, ou \`busabase-cli guide skill-readme\`). Si le champ contient déjà des fichiers, améliorez-les plutôt que de tout reprendre. Montrez-moi le plan avant d'enregistrer.`,
+      de: (t) =>
+        `${t}\n\nSchreiben Sie den Skill für diesen Datensatz. Lesen Sie die anderen Felder des Datensatzes und was sie verknüpfen, und finden Sie heraus, wie genau diese Aufgabe hier erledigt wird: was geliefert wird und wo es liegt, die Schritte der Reihe nach und ob ein Mensch oder ein Agent sie ausführt, woran man erkennt, dass es richtig ist, wie es weiter betrieben wird und was nicht angefasst werden darf. Fragen Sie mich, wenn Sie etwas nicht finden, statt zu raten, und kennzeichnen Sie, was noch offen ist. Schreiben Sie niemals Passwörter oder Schlüssel hinein.\n\nSpeichern Sie zwei Dateien in diesem Feld: \`SKILL.md\` (mit Frontmatter aus \`name\` und einer einzeiligen \`description\` am Anfang) für den nächsten Agenten und \`README.html\`, eine eigenständige Seite für Menschen, nach dem Busabase-Leitfaden \`skill-readme\` (\`busabase_guide\` über MCP oder \`busabase-cli guide skill-readme\`). Enthält das Feld schon Dateien, verbessern Sie sie, statt neu anzufangen. Zeigen Sie mir die Gliederung, bevor Sie speichern.`,
+    },
+  },
+];
+
 /** Scenarios for a single RECORD, opened from the record detail view. */
 const RECORD_SCENARIOS: PromptDef[] = [
   {
@@ -2271,22 +2329,27 @@ export function buildNodeAgentPrompts(
   const target = TARGET_LINE[locale](context, typeLabel) + scopeLine(locale, scope);
   const groupLabels = GROUP_LABELS[locale];
 
+  const isSkillCell = scope.kind === "cell" && scope.fieldType === "skill";
   const SCENARIOS_BY_SCOPE: Partial<Record<NodePromptScope["kind"], PromptDef[]>> = {
     field: FIELD_SCENARIOS,
     record: RECORD_SCENARIOS,
-    cell: CELL_SCENARIOS,
+    cell: isSkillCell ? SKILL_CELL_SCENARIOS : CELL_SCENARIOS,
   };
   // Custom scenario prompts (§7.3) are authored per NODE and are appended after
   // the whole-node dialog's built-in scenario tier. A field/record/cell-scoped dialog
   // always uses its own narrower, scope-specific set above, same as before this
   // feature existed. A node's custom prompts have no opinion about "just this
   // column" or "just this record".
+  //
+  // A `skill` cell is the exception, because its custom prompts are not the
+  // node's: they are the column's own (`bases.getFieldAgentPrompts`), written for
+  // exactly this kind of cell, and the target line says which record it is.
   const builtInScenarioDefs =
     scope.kind === "node"
       ? (SCENARIOS_BY_TYPE[context.nodeType] ?? [])
       : (SCENARIOS_BY_SCOPE[scope.kind] ?? SCENARIOS_BY_TYPE[context.nodeType] ?? []);
   const customScenarioDefs =
-    scope.kind === "node"
+    scope.kind === "node" || isSkillCell
       ? (readCustomAgentPrompts(context.customPrompts, context.nodeName) ?? [])
       : [];
 

@@ -233,6 +233,11 @@ export const mergeBaseUpdateField = async (
   ) {
     nextOptions.choices = colorNewChoices(nextOptions.choices, currentField.options.choices);
   }
+  // The options editor never sees a skill field's custom prompts (`toFieldVO`
+  // drops them), so replacing the bag must not read as clearing them.
+  if (currentField.options.agentPrompts) {
+    nextOptions.agentPrompts = currentField.options.agentPrompts;
+  }
   // A relation's pairing is structural, not part of what an options editor
   // round-trips: keep the reverse-column link and the pair's inverse id when a
   // patch leaves them out (an options patch replaces the whole bag).
@@ -547,6 +552,10 @@ export const mergeBaseConvertField = async (
   if (fieldRow?.options.help) newOptions.help = fieldRow.options.help;
   if (betweenFileTypes && fieldRow?.options.attachment) {
     newOptions.attachment = fieldRow.options.attachment;
+  }
+  // Dormant while the column is a drive, back when it becomes a skill again.
+  if (betweenFileTypes && fieldRow?.options.agentPrompts) {
+    newOptions.agentPrompts = fieldRow.options.agentPrompts;
   }
   await db
     .update(busabaseBaseFields)

@@ -56,6 +56,7 @@ import {
   fieldInputKind,
   getMemberIds,
   isEmptyFieldValue,
+  isFileFieldType,
   isHiddenOnCreate,
   isPeopleFieldType,
   isReverseRelationDef,
@@ -155,6 +156,7 @@ import { RichTextareaFieldEditor } from "./rich-textarea-field-editor";
 import { ShareLinkActions } from "./share-link-actions";
 import { ShimmerSkeleton as Skeleton } from "./shimmer-skeleton";
 import { WhiteboardContentSkeleton } from "./skeletons";
+import { SkillCellDetail } from "./skill-cell";
 import { SplitSubmitButton, useWorkspacePermissionLevel } from "./split-submit-button";
 
 // Record view/edit mode switch — lives in the titlebar (far right), mirroring the
@@ -1565,7 +1567,7 @@ export function RecordFieldInput({
           onUploadAttachment={onUploadAttachment}
           value={value}
         />
-      ) : kind === "drive" ? (
+      ) : kind === "drive" || kind === "skill" ? (
         <DriveFieldEditor
           ariaDescribedBy={helpId}
           field={field}
@@ -2012,7 +2014,10 @@ function RecordLinkedFromPanel({ record }: { record: RecordVO }) {
   const [expanded, setExpanded] = useState(false);
   // Hosts and tests may mount the record page with a partial client; the panel
   // is an extra, so it simply stays hidden when `records` is not available.
-  const recordsApi = useDashboardOrpc()?.records;
+  // A public visitor may not read a record's links, so it is not asked for.
+  const isAnonymous = useIsAnonymousVisitor();
+  const orpc = useDashboardOrpc();
+  const recordsApi = isAnonymous ? undefined : orpc?.records;
   const linksQuery = useQuery({
     ...(recordsApi?.listLinks.queryOptions({
       input: { recordId: record.id, direction: "inbound" },
@@ -2358,8 +2363,9 @@ function RecordPropertyItem({
     </div>
   );
 
-  // The two file fields share one full-width block: label + count, then the files.
-  if (field.type === "attachment" || field.type === "drive") {
+  // The file fields share one full-width block: label + count, then the files —
+  // or, for a skill, the skill itself.
+  if (isFileFieldType(field.type)) {
     return (
       <section
         className="group/prop min-w-0 border-border/50 border-t py-4 pr-2"
@@ -2367,6 +2373,8 @@ function RecordPropertyItem({
       >
         {field.type === "attachment" ? (
           <AttachmentValuePreview presentation="detail" heading={label} value={value} />
+        ) : field.type === "skill" ? (
+          <SkillCellDetail field={field} heading={label} record={record} value={value} />
         ) : (
           <DriveFieldTree heading={label} value={value} />
         )}

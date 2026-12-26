@@ -52,6 +52,9 @@ const UNBATCHABLE_PROCEDURES = new Set([
   // plain JSON response only. A batched response is an event stream, which the
   // proxy must not compress or it holds events back. So the page travels alone.
   "records.listPage",
+  // Same reason: opening an AirApp reads all of its files, and a vendored
+  // library alone is over 1 MB. Batched, none of it could be compressed.
+  "fileTrees.readFile",
   "agents.sessions.subscribe",
   "airapps.runLocal",
   // These read a whole app's files and, for two of them, upload it. Seconds of

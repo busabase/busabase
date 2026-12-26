@@ -229,7 +229,7 @@ const securedOperation = <T extends object>(operation: T) => ({
 });
 
 const CALLER_NOTE =
-  "Called by the app's own server with its API key and `x-busabase-space`; the credential needs at least `read` on the app node.";
+  "Called by the app's own server with its Agent key and `x-busabase-space`; the credential needs at least `read` on the app node.";
 const SESSION_NOTE = `Acts as the signed-in app user: send the session token from \`verify\` in the \`${APP_USER_SESSION_HEADER}\` header.`;
 const ADMIN_NOTE = "The person behind the credential must be an owner or admin of the space.";
 

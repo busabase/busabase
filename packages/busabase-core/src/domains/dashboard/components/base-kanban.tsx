@@ -50,6 +50,7 @@ import { FieldBadgeList, FieldValuePreview, LookupFieldValue } from "./field-pre
 import { MemberChips } from "./member-field";
 import { RecordCollectionFeedback } from "./record-collection-feedback";
 import { recordFindOutsideScope } from "./record-find-outside-matches";
+import { SkillCellValue } from "./skill-cell";
 import { useWorkspacePermissionLevel } from "./split-submit-button";
 
 /**
@@ -285,7 +286,11 @@ function KanbanCard({
           if (isFileFieldType(field.type)) {
             return getAttachmentRefs(rawValue).length === 0 ? null : (
               <KanbanCardField field={field} key={field.id} showFieldLabels={showFieldLabels}>
-                <AttachmentValuePreview compact value={rawValue} />
+                {field.type === "skill" ? (
+                  <SkillCellValue field={field} record={record} value={rawValue} />
+                ) : (
+                  <AttachmentValuePreview compact value={rawValue} />
+                )}
               </KanbanCardField>
             );
           }

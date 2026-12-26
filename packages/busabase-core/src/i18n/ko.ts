@@ -2611,6 +2611,18 @@ export const dashboardKo: CoreI18nMessages = {
         '"{folder}"와(과) 그 안의 파일 {count}개를 이 필드에서 제거합니다. 레코드를 저장하기 전까지는 아무것도 바뀌지 않습니다.',
       emptyFolderHint: "빈 폴더는 저장되지 않습니다. 이 폴더를 유지하려면 파일을 추가하세요.",
     },
+    skill: {
+      open: "스킬 열기",
+      emptyTitle: "아직 스킬이 없습니다",
+      emptyBody:
+        "이 레코드의 작업 방법을 한 번 적어 두면 어떤 에이전트든 그대로 따라 할 수 있습니다. 스킬은 폴더이며, SKILL.md는 에이전트용, README.html은 사람이 읽는 페이지입니다.",
+      askAi: "AI에게 작성 맡기기",
+      uploadFolder: "폴더 업로드",
+      manageFiles: "파일 관리",
+      fileCount: "파일 {count}개",
+      changedElsewhere:
+        "편집하는 동안 다른 사람이 이 파일을 변경했습니다. 작성한 내용을 복사하고 스킬을 다시 연 뒤 편집하세요.",
+    },
     properties: "속성",
     source: "소스",
     openFullPage: "전체 페이지 열기",
@@ -2814,6 +2826,10 @@ export const dashboardKo: CoreI18nMessages = {
     saveFailed: "이 시나리오를 저장하지 못했습니다. 작성 중인 내용은 그대로 남아 있습니다.",
     deleteScenario: "시나리오 삭제",
     deleteConfirmTitle: "이 사용자 지정 시나리오를 삭제하시겠습니까?",
+    columnSharedNote:
+      "이 열의 모든 레코드에서 사용됩니다. 어느 레코드에서 열었는지는 프롬프트에 자동으로 들어갑니다.",
+    deleteFromColumnBody:
+      "“{name}”이(가) 이 열의 모든 레코드에서 제거됩니다. 기본 시나리오에는 영향이 없습니다.",
     deleteConfirmBody: "“{name}”이(가) 이 노드에서 제거됩니다. 기본 시나리오에는 영향이 없습니다.",
     nameRequired: "시나리오 이름을 입력하세요.",
     nameTooLong: "시나리오 이름은 최대 80자까지 입력할 수 있습니다.",
@@ -2831,6 +2847,12 @@ export const dashboardKo: CoreI18nMessages = {
     locatorCopyFailed:
       "위치 정보를 복사하지 못했습니다. 다시 시도하거나 에이전트 프롬프트를 열어 주세요.",
     copyForAgent: "에이전트용으로 복사",
+    installSkill: "내 에이전트에 설치",
+    installSkillRequest:
+      "이 스킬을 설치해서 어떤 대화에서든 이름으로 불러 쓸 수 있게 해 주세요. 다음을 실행하세요:\n\n{command}\n\n이 컴퓨터에는 작은 포인터 파일 하나만 추가됩니다. 스킬은 Busabase에 그대로 있고 쓸 때마다 새로 읽으므로 내용을 복사하지 마세요. 끝나면 무엇을 설치했고 어떻게 부르면 되는지 한두 문장으로 알려 주세요. 여기서 명령을 실행할 수 없다면 그렇다고 알려 주고 멈춰 주세요.",
+    installSkillCopiedTitle: "설치 프롬프트를 복사했습니다",
+    installSkillCopiedBody:
+      "에이전트에 붙여 넣으세요. 컴퓨터에는 바로가기만 추가되고 스킬은 여기에 그대로 있어, 이후 수정도 바로 반영됩니다.",
     identifierCopyHint: "클릭하면 에이전트용 위치 정보를 복사합니다",
     footerIncluded: "포함: {parts}",
     footerPartReplyLanguage: "답변 언어",
@@ -2864,6 +2886,7 @@ export const dashboardKo: CoreI18nMessages = {
     lookup: "조회",
     attachment: "파일",
     drive: "드라이브",
+    skill: "스킬",
     ai_summary: "AI 요약",
     ai_tags: "AI 태그",
     created_time: "생성 시각",
@@ -3112,7 +3135,7 @@ export const dashboardKo: CoreI18nMessages = {
       "멤버 이메일을 쉼표로 구분해 입력하세요. 이 사람들(과 스페이스 관리자)만 이 단계를 승인하거나 반려할 수 있으며, 워크플로 편집 권한은 없어도 됩니다. 이메일이 없으면 이 워크플로를 편집할 수 있는 사람이 결정하며, 이름만 쓰면 라벨로만 쓰입니다. 지정된 승인자 중 한 명이 결정할 수 있습니다.",
     allowAgents: "에이전트 결정 허용",
     allowAgentsHint:
-      "끄면 사람만 이 단계를 승인하거나 반려할 수 있습니다. 켜면 쓰기 권한 API 키를 쓰는 에이전트도 결정할 수 있습니다(키 소유자가 위 규칙을 충족할 때).",
+      "끄면 사람만 이 단계를 승인하거나 반려할 수 있습니다. 켜면 쓰기 권한 키를 가진 에이전트도 결정할 수 있습니다(키 소유자가 위 규칙을 충족할 때).",
     actionName: "작업 이름",
     readRecordHint:
       "이 단계에서 실행의 레코드를 다시 읽습니다. 다음 분기에서 최신 값이 필요하면 대기 뒤에 두세요.",

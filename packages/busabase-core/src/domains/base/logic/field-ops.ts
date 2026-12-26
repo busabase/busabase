@@ -30,6 +30,7 @@ import { id, now } from "../../../logic/kernel";
 import { assertBaseChangeRequestPermission, assertNodePermission } from "../../../logic/node-acl";
 import { ensureReady } from "../../../logic/seed";
 import { fieldSchema } from "../../../logic/store";
+import { publicFieldOptions } from "../../../logic/vo";
 import { assertValidFormulaField } from "../field-rules";
 import { isSystemFieldType } from "../field-types";
 import { FormulaError } from "../formula";
@@ -402,7 +403,7 @@ export const createDeleteFieldChangeRequest = async (
     name: iStringFromText(field.name),
     type: field.type,
     required: field.required,
-    options: field.options,
+    options: publicFieldOptions(field.options),
   };
 
   await insertCommit(db, {
@@ -1067,7 +1068,7 @@ export const createRestoreFieldChangeRequest = async (
     name: iStringFromText(field.name),
     type: field.type,
     required: field.required,
-    options: field.options,
+    options: publicFieldOptions(field.options),
   };
 
   await insertCommit(db, {

@@ -2671,6 +2671,18 @@ export const dashboardPt: CoreI18nMessages = {
         'Isso remove "{folder}" e seus {count} arquivo{plural} deste campo. Nada muda até você salvar o registro.',
       emptyFolderHint: "Pastas vazias não são salvas. Adicione arquivos para manter esta pasta.",
     },
+    skill: {
+      open: "Abrir a skill",
+      emptyTitle: "Ainda não há skill aqui",
+      emptyBody:
+        "Explique uma vez como fazer o trabalho deste registro e qualquer agente poderá segui-lo. Uma skill é uma pasta com um SKILL.md para agentes e um README.html para pessoas.",
+      askAi: "Pedir à IA que escreva",
+      uploadFolder: "Enviar uma pasta",
+      manageFiles: "Gerenciar arquivos",
+      fileCount: "{count} arquivos",
+      changedElsewhere:
+        "Outra pessoa alterou este arquivo enquanto você editava. Copie seu texto, reabra a skill e edite de novo.",
+    },
     properties: "Propriedades",
     source: "Origem",
     openFullPage: "Abrir página completa",
@@ -2875,6 +2887,10 @@ export const dashboardPt: CoreI18nMessages = {
     saveFailed: "Não foi possível salvar este cenário. Seu rascunho continua aqui.",
     deleteScenario: "Excluir cenário",
     deleteConfirmTitle: "Excluir este cenário personalizado?",
+    columnSharedNote:
+      "Todos os registros desta coluna usam este prompt. Ele sempre indica o registro de onde você o abriu.",
+    deleteFromColumnBody:
+      "“{name}” será removido de todos os registros desta coluna. Os cenários integrados não são afetados.",
     deleteConfirmBody: "“{name}” será removido deste nó. Os cenários integrados não são afetados.",
     nameRequired: "Informe um nome para o cenário.",
     nameTooLong: "Os nomes de cenário podem ter no máximo 80 caracteres.",
@@ -2892,6 +2908,12 @@ export const dashboardPt: CoreI18nMessages = {
     locatorCopyFailed:
       "Não foi possível copiar o localizador. Tente de novo ou abra os prompts de agente.",
     copyForAgent: "Copiar para o agente",
+    installSkill: "Instalar no meu agente",
+    installSkillRequest:
+      "Instale esta skill para mim, para que eu possa chamá-la pelo nome em qualquer conversa. Execute:\n\n{command}\n\nIsso só adiciona um pequeno arquivo ponteiro neste computador. A skill continua no Busabase e é lida de novo a cada uso, então não copie o conteúdo dela. Depois me diga em uma ou duas frases o que você instalou e o que eu digito para usá-la. Se você não puder executar comandos aqui, me avise e pare.",
+    installSkillCopiedTitle: "Prompt de instalação copiado",
+    installSkillCopiedBody:
+      "Cole no seu agente. Ele só adiciona um atalho no seu computador; a skill continua aqui, então mudanças futuras valem na hora.",
     identifierCopyHint: "Clique para copiar um localizador para o seu agente",
     footerIncluded: "Inclui: {parts}",
     footerPartReplyLanguage: "idioma da resposta",
@@ -2925,6 +2947,7 @@ export const dashboardPt: CoreI18nMessages = {
     lookup: "Consulta",
     attachment: "Arquivo",
     drive: "Drive",
+    skill: "Skill",
     ai_summary: "Resumo de IA",
     ai_tags: "Tags de IA",
     created_time: "Criado em",
@@ -3178,7 +3201,7 @@ export const dashboardPt: CoreI18nMessages = {
       "E-mails de membros, separados por vírgulas. Só eles (e os administradores do espaço) podem aprovar ou rejeitar esta etapa, mesmo sem permissão de edição no fluxo de trabalho. Sem e-mail, decide quem pode editar o fluxo; um nome sem e-mail é só um rótulo. Qualquer aprovador indicado pode decidir.",
     allowAgents: "Permitir que agentes decidam",
     allowAgentsHint:
-      "Desativado: só pessoas podem aprovar ou rejeitar esta etapa. Ativado: um agente com chave de API de escrita também pode, se o dono da chave cumprir a regra acima.",
+      "Desativado: só pessoas podem aprovar ou rejeitar esta etapa. Ativado: um agente cuja chave permite escrever também pode, se o dono da chave cumprir a regra acima.",
     actionName: "Nome da ação",
     readRecordHint:
       "Lê de novo o registro da execução nesta etapa. Coloque-a depois de uma espera quando o próximo ramo precisar ver valores atuais.",

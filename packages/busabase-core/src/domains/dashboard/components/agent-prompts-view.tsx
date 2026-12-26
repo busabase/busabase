@@ -95,6 +95,12 @@ export interface AgentPromptsManagement {
   canSave: boolean;
   saving: boolean;
   save: (prompts: CustomAgentPrompts) => Promise<void>;
+  /**
+   * `"column"` when the prompts belong to a whole Base column although they are
+   * opened from one cell. Said out loud wherever they are listed, edited or
+   * deleted: nothing else on screen shows that other records change too.
+   */
+  sharedBy?: "column";
 }
 
 /** Select exactly the preview's text — what a textarea's own select-all used to do. */
@@ -759,15 +765,18 @@ export function AgentPromptsView({
         }}
         onSave={() => void saveEditor()}
         saveAttempted={saveAttempted}
+        sharedNote={
+          management?.sharedBy === "column" ? messages.agentPrompts.columnSharedNote : undefined
+        }
         saving={management?.saving ?? false}
         validation={validation}
       />
 
       <ConfirmActionDialog
-        body={messages.agentPrompts.deleteConfirmBody.replace(
-          "{name}",
-          deleteTarget ? iStringParse(deleteTarget.label, locale) : "",
-        )}
+        body={(management?.sharedBy === "column"
+          ? messages.agentPrompts.deleteFromColumnBody
+          : messages.agentPrompts.deleteConfirmBody
+        ).replace("{name}", deleteTarget ? iStringParse(deleteTarget.label, locale) : "")}
         confirmLabel={messages.agentPrompts.deleteScenario}
         onCancel={() => setDeleteTarget(null)}
         onConfirm={() => void deletePrompt()}
@@ -928,6 +937,14 @@ function PromptPanel({
             </TooltipProvider>
           ) : null}
         </div>
+        {isCustom && canManage && management?.sharedBy === "column" ? (
+          <p
+            className="px-2 pb-1.5 text-muted-foreground text-xs"
+            data-testid="agent-prompts-shared-note"
+          >
+            {messages.agentPrompts.columnSharedNote}
+          </p>
+        ) : null}
         {isCustom && canManage && section.items.length === 0 ? (
           <div className="px-1 pb-1">
             <button
@@ -1239,6 +1256,7 @@ function PromptPanel({
 function CustomPromptDialog({
   editor,
   fixedTarget,
+  sharedNote,
   onOpenChange,
   onChange,
   onSave,
@@ -1250,6 +1268,8 @@ function CustomPromptDialog({
   editor: EditorState | null;
   /** The node's target line, which every prompt opens with and authors cannot edit. */
   fixedTarget?: string;
+  /** Who else gets this prompt, when it is more than the thing it was opened from. */
+  sharedNote?: string;
   onOpenChange: (open: boolean) => void;
   onChange: (editor: EditorState) => void;
   onSave: () => void;
@@ -1272,6 +1292,11 @@ function CustomPromptDialog({
               : messages.agentPrompts.editScenario}
           </DialogTitle>
           <DialogDescription>{messages.agentPrompts.editorIntro}</DialogDescription>
+          {sharedNote ? (
+            <p className="text-foreground text-sm" data-testid="agent-prompt-shared-note">
+              {sharedNote}
+            </p>
+          ) : null}
         </DialogHeader>
 
         <div className="space-y-4 py-1">

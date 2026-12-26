@@ -22,6 +22,7 @@ import type { AgentIntegrationTarget } from "../components/agent-install-panel";
 import { createSetupSkillUrl } from "../components/agent-skill-button";
 import {
   buildLocatorPrompt,
+  buildSkillInstallCommand,
   type LocatorExampleKind,
   locatorExampleKind,
   locatorExamples,
@@ -205,6 +206,36 @@ export const copyAgentLocator = async (
   return true;
 };
 
+/**
+ * Skill nodes only: copy "install this skill on my computer". The same prompt every
+ * locator is — target, request, connection check — so a brand-new agent gets connected
+ * before it runs the command.
+ */
+export const copySkillInstallPrompt = async (
+  env: CopyLocatorEnv,
+  locator: AgentLocator,
+  nodeId: string,
+): Promise<boolean> => {
+  const { messages, integration } = env;
+  const feedback = { className: TOAST_CLASS, id: LOCATOR_TOAST_ID };
+  const spaceId = integration?.edition === "cloud" ? integration.targetSpaceId : undefined;
+  const request = fmt(messages.agentPrompts.installSkillRequest, {
+    command: buildSkillInstallCommand(nodeId, spaceId),
+  });
+  try {
+    await copyAgentPromptSnapshot({ text: renderAgentLocator(env, locator, request) });
+  } catch {
+    toast.error(messages.agentPrompts.locatorCopyFailed, feedback);
+    return false;
+  }
+  toast.success(messages.agentPrompts.installSkillCopiedTitle, {
+    ...feedback,
+    duration: 10_000,
+    description: messages.agentPrompts.installSkillCopiedBody,
+  });
+  return true;
+};
+
 /** `copyLocator(locator, request?)` bound to this component's locale and target. */
 export const useCopyLocator = (explicitIntegration?: AgentIntegrationTarget) => {
   const messages = useCoreI18n();
@@ -219,7 +250,11 @@ export const useCopyLocator = (explicitIntegration?: AgentIntegrationTarget) => 
     (locator: AgentLocator, request?: string) => copyAgentLocator(env, locator, request),
     [env],
   );
-  return { copyLocator };
+  const copySkillInstall = useCallback(
+    (locator: AgentLocator, nodeId: string) => copySkillInstallPrompt(env, locator, nodeId),
+    [env],
+  );
+  return { copyLocator, copySkillInstall };
 };
 
 const subscribeNever = () => () => {};

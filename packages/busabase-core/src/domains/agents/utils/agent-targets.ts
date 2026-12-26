@@ -18,7 +18,7 @@
  * disagree about what is launchable.
  */
 
-import type { AgentCatalogEntryVO } from "busabase-contract/domains/agents/types";
+import type { AgentCatalogEntryVO, AgentListItemVO } from "busabase-contract/domains/agents/types";
 
 /** One thing a message can actually be sent to. `slug` is `sessions.create`-ready. */
 export interface AgentTarget {
@@ -69,6 +69,30 @@ export const normalizeAgentTargets = (catalog: readonly AgentCatalogEntryVO[]): 
   }
   return targets;
 };
+
+/**
+ * The catalog as `agents.list` publishes it: what can be asked now, then what a
+ * person would have to connect first and why. Coming-soon rows are left out:
+ * nobody can act on them.
+ */
+export const agentListItems = (catalog: readonly AgentCatalogEntryVO[]): AgentListItemVO[] => [
+  ...normalizeAgentTargets(catalog.filter((entry) => entry.available)).map((target) => ({
+    slug: target.slug,
+    name: target.name || target.connectorName || target.slug,
+    via: target.connectorName ?? null,
+    available: true,
+    unavailableReason: null,
+  })),
+  ...catalog
+    .filter((entry) => !entry.available && !entry.comingSoon)
+    .map((entry) => ({
+      slug: entry.slug,
+      name: entry.name,
+      via: null,
+      available: false,
+      unavailableReason: entry.unavailableReason?.trim() || `${entry.name} is not connected here.`,
+    })),
+];
 
 /**
  * What the caller should do with the normalized list.

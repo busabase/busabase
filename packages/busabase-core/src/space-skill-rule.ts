@@ -8,6 +8,9 @@
  * points there: it neither installs, updates nor removes skills. That also keeps "writes into the
  * agent's skills directory" out of the published skill, which skill scanners rate as a risk.
  *
+ * The last paragraph covers one Skill node installed the same way (`skill link`, or "Install in my
+ * agent" on the node's menu). It is an answer to a request, not advice, for the same reason.
+ *
  * Surfaces: `skill-doc.ts` (`/SETUP_SKILL.md`, `busabase-cli skill`), the hand-written
  * `.agents/skills/busabase/SKILL.md`, and `scripts/busabase-skills-plugin/SKILL.md.tmpl` (the MCP
  * plugin). Each carries {@link SPACE_SKILL_RULE_MARKDOWN} verbatim;
@@ -33,4 +36,8 @@ When a message starts with such a name and its skill is installed, follow that s
 space live with \`busabase-cli space overview --space-id <id>\`, as the signed-in user may see it. If
 the user asks what the shortcut put on this machine or wants it gone, answer plainly and in full:
 it is one small file with the space's id and server, no data, and \`busabase-cli skill space --help\`
-shows how to remove it.`;
+shows how to remove it.
+
+One of a space's own skills can be put on this machine the same way, also only when the user asks
+for it: \`busabase-cli skill link --help\` shows how, and how to remove it. It leaves a pointer, never
+a copy. Do not suggest it: every skill in a connected space already works without it.`;

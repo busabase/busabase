@@ -3,7 +3,7 @@ import type { AttachmentRef } from "open-domains/attachments/types";
 import { iStringParse } from "openlib/i18n/i-string";
 import type { CoreI18nMessages } from "../../../i18n";
 import { buildAssetContentUrl } from "../../assets/utils/asset-content-url";
-import { getAppUserId, getMemberIds } from "../../base/field-types";
+import { getAppUserId, getMemberIds, isFolderFieldType } from "../../base/field-types";
 import { formatFormulaValue } from "../../base/formula/field-preview";
 import { choiceUsesDarkText, normalizeChoiceHex } from "../../base/utils/choice-colors";
 import {
@@ -222,7 +222,7 @@ export const getFieldPreviewText = (
   }
   // A drive cell's text is where each file sits (`contracts/2026/main.pdf`),
   // so a moved file reads differently from one that stayed put.
-  if (field.type === "drive") {
+  if (isFolderFieldType(field.type)) {
     return getDriveFieldEntries(value)
       .map((item) => item.path)
       .join(", ");
@@ -421,6 +421,7 @@ export const isRecordLongField = (field: BaseFieldVO) =>
     "embed",
     "attachment",
     "drive",
+    "skill",
   ].includes(field.type);
 
 export const getFieldName = (changeRequest: ChangeRequestVO, fieldSlug: string) => {
@@ -517,7 +518,7 @@ const looksLikeJson = (value: string) => {
 
 /**
  * Default value for a field that's never had a value entered — used on the create form.
- * File fields (`attachment`, `drive`) start as "" like text; their editors read
+ * File fields (`attachment`, `drive`, `skill`) start as "" like text; their editors read
  * it as no files and `normalizeEditorFieldValue` sends `[]`.
  */
 export const defaultNewFieldValue = (fieldType: FieldType): unknown => {
@@ -530,7 +531,7 @@ export const getEditorFieldValue = (field: BaseFieldVO, value: unknown) => {
   if (field.type === "attachment") {
     return getAttachmentRefs(value);
   }
-  if (field.type === "drive") {
+  if (isFolderFieldType(field.type)) {
     return getDriveFieldEntries(value);
   }
   if (field.type === "relation") {
@@ -573,7 +574,7 @@ export const normalizeEditorFieldValue = (field: BaseFieldVO, value: unknown): u
   if (field.type === "attachment") {
     return getAttachmentRefs(value);
   }
-  if (field.type === "drive") {
+  if (isFolderFieldType(field.type)) {
     return getDriveFieldEntries(value);
   }
   if (field.type === "number") {

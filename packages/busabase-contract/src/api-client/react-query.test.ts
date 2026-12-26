@@ -67,6 +67,27 @@ describe("createBusabaseORPCClient batching", () => {
     expect(batchRequest?.body).not.toContain("agents/sessions/subscribe");
   });
 
+  it("sends AirApp file reads on their own so the responses can be compressed", async () => {
+    const paths: string[] = [];
+    const client = createBusabaseORPCClient("http://localhost/api/rpc", {
+      fetch: async (request) => {
+        paths.push(new URL(request.url).pathname);
+        return new Response("", { status: 500 });
+      },
+    });
+
+    await Promise.allSettled([
+      client.fileTrees.readFile({ nodeId: "nod_a", filePath: "a.js", type: "airapp" }),
+      client.fileTrees.readFile({ nodeId: "nod_a", filePath: "b.js", type: "airapp" }),
+      client.nodes.list({}),
+      client.bases.list({}),
+    ]);
+
+    expect(paths.filter((path) => path === "/api/rpc/fileTrees/readFile")).toHaveLength(2);
+    expect(paths.filter((path) => path.endsWith("/__batch__"))).toHaveLength(1);
+    expect(paths).toHaveLength(3);
+  });
+
   it("sends a Base record page on its own so the response can be compressed", async () => {
     const requests: Array<{ body: string; path: string }> = [];
     const client = createBusabaseORPCClient("http://localhost/api/rpc", {

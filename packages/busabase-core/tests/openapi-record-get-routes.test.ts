@@ -117,7 +117,7 @@ describe("Busabase OpenAPI record get route", () => {
     }
   });
 
-  it("keeps the compressed public API at 166 operations", async () => {
+  it("keeps the compressed public API at 168 operations", async () => {
     const spec = await getBusabaseOpenApiSpec();
     const operationCount = Object.values(spec.paths ?? {}).reduce(
       (count, pathItem) =>
@@ -282,6 +282,17 @@ describe("Busabase OpenAPI record get route", () => {
     for (const action of ["update", "delete", "restore"]) {
       expect(spec.paths?.[`${layouts}/{layoutId}/${action}-change-requests`]?.post).toBeDefined();
     }
-    expect(operationCount).toBe(166);
+    // +4: agents — list the ones that can be asked, ask one, read its answer, stop it.
+    expect(spec.paths?.["/api/v1/agents"]?.get).toBeDefined();
+    expect(spec.paths?.["/api/v1/agents/ask"]?.post).toBeDefined();
+    expect(spec.paths?.["/api/v1/agents/conversations/{conversationId}/answer"]?.get).toBeDefined();
+    expect(spec.paths?.["/api/v1/agents/conversations/{conversationId}/stop"]?.post).toBeDefined();
+    // +2 -> 172: a `skill` field's own custom agent prompts, read and replace. Not a
+    // `fieldId` on the node pair: a server that predates it would drop the unknown
+    // parameter and overwrite the whole Base's prompts instead of answering 404.
+    const fieldPrompts = spec.paths?.["/api/v1/bases/{baseId}/fields/{fieldId}/agent-prompts"];
+    expect(fieldPrompts?.get).toBeDefined();
+    expect(fieldPrompts?.put).toBeDefined();
+    expect(operationCount).toBe(172);
   });
 });

@@ -45,7 +45,7 @@ export const nodeArchiveTask: TaskDefinition<NodeArchiveInput> = {
   guidance:
     "This is the only way to move a node into the archived state, and it is reversible — the node appears in the Trash view and can be restored. " +
     "Review is permission-aware, decided server-side: it archives immediately when your key has write access on the node and lands as a pending ChangeRequest otherwise. Pass requireReview to always propose instead. " +
-    "Permanently deleting an archived node (emptying it from Trash) is not available to agents or API keys — only a person can do it, from the Trash page in the Busabase UI.",
+    "Permanently deleting an archived node (emptying it from Trash) is not available to agents or through an Agent key — only a person can do it, from the Trash page in the Busabase UI.",
   annotations: { readOnly: false, destructive: false },
   params: [
     { name: "nodeId", kind: "string", required: true, description: "Id of the node to archive." },

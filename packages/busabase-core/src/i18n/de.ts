@@ -2704,6 +2704,18 @@ export const dashboardDe: CoreI18nMessages = {
       emptyFolderHint:
         "Leere Ordner werden nicht gespeichert. Fügen Sie Dateien hinzu, um diesen Ordner zu behalten.",
     },
+    skill: {
+      open: "Skill öffnen",
+      emptyTitle: "Hier gibt es noch keinen Skill",
+      emptyBody:
+        "Beschreiben Sie einmal, wie die Arbeit zu diesem Datensatz abläuft, und jeder Agent kann ihr folgen. Ein Skill ist ein Ordner mit einer SKILL.md für Agenten und einer README.html für Menschen.",
+      askAi: "KI schreiben lassen",
+      uploadFolder: "Ordner hochladen",
+      manageFiles: "Dateien verwalten",
+      fileCount: "{count} Dateien",
+      changedElsewhere:
+        "Jemand anderes hat diese Datei während Ihrer Bearbeitung geändert. Kopieren Sie Ihren Text, öffnen Sie den Skill erneut und bearbeiten Sie ihn noch einmal.",
+    },
     properties: "Eigenschaften",
     source: "Quelle",
     openFullPage: "Vollständige Seite öffnen",
@@ -2912,6 +2924,10 @@ export const dashboardDe: CoreI18nMessages = {
       "Dieses Szenario konnte nicht gespeichert werden. Ihr Entwurf ist weiterhin vorhanden.",
     deleteScenario: "Szenario löschen",
     deleteConfirmTitle: "Dieses eigene Szenario löschen?",
+    columnSharedNote:
+      "Gilt für alle Datensätze dieser Spalte. Der Prompt nennt immer den Datensatz, aus dem Sie ihn öffnen.",
+    deleteFromColumnBody:
+      "„{name}“ wird für alle Datensätze dieser Spalte entfernt. Integrierte Szenarien sind nicht betroffen.",
     deleteConfirmBody:
       "„{name}“ wird von diesem Knoten entfernt. Integrierte Szenarien sind nicht betroffen.",
     nameRequired: "Geben Sie einen Szenarionamen ein.",
@@ -2931,6 +2947,12 @@ export const dashboardDe: CoreI18nMessages = {
     locatorCopyFailed:
       "Die Fundstelle konnte nicht kopiert werden. Versuchen Sie es erneut oder öffnen Sie die Agent-Prompts.",
     copyForAgent: "Für den Agenten kopieren",
+    installSkill: "In meinem Agenten installieren",
+    installSkillRequest:
+      "Installieren Sie diesen Skill für mich, damit ich ihn in jeder Unterhaltung beim Namen aufrufen kann. Führen Sie aus:\n\n{command}\n\nDas legt auf diesem Computer nur eine kleine Verweisdatei an. Der Skill bleibt in Busabase und wird bei jeder Verwendung neu gelesen, kopieren Sie seinen Inhalt also nicht. Sagen Sie mir danach in ein bis zwei Sätzen, was Sie installiert haben und was ich eingebe, um ihn zu verwenden. Wenn Sie hier keine Befehle ausführen können, sagen Sie es mir und hören Sie auf.",
+    installSkillCopiedTitle: "Installations-Prompt kopiert",
+    installSkillCopiedBody:
+      "Fügen Sie ihn in Ihren Agenten ein. Auf Ihrem Computer kommt nur eine Verknüpfung hinzu; der Skill bleibt hier, spätere Änderungen gelten daher sofort.",
     identifierCopyHint: "Klicken, um eine Fundstelle für Ihren Agenten zu kopieren",
     footerIncluded: "Enthalten: {parts}",
     footerPartReplyLanguage: "Antwortsprache",
@@ -2964,6 +2986,7 @@ export const dashboardDe: CoreI18nMessages = {
     lookup: "Lookup",
     attachment: "Datei",
     drive: "Drive",
+    skill: "Skill",
     ai_summary: "KI-Zusammenfassung",
     ai_tags: "KI-Tags",
     created_time: "Erstellt am",
@@ -3218,7 +3241,7 @@ export const dashboardDe: CoreI18nMessages = {
       "E-Mail-Adressen von Mitgliedern, durch Kommas getrennt. Nur sie (und Space-Admins) können diesen Schritt freigeben oder ablehnen – auch ohne Bearbeitungsrechte für den Workflow. Steht hier keine E-Mail, entscheiden alle, die den Workflow bearbeiten dürfen; ein bloßer Name ist nur eine Beschriftung. Eine der benannten Personen kann entscheiden.",
     allowAgents: "Agenten entscheiden lassen",
     allowAgentsHint:
-      "Aus: Nur Personen können diesen Schritt freigeben oder ablehnen. An: Auch ein Agent mit API-Schlüssel mit Schreibrechten kann es, wenn der Besitzer des Schlüssels die Regel oben erfüllt.",
+      "Aus: Nur Personen können diesen Schritt freigeben oder ablehnen. An: Auch ein Agent, dessen Schlüssel Schreibrechte hat, kann es, wenn der Besitzer des Schlüssels die Regel oben erfüllt.",
     actionName: "Aktionsname",
     readRecordHint:
       "Lädt den Datensatz des Laufs in diesem Schritt neu. Setze es nach einer Wartezeit ein, wenn der nächste Zweig aktuelle Werte sehen muss.",

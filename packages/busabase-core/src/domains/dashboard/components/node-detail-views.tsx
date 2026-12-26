@@ -1,5 +1,6 @@
 import {
   keepPreviousData,
+  type UseQueryOptions,
   useMutation,
   useQueries,
   useQuery,
@@ -15,6 +16,7 @@ import type {
   FilePreviewVO,
   FileTreeFileVO,
   FileTreeFolderEntryVO,
+  FileTreeNodeVO,
   NodeVO,
 } from "busabase-contract/types";
 import { CodeBlock } from "kui/ai-elements/code-block";
@@ -93,6 +95,7 @@ import {
 } from "../helpers/file-tree-files";
 import { getFileUploadFolderSegments } from "../helpers/file-upload-task";
 import { mergeSearchIntoHref } from "../helpers/link-search";
+import type { NodePromptScope } from "../helpers/node-agent-prompts";
 import { asNodeDetail } from "../helpers/node-detail";
 import { NodeAvatar } from "../helpers/node-icons";
 import { useNodeLocator } from "../hooks/use-copy-locator";
@@ -198,8 +201,35 @@ interface FolderExtraPages {
   folderPages: number;
 }
 
+/** One file's content, as the shared `/file-trees` read route answers it. */
+export type FileTreeFileContent = Awaited<
+  ReturnType<BusabaseQueryUtils["fileTrees"]["readFile"]["call"]>
+>;
+
+/**
+ * A file tree that is not a node: a `skill` cell of a Base record. The view reads
+ * and writes through this instead of the `/file-trees` routes, and everything it
+ * draws stays the same component a Skill node uses.
+ */
+export interface FileTreeSource {
+  tree: FileTreeNodeVO;
+  readFile: (path: string) => {
+    queryKey: readonly unknown[];
+    queryFn: () => Promise<FileTreeFileContent>;
+    staleTime?: number;
+  };
+  /** Omit where the visitor cannot change the files. */
+  saveFile?: (input: {
+    file: FileTreeFileContent;
+    content: string;
+    mergeImmediately: boolean;
+  }) => Promise<{ status: "merged" } | { status: "pending"; changeRequestId: string }>;
+}
+
 interface FileTreeDetailViewProps {
   orpc: BusabaseQueryUtils;
+  /** Show this tree instead of loading the node named by `slug`. */
+  source?: FileTreeSource;
   slug: string | null;
   /** Also the `type` discriminator sent to the shared `/file-trees` endpoints. */
   nodeType: "skill" | "drive";
@@ -240,8 +270,30 @@ interface FileTreeDetailViewProps {
   };
 }
 
+/** Read one file from wherever this tree lives: its node, or the caller's source. */
+const readFileTreeFileOptions = ({
+  filePath,
+  nodeId,
+  nodeType,
+  orpc,
+  source,
+}: {
+  filePath: string;
+  nodeId: string;
+  nodeType: "skill" | "drive";
+  orpc: BusabaseQueryUtils;
+  source: FileTreeSource | undefined;
+}): UseQueryOptions<FileTreeFileContent> => {
+  if (source) return source.readFile(filePath);
+  const { queryKey, queryFn } = orpc.fileTrees.readFile.queryOptions({
+    input: { nodeId, filePath, type: nodeType },
+  });
+  return { queryKey, queryFn } as unknown as UseQueryOptions<FileTreeFileContent>;
+};
+
 export function FileTreeDetailView({
   orpc,
+  source,
   slug,
   nodeType,
   onNodeLoaded,
@@ -320,11 +372,12 @@ export function FileTreeDetailView({
 
   const fileTreeQuery = useQuery({
     ...orpc.nodes.get.queryOptions({ input: { nodeId: slug ?? "", type: nodeType } }),
-    enabled: Boolean(slug),
+    enabled: Boolean(slug) && !source,
   });
   // `nodes.get` is one route for every node type, so narrow to this view's branch.
-  const fileTree = asNodeDetail(fileTreeQuery.isError ? undefined : fileTreeQuery.data, nodeType);
-  useReportLoadedNode(fileTree?.node, onNodeLoaded);
+  const fileTree =
+    source?.tree ?? asNodeDetail(fileTreeQuery.isError ? undefined : fileTreeQuery.data, nodeType);
+  useReportLoadedNode(source ? undefined : fileTree?.node, onNodeLoaded);
   // `enabled: !hideActions` keeps the side-panel preview instance of this
   // same component (rendered with `hideActions`) from ever touching the
   // shared topbar slot that the real page's instance owns.
@@ -405,8 +458,12 @@ export function FileTreeDetailView({
   }, [fileTree?.node.id, uploadTasks?.lastCompleted]);
 
   const fileQuery = useQuery({
-    ...orpc.fileTrees.readFile.queryOptions({
-      input: { nodeId: fileTree?.node.id ?? "", filePath: openPath ?? "", type: nodeType },
+    ...readFileTreeFileOptions({
+      filePath: openPath ?? "",
+      nodeId: fileTree?.node.id ?? "",
+      nodeType,
+      orpc,
+      source,
     }),
     enabled: Boolean(fileTree && openPath),
   });
@@ -1213,6 +1270,21 @@ export function FileTreeDetailView({
     setBusy(mode);
     setFileActionError(null);
     try {
+      if (source) {
+        if (!source.saveFile) return;
+        const saved = await source.saveFile({
+          file: fileQuery.data,
+          content: draft,
+          mergeImmediately: mode === "save",
+        });
+        if (saved.status === "pending") {
+          setLocation(`/inbox/${saved.changeRequestId}`);
+          return;
+        }
+        setIsEditing(false);
+        setDraft("");
+        return;
+      }
       // `autoMerge` carries the button's intent to the endpoint, which decides and
       // applies it in the same request. It used to be omitted, so the endpoint's
       // permission-aware default answered BOTH modes the same way: "Request
@@ -1593,7 +1665,9 @@ export function FileTreeDetailView({
                     </Tooltip>
                   </TooltipProvider>
                 ) : null}
-                {fileQuery.data.encoding === "utf8" && !isAnonymous ? (
+                {fileQuery.data.encoding === "utf8" &&
+                !isAnonymous &&
+                (!source || source.saveFile) ? (
                   isEditing ? (
                     <div className="flex shrink-0 flex-wrap items-center gap-2">
                       <button
@@ -1871,6 +1945,7 @@ export function FileTreeDetailView({
               nodeType={nodeType}
               orpc={orpc}
               readme={readme}
+              source={source}
             />
           </div>
           {overviewFooter && agentPromptsTab
@@ -1944,16 +2019,22 @@ function FileTreeReadmeTab({
   nodeType,
   orpc,
   readme,
+  source,
 }: {
   node: NodeVO;
   nodeType: "skill" | "drive";
   orpc: BusabaseQueryUtils;
   readme: FileTreeReadme;
+  source?: FileTreeSource;
 }) {
   const messages = useCoreI18n();
   const readmeQuery = useQuery(
-    orpc.fileTrees.readFile.queryOptions({
-      input: { nodeId: node.id, filePath: readme.path, type: nodeType },
+    readFileTreeFileOptions({
+      filePath: readme.path,
+      nodeId: node.id,
+      nodeType,
+      orpc,
+      source,
     }),
   );
   if (readmeQuery.isLoading) return <FileContentSkeleton />;
@@ -1967,7 +2048,12 @@ function FileTreeReadmeTab({
   }
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="skill-readme">
-      <ReadmePage body={readmeQuery.data.content} format={readme.format} node={node} />
+      <ReadmePage
+        allowScripts={!source}
+        body={readmeQuery.data.content}
+        format={readme.format}
+        node={node}
+      />
     </div>
   );
 }
@@ -2001,45 +2087,53 @@ const FileTreeBrowserPane = ({
   );
 };
 
+/** What a Skill's prompts act on: the Skill node itself, or one `skill` cell of a Base. */
+export interface SkillPromptTarget {
+  nodeId: string;
+  nodeName: string;
+  nodeType: string;
+  /** Set for a `skill` cell; a Skill node is the whole target. */
+  scope?: NodePromptScope;
+  /** The cell's column, whose custom prompts every record in it shares. */
+  promptField?: { baseId: string; fieldId: string };
+}
+
 /**
- * A Skill node opens on what you can ASK for, not on its file tree.
- *
- * The node is a manual: the useful first question is "what can an agent do with
- * this", and the prompts answer it in one click (Copy, or Ask Agent). The files
- * are one tab over for whoever wants to read or edit them — which is also why
- * there is no separate "Source" tab: the Files tab already opens on `SKILL.md`
- * (the node's entry file), so a third tab would be a second door to the same
+ * A Skill opens on its README when it has one, then on what you can ASK for;
+ * its files are one tab over for whoever wants to read or edit them — which is
+ * also why there is no separate "Source" tab: the Files tab already opens on
+ * `SKILL.md` (the entry file), so a third tab would be a second door to the same
  * room.
  *
- * The prompts are keyed off the LOADED node rather than the route slug because
- * they need the node's id and name; until it loads, the tab renders nothing and
- * the file browser behaves exactly as before.
+ * The one surface for a Skill wherever it lives: a Skill node, and a `skill`
+ * cell of a Base record (`source` + a cell-scoped `promptTarget`).
+ *
+ * `promptTarget` is null until a node has loaded, because the prompts need its
+ * id and name; the file browser does not wait for it.
  */
-export function SkillDetailView({
+export function SkillView({
   orpc,
   slug,
+  source,
+  promptTarget,
   onNodeLoaded,
   hideActions,
-}: NodeDetailProps & { hideActions?: boolean }) {
+}: NodeDetailProps & {
+  hideActions?: boolean;
+  source?: FileTreeSource;
+  promptTarget: SkillPromptTarget | null;
+}) {
   const messages = useCoreI18n();
   const isAnonymous = useIsAnonymousVisitor();
-  const [loadedNode, setLoadedNode] = useState<LoadedNode | null>(null);
   // Which prompt the Overview action bar asked the prompts tab to open.
   const [focusPrompt, setFocusPrompt] = useState<{ key: string; nonce: number } | null>(null);
-  const reportLoaded = useCallback(
-    (node: LoadedNode) => {
-      setLoadedNode(node);
-      onNodeLoaded?.(node);
-    },
-    [onNodeLoaded],
-  );
 
   return (
     <FileTreeDetailView
       readmeTab
       agentPromptsTab={
-        isAnonymous ? undefined : loadedNode ? (
-          <SkillAgentPromptsTab focusPrompt={focusPrompt} node={loadedNode} orpc={orpc} />
+        isAnonymous ? undefined : promptTarget ? (
+          <SkillAgentPromptsTab focusPrompt={focusPrompt} orpc={orpc} target={promptTarget} />
         ) : (
           <div className="flex h-full items-center justify-center text-muted-foreground text-sm">
             {messages.common.loading}
@@ -2048,15 +2142,15 @@ export function SkillDetailView({
       }
       hideActions={hideActions}
       overviewFooter={
-        loadedNode
+        promptTarget
           ? (openPrompts) => (
               <SkillOverviewActionBar
-                node={loadedNode}
                 onOpen={(key) => {
                   if (key) setFocusPrompt((prev) => ({ key, nonce: (prev?.nonce ?? 0) + 1 }));
                   openPrompts();
                 }}
                 orpc={orpc}
+                target={promptTarget}
               />
             )
           : undefined
@@ -2068,8 +2162,39 @@ export function SkillDetailView({
         skeletonVariant: "skill",
       }}
       nodeType="skill"
+      onNodeLoaded={onNodeLoaded}
+      orpc={orpc}
+      slug={slug}
+      source={source}
+    />
+  );
+}
+
+export function SkillDetailView({
+  orpc,
+  slug,
+  onNodeLoaded,
+  hideActions,
+}: NodeDetailProps & { hideActions?: boolean }) {
+  const [loadedNode, setLoadedNode] = useState<LoadedNode | null>(null);
+  const reportLoaded = useCallback(
+    (node: LoadedNode) => {
+      setLoadedNode(node);
+      onNodeLoaded?.(node);
+    },
+    [onNodeLoaded],
+  );
+  const promptTarget = useMemo<SkillPromptTarget | null>(
+    () =>
+      loadedNode ? { nodeId: loadedNode.id, nodeName: loadedNode.name, nodeType: "skill" } : null,
+    [loadedNode],
+  );
+  return (
+    <SkillView
+      hideActions={hideActions}
       onNodeLoaded={reportLoaded}
       orpc={orpc}
+      promptTarget={promptTarget}
       slug={slug}
     />
   );
@@ -2081,13 +2206,16 @@ export function SkillDetailView({
  *
  * `onHandedOff` is a no-op here: there is no dialog to close once the prompt
  * reaches an agent, and the side panel it opens is its own confirmation.
+ *
+ * A Skill node's custom prompts are the node's; a `skill` cell's belong to its
+ * column, and the note under the list says so before anyone edits them.
  */
-function SkillAgentPromptsTab({
-  node,
+export function SkillAgentPromptsTab({
+  target,
   orpc,
   focusPrompt,
 }: {
-  node: LoadedNode;
+  target: SkillPromptTarget;
   orpc: BusabaseQueryUtils;
   focusPrompt: { key: string; nonce: number } | null;
 }) {
@@ -2099,27 +2227,27 @@ function SkillAgentPromptsTab({
     saving,
     saveCustomPrompts,
     loading,
-  } = useNodeAgentPrompts({
-    nodeId: node.id,
-    nodeName: node.name,
-    nodeType: "skill",
-    orpc,
-  });
-  const locator = useNodeLocator({ nodeId: node.id, nodeName: node.name, nodeType: "skill" });
+  } = useNodeAgentPrompts({ ...target, orpc });
+  const locator = useNodeLocator(target);
 
   return (
     <AgentPromptsView
-      askAgent={{ orpc, sessionScopeId: node.id }}
+      askAgent={{ orpc, sessionScopeId: target.nodeId }}
       capabilities={capabilities}
       focusPrompt={focusPrompt}
       loading={loading}
       locator={locator}
-      recents={{ kind: "node", nodeType: "skill", scopeKind: "node" }}
+      recents={{
+        kind: "node",
+        nodeType: target.nodeType,
+        scopeKind: target.scope?.kind ?? "node",
+      }}
       management={{
         customPrompts,
         canSave: canSaveCustomPrompts,
         saving,
         save: saveCustomPrompts,
+        ...(target.promptField ? { sharedBy: "column" as const } : {}),
       }}
       onHandedOff={() => {}}
       scenarios={scenarios}

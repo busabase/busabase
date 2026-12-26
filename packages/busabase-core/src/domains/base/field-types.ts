@@ -84,6 +84,7 @@ export type FieldInputKind =
   | "appUser"
   | "attachment"
   | "drive"
+  | "skill"
   | "tags"
   | "whiteboard"
   | "computed";
@@ -659,6 +660,18 @@ export const FIELD_TYPES: Record<FieldType, FieldTypeSpec> = {
     columnWidth: "minmax(128px,180px)",
     validate: driveValidator,
   },
+  skill: {
+    type: "skill",
+    // How to do THIS record's job, as a small skill: a `SKILL.md` an agent
+    // follows, a `README.html` a person reads, and any files they need. The
+    // value is a drive value — same refs, same paths, same rules — so only the
+    // way it opens differs. Neither file is required: a half-written skill must
+    // still save.
+    label: "skill",
+    input: "skill",
+    columnWidth: "minmax(200px,320px)",
+    validate: driveValidator,
+  },
   ai_summary: {
     type: "ai_summary",
     label: "AI summary",
@@ -739,6 +752,7 @@ export const FIELD_TYPE_ORDER: FieldType[] = [
   "whiteboard",
   "attachment",
   "drive",
+  "skill",
   "relation",
   "member",
   "appUser",
@@ -822,6 +836,7 @@ export type FieldDisplayKind =
   | "checkbox"
   | "chips"
   | "attachment"
+  | "skill"
   | "relation"
   | "member"
   | "appUser"
@@ -842,6 +857,8 @@ const DISPLAY_KIND: Partial<Record<FieldType, FieldDisplayKind>> = {
   // A drive cell renders as its files everywhere a cell is small (grid, cards,
   // property rows); only the record page and editor draw its folder tree.
   drive: "attachment",
+  // A skill reads as its name and one-line description, not as a row of files.
+  skill: "skill",
   relation: "relation",
   // All three people-typed fields share ONE display: an avatar + name chip fed
   // by `RecordVO.fieldUsers`. `created_by` / `updated_by` used to render a
@@ -931,14 +948,29 @@ export const collectPeopleFieldIds = (
 };
 
 /**
- * Field types whose cell holds file refs (`attachment`, and `drive`, which adds
- * a path to each). Ask this instead of `type === "attachment"` wherever the
+ * Field types whose cell holds file refs (`attachment`, and `drive` / `skill`,
+ * which add a path to each). Ask this instead of `type === "attachment"` wherever the
  * question is "does this cell hold files" — asset indexing, covers, agent
  * context — so a drive column is never silently left out.
  */
-export const FILE_FIELD_TYPES: ReadonlySet<FieldType> = new Set(["attachment", "drive"]);
+export const FILE_FIELD_TYPES: ReadonlySet<FieldType> = new Set(["attachment", "drive", "skill"]);
 
 export const isFileFieldType = (type: FieldType): boolean => FILE_FIELD_TYPES.has(type);
+
+/**
+ * File fields a card can take its cover image from. A skill's files describe a
+ * job; they are not pictures of the record.
+ */
+export const isCoverFieldType = (type: FieldType): boolean =>
+  isFileFieldType(type) && type !== "skill";
+
+/**
+ * File fields whose refs each carry a folder `path`: `drive`, and `skill`, which
+ * stores exactly the same value and only opens differently. Ask this instead of
+ * `type === "drive"` wherever the question is "does this cell hold a folder of
+ * files" — path rules, asset paths, diffs, editors.
+ */
+export const isFolderFieldType = (type: FieldType): boolean => type === "drive" || type === "skill";
 
 /**
  * The app user id in an `appUser` cell, or null. The cell holds one id as a

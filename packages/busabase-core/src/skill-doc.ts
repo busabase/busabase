@@ -16,6 +16,7 @@ import { RECORD_PAGE_FIELD_GUIDANCE } from "busabase-contract/tasks";
 import { ATTACHMENT_TEXT_RULE_MARKDOWN } from "./attachment-text-rule";
 import { BUSABASE_ONBOARDING_INTRO, renderOnboardingNextSteps } from "./onboarding-copy";
 import { PLAYBOOK_RULE_SECTION_TITLE, renderPlaybookRuleMarkdown } from "./playbook-rule";
+import { renderInstallOrUpdateSkills } from "./skill-version";
 import { SPACE_SKILL_RULE_MARKDOWN, SPACE_SKILL_SECTION_TITLE } from "./space-skill-rule";
 import {
   URL_LOCATOR_RULE_MARKDOWN,
@@ -115,14 +116,14 @@ description: "Busabase is the open-source database and workspace for AI agents, 
 Busabase is the open-source database and workspace for AI agents: a database, a knowledge base,
 an apps library and a skills hub in one place, shared by agents and people. Agents write
 through **ChangeRequests**, so every change carries a message, a diff, and an audit trail. Whether a change request merges
-immediately or waits for a human is decided by the API key's permission level — a \`write\` key
+immediately or waits for a human is decided by the Agent key's permission level — a \`write\` key
 lands it in one call, a \`changeRequest\` key leaves it pending in the review inbox.
 ${
   needsSetup
     ? `
 > **Setup required** — fetch and follow [the official setup guide](${setupUrl.toString()})
 > before using the API examples below. It connects through an existing integration or a sign-in
-> link. Do not send the user to create an API key or ask them to paste a secret into chat.
+> link. Do not send the user to create an Agent key or ask them to paste a secret into chat.
 `
     : ""
 }
@@ -176,7 +177,7 @@ ${
     ? `
 ## Authentication
 
-All write endpoints require a Bearer token — either an API key (\`sk_…\`) or a rotating OAuth
+All write endpoints require a Bearer token — either an Agent key (\`sk_…\`) or a rotating OAuth
 access token from \`busabase-cli login --oauth\` (\`bso_…\`). Pass it as:
 
 \`\`\`bash
@@ -190,9 +191,9 @@ ${
     ? `This workspace is the single \`local\` space — there is nothing to choose.`
     : `## Space targeting — confirm the space before you write
 
-Your API key belongs to the **user**, not to a space: it works across **every space the
-user is a member of**. Each request targets exactly one space via the
-\`x-busabase-space\` header. If the user belongs to multiple spaces and the header is
+Your Agent key (formerly "API key"; still \`BUSABASE_API_KEY\`) belongs to the **user**, not to a
+space: it works across **every space the user is a member of**. Each request targets
+exactly one space via the \`x-busabase-space\` header. If the user belongs to multiple spaces and the header is
 omitted, the API rejects the request as ambiguous instead of guessing. When the key
 only has one accessible space the server can resolve it, but agents should still
 set the header once they know the target.
@@ -657,7 +658,7 @@ present; surface the message and branch on the reason instead of matching error 
 | --- | --- | --- |
 | 200 / 201 | OK | continue |
 | 400 | Invalid request (bad fields or JSON) | fix the body per \`error.message\`; do not blind-retry |
-| 401 | Missing or invalid API key | re-check the \`Authorization\` header (cloud only) |
+| 401 | Missing or invalid Agent key | re-check the \`Authorization\` header (cloud only) |
 | 403 | Not permitted in this space | confirm the space and permissions |
 | 404 | Base / ChangeRequest / record not found | re-list to get a valid id |
 | 409 | Conflict — state moved (stale \`baseContentHash\`, already merged) | re-read current state, then retry once |
@@ -993,7 +994,7 @@ It returns \`verification_url\` and \`user_code\` right away and keeps the rest 
 > 👉 Open this link, sign in (or sign up, free) and approve: <verification_url> (it works for 15 minutes)
 > The page shows a code. It should be **<user_code>**.
 > You sign in on ${new URL(site).host} yourself, so I never see your password, and you can revoke my
-> access anytime in Settings → API Keys.
+> access anytime in Settings → Agent Keys.
 > Tell me when you're done.
 
 Give the URL exactly as returned — it is an opaque string, so never re-encode, trim, or re-wrap it.
@@ -1048,7 +1049,7 @@ An SSH session, container, or hosted AI may run elsewhere. If unknown or remote,
 question: "Can you open an assistant or the Busabase app on the computer where you want your data?"
 Wait until setup runs on that computer; do not start Busabase on the AI host or promise local privacy.
 
-Once on their computer, check whether the local app is running (no account or API key needed):
+Once on their computer, check whether the local app is running (no account or Agent key needed):
 
 \`\`\`bash
 curl -fsS ${local}/api/v1/bases    # the tables in the workspace
@@ -1427,15 +1428,14 @@ ${step0}
 
 ## Step 1 — Make it last, and give the Space a name
 
-**Install the permanent skills**, unless you already have both. Have the Harness install both skills into its persistent skill store
-when supported. Prefer its native installer; otherwise run:
+**Install the permanent skills** into the Harness's persistent skill store, by its native
+installer if it has one.
 
-\`\`\`bash
-npx skills add busabase/skills --skill busabase busabase-app-creator --global --agent <current-agent> --yes
-\`\`\`
+${renderInstallOrUpdateSkills()}
+
 
 Use this Harness's id for \`<current-agent>\` (e.g. \`codex\`, \`claude-code\`); ask only if unknown, and
-keep \`--yes\` or the installer waits on prompts you cannot answer. Verify both skills were installed.
+keep \`--yes\` or the installer waits on prompts you cannot answer. Verify both skills are there.
 MCP remains the transport when it connected successfully; installing skills does not require CLI
 credentials. With no persistent store, skip the rest of this step and report connection success, not
 permanent installation. If the install fails, say so in one line and carry on.
@@ -1501,11 +1501,9 @@ Space from Step 0. Later writes omit \`autoMerge\`: merged where the user can wr
 
 One step left before everyday use. Install both permanent skills so the current agent can
 drive this workspace with **busabase** and create complete workspace apps with
-**busabase-app-creator** every session — no re-pasting this onboarding doc:
+**busabase-app-creator** every session — no re-pasting this onboarding doc.
 
-\`\`\`bash
-npx skills add busabase/skills --skill busabase busabase-app-creator --global --agent <current-agent> --yes
-\`\`\`
+${renderInstallOrUpdateSkills()}
 
 \`busabase\` reads \`~/.busabase/.env\` for ongoing use; \`busabase-app-creator\` handles workspace apps.
 

@@ -112,12 +112,12 @@ export const PACKAGE_COMPUTED_FIELD_TYPES: readonly string[] = [
 ];
 
 /**
- * Field types whose values are file refs (`attachment`, and `drive`, which adds
- * a folder path per file). `busabase-package@1` carries no file bytes, so their
+ * Field types whose values are file refs (`attachment`, and `drive` / `skill`,
+ * which add a folder path per file). `busabase-package@1` carries no file bytes, so their
  * field DEFINITIONS are exported and their values are dropped — a ref would
  * point at an asset that does not exist in the target space.
  */
-export const PACKAGE_FILE_FIELD_TYPES: readonly string[] = ["attachment", "drive"];
+export const PACKAGE_FILE_FIELD_TYPES: readonly string[] = ["attachment", "drive", "skill"];
 
 /**
  * Field types whose values only mean something in the space they were written
@@ -435,6 +435,8 @@ export const PackageBaseFieldSchema = z.object({
   required: z.boolean().default(false),
   position: z.number().int(),
   options: PackageFieldOptionsSchema,
+  /** A `skill` field's custom prompts, shared by every record's cell in it. */
+  agentPrompts: packageNodeAgentPromptsSchema,
 });
 export type PackageBaseField = z.infer<typeof PackageBaseFieldSchema>;
 

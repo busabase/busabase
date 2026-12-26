@@ -67,7 +67,7 @@ export const localeCopyPt: {
     bindingRemovalDescription: "Remover uma associação mantém o item original no Cofre do espaço.",
 
     manageRequired:
-      "Este site usa itens do Cofre do espaço. As pré-visualizações, a publicação e a restauração exigem um proprietário ou administrador. As chaves API também precisam de acesso de gestão.",
+      "Este site usa itens do Cofre do espaço. As pré-visualizações, a publicação e a restauração exigem um proprietário ou administrador. As chaves de agente também precisam de acesso de gestão.",
     forbidden:
       "Não tem permissão para gerir este site. Peça acesso ao proprietário ou administrador do espaço.",
     unauthorized: "Inicie sessão novamente para gerir este site.",
@@ -88,7 +88,7 @@ export const localeCopyPt: {
     directRuntimeDisabled:
       "O acesso em execução está desativado. Ative-o no Cofre ou remova o item.",
     openVault: "Abrir o Cofre",
-    openApiKeyVault: "Abrir o Cofre da chave API",
+    openApiKeyVault: "Abrir o Cofre da chave de agente",
 
     title: "Segredos e Variáveis",
     description:

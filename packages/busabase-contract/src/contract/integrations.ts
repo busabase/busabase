@@ -329,7 +329,7 @@ export const cloudIntegrationsRoutes = {
       path: "/integrations/{slug}/call",
       tags: ["Integrations"],
       summary: "Call one of an integration's tools",
-      description: `Runs \`tool\` on the provider with \`arguments\` (matching the tool's input schema from \`integrations tools\`) and returns the provider's result unchanged. Needs a \`write\`-level or higher API key, because a tool can change things outside Busabase. A \`409\` means a person must reconnect it: call \`integrations connect\` with the same name and give them the link. ${SCOPE_NOTE}`,
+      description: `Runs \`tool\` on the provider with \`arguments\` (matching the tool's input schema from \`integrations tools\`) and returns the provider's result unchanged. Needs a \`write\`-level or higher Agent key, because a tool can change things outside Busabase. A \`409\` means a person must reconnect it: call \`integrations connect\` with the same name and give them the link. ${SCOPE_NOTE}`,
       successDescription: "The provider's result.",
       spec: securedOperation,
     })
@@ -343,7 +343,7 @@ export const cloudIntegrationsRoutes = {
       tags: ["Integrations"],
       summary: "Get a link the person opens to connect (or reconnect) an integration",
       description:
-        "Use when the person wants something from a tool that is not connected yet, or that needs reconnecting. Returns `connectUrl`: a Busabase page, valid for 30 minutes and only for the person behind this credential, where they sign in to the provider (OAuth), paste its token, or enter a mailbox's address and app password. Give them the link as it is and never ask for a password or token in the conversation. Once they say they are done, check `integrations list` (or poll it) and continue with `slug`. `status: connected` means it already works. `scope: space` shares it with the space in `x-busabase-space` and needs a space owner or admin. Needs a `write`-level or higher API key.",
+        "Use when the person wants something from a tool that is not connected yet, or that needs reconnecting. Returns `connectUrl`: a Busabase page, valid for 30 minutes and only for the person behind this credential, where they sign in to the provider (OAuth), paste its token, or enter a mailbox's address and app password. Give them the link as it is and never ask for a password or token in the conversation. Once they say they are done, check `integrations list` (or poll it) and continue with `slug`. `status: connected` means it already works. `scope: space` shares it with the space in `x-busabase-space` and needs a space owner or admin. Needs a `write`-level or higher Agent key.",
       successDescription: "A connect link, or that it is already connected.",
       spec: securedOperation,
     })

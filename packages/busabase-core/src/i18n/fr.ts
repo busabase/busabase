@@ -2700,6 +2700,18 @@ export const dashboardFr: CoreI18nMessages = {
       emptyFolderHint:
         "Les dossiers vides ne sont pas enregistrés. Ajoutez des fichiers pour conserver ce dossier.",
     },
+    skill: {
+      open: "Ouvrir la compétence",
+      emptyTitle: "Pas encore de compétence ici",
+      emptyBody:
+        "Décrivez une fois comment traiter cet enregistrement et n'importe quel agent pourra suivre. Une compétence est un dossier avec un SKILL.md pour les agents et un README.html pour les personnes.",
+      askAi: "Demander à l'IA de l'écrire",
+      uploadFolder: "Importer un dossier",
+      manageFiles: "Gérer les fichiers",
+      fileCount: "{count} fichiers",
+      changedElsewhere:
+        "Quelqu'un a modifié ce fichier pendant votre édition. Copiez votre texte, rouvrez la compétence et recommencez.",
+    },
     properties: "Propriétés",
     source: "Source",
     openFullPage: "Ouvrir la page complète",
@@ -2908,6 +2920,10 @@ export const dashboardFr: CoreI18nMessages = {
     saveFailed: "Impossible d'enregistrer ce scénario. Votre brouillon est toujours là.",
     deleteScenario: "Supprimer le scénario",
     deleteConfirmTitle: "Supprimer ce scénario personnalisé ?",
+    columnSharedNote:
+      "Tous les enregistrements de cette colonne l’utilisent. L’invite indique toujours l’enregistrement depuis lequel vous l’ouvrez.",
+    deleteFromColumnBody:
+      "« {name} » sera retiré pour tous les enregistrements de cette colonne. Les scénarios intégrés ne sont pas affectés.",
     deleteConfirmBody:
       "« {name} » sera retiré de ce nœud. Les scénarios intégrés ne sont pas affectés.",
     nameRequired: "Saisissez un nom de scénario.",
@@ -2926,6 +2942,12 @@ export const dashboardFr: CoreI18nMessages = {
     locatorCopyFailed:
       "Impossible de copier le localisateur. Réessayez ou ouvrez les invites d'agent.",
     copyForAgent: "Copier pour l'agent",
+    installSkill: "Installer dans mon agent",
+    installSkillRequest:
+      "Installez cette compétence pour que je puisse l'appeler par son nom dans n'importe quelle conversation. Exécutez :\n\n{command}\n\nCela ajoute seulement un petit fichier pointeur sur cet ordinateur. La compétence reste dans Busabase et est relue à chaque utilisation : ne copiez donc pas son contenu. Dites-moi ensuite en une ou deux phrases ce que vous avez installé et ce que je dois taper pour l'utiliser. Si vous ne pouvez pas exécuter de commandes ici, dites-le-moi et arrêtez-vous.",
+    installSkillCopiedTitle: "Invite d'installation copiée",
+    installSkillCopiedBody:
+      "Collez-la dans votre agent. Seul un raccourci est ajouté sur votre ordinateur ; la compétence reste ici, donc les modifications ultérieures s'appliquent aussitôt.",
     identifierCopyHint: "Cliquez pour copier un localisateur pour votre agent",
     footerIncluded: "Inclus : {parts}",
     footerPartReplyLanguage: "langue de réponse",
@@ -2959,6 +2981,7 @@ export const dashboardFr: CoreI18nMessages = {
     lookup: "Recherche",
     attachment: "Fichier",
     drive: "Drive",
+    skill: "Compétence",
     ai_summary: "Résumé IA",
     ai_tags: "Étiquettes IA",
     created_time: "Créé le",
@@ -3213,7 +3236,7 @@ export const dashboardFr: CoreI18nMessages = {
       "Adresses e-mail de membres, séparées par des virgules. Elles seules (et les administrateurs de l’espace) peuvent approuver ou refuser cette étape, même sans droit de modification sur le workflow. Sans e-mail, toute personne pouvant modifier le workflow décide ; un simple nom n’est qu’une étiquette. Une seule personne désignée suffit pour décider.",
     allowAgents: "Laisser les agents décider",
     allowAgentsHint:
-      "Désactivé : seules des personnes peuvent approuver ou refuser cette étape. Activé : un agent avec une clé API en écriture le peut aussi, si le propriétaire de la clé respecte la règle ci-dessus.",
+      "Désactivé : seules des personnes peuvent approuver ou refuser cette étape. Activé : un agent dont la clé permet d'écrire le peut aussi, si le propriétaire de la clé respecte la règle ci-dessus.",
     actionName: "Nom de l'action",
     readRecordHint:
       "Relit l’enregistrement de l’exécution à cette étape. Placez-la après une attente quand la branche suivante doit voir les valeurs actuelles.",

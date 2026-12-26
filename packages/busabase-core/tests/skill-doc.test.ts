@@ -138,7 +138,7 @@ describe("generated Cloud onboarding", () => {
     expect(setupUrl.pathname).toBe("/SETUP_SKILL.md");
     expect(setupUrl.searchParams.get("space")).toBe("space_123");
     expect(setupUrl.searchParams.has("editionConfirmed")).toBe(false);
-    expect(doc).not.toContain("Settings → API Keys");
+    expect(doc).not.toContain("Settings → Agent Keys");
     expect(local).not.toContain("**Setup required**");
     expect(
       buildSkillMarkdown("https://preview.busabase.test", {
@@ -538,7 +538,7 @@ describe("Cloud setup routes the rest of the document by whichever path connecte
 describe("Cloud setup's final handoff installs skills without changing transport", () => {
   it("installs both permanent skills on the MCP path too", () => {
     expect(cloudBootstrap).toContain(
-      "Have the Harness install both skills into its persistent skill store",
+      "**Install the permanent skills** into the Harness's persistent skill store",
     );
     expect(cloudBootstrap).toMatch(
       /^npx skills add busabase\/skills --skill busabase busabase-app-creator --global --agent <current-agent> --yes$/m,

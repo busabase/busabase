@@ -46,6 +46,10 @@
 // behind an unlabelled "•••" hid the product. It is in exactly one place per
 // toolbar; do not re-add a duplicate item to this menu.
 //
+// "Install in my agent" (Skill nodes only) copies a prompt that puts a pointer to the
+// skill on the person's own computer. A menu item and nothing louder: an agent connected
+// to the space finds every skill already, so this is for the few someone calls by name.
+//
 // Subscribe / Unsubscribe sits right after Activity: both are about following
 // what happens to this node. Its label carries the CURRENT state ("Subscribed",
 // "Subscribed via <folder>", "Not subscribed") so the person knows whether
@@ -76,6 +80,7 @@ import {
 import {
   Bell,
   BellOff,
+  Download,
   Globe,
   History,
   Info,
@@ -186,7 +191,7 @@ export function NodeActionsMenu({
   // name (see `topbar.tsx`) so the name keeps its room; these two phone-only
   // items are where they went.
   const locator = useNodeLocator({ nodeId, nodeName, nodeType });
-  const { copyLocator } = useCopyLocator();
+  const { copyLocator, copySkillInstall } = useCopyLocator();
   if (isAnon) {
     return null;
   }
@@ -270,6 +275,12 @@ export function NodeActionsMenu({
             <MapPin className="mr-2 size-3.5" />
             {messages.agentPrompts.copyLocator}
           </DropdownMenuItem>
+          {nodeType === "skill" && (
+            <DropdownMenuItem onSelect={() => void copySkillInstall(locator, nodeId)}>
+              <Download className="mr-2 size-3.5" />
+              {messages.agentPrompts.installSkill}
+            </DropdownMenuItem>
+          )}
           {canOpenSettings && (
             <DropdownMenuItem onSelect={() => setSettings({ tab: "general" })}>
               <Settings className="mr-2 size-3.5" />

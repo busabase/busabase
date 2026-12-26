@@ -16,7 +16,7 @@ import { createContext, type ReactNode, useContext } from "react";
  * reach one dialog would put a prop on nine components to serve one.
  *
  * Deliberately optional (`undefined` by default): a host that never wired
- * `orpc` — the mobile WebView's chromeless render, an SSR pass — gets the same
+ * `orpc` — a component test, an SSR pass — gets the same
  * graceful degradation the shell's other orpc-gated actions already use, where
  * the action is simply not offered rather than the page failing.
  */

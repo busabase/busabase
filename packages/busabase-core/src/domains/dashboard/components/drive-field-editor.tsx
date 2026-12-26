@@ -115,7 +115,8 @@ export function DriveFieldEditor({
   const [previewPath, setPreviewPath] = useState<string | null>(null);
   const previewOpener = useRef<HTMLElement | null>(null);
   const busy = upload.isUploading;
-  const rootLabel = messages.nodeDetail.driveRoot;
+  // A skill column's files are a skill, not a drive: name the root after the column.
+  const rootLabel = field.type === "skill" ? fieldName : messages.nodeDetail.driveRoot;
 
   /**
    * Save the cell's next files. When an edit empties the folder uploads are

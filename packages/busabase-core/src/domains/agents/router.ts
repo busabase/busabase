@@ -28,6 +28,7 @@ import {
   startAgentSessionPrompt,
   subscribeAgentSession,
 } from "./logic/agent-session-manager";
+import { askAgent, getAgentAnswer, listAgents, stopAgent } from "./logic/ask-agent";
 import { connectBudaAcp } from "./logic/buda-acp-connection";
 import { getBudaConnectionIssue } from "./logic/buda-connection-issue";
 import {
@@ -89,9 +90,10 @@ function fail(error: unknown): never {
  * different questions and both are enforced, in different places:
  *
  * - **Credentials** (an API key on `/api/v1`, an embed capability): the ledger's
- *   `manage` already applies, via `resolveRequiredLevel` in `openapi/router.ts`
- *   and `embed-links/runtime-router.ts`. A leaked key still cannot spawn a
- *   process. Nothing here relaxes that.
+ *   `manage` already applies (`write` for the four published operations), via
+ *   `resolveRequiredLevel` in `openapi/router.ts` and
+ *   `embed-links/runtime-router.ts`. A leaked key below `write` still cannot
+ *   start an agent. Nothing here relaxes that.
  * - **People in the dashboard** (`/api/rpc`, this path): never checked the
  *   ledger at all, for any family. `write` is the first floor this path has
  *   had, and it draws the line where a Cloud member's own laptop is: on Cloud
@@ -124,6 +126,32 @@ const requireAgentWorkspaceAccess = baseOs.middleware(({ next }) => {
 });
 
 const agentsRouterImpl = {
+  list: os.agents.list.handler(() => listAgents()),
+
+  ask: os.agents.ask.handler(async ({ input }) => {
+    try {
+      return await askAgent(input);
+    } catch (error) {
+      return fail(error);
+    }
+  }),
+
+  getAnswer: os.agents.getAnswer.handler(async ({ input, signal }) => {
+    try {
+      return await getAgentAnswer(input, signal);
+    } catch (error) {
+      return fail(error);
+    }
+  }),
+
+  stop: os.agents.stop.handler(async ({ input }) => {
+    try {
+      return await stopAgent(input.conversationId);
+    } catch (error) {
+      return fail(error);
+    }
+  }),
+
   routerEnrollment: {
     grants: os.agents.routerEnrollment.grants.handler(() => listRouterGrants()),
     mint: os.agents.routerEnrollment.mint.handler(({ input }) =>

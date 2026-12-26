@@ -26,6 +26,7 @@ import {
   createUpdateViewChangeRequest,
   createViewChangeRequest,
   getBaseWithViewerPermission,
+  getFieldAgentPrompts,
   getRecord,
   getRecordByField,
   getRecordLayout,
@@ -45,6 +46,7 @@ import {
   previewFieldConversion,
   previewRecordRevert,
   proposeRecordLayout,
+  updateFieldAgentPrompts,
 } from "./handlers";
 
 // Base domain oRPC handler slices (bases / records / views); aggregated in router.ts.
@@ -105,6 +107,12 @@ export const baseRouter = {
   ),
   listDeletedFields: os.bases.listDeletedFields.handler(async ({ input }) =>
     listDeletedFields(input.baseId),
+  ),
+  getFieldAgentPrompts: os.bases.getFieldAgentPrompts.handler(async ({ input }) =>
+    getFieldAgentPrompts(input),
+  ),
+  updateFieldAgentPrompts: os.bases.updateFieldAgentPrompts.handler(async ({ input }) =>
+    updateFieldAgentPrompts(input),
   ),
   // Six field verbs, one endpoint. Each branch still calls the logic function it
   // always called — the merge is in the transport layer only.

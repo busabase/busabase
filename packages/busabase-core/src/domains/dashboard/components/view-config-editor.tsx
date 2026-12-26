@@ -85,6 +85,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { fmt, useCoreI18n, useCoreLocale, useIString } from "../../../i18n";
 import { fieldVisibilityMessages } from "../../../i18n/field-visibility";
+import { isFileFieldType } from "../../base/field-types";
 import { getPrimaryField } from "../../base/utils/primary-field";
 import { formatUserRefLabel } from "../helpers/format";
 import {
@@ -153,6 +154,7 @@ export const FIELD_TYPE_ICONS: Record<FieldType, LucideIcon> = {
   lookup: Binoculars,
   attachment: Paperclip,
   drive: HardDrive,
+  skill: Sparkles,
   ai_summary: Sparkles,
   ai_tags: Sparkles,
   created_time: CalendarDays,
@@ -249,7 +251,7 @@ export const getFieldFilterOperators = (type: FieldType): readonly ViewFilterOpe
   if (type === "checkbox") {
     return FILTER_OPERATORS_BY_KIND.checkbox;
   }
-  if (type === "attachment" || type === "drive" || type === "relation") {
+  if (isFileFieldType(type) || type === "relation") {
     return FILTER_OPERATORS_BY_KIND.emptyOnly;
   }
   if (type === "appUser") {

@@ -65,6 +65,15 @@ export const buildLocatorSegments = ({
 export const buildLocatorPrompt = (options: LocatorPromptOptions): string =>
   joinPromptSegments(buildLocatorSegments(options));
 
+/**
+ * What "Install in my agent" on a Skill runs. It leaves a pointer on the person's
+ * computer, never the skill's text. No `--base-url`: the connection check that follows
+ * it settles which server the CLI talks to, and the flag would send a key saved for
+ * another server to this one.
+ */
+export const buildSkillInstallCommand = (nodeId: string, spaceId?: string): string =>
+  `npx --yes busabase-cli@latest skill link --node-id ${nodeId}${spaceId ? ` --space-id ${spaceId}` : ""}`;
+
 // ── Example requests for the copy toast ────────────────────────────────────────
 
 /** Which set of example requests the copy toast offers. */

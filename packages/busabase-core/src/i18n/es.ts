@@ -2684,6 +2684,18 @@ export const dashboardEs: CoreI18nMessages = {
       emptyFolderHint:
         "Las carpetas vacías no se guardan. Añade archivos para conservar esta carpeta.",
     },
+    skill: {
+      open: "Abrir la skill",
+      emptyTitle: "Aquí aún no hay ninguna skill",
+      emptyBody:
+        "Explica una vez cómo se hace el trabajo de este registro y cualquier agente podrá seguirlo. Una skill es una carpeta con un SKILL.md para agentes y un README.html para personas.",
+      askAi: "Pedir a la IA que la escriba",
+      uploadFolder: "Subir una carpeta",
+      manageFiles: "Gestionar archivos",
+      fileCount: "{count} archivos",
+      changedElsewhere:
+        "Otra persona cambió este archivo mientras lo editabas. Copia tu texto, vuelve a abrir la skill y edítalo de nuevo.",
+    },
     properties: "Propiedades",
     source: "Origen",
     openFullPage: "Abrir página completa",
@@ -2888,6 +2900,10 @@ export const dashboardEs: CoreI18nMessages = {
     saveFailed: "No se pudo guardar este escenario. Tu borrador sigue aquí.",
     deleteScenario: "Eliminar escenario",
     deleteConfirmTitle: "¿Eliminar este escenario personalizado?",
+    columnSharedNote:
+      "Lo usan todos los registros de esta columna. El prompt siempre indica el registro desde el que lo abres.",
+    deleteFromColumnBody:
+      "“{name}” se quitará de todos los registros de esta columna. Los escenarios integrados no se ven afectados.",
     deleteConfirmBody:
       "“{name}” se quitará de este nodo. Los escenarios integrados no se ven afectados.",
     nameRequired: "Introduce un nombre para el escenario.",
@@ -2906,6 +2922,12 @@ export const dashboardEs: CoreI18nMessages = {
     locatorCopyFailed:
       "No se pudo copiar la ubicación. Inténtalo de nuevo o abre los prompts de agente.",
     copyForAgent: "Copiar para el agente",
+    installSkill: "Instalar en mi agente",
+    installSkillRequest:
+      "Instálame esta skill para que pueda llamarla por su nombre en cualquier conversación. Ejecuta:\n\n{command}\n\nSolo añade un pequeño archivo puntero en este ordenador. La skill sigue en Busabase y se lee de nuevo en cada uso, así que no copies su contenido. Después dime en una o dos frases qué has instalado y qué escribo para usarla. Si aquí no puedes ejecutar comandos, dímelo y no hagas nada más.",
+    installSkillCopiedTitle: "Prompt de instalación copiado",
+    installSkillCopiedBody:
+      "Pégalo en tu agente. Solo añade un acceso directo en tu ordenador; la skill sigue aquí, así que los cambios posteriores se aplican al momento.",
     identifierCopyHint: "Haz clic para copiar una ubicación para tu agente",
     footerIncluded: "Incluye: {parts}",
     footerPartReplyLanguage: "idioma de respuesta",
@@ -2939,6 +2961,7 @@ export const dashboardEs: CoreI18nMessages = {
     lookup: "Búsqueda",
     attachment: "Archivo",
     drive: "Drive",
+    skill: "Skill",
     ai_summary: "Resumen de IA",
     ai_tags: "Etiquetas de IA",
     created_time: "Creado el",
@@ -3192,7 +3215,7 @@ export const dashboardEs: CoreI18nMessages = {
       "Correos de miembros, separados por comas. Solo ellos (y los administradores del espacio) pueden aprobar o rechazar este paso, aunque no puedan editar el flujo de trabajo. Sin correo, decide cualquiera que pueda editar el flujo; un nombre sin correo es solo una etiqueta. Cualquiera de las personas designadas puede decidir.",
     allowAgents: "Permitir que decidan los agentes",
     allowAgentsHint:
-      "Desactivado: solo las personas pueden aprobar o rechazar este paso. Activado: también un agente con una clave de API de escritura, si su propietario cumple la regla anterior.",
+      "Desactivado: solo las personas pueden aprobar o rechazar este paso. Activado: también un agente cuya clave permite escribir, si su propietario cumple la regla anterior.",
     actionName: "Nombre de la acción",
     readRecordHint:
       "Vuelve a leer el registro de la ejecución en este paso. Ponlo después de una espera cuando la siguiente rama deba ver valores actuales.",

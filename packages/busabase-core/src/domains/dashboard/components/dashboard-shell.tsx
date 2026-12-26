@@ -26,6 +26,7 @@ import {
   BookOpen,
   Bot,
   CalendarClock,
+  Download,
   FolderOpen,
   FolderTree,
   Globe,
@@ -103,7 +104,12 @@ import {
   workspaceFilterForScope,
   writeStoredWorkspaceFilter,
 } from "../helpers/sidebar-workspace-filter";
-import { copyAgentLocator } from "../hooks/use-copy-locator";
+import {
+  type AgentLocator,
+  type CopyLocatorEnv,
+  copyAgentLocator,
+  copySkillInstallPrompt,
+} from "../hooks/use-copy-locator";
 import type { MoveNodePayload } from "../hooks/use-move-node";
 import { DashboardOrpcProvider } from "../orpc-context";
 import { folderHomePath } from "../utils/folder-mode-route";
@@ -1313,6 +1319,10 @@ function DashboardShellInner({
   // how the Agent-prompts menu item silently failed to render on Bases-tree
   // rows. One object means a new action is added in one place and cannot be
   // dropped in transit.
+  const locatorEnv = useMemo<CopyLocatorEnv>(
+    () => ({ messages, locale: coreLocale, integration: agentIntegration }),
+    [messages, coreLocale, agentIntegration],
+  );
   const navItemContext = useMemo<NavItemContext>(
     () => ({
       showNodePreviews,
@@ -1328,6 +1338,7 @@ function DashboardShellInner({
         moveLabel: messages.move.menuLabel,
         agentPromptsLabel: messages.agentPrompts.title,
         copyForAgentLabel: messages.agentPrompts.copyForAgent,
+        installSkillLabel: messages.agentPrompts.installSkill,
         shareLabel: messages.share.title,
         sharedMarkerLabel: messages.share.sharedMarker,
         restrictedMarkerLabel: messages.share.restrictedMarker,
@@ -1404,22 +1415,9 @@ function DashboardShellInner({
       // outside the dashboard's i18n/integration providers, so it passes what
       // it holds instead of reading context (same reason the prompts dialog
       // below takes `agentIntegration` explicitly).
-      onCopyForAgent: (node) =>
-        void copyAgentLocator(
-          { messages, locale: coreLocale, integration: agentIntegration },
-          {
-            target: renderNodeLocatorTarget(
-              {
-                nodeId: node.id,
-                nodeName: node.name,
-                nodeType: node.type,
-                spaceId: agentIntegration?.targetSpaceId,
-              },
-              coreLocale,
-            ),
-            exampleKind: locatorExampleKind(node.type),
-          },
-        ),
+      onCopyForAgent: (node) => void copyAgentLocator(locatorEnv, rowLocator(node, locatorEnv)),
+      onInstallSkill: (node) =>
+        void copySkillInstallPrompt(locatorEnv, rowLocator(node, locatorEnv), node.id),
       // Share and Delete carry the same orpc gate as Permissions/Rename: both
       // dialogs are pure mutation surfaces (a public link toggle, a node_delete
       // change request) with nothing to call without a wired client.
@@ -1458,9 +1456,9 @@ function DashboardShellInner({
       messages.favorites.remove,
       messages.move.menuLabel,
       messages.agentPrompts.title,
-      messages,
-      coreLocale,
-      agentIntegration,
+      locatorEnv,
+      messages.agentPrompts.copyForAgent,
+      messages.agentPrompts.installSkill,
       messages.share.title,
       messages.share.sharedMarker,
       messages.share.restrictedMarker,
@@ -2247,6 +2245,7 @@ export interface NavItemLabels {
   moveLabel: string;
   agentPromptsLabel: string;
   copyForAgentLabel: string;
+  installSkillLabel: string;
   shareLabel: string;
   /** Tooltip on the always-visible "this node is published" sidebar marker. */
   sharedMarkerLabel: string;
@@ -2281,6 +2280,21 @@ interface DefaultFolderActionContext {
   onToggle: (node: NodeVO) => void;
 }
 
+/** What a sidebar row's agent-facing copy actions point at. */
+const rowLocator = (node: NodeVO, { locale, integration }: CopyLocatorEnv): AgentLocator => ({
+  target: renderNodeLocatorTarget(
+    {
+      nodeId: node.id,
+      nodeName: node.name,
+      nodeType: node.type,
+      spaceId: integration?.targetSpaceId,
+      spaceName: integration?.targetSpaceName,
+    },
+    locale,
+  ),
+  exampleKind: locatorExampleKind(node.type),
+});
+
 /**
  * Everything the recursive nav build needs, in one object. Passed unchanged
  * from the Bases tree / `buildFavoriteItems` down through
@@ -2310,6 +2324,8 @@ export interface NavItemContext {
   onOpenMove?: (node: NodeVO) => void;
   onOpenAgentPrompts?: (node: NodeVO) => void;
   onCopyForAgent?: (node: NodeVO) => void;
+  /** Skill rows only: copy the prompt that installs this skill in the person's own agent. */
+  onInstallSkill?: (node: NodeVO) => void;
   onOpenShare?: (node: NodeVO) => void;
   onOpenDelete?: (node: NodeVO) => void;
   /** Absolute link that enters folder mode on a folder row (see `folder-mode-router`). */
@@ -2336,6 +2352,8 @@ interface NodeMenuActions {
   agentPromptsAction?: NavItemAction | null;
   /** "Copy for Agent" — sits with Agent prompts, ahead of it. */
   copyForAgentAction?: NavItemAction | null;
+  /** Skills only. Last of the agent-facing group. */
+  installSkillAction?: NavItemAction | null;
   managementActions: Array<NavItemAction | null>;
   deleteAction?: NavItemAction | null;
 }
@@ -2355,13 +2373,14 @@ export function buildNodeMenuActions({
   createAction,
   agentPromptsAction,
   copyForAgentAction,
+  installSkillAction,
   managementActions,
   deleteAction,
 }: NodeMenuActions): NavItemAction[] {
   const visibleManagementActions = managementActions.filter(
     (action): action is NavItemAction => action !== null,
   );
-  const agentActions = [copyForAgentAction, agentPromptsAction].filter(
+  const agentActions = [copyForAgentAction, agentPromptsAction, installSkillAction].filter(
     (action): action is NavItemAction => Boolean(action),
   );
 
@@ -2404,6 +2423,7 @@ function decorateNavItem(
     onOpenMove,
     onOpenAgentPrompts,
     onCopyForAgent,
+    onInstallSkill,
     onOpenShare,
     onOpenDelete,
     enterFolderHref,
@@ -2508,6 +2528,14 @@ function decorateNavItem(
         onSelect: () => onCopyForAgent(node),
       }
     : null;
+  const installSkillAction: NavItemAction | null =
+    onInstallSkill && node.type === "skill"
+      ? {
+          title: labels.installSkillLabel,
+          icon: Download,
+          onSelect: () => onInstallSkill(node),
+        }
+      : null;
   // The "•••" Share action — offered when EITHER half of the Share dialog has
   // something to offer: a public link (types whose registry definition opts
   // into a working anonymous detail route) or an embed link (AirApp / Drive /
@@ -2614,6 +2642,7 @@ function decorateNavItem(
   const leafActions = buildNodeMenuActions({
     agentPromptsAction,
     copyForAgentAction,
+    installSkillAction,
     managementActions: [
       settingsAction,
       renameAction,

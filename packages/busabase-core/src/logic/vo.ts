@@ -81,6 +81,7 @@ const JSON_LIKE_FIELD_TYPES = new Set<FieldType>([
   "json",
   "attachment",
   "drive",
+  "skill",
   "relation",
   "member",
   "whiteboard",
@@ -139,6 +140,19 @@ export const normalizeFieldValue = (value: unknown, fieldType?: FieldType) => {
   };
 };
 
+/**
+ * A field's options as anyone but `bases.getFieldAgentPrompts` may see them. A
+ * Base's fields ride on every record and reach anonymous visitors of a shared
+ * Base, so a `skill` field's prompts (up to 50 x 8 KiB) stay behind.
+ */
+export const publicFieldOptions = (
+  options: BaseFieldPO["options"] | null | undefined,
+): Omit<BaseFieldPO["options"], "agentPrompts"> => {
+  if (!options?.agentPrompts) return options ?? {};
+  const { agentPrompts: _agentPrompts, ...rest } = options;
+  return rest;
+};
+
 export const toFieldVO = (field: BaseFieldPO): BaseFieldVO => ({
   id: field.id,
   baseId: field.baseId,
@@ -149,7 +163,7 @@ export const toFieldVO = (field: BaseFieldPO): BaseFieldVO => ({
   type: field.type as FieldType,
   required: field.required,
   position: field.position,
-  options: field.options ?? {},
+  options: publicFieldOptions(field.options),
 });
 
 export const toBaseVO = (base: BasePO, fields: BaseFieldPO[]): BaseVO => ({

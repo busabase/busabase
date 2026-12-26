@@ -66,7 +66,7 @@ export const localeCopyVi: {
     bindingRemovalDescription: "Gỡ liên kết vẫn giữ mục gốc trong Kho lưu trữ của không gian.",
 
     manageRequired:
-      "Trang web này dùng mục Kho lưu trữ của không gian. Chủ sở hữu hoặc quản trị viên không gian làm việc phải chuẩn bị bản xem trước, xuất bản hoặc khôi phục. Khóa API cũng cần quyền quản lý.",
+      "Trang web này dùng mục Kho lưu trữ của không gian. Chủ sở hữu hoặc quản trị viên không gian làm việc phải chuẩn bị bản xem trước, xuất bản hoặc khôi phục. Khóa tác nhân cũng cần quyền quản lý.",
     forbidden:
       "Bạn không có quyền quản lý trang web này. Hãy liên hệ chủ sở hữu hoặc quản trị viên không gian làm việc.",
     unauthorized: "Đăng nhập lại để quản lý trang web này.",
@@ -86,7 +86,7 @@ export const localeCopyVi: {
     directMissing: "Giá trị này đã bị xóa. Nhập giá trị thay thế hoặc xóa mục.",
     directRuntimeDisabled: "Quyền truy cập khi chạy đã tắt. Bật trong Kho lưu trữ hoặc xóa mục.",
     openVault: "Mở Kho lưu trữ",
-    openApiKeyVault: "Mở Kho lưu trữ của khóa API",
+    openApiKeyVault: "Mở Kho lưu trữ của khóa tác nhân",
 
     title: "Bí mật và Biến",
     description:

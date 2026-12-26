@@ -28,6 +28,7 @@ import { type CoreI18nMessages, fmt, useCoreI18n, useCoreLocale } from "../../..
 import { fieldVisibilityMessages } from "../../../i18n/field-visibility";
 import { gridGroupSummaryMessages, summaryMenuLabel } from "../../../i18n/grid-group-summary";
 import { gridRowHeightMessages } from "../../../i18n/grid-row-height";
+import { isFolderFieldType } from "../../base/field-types";
 import { getFieldName } from "../helpers/field";
 import { fieldValueToString, formatAttachmentSize } from "../helpers/format";
 import {
@@ -424,12 +425,16 @@ export function FieldValueDiff({
   records?: RecordVO[];
   messages: CoreI18nMessages;
 }) {
-  // A drive value is reviewed as the PATHS of its files: a file that only
+  // A drive or skill value is reviewed as the PATHS of its files: a file that only
   // moved or was renamed would otherwise show the same chip on both sides.
-  const drive = field?.type === "drive";
-  const preview = (value: unknown) =>
+  const drive = field !== undefined && isFolderFieldType(field.type);
+  const preview = (value: unknown, other?: unknown) =>
     drive ? (
-      <DriveFieldPathList value={value} />
+      <DriveFieldPathList
+        changedLabel={messages.operationDiff.changed}
+        compareWith={other}
+        value={value}
+      />
     ) : (
       <FieldValuePreview field={field} fieldUsers={fieldUsers} records={records} value={value} />
     );
@@ -445,13 +450,13 @@ export function FieldValueDiff({
           <div className="mb-1 font-medium text-[11px] text-rejected-strong no-underline dark:text-rejected-soft">
             {messages.operationDiff.before}
           </div>
-          {preview(change.beforeValue)}
+          {preview(change.beforeValue, change.afterValue)}
         </div>
         <div className="rounded-md border border-merged/35 bg-merged/17 px-3 py-2 text-sm">
           <div className="mb-1 font-medium text-[11px] text-merged-strong dark:text-merged-soft">
             {messages.operationDiff.after}
           </div>
-          {preview(change.afterValue)}
+          {preview(change.afterValue, change.beforeValue)}
         </div>
       </div>
     );

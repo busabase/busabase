@@ -41,11 +41,14 @@ import {
 
 /** The sandboxed HTML preview frame; also Home's welcome card when the welcome page is HTML. */
 export function HtmlPreviewSurface({
+  allowScripts,
   fullscreenState,
   node,
   showToolbar = false,
   source,
 }: {
+  /** See `HtmlPreviewFrame`. */
+  allowScripts?: boolean;
   fullscreenState: PreviewFullscreenState;
   node: NodeVO;
   showToolbar?: boolean;
@@ -75,6 +78,7 @@ export function HtmlPreviewSurface({
       }
     >
       <HtmlPreviewFrame
+        allowScripts={allowScripts}
         source={source}
         title={fmt(messages.richNodes.previewFrame, { name: node.name })}
       />

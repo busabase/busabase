@@ -23,6 +23,10 @@ const client = createRouterClient(agentsRouter);
 
 /** Every procedure in the family, so a new one cannot quietly skip the gate. */
 const CALLS: [string, () => Promise<unknown>][] = [
+  ["list", () => client.list()],
+  ["ask", () => client.ask({ agentSlug: "claude-acp", prompt: "hi" })],
+  ["getAnswer", () => client.getAnswer({ conversationId: "s1", messageId: "ask_00000000" })],
+  ["stop", () => client.stop({ conversationId: "s1" })],
   ["catalog", () => client.catalog()],
   ["connections.list", () => client.connections.list({ scope: "mine" })],
   ["disconnect", () => client.disconnect({ slug: "claude-acp" })],

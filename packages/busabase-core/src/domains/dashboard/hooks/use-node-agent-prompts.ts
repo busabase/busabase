@@ -48,6 +48,7 @@ export const useNodeAgentPrompts = ({
   orpc,
   enabled = true,
   active = true,
+  promptField,
 }: {
   nodeId: string;
   nodeName: string;
@@ -63,10 +64,15 @@ export const useNodeAgentPrompts = ({
   orpc: BusabaseQueryUtils | null | undefined;
   /**
    * `false` to skip the fetch entirely — a closed dialog, or a field/record/cell
-   * scope, where custom prompts never apply (they extend the whole-node
-   * scenario tier only, see `buildNodeAgentPrompts`).
+   * scope, where the NODE's custom prompts never apply (they extend the
+   * whole-node scenario tier only, see `buildNodeAgentPrompts`).
    */
   enabled?: boolean;
+  /**
+   * The `skill` column whose custom prompts to use instead of the node's: a skill
+   * cell offers, and edits, the prompts its whole column shares.
+   */
+  promptField?: { baseId: string; fieldId: string };
   /**
    * `false` while nothing shows the prompts (a closed dialog), so the catalogue is not
    * downloaded for a page that never opens it. Defaults to `true`.
@@ -82,25 +88,45 @@ export const useNodeAgentPrompts = ({
   const resolvedSpaceId = spaceId ?? agentIntegration?.targetSpaceId;
   const resolvedSpaceName = spaceName ?? (spaceId ? undefined : agentIntegration?.targetSpaceName);
 
-  const promptsOptions = orpc?.nodes.getAgentPrompts.queryOptions({ input: { nodeId } });
-  const promptsQuery = useQuery({
-    queryKey: promptsOptions?.queryKey ?? ["node-agent-prompts", "not-fetched", nodeId],
+  // Two stores, one format: a Skill node's prompts sit on the node, a skill
+  // cell's on its column. Both queries exist, only the one that applies runs.
+  const nodeOptions = orpc?.nodes.getAgentPrompts.queryOptions({ input: { nodeId } });
+  const nodeQuery = useQuery({
+    queryKey: nodeOptions?.queryKey ?? ["node-agent-prompts", "not-fetched", nodeId],
     // Never runs — `enabled` is false whenever there are no real options — but it
     // has to satisfy the same result type so the query stays typed.
-    queryFn: promptsOptions?.queryFn ?? (async () => ({ nodeId, agentPrompts: null })),
-    enabled: enabled && promptsOptions !== undefined,
+    queryFn: nodeOptions?.queryFn ?? (async () => ({ nodeId, agentPrompts: null })),
+    enabled: enabled && !promptField && nodeOptions !== undefined,
   });
-  const updateOptions = orpc?.nodes.updateAgentPrompts.mutationOptions();
+  const fieldId = promptField?.fieldId ?? "";
+  const fieldOptions = promptField
+    ? orpc?.bases.getFieldAgentPrompts.queryOptions({ input: promptField })
+    : undefined;
+  const fieldQuery = useQuery({
+    queryKey: fieldOptions?.queryKey ?? ["field-agent-prompts", "not-fetched", fieldId],
+    queryFn: fieldOptions?.queryFn ?? (async () => ({ fieldId, agentPrompts: null })),
+    enabled: enabled && fieldOptions !== undefined,
+  });
+  const promptsQuery = promptField ? fieldQuery : nodeQuery;
+  const storedPrompts = promptsQuery.data?.agentPrompts;
+
   const updateMutation = useMutation({
-    ...(updateOptions ?? {
-      mutationFn: async () => {
+    mutationFn: async (agentPrompts: CustomAgentPrompts | null) => {
+      if (!orpc || !nodeOptions) {
         throw new Error("Agent prompt editing is unavailable in this host.");
-      },
-    }),
-    onSuccess: (result) => {
-      if (!promptsOptions) return;
-      queryClient.setQueryData(promptsOptions.queryKey, result);
-      void queryClient.invalidateQueries({ queryKey: promptsOptions.queryKey });
+      }
+      if (promptField && fieldOptions) {
+        const saved = await orpc.bases.updateFieldAgentPrompts.call({
+          ...promptField,
+          agentPrompts,
+        });
+        queryClient.setQueryData(fieldOptions.queryKey, saved);
+        void queryClient.invalidateQueries({ queryKey: fieldOptions.queryKey });
+        return;
+      }
+      const saved = await orpc.nodes.updateAgentPrompts.call({ nodeId, agentPrompts });
+      queryClient.setQueryData(nodeOptions.queryKey, saved);
+      void queryClient.invalidateQueries({ queryKey: nodeOptions.queryKey });
     },
   });
   // A disabled query stays `pending` forever, so the spinner has to be gated on
@@ -108,7 +134,7 @@ export const useNodeAgentPrompts = ({
   // fetches would show a spinner that never resolves.
   const promptsModule = useNodeAgentPromptsModule(active);
   const loading =
-    (promptsOptions !== undefined && enabled && promptsQuery.isPending) ||
+    (nodeOptions !== undefined && enabled && promptsQuery.isPending) ||
     (active && promptsModule === null);
 
   const context: NodePromptContext = useMemo(
@@ -119,9 +145,9 @@ export const useNodeAgentPrompts = ({
       spaceId: resolvedSpaceId,
       spaceName: resolvedSpaceName,
       scope,
-      customPrompts: promptsQuery.data?.agentPrompts ?? undefined,
+      customPrompts: storedPrompts ?? undefined,
     }),
-    [nodeType, nodeName, nodeId, resolvedSpaceId, resolvedSpaceName, scope, promptsQuery.data],
+    [nodeType, nodeName, nodeId, resolvedSpaceId, resolvedSpaceName, scope, storedPrompts],
   );
 
   const { scenarios, capabilities } = useMemo(
@@ -132,18 +158,19 @@ export const useNodeAgentPrompts = ({
     [promptsModule, context, locale, messages],
   );
 
-  const customPrompts = promptsQuery.data?.agentPrompts ?? [];
+  const customPrompts = storedPrompts ?? [];
+  // Saving replaces the whole list, so not on top of one that failed to load.
   const canSaveCustomPrompts = Boolean(
-    orpc && enabled && (scope === undefined || scope.kind === "node"),
+    orpc &&
+      enabled &&
+      !promptsQuery.isError &&
+      (promptField || scope === undefined || scope.kind === "node"),
   );
   const saveCustomPrompts = useCallback(
     async (prompts: CustomAgentPrompts) => {
-      await updateMutation.mutateAsync({
-        nodeId,
-        agentPrompts: agentPromptsUpdateValue(prompts),
-      });
+      await updateMutation.mutateAsync(agentPromptsUpdateValue(prompts));
     },
-    [nodeId, updateMutation],
+    [updateMutation],
   );
   return {
     scenarios,

@@ -1,6 +1,7 @@
 import type { AnySchema } from "@orpc/contract";
 import { iStringRecordSchema } from "openlib/i18n/i-string";
 import { z } from "zod";
+import { AgentAnswerVOSchema, AgentListItemVOSchema } from "../domains/agents/types";
 import {
   airAppPreviewEngineSchema,
   airAppPreviewStateSchema,
@@ -777,6 +778,8 @@ export const busabaseOpenApiCommonSchemas = {
   WorkflowRunStartedVia: { strategy: "output", schema: WorkflowRunStartedViaSchema },
   WorkflowRecordSnapshot: { strategy: "output", schema: WorkflowRecordSnapshotSchema },
   WorkflowPause: { strategy: "output", schema: WorkflowPauseSchema },
+  AgentListItem: { strategy: "output", schema: AgentListItemVOSchema },
+  AgentAnswer: { strategy: "output", schema: AgentAnswerVOSchema },
   // Schedules: every response is a `Schedule`; its one step is one of three actions
   // (requests share these: the action and saveResult convert the same both ways).
   Schedule: { strategy: "output", schema: ScheduleVOSchema },

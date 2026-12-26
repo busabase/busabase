@@ -72,6 +72,7 @@ import { getContextSpaceId } from "../context";
 import { getDb } from "../db";
 import { busabaseCommits, busabaseNodes } from "../db/schema";
 import { grepAssets, grepTimeoutMs } from "../domains/assets/logic/asset-grep-logic";
+import { isFileFieldType } from "../domains/base/field-types";
 import { busabaseBaseFields, busabaseBases, busabaseRecords } from "../domains/base/schema";
 import { hasCustomPromptsSql } from "../domains/playbooks/logic/playbooks";
 import { deriveRecordPrefilter, type RecordPrefilter } from "./grep-record-prefilter";
@@ -423,12 +424,7 @@ const loadBaseFields = async (
  */
 const flattenFieldValue = (fieldType: FieldType, value: unknown): string | undefined => {
   if (value === undefined || value === null) return undefined;
-  if (
-    fieldType === "attachment" ||
-    fieldType === "drive" ||
-    fieldType === "relation" ||
-    fieldType === "whiteboard"
-  ) {
+  if (isFileFieldType(fieldType) || fieldType === "relation" || fieldType === "whiteboard") {
     return undefined;
   }
   if (fieldType === "json") return JSON.stringify(value);

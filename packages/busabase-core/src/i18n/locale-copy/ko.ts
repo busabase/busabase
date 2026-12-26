@@ -66,7 +66,7 @@ export const localeCopyKo: {
     bindingRemovalDescription: "바인딩을 제거해도 스페이스 볼트의 원본 항목은 유지됩니다.",
 
     manageRequired:
-      "이 웹사이트는 스페이스 볼트 항목을 사용합니다. 미리보기 준비, 게시 또는 롤백은 워크스페이스 소유자나 관리자가 실행해야 합니다. API 키에도 관리 권한이 필요합니다.",
+      "이 웹사이트는 스페이스 볼트 항목을 사용합니다. 미리보기 준비, 게시 또는 롤백은 워크스페이스 소유자나 관리자가 실행해야 합니다. 에이전트 키에도 관리 권한이 필요합니다.",
     forbidden:
       "이 웹사이트를 관리할 권한이 없습니다. 워크스페이스 소유자나 관리자에게 접근 권한을 요청하세요.",
     unauthorized: "이 웹사이트를 관리하려면 다시 로그인하세요.",
@@ -87,7 +87,7 @@ export const localeCopyKo: {
     directRuntimeDisabled:
       "런타임 접근이 비활성화되어 있습니다. 볼트에서 활성화하거나 항목을 삭제하세요.",
     openVault: "볼트 열기",
-    openApiKeyVault: "API 키 볼트 열기",
+    openApiKeyVault: "에이전트 키 볼트 열기",
 
     title: "시크릿 및 변수",
     description:

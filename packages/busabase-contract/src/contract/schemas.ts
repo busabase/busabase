@@ -1441,7 +1441,9 @@ const searchInputSchema = z.object({
   createdBy: z
     .string()
     .optional()
-    .describe("Restrict to one creator. Matches the actor id, which may be an agent or API key."),
+    .describe(
+      "Restrict to one creator. Matches the actor id, which may be an agent or an Agent key.",
+    ),
   /**
    * Restrict to a subtree: this node and everything beneath it.
    *

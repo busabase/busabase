@@ -79,6 +79,7 @@ import {
   fieldLabel,
   fieldLinkPrefix,
   getMemberIds,
+  isCoverFieldType,
   isFileFieldType,
 } from "../../base/field-types";
 import { getDateFieldOptions, parseDateFieldValue } from "../../base/utils/date-value";
@@ -203,6 +204,7 @@ import { ConfirmActionDialog } from "./primitives";
 import { RecordFind } from "./record-find-control";
 import { RecordFindOutsideMatches, recordFindOutsideScope } from "./record-find-outside-matches";
 import { RelationFieldAddButton } from "./relation-field";
+import { SkillCellValue } from "./skill-cell";
 import { SplitSubmitButton, useWorkspacePermissionLevel } from "./split-submit-button";
 import {
   FIELD_TYPE_ICONS,
@@ -2773,7 +2775,7 @@ function ViewChangeRequestForm({
   const locale = useCoreLocale();
   const resolveIString = useIString();
   // Cover candidates: any column that holds files (a drive column's files count too).
-  const attachmentFields = base.fields.filter((field) => isFileFieldType(field.type));
+  const attachmentFields = base.fields.filter((field) => isCoverFieldType(field.type));
   const selectFields = base.fields.filter((field) => field.type === "select");
   const dateFields = base.fields.filter(
     (field) =>
@@ -3771,6 +3773,10 @@ function RecordTableCellContent({
         }))}
       />
     );
+  }
+
+  if (kind === "skill") {
+    return <SkillCellValue field={field} offerStart record={record} value={rawValue} />;
   }
 
   if (isFileFieldType(field.type)) {

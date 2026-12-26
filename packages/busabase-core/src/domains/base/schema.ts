@@ -2,6 +2,7 @@
 // into the kernel tables (busabaseNodes / busabaseCommits / change-requests / operations);
 // those refs are lazy `() =>` thunks, so the cross-module import cycle with
 // ../../db/schema resolves safely at runtime.
+import type { CustomAgentPrompts } from "busabase-contract/contract/node-agent-prompt-schemas";
 import type {
   LookupRollup,
   RecordLayoutConfigVO,
@@ -36,6 +37,7 @@ export const busabaseFieldTypeEnum = pgEnum("busabase_field_type", [
   "html",
   "attachment",
   "drive",
+  "skill",
   "relation",
   "member",
   "appUser",
@@ -112,6 +114,11 @@ export const busabaseBaseFields = pgTable(
     options: jsonb("options")
       .$type<{
         help?: { description?: string; example?: string };
+        /**
+         * A `skill` field's custom agent prompts. Stored here, never served from
+         * here: `toFieldVO` drops them, `bases.getFieldAgentPrompts` reads them.
+         */
+        agentPrompts?: CustomAgentPrompts;
         targetBaseId?: string;
         multiple?: boolean;
         inverseFieldId?: string;

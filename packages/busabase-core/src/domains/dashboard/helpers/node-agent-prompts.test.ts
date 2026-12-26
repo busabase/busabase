@@ -116,6 +116,35 @@ describe("buildNodeAgentPrompts scoping", () => {
   });
 
   // The one that is easy to get wrong.
+  it("a skill cell offers what a Skill node does, plus writing one for this record", () => {
+    const { scenarios } = build({ kind: "cell", ...RECORD, ...FIELD, fieldType: "skill" });
+    const nodeKeys = buildNodeAgentPrompts(
+      { ...BASE_CONTEXT, nodeType: "skill" },
+      "en",
+      coreMessagesEn,
+    ).scenarios.map((prompt) => prompt.key);
+    const keys = scenarios.map((prompt) => prompt.key);
+    expect(keys).toEqual([...nodeKeys, "skill-cell-write"]);
+    // Every body names the one record it may touch.
+    for (const { body } of scenarios) expect(body).toContain(RECORD.recordId);
+  });
+
+  it("adds the column's custom prompts to a skill cell, and to no other cell", () => {
+    const customPrompts = [{ key: "accept", label: "Run acceptance", body: "Walk the list." }];
+    const keysFor = (fieldType: string) =>
+      buildNodeAgentPrompts(
+        { ...BASE_CONTEXT, customPrompts, scope: { kind: "cell", ...RECORD, ...FIELD, fieldType } },
+        "en",
+        coreMessagesEn,
+      ).scenarios;
+    const custom = keysFor("skill").find((prompt) => prompt.key === "custom:accept");
+    expect(custom?.body).toContain("Walk the list.");
+    // One list for the column; the target line is what makes it this record's.
+    expect(custom?.body).toContain(RECORD.recordId);
+    expect(custom?.body).toContain(FIELD.fieldSlug);
+    expect(keysFor("text").some((prompt) => prompt.source === "custom-scenario")).toBe(false);
+  });
+
   it("cell scope pins BOTH coordinates and narrows to updating a value", () => {
     const { scenarios, capabilities } = build({ kind: "cell", ...RECORD, ...FIELD });
 

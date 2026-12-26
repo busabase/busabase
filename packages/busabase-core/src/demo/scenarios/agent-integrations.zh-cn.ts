@@ -151,7 +151,7 @@ const rows: IntegrationRow[] = [
 
 ## 如何接入
 1. **创建一个 Busabase base**,配置好 Codex 要读写的表。
-2. **签发带权限范围的 API 密钥**,把 Codex 接到 REST API(\`/api/v1\`)。
+2. **签发带权限范围的智能体密钥**,把 Codex 接到 REST API(\`/api/v1\`)。
 3. **让智能体跑起来** — 每次变更都在 Busabase 中留痕、可审计。
 
 ## 示例场景
@@ -179,7 +179,7 @@ const rows: IntegrationRow[] = [
 
 ## 如何接入
 1. **创建一个 Busabase base**,放好 Cursor 要访问的数据。
-2. **签发带权限范围的 API 密钥**,把 Cursor 接到 REST API(\`/api/v1\`)。
+2. **签发带权限范围的智能体密钥**,把 Cursor 接到 REST API(\`/api/v1\`)。
 3. **让智能体跑起来** — 读写都带权限范围且可审计。
 
 ## 示例场景
@@ -207,7 +207,7 @@ const rows: IntegrationRow[] = [
 
 ## 如何接入
 1. **创建一个 Busabase base**,存放任务相关的记录。
-2. **签发带权限范围的 API 密钥**,把 Busabase MCP 端点加入 Claude Code。
+2. **签发带权限范围的智能体密钥**,把 Busabase MCP 端点加入 Claude Code。
 3. **让智能体跑起来** — 进度被持久化,每次变更都留痕。
 
 ## 示例场景
@@ -235,7 +235,7 @@ const rows: IntegrationRow[] = [
 
 ## 如何接入
 1. **创建一个 Busabase base**,承载工作流的记录。
-2. **签发带权限范围的 API 密钥**,把 Hermes Agent 接到 REST API(\`/api/v1\`)。
+2. **签发带权限范围的智能体密钥**,把 Hermes Agent 接到 REST API(\`/api/v1\`)。
 3. **让智能体跑起来** — 响应与产出均可版本化、可审计。
 
 ## 示例场景
@@ -263,7 +263,7 @@ const rows: IntegrationRow[] = [
 
 ## 如何接入
 1. **创建一个 Busabase base**,让列与你的抽取 schema 对齐。
-2. **签发带权限范围的 API 密钥**,把 OpenClaw 接到 REST API(\`/api/v1\`)。
+2. **签发带权限范围的智能体密钥**,把 OpenClaw 接到 REST API(\`/api/v1\`)。
 3. **让智能体跑起来** — 抓取结果 upsert 为强类型、可审计的记录。
 
 ## 示例场景
@@ -291,7 +291,7 @@ Buda 的业务智能体以 Busabase 作为运营数据存储——CRM、项目�
 
 ## 如何接入
 1. **创建一个 Busabase base**,承载业务域(CRM、项目、市场)。
-2. **签发带权限范围的 API 密钥**,把 Buda AI 智能体接到 REST API(\`/api/v1\`)。
+2. **签发带权限范围的智能体密钥**,把 Buda AI 智能体接到 REST API(\`/api/v1\`)。
 3. **让智能体跑起来** — 决策写回且完全可审计。
 
 ## 示例场景

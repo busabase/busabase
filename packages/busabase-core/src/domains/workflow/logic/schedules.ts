@@ -3,7 +3,6 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import { hasApiKeyLevel } from "busabase-contract/access-control/api-key-level";
-import type { AgentCatalogEntryVO } from "busabase-contract/domains/agents/types";
 import {
   type WorkflowDocument,
   WorkflowScheduleSchema,
@@ -34,7 +33,7 @@ import { assertContainerParent } from "../../../logic/node-parent";
 import { resolveVisibleNode, resolveVisibleNodeOfTypes } from "../../../logic/node-resolve";
 import { findActiveNodeByTypeAndSlug, findAvailableNodeSlug } from "../../../logic/node-slug";
 import { createNodeChangeRequest } from "../../../logic/nodes";
-import { listCatalog } from "../../agents/logic/agent-catalog";
+import { assertAgentAvailable } from "../../agents/logic/ask-agent";
 import { getBase } from "../../base/logic/queries";
 import { toSlugInput } from "../../dashboard/utils/slug-input";
 import { isRestoreAutomationBlocked } from "../../dump/logic/restore-activity";
@@ -372,57 +371,10 @@ const scheduleOfWorkflow = async (workflowNodeId: string): Promise<ScheduleVO> =
 
 // ── Validating what a schedule does ─────────────────────────────────────────
 
-const describeAgents = (agents: readonly { slug: string; name: string }[]) =>
-  agents.length > 0
-    ? `Agents available here: ${agents.map((agent) => `${agent.slug} (${agent.name})`).join(", ")}.`
-    : "No agents are connected in this space yet: connect one on the Agents page.";
-
-/** What an agent step can name on this host: each connection, or the agent itself. */
-const availableAgents = (catalog: readonly AgentCatalogEntryVO[]) =>
-  catalog.flatMap((entry) => {
-    if (!entry.available) return [];
-    if (entry.connectedAgents.length > 0) {
-      return entry.connectedAgents.map((connection) => ({
-        slug: connection.slug,
-        name: connection.name || entry.name,
-      }));
-    }
-    return [{ slug: entry.slug, name: entry.name }];
-  });
-
-/**
- * The agent must be one this host can reach now. The catalog is not on the
- * public surface, so the refusal lists what is: an agent calling over the API
- * or MCP has no other way to find a valid slug.
- */
-const assertAgentAvailable = async (agentSlug: string): Promise<void> => {
-  const catalog = await listCatalog();
-  const offered = availableAgents(catalog);
-  const entry = catalog.find((candidate) => candidate.slug === agentSlug);
-  const viaConnection = catalog.find((candidate) =>
-    candidate.connectedAgents.some((connection) => connection.slug === agentSlug),
-  );
-  if (entry?.available || viaConnection?.available) return;
-  const data = {
-    reason: SCHEDULE_AGENT_UNAVAILABLE_REASON,
-    agentSlug,
-    availableAgents: offered,
-  };
-  const listed = entry ?? viaConnection;
-  if (listed) {
-    const why = listed.unavailableReason?.trim() || `${listed.name} is not connected here.`;
-    throw badRequest(
-      `Agent "${agentSlug}" (${listed.name}) is not available here: ${why} ${describeAgents(offered)}`,
-      data,
-    );
-  }
-  throw badRequest(`Unknown agent "${agentSlug}". ${describeAgents(offered)}`, data);
-};
-
 /** Check the parts of an action that name something else, and normalize them to ids. */
 const validateAction = async (action: ScheduleAction): Promise<ScheduleAction> => {
   if (action.kind !== "agent") return action;
-  await assertAgentAvailable(action.agentSlug);
+  await assertAgentAvailable(action.agentSlug, SCHEDULE_AGENT_UNAVAILABLE_REASON);
   const skillRef = action.skillNodeId.trim();
   if (!skillRef) {
     if (action.skillFilePath.trim()) {

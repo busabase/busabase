@@ -5,6 +5,7 @@ export type FieldType =
   | "html"
   | "attachment"
   | "drive"
+  | "skill"
   | "relation"
   | "member"
   | "appUser"

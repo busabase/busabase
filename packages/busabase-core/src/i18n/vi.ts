@@ -2633,6 +2633,18 @@ export const dashboardVi: CoreI18nMessages = {
         'Thao tác này sẽ xóa "{folder}" và {count} tệp bên trong khỏi trường này. Chưa có gì thay đổi cho đến khi bạn lưu bản ghi.',
       emptyFolderHint: "Thư mục trống sẽ không được lưu. Hãy thêm tệp để giữ thư mục này.",
     },
+    skill: {
+      open: "Mở kỹ năng",
+      emptyTitle: "Chưa có kỹ năng ở đây",
+      emptyBody:
+        "Viết rõ cách làm việc của bản ghi này một lần, mọi tác nhân đều có thể làm theo. Kỹ năng là một thư mục: SKILL.md cho tác nhân, README.html cho người đọc.",
+      askAi: "Nhờ AI viết",
+      uploadFolder: "Tải thư mục lên",
+      manageFiles: "Quản lý tệp",
+      fileCount: "{count} tệp",
+      changedElsewhere:
+        "Người khác đã thay đổi tệp này khi bạn đang sửa. Hãy sao chép nội dung của bạn, mở lại kỹ năng rồi sửa tiếp.",
+    },
     properties: "Thuộc tính",
     source: "Nguồn",
     openFullPage: "Mở trang đầy đủ",
@@ -2836,6 +2848,10 @@ export const dashboardVi: CoreI18nMessages = {
     saveFailed: "Không thể lưu kịch bản này. Bản nháp của bạn vẫn còn ở đây.",
     deleteScenario: "Xóa kịch bản",
     deleteConfirmTitle: "Xóa kịch bản tùy chỉnh này?",
+    columnSharedNote:
+      "Mọi bản ghi trong cột này đều dùng lời nhắc này. Lời nhắc luôn ghi rõ bản ghi bạn đang mở.",
+    deleteFromColumnBody:
+      "“{name}” sẽ bị xóa khỏi mọi bản ghi trong cột này. Các kịch bản có sẵn không bị ảnh hưởng.",
     deleteConfirmBody: "“{name}” sẽ bị xóa khỏi nút này. Các kịch bản có sẵn không bị ảnh hưởng.",
     nameRequired: "Nhập tên kịch bản.",
     nameTooLong: "Tên kịch bản có thể chứa tối đa 80 ký tự.",
@@ -2851,6 +2867,12 @@ export const dashboardVi: CoreI18nMessages = {
     locatorExampleCopied: "Đã sao chép kèm “{request}”",
     locatorCopyFailed: "Không sao chép được định vị. Hãy thử lại hoặc mở Lời nhắc cho tác nhân AI.",
     copyForAgent: "Sao chép cho tác nhân AI",
+    installSkill: "Cài vào tác nhân AI của tôi",
+    installSkillRequest:
+      "Hãy cài kỹ năng này để tôi có thể gọi tên nó trong mọi cuộc trò chuyện. Chạy lệnh:\n\n{command}\n\nLệnh này chỉ thêm một tệp con trỏ nhỏ trên máy tính này. Kỹ năng vẫn nằm trong Busabase và được đọc lại mỗi lần dùng, nên đừng sao chép nội dung của nó. Sau đó cho tôi biết trong một hai câu bạn đã cài gì và tôi gõ gì để dùng. Nếu bạn không chạy được lệnh ở đây, hãy nói cho tôi biết rồi dừng lại.",
+    installSkillCopiedTitle: "Đã sao chép lời nhắc cài đặt",
+    installSkillCopiedBody:
+      "Dán vào tác nhân AI của bạn. Máy tính chỉ có thêm một lối tắt; kỹ năng vẫn ở đây nên các chỉnh sửa sau này có hiệu lực ngay.",
     identifierCopyHint: "Bấm để sao chép định vị cho tác nhân AI của bạn",
     footerIncluded: "Kèm theo: {parts}",
     footerPartReplyLanguage: "ngôn ngữ trả lời",
@@ -2884,6 +2906,7 @@ export const dashboardVi: CoreI18nMessages = {
     lookup: "Tra cứu",
     attachment: "Tệp",
     drive: "Drive",
+    skill: "Kỹ năng",
     ai_summary: "Tóm tắt AI",
     ai_tags: "Thẻ AI",
     created_time: "Tạo lúc",
@@ -3137,7 +3160,7 @@ export const dashboardVi: CoreI18nMessages = {
       "Email của thành viên, phân tách bằng dấu phẩy. Chỉ những người này (và quản trị viên không gian) mới có thể phê duyệt hoặc từ chối bước này, kể cả khi không có quyền chỉnh sửa quy trình. Nếu không có email, ai chỉnh sửa được quy trình này đều có thể quyết định; chỉ ghi tên thì chỉ là nhãn. Bất kỳ người phê duyệt được chỉ định nào cũng có thể quyết định.",
     allowAgents: "Cho phép tác nhân quyết định",
     allowAgentsHint:
-      "Tắt: chỉ con người mới có thể phê duyệt hoặc từ chối bước này. Bật: tác nhân dùng khóa API có quyền ghi cũng có thể, nếu chủ khóa đáp ứng quy tắc ở trên.",
+      "Tắt: chỉ con người mới có thể phê duyệt hoặc từ chối bước này. Bật: tác nhân có khóa được quyền ghi cũng có thể, nếu chủ khóa đáp ứng quy tắc ở trên.",
     actionName: "Tên hành động",
     readRecordHint:
       "Đọc lại bản ghi của lần chạy ở bước này. Đặt sau bước chờ khi nhánh tiếp theo cần thấy giá trị mới nhất.",

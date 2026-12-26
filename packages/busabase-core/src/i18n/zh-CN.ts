@@ -2513,6 +2513,17 @@ export const dashboardZhCN: CoreI18nMessages = {
         "这会从此字段中移除“{folder}”及其中的 {count} 个文件。保存记录之前不会有任何改动。",
       emptyFolderHint: "空文件夹不会被保存。添加文件后才会保留这个文件夹。",
     },
+    skill: {
+      open: "打开技能",
+      emptyTitle: "这里还没有技能",
+      emptyBody:
+        "把这一行的做法写清楚一次，以后任何智能体都能照着做。技能是一个文件夹：SKILL.md 给智能体看，README.html 给人看。",
+      askAi: "让 AI 写一份",
+      uploadFolder: "上传文件夹",
+      manageFiles: "管理文件",
+      fileCount: "{count} 个文件",
+      changedElsewhere: "你编辑的时候，别人改了这个文件。请先复制你写的内容，重新打开技能后再改。",
+    },
     properties: "属性",
     sourceTab: "源码",
     openFullPage: "打开完整页面",
@@ -2704,6 +2715,8 @@ export const dashboardZhCN: CoreI18nMessages = {
     saveFailed: "无法保存这个场景，你的草稿仍保留在这里。",
     deleteScenario: "删除场景",
     deleteConfirmTitle: "删除这个自定义场景？",
+    columnSharedNote: "这一列的所有记录都会用到。从哪条记录打开，提示词就会写明是哪条。",
+    deleteFromColumnBody: "将从这一列的所有记录移除「{name}」，内置场景不会受到影响。",
     deleteConfirmBody: "将从当前节点移除「{name}」，内置场景不会受到影响。",
     nameRequired: "请输入场景名称。",
     nameTooLong: "场景名称最多 80 个字符。",
@@ -2719,6 +2732,12 @@ export const dashboardZhCN: CoreI18nMessages = {
     locatorExampleCopied: "已复制，并附上「{request}」",
     locatorCopyFailed: "定位复制失败，请重试，或打开智能体提示词。",
     copyForAgent: "复制给智能体",
+    installSkill: "安装到我的智能体",
+    installSkillRequest:
+      "请帮我安装这个技能，让我以后在任何对话里都能直接叫它的名字来用。运行：\n\n{command}\n\n它只会在这台电脑上放一个很小的指针文件，技能本身仍在 Busabase，每次用时现读，所以不要把内容复制下来。装好后用一两句话告诉我装了什么、以后怎么叫它。如果你在这里不能运行命令，直接告诉我，不用做别的。",
+    installSkillCopiedTitle: "已复制安装提示词",
+    installSkillCopiedBody:
+      "粘贴给你的智能体就能装。电脑上只会多一个快捷入口，技能仍在这里，之后有修改会马上生效。",
     identifierCopyHint: "点击复制给智能体用的定位",
     footerIncluded: "附带：{parts}",
     footerPartReplyLanguage: "回复语言",
@@ -2752,6 +2771,7 @@ export const dashboardZhCN: CoreI18nMessages = {
     lookup: "引用",
     attachment: "文件",
     drive: "文件盘",
+    skill: "技能",
     ai_summary: "AI 摘要",
     ai_tags: "AI 标签",
     created_time: "创建时间",
@@ -2988,7 +3008,7 @@ export const dashboardZhCN: CoreI18nMessages = {
       "填写成员邮箱，多个用逗号分隔。只有这些人（以及空间管理员）能批准或驳回这一步，即使他们没有这个工作流的编辑权限。不填邮箱时，能编辑这个工作流的人都能审批；只写名字只是个标签。 任意一位指定审批人即可决定。",
     allowAgents: "允许智能体决定",
     allowAgentsHint:
-      "关闭时只有人能批准或驳回这一步。开启后，使用写权限 API 密钥的智能体也可以决定，前提是密钥的主人符合上面的审批规则。",
+      "关闭时只有人能批准或驳回这一步。开启后，密钥有写权限的智能体也可以决定，前提是密钥的主人符合上面的审批规则。",
     actionName: "动作名称",
     readRecordHint:
       "这一步会重新读取本次运行的记录。下一个分支需要看到最新值时，把它放在等待之后。",

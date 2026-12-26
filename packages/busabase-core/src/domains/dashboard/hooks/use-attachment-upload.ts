@@ -19,6 +19,17 @@ export interface AttachmentUploadOptions {
   onProgress?: (percent: number) => void;
 }
 
+/** The upload calls this hook makes; the dashboard client has them all. */
+export type AssetUploadClient = Pick<
+  BusabaseDashboardApiClient,
+  | "createAssetUploadUrl"
+  | "confirmAsset"
+  | "createAssetMultipartUpload"
+  | "signAssetMultipartParts"
+  | "completeAssetMultipartUpload"
+  | "abortAssetMultipartUpload"
+>;
+
 /**
  * Upload a file for a Base file field: request asset URL → push bytes (dev
  * route or presigned PUT) → confirm (writes the storage registry row and
@@ -28,7 +39,7 @@ export interface AttachmentUploadOptions {
  * `limits` overrides the context value for callers that render ABOVE the
  * dashboard's `UploadLimitsProvider` (the dashboard root itself).
  */
-export function useAttachmentUpload(client: BusabaseDashboardApiClient, limits?: UploadLimits) {
+export function useAttachmentUpload(client: AssetUploadClient, limits?: UploadLimits) {
   const contextLimits = useUploadLimits();
   const effectiveLimits = limits ?? contextLimits;
   return useCallback(

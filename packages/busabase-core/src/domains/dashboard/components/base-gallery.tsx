@@ -16,7 +16,7 @@ import { getPrimaryField } from "../../base/utils/primary-field";
 import { resolveCoverField } from "../../base/utils/view-field-resolution";
 import { getRecordTitle } from "../helpers/change-request";
 import { pickCoverMedia } from "../helpers/cover-media";
-import { getFieldPreviewText } from "../helpers/field";
+import { getAttachmentRefs, getFieldPreviewText } from "../helpers/field";
 import { mergeSearchIntoHref } from "../helpers/link-search";
 import { useSourceViewSlug } from "../helpers/source-view-context";
 import { withSourceView } from "../helpers/source-view-url";
@@ -30,6 +30,7 @@ import { CoverVideo } from "./cover-video";
 import { FieldValuePreview, LookupFieldValue } from "./field-preview";
 import { RecordCollectionFeedback } from "./record-collection-feedback";
 import type { RecordFindOutsideScope } from "./record-find-outside-matches";
+import { SkillCellValue } from "./skill-cell";
 
 // Card min-width per size preset — column count is left to CSS `auto-fill`
 // (responsive reflow), matching Airtable/Notion which don't let you drag a
@@ -181,6 +182,13 @@ function GalleryCard({
                   records={relationRecords}
                   value={rawValue}
                 />
+              </CardField>
+            );
+          }
+          if (field.type === "skill") {
+            return getAttachmentRefs(rawValue).length === 0 ? null : (
+              <CardField field={field} showFieldLabels={showFieldLabels} key={field.id}>
+                <SkillCellValue field={field} record={record} value={rawValue} />
               </CardField>
             );
           }

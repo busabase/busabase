@@ -89,6 +89,7 @@ import {
 } from "./engine-availability-context";
 import { createAirAppRunner } from "./runners/runner-factory";
 import { AirAppSiteBlockedError } from "./runners/site-runner";
+import { hasCachedAirAppSource, openAirAppSource } from "./runners/source-cache";
 import type { AirAppMountedFile, AirAppRunnerKind } from "./runners/types";
 
 /**
@@ -245,6 +246,38 @@ const airAppFilesRevision = (files: AirAppVO["files"]): string =>
       .sort(([a], [b]) => a.localeCompare(b)),
   );
 
+/**
+ * One file's content from the server: text (utf8) inline, and asset-backed binary
+ * (`encoding: "url"`, e.g. images, fonts, sample data) by fetching its bytes from
+ * the asset URL the read returns.
+ *
+ * Binary used to be dropped, which failed in the worst possible way: the file
+ * stored fine and the pod booted fine, so an AirApp shipping its own images just
+ * rendered broken `<img>`s with nothing logged anywhere. A file that cannot be
+ * loaded must say so rather than vanish.
+ */
+const downloadAirAppFile = async (
+  orpc: BusabaseQueryUtils,
+  nodeId: string,
+  filePath: string,
+): Promise<AirAppMountedFile | null> => {
+  // Runner boot is an imperative lifecycle that can outlive this view. A React
+  // Query observer for the Files tab may use the same readFile key and cancel it
+  // during Strict Mode's mount cleanup, so do not join that observer-owned query.
+  const detail = await orpc.fileTrees.readFile.call({ nodeId, filePath, type: "airapp" });
+  if (detail.encoding === "utf8") return detail.content;
+  if (!detail.assetUrl) return null;
+  // Same-origin in every hosted row, so no credentials/CORS dance — this is the
+  // storage URL busabase itself just handed back.
+  const response = await fetch(detail.assetUrl);
+  if (!response.ok) {
+    throw new Error(
+      `Failed to load "${filePath}" (HTTP ${response.status}) — the AirApp cannot start without it.`,
+    );
+  }
+  return new Uint8Array(await response.arrayBuffer());
+};
+
 interface AirAppRunOptions {
   sitePreview?: boolean;
 }
@@ -324,18 +357,28 @@ export function useAirAppRunner({
       //
       // Only the manifest needs to be fetched: runtime inference keys off which
       // marker files exist, which the listing already tells us.
+      let files = airapp.files;
+      let source: ReturnType<typeof openAirAppSource>;
       let engineNote: string | null = null;
       let plan: ReturnType<typeof resolveRunPlan>;
       try {
+        // A cached copy is chosen by the hash in the file listing, so a listing
+        // this page has held since before someone's edit would bring the old file
+        // back on Restart. With a cache to choose from, ask what the files are now.
+        if (await hasCachedAirAppSource(currentNodeId)) {
+          const detail = await orpc.nodes.get.call({ nodeId: currentNodeId, type: "airapp" });
+          files = asNodeDetail(detail, "airapp")?.files ?? files;
+        }
+        source = openAirAppSource({
+          nodeId: currentNodeId,
+          files,
+          download: (path) => downloadAirAppFile(orpc, currentNodeId, path),
+        });
         const probeFiles: Record<string, string> = {};
-        for (const file of airapp.files) probeFiles[file.path] = "";
-        if (airapp.files.some((file) => file.path === AIRAPP_MANIFEST_PATH)) {
-          const manifest = await orpc.fileTrees.readFile.call({
-            nodeId: currentNodeId,
-            filePath: AIRAPP_MANIFEST_PATH,
-            type: "airapp",
-          });
-          if (manifest.encoding === "utf8") probeFiles[AIRAPP_MANIFEST_PATH] = manifest.content;
+        for (const file of files) probeFiles[file.path] = "";
+        if (files.some((file) => file.path === AIRAPP_MANIFEST_PATH)) {
+          const manifest = await source.read(AIRAPP_MANIFEST_PATH);
+          if (typeof manifest === "string") probeFiles[AIRAPP_MANIFEST_PATH] = manifest;
         }
         plan = resolveRunPlan(probeFiles);
         if (options?.sitePreview) {
@@ -417,7 +460,7 @@ export function useAirAppRunner({
         availableEngines,
         lockedEngines: planGate?.lockedEngines,
       });
-      store.beginRun(currentNodeId, runner, runnerKind, airAppFilesRevision(airapp.files));
+      store.beginRun(currentNodeId, runner, runnerKind, airAppFilesRevision(files));
       if (engineNote) {
         useAirAppRunnerStore.getState().appendLog(currentNodeId, runner, engineNote);
       }
@@ -443,51 +486,11 @@ export function useAirAppRunner({
       );
 
       try {
-        // Mount every file into the runner's virtual filesystem — text (utf8)
-        // inline, and asset-backed binary (`encoding: "url"`, e.g. images, fonts,
-        // sample data) by fetching its bytes from the asset URL the read returns.
-        //
-        // Binary used to be dropped here, which failed in the worst possible way:
-        // the file stored fine and the pod booted fine, so an AirApp shipping its
-        // own images just rendered broken `<img>`s with nothing logged anywhere.
-        // A file that cannot be mounted must now say so (below) rather than
-        // vanish.
-        //
+        // Mount every file into the runner's virtual filesystem. Files unchanged
+        // since this browser last opened the app come from its cache.
         // A website reads nothing here: the server reads the node's own files, because
         // what gets published must never be what a browser said it was.
-        const filesToMount = resolved.runnerKind === "site" ? [] : airapp.files;
-        const entries = await Promise.all(
-          filesToMount.map(async (file) => {
-            // Runner boot is an imperative lifecycle that can outlive this view.
-            // A React Query observer for the Files tab may use the same readFile
-            // key and cancel it during Strict Mode's mount cleanup, so do not join
-            // that observer-owned query here.
-            const detail = await orpc.fileTrees.readFile.call({
-              nodeId: currentNodeId,
-              filePath: file.path,
-              type: "airapp",
-            });
-            if (detail.encoding === "utf8") {
-              return [file.path, detail.content] as const;
-            }
-            if (!detail.assetUrl) return null;
-            // Same-origin in every hosted row, so no credentials/CORS dance —
-            // this is the storage URL busabase itself just handed back.
-            const response = await fetch(detail.assetUrl);
-            if (!response.ok) {
-              throw new Error(
-                `Failed to load "${file.path}" (HTTP ${response.status}) — the AirApp cannot start without it.`,
-              );
-            }
-            return [file.path, new Uint8Array(await response.arrayBuffer())] as const;
-          }),
-        );
-        const files: Record<string, AirAppMountedFile> = {};
-        for (const fileEntry of entries) {
-          if (fileEntry) {
-            files[fileEntry[0]] = fileEntry[1];
-          }
-        }
+        const files = resolved.runnerKind === "site" ? {} : await source.readAll();
         if (resolved.runnerKind !== "site" && Object.keys(files).length === 0) {
           throw new Error(messages.airapp.noRunnableFiles);
         }
