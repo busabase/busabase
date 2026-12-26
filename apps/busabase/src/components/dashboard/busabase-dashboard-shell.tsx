@@ -20,6 +20,7 @@ import {
   Archive,
   BookOpen,
   Bot,
+  CalendarClock,
   ExternalLink,
   Globe,
   Images,
@@ -132,6 +133,9 @@ export function BusabaseDashboardShell({
   const LL = useBusabaseAppLL(locale);
   const coreMessages = useCoreI18n();
   const [settingsDialogOpen, setSettingsDialogOpen] = useState(false);
+  // Which tab the dialog opens on: Vault when a workflow step's "Open Vault
+  // settings" link opened it, otherwise wherever the person left it.
+  const [settingsInitialTab, setSettingsInitialTab] = useState<"vault" | undefined>(undefined);
   const currentPath = location.split("?")[0];
   const branding = useAppBranding();
   const languageOptions = useMemo(
@@ -201,7 +205,10 @@ export function BusabaseDashboardShell({
     onAccountClick: () => undefined,
     onNotificationClick: () => undefined,
     onSignOut: () => undefined,
-    onSpaceSettingsClick: () => setSettingsDialogOpen(true),
+    onSpaceSettingsClick: () => {
+      setSettingsInitialTab(undefined);
+      setSettingsDialogOpen(true);
+    },
     // The workspace-wide destinations. Inbox/Activity live here rather than in
     // the sidebar so the resting sidebar is just Home + Search + the node tree;
     // opening one surfaces it as the shell's single contextual sidebar row.
@@ -220,6 +227,13 @@ export function BusabaseDashboardShell({
         >
           <Activity />
           <span>{coreMessages.nav.activity}</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => navigateInWorkspace("/schedules")}
+          className={currentPath === "/schedules" ? "bg-accent" : undefined}
+        >
+          <CalendarClock />
+          <span>{coreMessages.nav.schedules}</span>
         </DropdownMenuItem>
         <DropdownMenuItem
           onSelect={() => navigateInWorkspace("/archived")}
@@ -329,6 +343,10 @@ export function BusabaseDashboardShell({
         checkIsDescendant={checkIsDescendant}
         cacheSpaceKey={cacheSpaceKey}
         currentUserId={currentUserId}
+        onOpenVaultSettings={() => {
+          setSettingsInitialTab("vault");
+          setSettingsDialogOpen(true);
+        }}
       >
         {children}
       </CoreDashboardShell>
@@ -341,6 +359,7 @@ export function BusabaseDashboardShell({
         brandingLabels={LL.appBranding}
         filePreviewLabels={LL.filePreviewSettings}
         brandingDefaults={brandingDefaults}
+        initialTab={settingsInitialTab}
         open={settingsDialogOpen}
         onOpenChange={setSettingsDialogOpen}
         languageOptions={languageOptions}

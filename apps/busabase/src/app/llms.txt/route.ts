@@ -38,6 +38,15 @@ requests, so every change carries a message, a diff, an author, and a history yo
 This server is the open-source edition, so the data lives on the machine that serves this page and
 nowhere else.
 
+In plain words, Busabase is a database, a knowledge base, an apps library and a skills hub in one
+place: structured data in Bases, knowledge in docs and files, tools as apps, and ways of working as
+skills.
+
+Track customers, leads and tasks in tables, keep decisions and research in docs, give every agent
+the same how-to skills, and have an agent build forms, dashboards and small internal tools on that
+data. Connect Claude, ChatGPT, Codex and others to the same workspace, and one picks up where
+another left off.
+
 Think of this database and workspace as a shared station (你和 Agent 共用的“空间站”): one local
 agent saves research and another writes from it, turning agent output into usable data, docs,
 skills, and apps. Each assistant connects separately to this same instance;
