@@ -442,6 +442,16 @@ export const listTimeZones = (): string[] => {
   }
 };
 
+/** A zone's short name at a moment ("GMT+8", "EST"); undefined zone = this runtime's. */
+export const timeZoneShortName = (
+  timeZone: string | undefined,
+  locale?: Intl.LocalesArgument,
+  at: Date = new Date(),
+): string | undefined =>
+  new Intl.DateTimeFormat(locale, { timeZone: usableZone(timeZone), timeZoneName: "short" })
+    .formatToParts(at)
+    .find((part) => part.type === "timeZoneName")?.value;
+
 /** Short label for a zone at a moment, e.g. "GMT+8" — for the "you are typing in" hint. */
 export const formatTimeZoneLabel = (
   timeZone: string | undefined,
@@ -449,9 +459,7 @@ export const formatTimeZoneLabel = (
   at: Date = new Date(),
 ): string => {
   const zone = usableZone(timeZone);
-  const name = new Intl.DateTimeFormat(locale, { timeZone: zone, timeZoneName: "short" })
-    .formatToParts(at)
-    .find((part) => part.type === "timeZoneName")?.value;
+  const name = timeZoneShortName(zone, locale, at);
   const resolved = zone ?? new Intl.DateTimeFormat().resolvedOptions().timeZone;
   return name && name !== resolved ? `${resolved} (${name})` : resolved;
 };

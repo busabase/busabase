@@ -70,13 +70,14 @@ export const mergeWorkflowRunPages = (
 };
 
 /**
- * What a notification link asks for, from its fragment: `#approval-<runId>` and
- * `#failed-<runId>` open that run in the Runs tab, a bare `#approval` or
- * `#failed` (several runs coalesced into one alert) opens the tab. Anything else
- * is not for this panel.
+ * What a link asks for, from its fragment: `#approval-<runId>`,
+ * `#failed-<runId>` (notifications) and `#run-<runId>` (the Schedules page) open
+ * that run in the Runs tab; a bare `#approval` or `#failed` (several runs
+ * coalesced into one alert) or `#runs` opens the tab. Anything else is not for
+ * this panel.
  */
 export const parseWorkflowRunLink = (hash: string): { openRuns: boolean; runId: string | null } => {
-  const match = /^#(?:approval|failed)(?:-(.+))?$/.exec(hash);
+  const match = /^#(?:approval|agent|failed|runs?)(?:-(.+))?$/.exec(hash);
   if (!match) return { openRuns: false, runId: null };
   return { openRuns: true, runId: match[1] ? decodeURIComponent(match[1]) : null };
 };
@@ -166,3 +167,33 @@ export const formatWorkflowRunJson = (value: unknown): string => {
     return String(value);
   }
 };
+
+/** What an Agent step left behind, read from its output: its answer and its conversation. */
+export interface WorkflowAgentStepOutputView {
+  answer: string | null;
+  sessionId: string | null;
+  agentSlug: string | null;
+  agentName: string | null;
+}
+
+const firstString = (data: Record<string, unknown>, keys: readonly string[]): string | null => {
+  for (const key of keys) {
+    const value = data[key];
+    if (typeof value === "string" && value.trim()) return value;
+  }
+  return null;
+};
+
+/**
+ * An Agent step's answer and conversation, from the data it captured. Reads the
+ * runtime's names (`reply`, `sessionId`, `agentSlug`) and their plain synonyms,
+ * so a run stored by an earlier version still shows what it has.
+ */
+export const workflowAgentStepOutput = (
+  data: Record<string, unknown>,
+): WorkflowAgentStepOutputView => ({
+  answer: firstString(data, ["reply", "answer", "text", "output"]),
+  sessionId: firstString(data, ["sessionId", "agentSessionId"]),
+  agentSlug: firstString(data, ["agentSlug", "agent"]),
+  agentName: firstString(data, ["agentName"]),
+});

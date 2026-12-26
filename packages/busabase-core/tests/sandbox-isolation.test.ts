@@ -60,6 +60,26 @@ describe("function isolation", () => {
     expect(syntax.error).toBeTruthy();
   });
 
+  it("hands a step's Vault items to the code as secrets, never as part of input", async () => {
+    const read = await runFunction(
+      'return { auth: "Bearer " + secrets.API_KEY, inInput: "API_KEY" in input, frozen: Object.isFrozen(secrets) };',
+      { n: 1 },
+      5000,
+      { API_KEY: "sk_test_123" },
+    );
+    expect(read).toEqual({
+      result: { auth: "Bearer sk_test_123", inInput: false, frozen: true },
+      logs: "",
+      error: null,
+    });
+
+    // Code that names its own `secrets` still runs, and a step with none sees an empty object.
+    const own = await runFunction("const secrets = 1; return secrets;", {}, 5000, { A: "x" });
+    expect(own.result).toBe(1);
+    const none = await runFunction("return Object.keys(secrets).length;", {}, 5000);
+    expect(none.result).toBe(0);
+  });
+
   it("runs several functions at once without one blocking the others", async () => {
     const started = Date.now();
     const results = await Promise.all(

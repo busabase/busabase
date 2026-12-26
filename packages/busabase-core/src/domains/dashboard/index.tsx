@@ -215,6 +215,12 @@ const BaseGraphView = lazy(() =>
   import("./components/graph-view").then((module) => ({ default: module.BaseGraphView })),
 );
 
+// The Schedules page and its form (agent picker, code editor, field pickers)
+// are only for the visit that opens `/schedules`.
+const SchedulesPage = lazy(async () => ({
+  default: (await import("../workflow/components/schedules-page")).SchedulesPage,
+}));
+
 export type { AirAppEnginePlanGate } from "../airapp/utils/engine-plan-gate";
 export { BusabaseTopbar, TopbarNodeActionsSlot } from "./components/topbar";
 export type { BusabaseBreadcrumbItem } from "./helpers/view-types";
@@ -1485,6 +1491,10 @@ function BusabaseDashboardContent({
       return { badge: null, title: messages.nav.activity };
     }
 
+    if (locationPath === "/schedules") {
+      return { badge: null, title: messages.nav.schedules };
+    }
+
     if (locationPath === "/assets") {
       return { badge: null, title: messages.nav.assets };
     }
@@ -1633,6 +1643,10 @@ function BusabaseDashboardContent({
 
     if (locationPath === "/activity") {
       return [{ label: messages.nav.activity }];
+    }
+
+    if (locationPath === "/schedules") {
+      return [{ label: messages.nav.schedules }];
     }
 
     if (locationPath === "/agents") {
@@ -3398,6 +3412,14 @@ function BusabaseDashboardContent({
 
     if (locationPath === "/activity") {
       return <ActivityView orpc={orpc} emptyGuide={emptyGuide} />;
+    }
+
+    if (locationPath === "/schedules") {
+      return (
+        <Suspense fallback={<NodeDetailSkeleton variant="doc" />}>
+          <SchedulesPage orpc={orpc} />
+        </Suspense>
+      );
     }
 
     if (locationPath === "/embed-links") {

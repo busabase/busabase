@@ -2,7 +2,11 @@ import "server-only";
 
 import { fetchWithSsrfGuard } from "../../webhook/logic/ssrf-guard";
 import { signWorkflowWebhook, WORKFLOW_SIGNATURE_HEADER } from "../utils/webhook-signature";
-import type { WorkflowWebhookCall, WorkflowWebhookCallResult } from "./runs";
+import {
+  fillSecretPlaceholders,
+  type WorkflowWebhookCall,
+  type WorkflowWebhookCallResult,
+} from "./runs";
 
 /** A step's HTTP call never waits longer than this, whatever the workflow timeout says. */
 const WEBHOOK_STEP_MAX_TIMEOUT_MS = 30_000;
@@ -56,11 +60,13 @@ const RESERVED_HEADERS = new Set([
 
 /**
  * The step's own headers over the defaults. A blank name is skipped, so an
- * empty row left in the editor does nothing.
+ * empty row left in the editor does nothing. `{{secrets.NAME}}` in a value is
+ * filled in from `secrets` here, as the request is built, and nowhere else.
  */
 export const buildWorkflowWebhookHeaders = (
   stepHeaders: readonly { name: string; value: string }[],
   signature?: string,
+  secrets: Readonly<Record<string, string>> = {},
 ): Record<string, string> => {
   const headers: Record<string, string> = {
     "content-type": "application/json",
@@ -69,7 +75,7 @@ export const buildWorkflowWebhookHeaders = (
   for (const header of stepHeaders) {
     const name = header.name.trim().toLowerCase();
     if (!name || RESERVED_HEADERS.has(name)) continue;
-    headers[name] = header.value;
+    headers[name] = fillSecretPlaceholders(header.value, secrets);
   }
   headers["x-busabase-event"] = "workflow.step";
   if (signature) headers[WORKFLOW_SIGNATURE_HEADER] = signature;
@@ -98,7 +104,7 @@ export const sendWorkflowWebhook = async (
       call.url,
       {
         method: call.method,
-        headers: buildWorkflowWebhookHeaders(call.headers, signature),
+        headers: buildWorkflowWebhookHeaders(call.headers, signature, call.secrets),
         body: requestBody,
         signal: AbortSignal.timeout(timeoutMs),
       },

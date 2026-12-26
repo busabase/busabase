@@ -115,6 +115,13 @@ export const getBusabaseDashboardRoutes = (
       title: messages?.routes.activity ?? "Activity",
     },
     {
+      // Space-level Schedules page: every workflow that runs on a schedule.
+      path: "/schedules",
+      component: dashboard,
+      breadcrumb: messages?.routes.schedules ?? "Schedules",
+      title: messages?.routes.schedules ?? "Schedules",
+    },
+    {
       path: "/archived",
       component: dashboard,
       breadcrumb: messages?.common.archived ?? "Archived",

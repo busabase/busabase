@@ -272,7 +272,7 @@ export const buildBusabaseMcpInstructions = ({
     BUSABASE_MCP_APPS_TOPIC,
   ],
   integrations = true,
-}: BusabaseMcpDocOptions = {}): string => `Busabase is the open-source database and workspace for AI agents. Every write is a reviewable change request. The server uses key permissions to merge it immediately or await review. Full guide: \`${BUSABASE_MCP_GUIDE_TOOL_NAME}\` with topic \`workspace\`.
+}: BusabaseMcpDocOptions = {}): string => `Busabase is the open-source database and workspace for AI agents: database, knowledge base, apps library and skills hub. Every write is a change request; permissions decide if it merges or awaits review. Full guide: \`${BUSABASE_MCP_GUIDE_TOOL_NAME}\` with topic \`workspace\`.
 
 ${buildStartSection(spaceTargeting)}
 
@@ -282,7 +282,7 @@ ${
     ? `
 ## Connect or set up Busabase
 
-For "connect Busabase" / "帮我连接 busabase", use \`auth_verify\`; don't ask for an API key or a terminal install. For setup, first call \`${BUSABASE_MCP_GUIDE_TOOL_NAME}\` with topic \`setup\`. Connecting never adds sample data to an existing space. For \`bootstrapRequired: true\`, use the guide's starter records. You cannot install a template yourself; that topic has the link the user opens to do it in one place.
+For "connect Busabase" / "帮我连接 busabase", use \`auth_verify\`; don't ask for an API key or a terminal install. For setup, first call \`${BUSABASE_MCP_GUIDE_TOOL_NAME}\` with topic \`setup\`. Connecting never adds sample data to an existing space. For \`bootstrapRequired: true\`, use the guide's starter records. You cannot install a template yourself; that topic has the link the user opens.
 `
     : ""
 }${integrations ? `\n${INTEGRATIONS_SECTION}` : ""}
@@ -375,8 +375,8 @@ export const buildBusabaseMcpSkill = ({
   spaceTargeting = true,
 }: BusabaseMcpDocOptions = {}): string => `# Busabase — the full agent skill (MCP)
 
-Busabase is the open-source database and workspace for AI agents: the user and their agents
-share the same structured data, docs, skills, and apps. Every write goes in as a **ChangeRequest**,
+Busabase is the open-source database and workspace for AI agents: a database, a knowledge base,
+an apps library and a skills hub in one place, shared by the user and their agents. Every write goes in as a **ChangeRequest**,
 so it carries a message, a diff, and an audit trail — and can be reviewed or rolled back — rather
 than mutating a table invisibly the way an ordinary wiki or spreadsheet does.
 
@@ -443,6 +443,7 @@ ${buildUrlLocatorSection(spaceTargeting, true)}
 | Run a workflow, follow it, stop it | \`workflows_start\`, \`workflows_get\`, \`workflows_list\`, \`workflows_cancel\` — the run acts as the key's owner, capped by the key |
 | Run a failed workflow run again from its failed step | \`workflows_retry\` — earlier steps are not repeated, the failed step is, so a request it sent is sent again; only when the user asks |
 | Approve or reject a paused workflow run | \`workflows_decide\` — only where the step turned on "Let agents decide"; otherwise it is the person's call, so tell them |
+| Do something on a timer ("every morning at 8:30, …"), see what is scheduled | \`schedules_list\`; \`schedules_create\` (\`schedule\` + one \`action\`: \`agent\` with an \`agentSlug\` and \`prompt\`, \`function\` code, or \`webhook\`) builds the workflow for you; \`schedules_update\`, \`schedules_pause\`, \`schedules_resume\` — only when the user asks, and runs act as whoever last turned it on |
 | Change a Base's schema | \`base_field_change_request\` (\`operation\`: add / update / delete / convert / reorder / restore) |
 | Answer a reviewer's requested changes | \`operations_revise\` (one operation at a time) |
 | Human decisions — only when explicitly asked | \`change_request_review\`, \`change_request_merge\` (both take an ids ARRAY — one id or many), \`change_requests_close\` |

@@ -117,7 +117,7 @@ describe("Busabase OpenAPI record get route", () => {
     }
   });
 
-  it("keeps the compressed public API at 161 operations", async () => {
+  it("keeps the compressed public API at 166 operations", async () => {
     const spec = await getBusabaseOpenApiSpec();
     const operationCount = Object.values(spec.paths ?? {}).reduce(
       (count, pathItem) =>
@@ -267,6 +267,13 @@ describe("Busabase OpenAPI record get route", () => {
     // +1 -> 155: `GET /records/batch` reads up to 100 records by id, so an app
     // resolves one screen of relation cells in one request.
     expect(spec.paths?.["/api/v1/records/batch"]?.get).toBeDefined();
+    // +5: schedules — list every scheduled workflow, and create, change,
+    // pause or resume the one-step kind without writing a graph.
+    expect(spec.paths?.["/api/v1/schedules"]?.get).toBeDefined();
+    expect(spec.paths?.["/api/v1/schedules"]?.post).toBeDefined();
+    expect(spec.paths?.["/api/v1/schedules/{nodeId}"]?.patch).toBeDefined();
+    expect(spec.paths?.["/api/v1/schedules/{nodeId}/pause"]?.post).toBeDefined();
+    expect(spec.paths?.["/api/v1/schedules/{nodeId}/resume"]?.post).toBeDefined();
     // Two layout reads and four reviewed changes are shared by both hosts.
     const layouts = "/api/v1/bases/{baseId}/record-layouts";
     expect(spec.paths?.[layouts]?.get).toBeDefined();
@@ -275,6 +282,6 @@ describe("Busabase OpenAPI record get route", () => {
     for (const action of ["update", "delete", "restore"]) {
       expect(spec.paths?.[`${layouts}/{layoutId}/${action}-change-requests`]?.post).toBeDefined();
     }
-    expect(operationCount).toBe(161);
+    expect(operationCount).toBe(166);
   });
 });

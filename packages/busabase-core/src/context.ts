@@ -277,6 +277,25 @@ export type BusabaseNotificationEvent =
       startedBy: string;
       /** Who is at the keyboard, or null when the scheduler moved the run. */
       actorId: string | null;
+    }
+  | {
+      /**
+       * An Agent step's agent asked before using one of its tools (or asked a
+       * question) and the step lets a person answer. The conversation belongs
+       * to the person the run acts as, who answers it in the Agents panel.
+       */
+      kind: "workflow_run.agent_needs_input";
+      spaceId: string;
+      runId: string;
+      workflowNodeId: string;
+      stepLabel: string;
+      /** The conversation to answer in. */
+      agentSessionId: string;
+      /** What the agent asked, in its own words. */
+      question: string;
+      startedBy: string;
+      /** Who is at the keyboard, or null when the scheduler moved the run. */
+      actorId: string | null;
     };
 
 /** See {@link BusabaseContext.integrations}. */
@@ -767,7 +786,12 @@ export function runWithEmbedContext<T>(
 export function runWithLocalContext<T>(
   ctx: Pick<
     BusabaseContext,
-    "vaultRuntimeEnv" | "localUserName" | "embedOrigin" | "filePreview" | "agentSurface"
+    | "vaultRuntimeEnv"
+    | "loadVaultRuntimeEnv"
+    | "localUserName"
+    | "embedOrigin"
+    | "filePreview"
+    | "agentSurface"
   > & {
     aclOverride?: Pick<
       BusabaseContext,

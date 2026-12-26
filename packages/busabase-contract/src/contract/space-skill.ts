@@ -3,7 +3,7 @@ import { z } from "zod";
 
 /**
  * Space skill — the one named skill a space admin publishes for their space
- * ("茶颜 skill", invoked as `/chayan`). Cloud only.
+ * ("南风 skill", invoked as `/nanfeng`). Cloud only.
  *
  * An admin sets a name, a display name and one sentence under Connect agents →
  * Invite teammates. A member's agent installs it with `busabase-cli skill space`: a small
@@ -56,7 +56,7 @@ export const SpaceSkillNameSchema = z
       ctx.addIssue({
         code: "custom",
         message:
-          "The skill name may only use lowercase letters, digits and single hyphens (e.g. `chayan`), and must start and end with a letter or digit.",
+          "The skill name may only use lowercase letters, digits and single hyphens (e.g. `nanfeng`), and must start and end with a letter or digit.",
       });
     } else if (problem === "reserved") {
       ctx.addIssue({
@@ -81,7 +81,7 @@ const oneLine = (max: number) =>
 export const SpaceSkillSchema = z.object({
   /** Directory and frontmatter `name`: what the user types after `/`. */
   name: z.string(),
-  /** What people call it ("茶颜 skill"). */
+  /** What people call it ("南风 skill"). */
   displayName: z.string(),
   /** One sentence: what this space is for. May be empty. */
   description: z.string(),

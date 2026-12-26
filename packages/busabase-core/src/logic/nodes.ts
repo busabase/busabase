@@ -42,6 +42,7 @@ import { notifySpaceStorageChanged } from "../domains/assets/logic/space-storage
 import { processStorageCleanupJobs } from "../domains/assets/logic/storage-cleanup-logic";
 import { insertAuditEvent } from "./audit";
 import { insertCommit } from "./commits";
+import { idInList } from "./id-in-list";
 import { id, now, rootNodeIdForSpace } from "./kernel";
 import { publishChangeRequestPendingReview, publishNodeMetadataUpdated } from "./live-events";
 import {
@@ -649,7 +650,7 @@ export const collectSubtreeIds = async (
   db: Awaited<ReturnType<typeof getDb>>,
   rootId: string,
 ): Promise<string[]> => {
-  const collected = [rootId];
+  const collected = new Set([rootId]);
   let frontier = [rootId];
   while (frontier.length > 0) {
     const children = await db
@@ -658,13 +659,14 @@ export const collectSubtreeIds = async (
       .where(
         and(
           eq(busabaseNodes.spaceId, getContextSpaceId()),
-          inArray(busabaseNodes.parentId, frontier),
+          // One parameter however wide the level is; see `idInList`.
+          idInList(busabaseNodes.parentId, frontier),
         ),
       );
-    frontier = children.map((c) => c.id).filter((id) => !collected.includes(id));
-    collected.push(...frontier);
+    frontier = children.map((c) => c.id).filter((id) => !collected.has(id));
+    for (const id of frontier) collected.add(id);
   }
-  return collected;
+  return [...collected];
 };
 
 /**

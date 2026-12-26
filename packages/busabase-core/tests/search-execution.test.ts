@@ -63,6 +63,53 @@ describe("search execution with real PGLite", () => {
     }
   });
 
+  it("counts a later statement's timeout from what is left, and starts none in the reserve", async () => {
+    vi.stubEnv("BUSABASE_SEARCH_FULL_STATEMENT_TIMEOUT_MS", "3000");
+    vi.stubEnv("BUSABASE_SEARCH_FULL_REQUEST_TIMEOUT_MS", "5000");
+    const client = await PGlite.create();
+    const db = pgliteDrizzle(client);
+    const realNow = Date.now.bind(Date);
+    let offset = 0;
+    vi.spyOn(Date, "now").mockImplementation(() => realNow() + offset);
+    let ranInReserve = false;
+    try {
+      await withSearchExecution(db, "full", undefined, async (_db, execution) => {
+        await execution.query(
+          async (tx, renewTimeout) => {
+            const read = async () =>
+              Number(
+                (
+                  await tx.execute<{ ms: string }>(
+                    sql`select setting as ms from pg_settings where name = 'statement_timeout'`,
+                  )
+                ).rows[0]?.ms,
+              );
+            expect(await read()).toBe(3_000);
+            offset = 2_500;
+            await renewTimeout();
+            const left = await read();
+            expect(left).toBeGreaterThan(1_000);
+            expect(left).toBeLessThanOrEqual(2_000);
+          },
+          { reserveMs: 500 },
+        );
+        offset = 4_600;
+        await expect(
+          execution.query(
+            async () => {
+              ranInReserve = true;
+            },
+            { reserveMs: 500 },
+          ),
+        ).rejects.toMatchObject({ code: "TIMEOUT" });
+      });
+      expect(ranInReserve).toBe(false);
+    } finally {
+      vi.restoreAllMocks();
+      await client.close();
+    }
+  });
+
   it("scopes tenant context only to SQL and commits self-healing writes outside it", async () => {
     const client = await PGlite.create();
     const db = pgliteDrizzle(client);

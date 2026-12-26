@@ -17,6 +17,7 @@ import { presentCoreError } from "../../../i18n/localize-error";
 import { recordFindErrorMessage } from "../../../i18n/record-find";
 import { getMemberIds, isFileFieldType, isPeopleFieldType } from "../../base/field-types";
 import { getPrimaryField } from "../../base/utils/primary-field";
+import { resolveStackByField } from "../../base/utils/view-field-resolution";
 import { getRecordTitle } from "../helpers/change-request";
 import { pickCoverMedia } from "../helpers/cover-media";
 import {
@@ -94,23 +95,6 @@ function KanbanCardChips({ chips, field }: { chips: FieldChip[]; field: BaseFiel
   const highlight = useRecordFindHighlighter(field);
   return <FieldBadgeList chips={chips} highlight={highlight} />;
 }
-
-/**
- * Resolve which single-select field stacks the board into columns. Honors the
- * view's `stackByFieldSlug`; otherwise falls back to the first select field on
- * the base (the sensible default so a fresh kanban has columns without config).
- */
-export const resolveStackByField = (
-  base: BaseVO | null,
-  fields: BaseFieldVO[],
-  stackByFieldSlug: string | null | undefined,
-): BaseFieldVO | null => {
-  const selectFields = (base?.fields ?? fields).filter((f) => f.type === "select");
-  if (stackByFieldSlug) {
-    return selectFields.find((f) => f.slug === stackByFieldSlug) ?? null;
-  }
-  return selectFields[0] ?? null;
-};
 
 function KanbanCover({
   fit,

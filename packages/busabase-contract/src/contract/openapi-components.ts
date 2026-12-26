@@ -91,6 +91,12 @@ import {
   WorkflowRunSchema,
   WorkflowRunStartedViaSchema,
 } from "../domains/workflow/run";
+import {
+  ScheduleActionSchema,
+  ScheduleLastRunSchema,
+  ScheduleSaveResultSchema,
+  ScheduleVOSchema,
+} from "../domains/workflow/schedules";
 import { NodeIconSchema } from "../types/node-icon";
 import { activityItemSchema } from "./activity-schemas";
 import { AgentClientVOSchema } from "./agent-client";
@@ -563,6 +569,10 @@ export const busabaseOpenApiCommonSchemas = {
     strategy: "output",
     schema: variantOf(WorkflowNodeSchema, "kind", "action"),
   },
+  AgentWorkflowNode: {
+    strategy: "output",
+    schema: variantOf(WorkflowNodeSchema, "kind", "agent"),
+  },
   EndWorkflowNode: { strategy: "output", schema: variantOf(WorkflowNodeSchema, "kind", "end") },
   WorkflowNodePosition: {
     strategy: "output",
@@ -767,6 +777,23 @@ export const busabaseOpenApiCommonSchemas = {
   WorkflowRunStartedVia: { strategy: "output", schema: WorkflowRunStartedViaSchema },
   WorkflowRecordSnapshot: { strategy: "output", schema: WorkflowRecordSnapshotSchema },
   WorkflowPause: { strategy: "output", schema: WorkflowPauseSchema },
+  // Schedules: every response is a `Schedule`; its one step is one of three actions
+  // (requests share these: the action and saveResult convert the same both ways).
+  Schedule: { strategy: "output", schema: ScheduleVOSchema },
+  ScheduleLastRun: { strategy: "output", schema: ScheduleLastRunSchema },
+  ScheduleSaveResult: { strategy: "output", schema: ScheduleSaveResultSchema },
+  AgentScheduleAction: {
+    strategy: "output",
+    schema: variantOf(ScheduleActionSchema, "kind", "agent"),
+  },
+  FunctionScheduleAction: {
+    strategy: "output",
+    schema: variantOf(ScheduleActionSchema, "kind", "function"),
+  },
+  WebhookScheduleAction: {
+    strategy: "output",
+    schema: variantOf(ScheduleActionSchema, "kind", "webhook"),
+  },
   // Errors — referenced via `busabaseOpenApiErrorResponseBodySchema`
   [API_ERROR_COMPONENT]: { strategy: "output", schema: apiErrorSchema },
 } as const satisfies Record<string, { strategy: "input" | "output"; schema: AnySchema }>;

@@ -27,8 +27,11 @@ import type { ApiKeyPermissionLevel } from "busabase-contract/access-control/api
 import { hasApiKeyLevel } from "busabase-contract/access-control/api-key-level";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import {
+  type WorkflowAgentStepFields,
+  WorkflowAgentStepFieldsSchema,
   type WorkflowDocument,
   type WorkflowEdge,
+  type WorkflowHttpMethod,
   type WorkflowNode,
   type WorkflowSchedule,
   WorkflowScheduleSchema,
@@ -59,6 +62,7 @@ import { Input } from "kui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "kui/tabs";
 import { Textarea } from "kui/textarea";
 import {
+  Bot,
   Braces,
   CircleDot,
   CircleStop,
@@ -104,6 +108,7 @@ import {
   WorkflowStepReference,
   workflowActionLabel,
 } from "../../workflow/components/workflow-action-settings";
+import { WorkflowAgentStepSettings } from "../../workflow/components/workflow-agent-step-settings";
 import { WorkflowApproverPicker } from "../../workflow/components/workflow-approver-picker";
 import { WorkflowFunctionRunIn } from "../../workflow/components/workflow-function-run-in";
 import { WorkflowHookUrl } from "../../workflow/components/workflow-hook-url";
@@ -113,6 +118,11 @@ import {
 } from "../../workflow/components/workflow-run-highlight";
 import { WorkflowRunsPanel } from "../../workflow/components/workflow-runs-panel";
 import { WorkflowScheduleSettings } from "../../workflow/components/workflow-schedule-settings";
+import { WorkflowSecretNames } from "../../workflow/components/workflow-secret-names";
+import {
+  WorkflowCodeField,
+  WorkflowRequestFields,
+} from "../../workflow/components/workflow-step-fields";
 import { WorkflowTriggerBasePicker } from "../../workflow/components/workflow-trigger-base-picker";
 import { WorkflowTriggerFieldFilter } from "../../workflow/components/workflow-trigger-field-filter";
 import { WorkflowWebhookHeaders } from "../../workflow/components/workflow-webhook-headers";
@@ -148,7 +158,7 @@ interface WorkflowNodeFields {
   schedule: WorkflowSchedule | null;
   /** Webhook trigger only: the secret part of its URL. */
   hookToken: string;
-  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  method: WorkflowHttpMethod;
   url: string;
   headers: WorkflowWebhookHeader[];
   /** Webhook step: signs its requests when not empty (`X-Busabase-Signature`). */
@@ -161,6 +171,10 @@ interface WorkflowNodeFields {
   runIn: "server" | "sandbox";
   language: "javascript" | "python";
   packages: string;
+  /** Function step: Vault items its code reads as `secrets.NAME`. Names only. */
+  secrets: string[];
+  /** Agent step: who is asked what, and how a run waits for the answer. */
+  agent: WorkflowAgentStepFields;
   expression: string;
   duration: number;
   unit: "minutes" | "hours" | "days";
@@ -180,17 +194,19 @@ type WorkflowNodeData = WorkflowNodeFields & Record<string, unknown>;
 type WorkflowNodePatch = Partial<WorkflowNodeFields>;
 type WorkflowFlowNode = Node<WorkflowNodeData, "workflowStep">;
 
-/** An example to start from: read the run's data, call a URL, return what later steps use. */
-const FUNCTION_CODE_PLACEHOLDER = `const text = input.payload.request?.body?.text ?? "";
+/**
+ * An example to start from: read the run's data, call a URL, return what later
+ * steps use. Python is for a step that runs in a sandbox.
+ */
+const CODE_EXAMPLES = {
+  javascript: `const text = input.payload.request?.body?.text ?? "";
 const res = await fetch("https://example.com/api", {
   method: "POST",
   headers: { "content-type": "application/json" },
   body: JSON.stringify({ text }),
 });
-return { ok: res.ok, reply: await res.text() };`;
-
-/** The same start in Python, for a step that runs in a sandbox. */
-const PYTHON_CODE_PLACEHOLDER = `import json, urllib.request
+return { ok: res.ok, reply: await res.text() };`,
+  python: `import json, urllib.request
 
 text = input["payload"].get("request", {}).get("body", {}).get("text", "")
 req = urllib.request.Request(
@@ -199,12 +215,14 @@ req = urllib.request.Request(
     headers={"content-type": "application/json"},
 )
 with urllib.request.urlopen(req) as res:
-    return {"status": res.status, "reply": res.read().decode()}`;
+    return {"status": res.status, "reply": res.read().decode()}`,
+};
 
 const workflowIcon = {
   trigger: CircleDot,
   webhook: Webhook,
   function: Braces,
+  agent: Bot,
   condition: GitBranch,
   wait: Clock3,
   approval: UserCheck,
@@ -216,6 +234,7 @@ const WORKFLOW_NODE_KINDS: WorkflowNodeKind[] = [
   "trigger",
   "webhook",
   "function",
+  "agent",
   "condition",
   "wait",
   "approval",
@@ -247,6 +266,8 @@ const workflowNodeSummary = (data: WorkflowNodeData, messages: CoreI18nMessages)
       return data.code.trim()
         ? messages.richNodes.inlineCode
         : data.functionName || data.webhookRuleId || messages.richNodes.function;
+    case "agent":
+      return data.agent.agentSlug || messages.richNodes.agent;
     case "condition":
       return data.expression || data.description || messages.richNodes.condition;
     case "wait":
@@ -481,6 +502,9 @@ const workflowNodeData = (node: WorkflowNode): WorkflowNodeData => ({
   runIn: node.kind === "function" ? (node.runIn ?? "server") : "server",
   language: node.kind === "function" ? (node.language ?? "javascript") : "javascript",
   packages: node.kind === "function" ? (node.packages ?? "") : "",
+  secrets: node.kind === "function" ? (node.secrets ?? []) : [],
+  // Parsing keeps only the step's own fields; any other kind starts from the defaults.
+  agent: WorkflowAgentStepFieldsSchema.parse(node.kind === "agent" ? node : {}),
   expression: node.kind === "condition" ? node.expression : "",
   duration: node.kind === "wait" ? node.duration : 1,
   unit: node.kind === "wait" ? node.unit : "hours",
@@ -548,7 +572,10 @@ const persistedWorkflowNode = (
               ...(data.packages.trim() ? { packages: data.packages.trim() } : {}),
             }
           : {}),
+        ...(data.secrets.length ? { secrets: data.secrets } : {}),
       };
+    case "agent":
+      return { ...base, kind: data.kind, ...data.agent };
     case "condition":
       return { ...base, kind: data.kind, expression: data.expression };
     case "wait":
@@ -691,7 +718,12 @@ function GraphEditor({
   > | null>(null);
   // Runs execute the saved graph, so name their steps from it too.
   const savedSteps = useMemo(
-    () => workflowDocument.nodes.map((entry) => ({ id: entry.id, label: entry.label })),
+    () =>
+      workflowDocument.nodes.map((entry) => ({
+        id: entry.id,
+        label: entry.label,
+        ...(entry.kind === "agent" ? { agentSlug: entry.agentSlug } : {}),
+      })),
     [workflowDocument.nodes],
   );
   const { error, markDirty, reviewRequestId, save, status } = useNodeContentSave(
@@ -845,6 +877,8 @@ function GraphEditor({
         runIn: "server",
         language: "javascript",
         packages: "",
+        secrets: [],
+        agent: WorkflowAgentStepFieldsSchema.parse({}),
         expression: "",
         duration: 1,
         unit: "hours",
@@ -904,9 +938,7 @@ function GraphEditor({
         if (entry.id !== selectedId) return entry;
         const kind =
           patch.kind && WORKFLOW_NODE_KINDS.includes(patch.kind) ? patch.kind : entry.data.kind;
-        const method = ["GET", "POST", "PUT", "PATCH", "DELETE"].includes(patch.method ?? "")
-          ? (patch.method as WorkflowNodeData["method"])
-          : entry.data.method;
+        const method = patch.method ?? entry.data.method;
         return {
           ...entry,
           data: {
@@ -936,6 +968,8 @@ function GraphEditor({
             runIn: patch.runIn ?? entry.data.runIn,
             language: patch.language ?? entry.data.language,
             packages: patch.packages ?? entry.data.packages,
+            secrets: patch.secrets ?? entry.data.secrets,
+            agent: patch.agent ?? entry.data.agent,
             // Becoming a webhook trigger gets a URL at once, so it can be copied.
             hookToken:
               patch.hookToken ??
@@ -1297,6 +1331,7 @@ function GraphEditor({
                         <option value="trigger">{messages.richNodes.trigger}</option>
                         <option value="webhook">{messages.richNodes.webhook}</option>
                         <option value="function">{messages.richNodes.function}</option>
+                        <option value="agent">{messages.richNodes.agent}</option>
                         <option value="condition">{messages.richNodes.condition}</option>
                         <option value="wait">{messages.richNodes.wait}</option>
                         <option value="approval">{messages.richNodes.approval}</option>
@@ -1318,41 +1353,24 @@ function GraphEditor({
                     </label>
                     {selectedNode.data.kind === "webhook" ? (
                       <>
-                        <label className="grid gap-1.5 text-muted-foreground text-xs">
-                          {messages.richNodes.method}
-                          <select
-                            className="h-9 border border-input bg-card px-3 text-foreground text-sm"
-                            onChange={(event) =>
-                              updateSelected({
-                                method: event.target.value as WorkflowNodeFields["method"],
-                              })
-                            }
-                            value={String(selectedNode.data.method)}
-                          >
-                            {(["GET", "POST", "PUT", "PATCH", "DELETE"] as const).map((method) => (
-                              <option key={method} value={method}>
-                                {method}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <label
-                          className="grid gap-1.5 text-muted-foreground text-xs"
-                          htmlFor="rich-node-webhook-url"
-                        >
-                          {messages.richNodes.url}
-                          <Input
-                            id="rich-node-webhook-url"
-                            onChange={(event) => updateSelected({ url: event.target.value })}
-                            placeholder="https://example.com/webhook"
-                            type="url"
-                            value={String(selectedNode.data.url)}
-                          />
-                        </label>
+                        <WorkflowRequestFields
+                          idPrefix="rich-node-webhook"
+                          method={selectedNode.data.method}
+                          onChange={updateSelected}
+                          url={String(selectedNode.data.url)}
+                          urlLabel={messages.richNodes.url}
+                          urlPlaceholder="https://example.com/webhook"
+                        />
                         <WorkflowWebhookHeaders
                           onChange={(headers) => updateSelected({ headers })}
                           value={selectedNode.data.headers}
                         />
+                        <p
+                          className="text-[11px] leading-snug text-muted-foreground/80"
+                          data-workflow-webhook-secrets-tip=""
+                        >
+                          {fmt(messages.schedules.callSecretsTip, { example: "{{secrets.NAME}}" })}
+                        </p>
                         <WorkflowWebhookSigning
                           onChange={(signingSecret) => updateSelected({ signingSecret })}
                           value={selectedNode.data.signingSecret}
@@ -1460,32 +1478,19 @@ function GraphEditor({
                             packages: selectedNode.data.packages,
                           }}
                         />
-                        <label
-                          className="grid gap-1.5 text-muted-foreground text-xs"
-                          htmlFor="rich-node-function-code"
-                        >
-                          {messages.richNodes.functionCode}
-                          <Textarea
-                            className="resize-y font-mono text-[12px]"
-                            data-workflow-function-code=""
-                            id="rich-node-function-code"
-                            onChange={(event) => updateSelected({ code: event.target.value })}
-                            placeholder={
-                              selectedNode.data.runIn === "sandbox" &&
-                              selectedNode.data.language === "python"
-                                ? PYTHON_CODE_PLACEHOLDER
-                                : FUNCTION_CODE_PLACEHOLDER
-                            }
-                            rows={10}
-                            spellCheck={false}
-                            value={String(selectedNode.data.code)}
-                          />
-                          <span className="text-[11px] leading-snug text-muted-foreground/80">
-                            {selectedNode.data.runIn === "sandbox"
-                              ? messages.richNodes.sandboxCodeHint
-                              : messages.richNodes.functionCodeHint}
-                          </span>
-                        </label>
+                        <WorkflowCodeField
+                          examples={CODE_EXAMPLES}
+                          id="rich-node-function-code"
+                          label={messages.richNodes.functionCode}
+                          language={selectedNode.data.language}
+                          onChange={(code) => updateSelected({ code })}
+                          runIn={selectedNode.data.runIn}
+                          value={String(selectedNode.data.code)}
+                        />
+                        <WorkflowSecretNames
+                          onChange={(secrets) => updateSelected({ secrets })}
+                          value={selectedNode.data.secrets}
+                        />
                         {/* Saved rules run in the app's own sandbox only. */}
                         {selectedNode.data.runIn === "sandbox" ? null : (
                           <>
@@ -1527,6 +1532,23 @@ function GraphEditor({
                             </p>
                           </>
                         )}
+                      </>
+                    ) : null}
+                    {selectedNode.data.kind === "agent" ? (
+                      <>
+                        <WorkflowAgentStepSettings
+                          onChange={(patch) =>
+                            updateSelected({ agent: { ...selectedNode.data.agent, ...patch } })
+                          }
+                          orpc={orpc}
+                          value={selectedNode.data.agent}
+                        />
+                        <p
+                          className="text-[11px] leading-snug text-muted-foreground/80"
+                          data-workflow-agent-hint=""
+                        >
+                          {messages.schedules.agentStepHint}
+                        </p>
                       </>
                     ) : null}
                     {selectedNode.data.kind === "condition" ? (

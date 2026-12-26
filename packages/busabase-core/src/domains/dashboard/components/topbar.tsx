@@ -17,6 +17,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "kui/to
 import { Info, MoreHorizontal } from "lucide-react";
 import { SPALink as Link } from "openlib/ui/dashboard";
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useSearch } from "wouter";
 import { useCoreI18n } from "../../../i18n";
 import type { BusabaseBreadcrumbItem } from "../helpers/view-types";
@@ -241,11 +242,17 @@ export function TopbarNodeInfoButton() {
               <Info aria-hidden="true" className="size-3.5" />
             </button>
           </TooltipTrigger>
-          {/* Descriptions can be long: cap the width and let them wrap rather
-              than stretching the tooltip across the viewport. */}
-          <TooltipContent className="max-w-xs whitespace-pre-line wrap-break-word" side="bottom">
-            {description || messages.nodeDetail.details}
-          </TooltipContent>
+          {/* Escape the blurred topbar's stacking context so the node body can't cover the description. */}
+          {typeof document !== "undefined" &&
+            createPortal(
+              <TooltipContent
+                className="max-w-xs whitespace-pre-line wrap-break-word"
+                side="bottom"
+              >
+                {description || messages.nodeDetail.details}
+              </TooltipContent>,
+              document.body,
+            )}
         </Tooltip>
       </TooltipProvider>
       <TopbarNodeLocatorButton

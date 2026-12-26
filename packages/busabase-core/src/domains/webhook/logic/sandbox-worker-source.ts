@@ -12,6 +12,9 @@
  * terminates the worker on timeout, which ends a busy loop or a promise that
  * never settles, and frees everything the VM held.
  *
+ * `secrets` arrives with `workerData` like `input` and is a frozen global
+ * object inside the VM.
+ *
  * Messages: worker → main `{ type: "fetch", id, url, options }` and
  * `{ type: "done", result, logs, error }`; main → worker
  * `{ type: "fetchResult", id, ok, value | error }`.
@@ -20,7 +23,7 @@ export const SANDBOX_WORKER_SOURCE = String.raw`
 "use strict";
 const { parentPort, workerData } = require("node:worker_threads");
 
-const { code, input, timeoutMs, memoryLimitBytes, logCapChars, bodyCapChars } = workerData;
+const { code, input, secrets, timeoutMs, memoryLimitBytes, logCapChars, bodyCapChars } = workerData;
 
 let logs = "";
 let logsTruncated = false;
@@ -80,6 +83,9 @@ const finish = (message) => {
   const inputHandle = context.newString(JSON.stringify(input === undefined ? null : input));
   context.setProp(context.global, "__busabaseWebhookInput", inputHandle);
   inputHandle.dispose();
+  const secretsHandle = context.newString(JSON.stringify(secrets || {}));
+  context.setProp(context.global, "__busabaseSecrets", secretsHandle);
+  secretsHandle.dispose();
 
   const toGuest = (value) => {
     const result = context.evalCode("(" + safeStringify(value) + ")");
@@ -160,6 +166,8 @@ const finish = (message) => {
     '  };\n' +
     '};\n' +
     'var input = JSON.parse(__busabaseWebhookInput);\n' +
+    // Not a parameter, so code that declares its own secrets keeps working.
+    'var secrets = Object.freeze(JSON.parse(__busabaseSecrets));\n' +
     'return (async function (input) {\n' +
     code +
     '\n})(input);\n' +

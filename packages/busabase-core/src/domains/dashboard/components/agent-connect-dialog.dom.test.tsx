@@ -27,7 +27,7 @@ const renderDialog = (props: AgentConnectSpaceProps = {}) =>
 // Radix switches tabs on mousedown, not on a synthesized click.
 const pickTab = (testId: string) => fireEvent.mouseDown(screen.getByTestId(testId));
 
-const nameRow = <div data-testid="name-row">/chayan</div>;
+const nameRow = <div data-testid="name-row">/nanfeng</div>;
 const invitePanel = <div data-testid="invite-panel">invite teammates panel</div>;
 
 describe("AgentIntegrationDialog — Connect agents", () => {

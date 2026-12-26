@@ -132,7 +132,7 @@ describe("topbar node info slot", () => {
     expect(currentItem?.parentElement?.contains(button)).toBe(true);
   });
 
-  it("shows the node description on hover", async () => {
+  it("renders the node description outside the topbar stacking context", async () => {
     renderTopbar(<RegisterProbe description="Team reference" />);
 
     const button = await screen.findByRole("button", { name: messages.nodeDetail.details });
@@ -140,6 +140,7 @@ describe("topbar node info slot", () => {
 
     const tooltip = await screen.findByRole("tooltip");
     expect(tooltip.textContent).toBe("Team reference");
+    expect(screen.getByTestId("topbar").contains(tooltip)).toBe(false);
   });
 
   it("falls back to the generic label instead of an empty tooltip", async () => {

@@ -72,7 +72,7 @@ interface BusabaseAgentSkillButtonProps {
 export interface AgentConnectSpaceProps {
   /**
    * Shown above the tabs, shared by both: the name agents reach this space by
-   * (`/chayan`), and where an admin sets it.
+   * (`/nanfeng`), and where an admin sets it.
    */
   spaceHeader?: ReactNode;
   /** Content of the "Invite teammates" tab. Omit and the dialog has no tabs. */

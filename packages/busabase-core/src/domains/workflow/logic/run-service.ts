@@ -20,12 +20,13 @@ import {
   getContextAgentCaller,
   getContextIsSpaceManager,
   getContextSpaceId,
+  readContextVaultRuntimeEnvForNames,
   resolveActorId,
   resolveUserRefs,
 } from "../../../context";
 import { getDb } from "../../../db";
 import { CURRENT_USER_ID, id } from "../../../logic/kernel";
-import { assertNodePermission, hasNodePermission } from "../../../logic/node-acl";
+import { hasNodePermission } from "../../../logic/node-acl";
 import { resolveVisibleNodeOfTypes } from "../../../logic/node-resolve";
 import { emitNotificationEvent } from "../../../logic/node-subscriptions";
 import { getRecord, listRecordsPage } from "../../base/logic/queries";
@@ -44,6 +45,13 @@ import {
   type WorkflowHookRequest,
   type WorkflowHookResponse,
 } from "../utils/hook";
+import {
+  answerWorkflowAgent,
+  cancelWorkflowAgentTurn,
+  pollWorkflowAgent,
+  startWorkflowAgent,
+} from "./agent-step";
+import { authorizeWorkflow } from "./authorize";
 import { loadWorkflowFunctionSource } from "./function-rule-store";
 import { toWorkflowRecordSnapshot } from "./record-snapshot";
 import { createDbWorkflowRunStore } from "./run-store-db";
@@ -80,7 +88,7 @@ const executeStoredFunction = async (
   if (call.code.trim()) {
     // Code written in the step: the same sandbox as a saved rule, with the
     // workflow's own timeout.
-    const ran = await runFunction(call.code, call.input, call.timeoutMs);
+    const ran = await runFunction(call.code, call.input, call.timeoutMs, call.secrets);
     if (ran.error) {
       return { ok: false, message: ran.error, ruleId: "", functionName: "", logs: ran.logs };
     }
@@ -99,7 +107,7 @@ const executeStoredFunction = async (
   });
   if (!loaded.ok) return loaded;
   const timeoutMs = Math.min(loaded.source.timeoutMs, call.timeoutMs);
-  const ran = await runFunction(loaded.source.code, call.input, timeoutMs);
+  const ran = await runFunction(loaded.source.code, call.input, timeoutMs, call.secrets);
   if (ran.error) {
     return {
       ok: false,
@@ -116,19 +124,6 @@ const executeStoredFunction = async (
     result: ran.result === undefined ? null : ran.result,
     logs: ran.logs,
   };
-};
-
-const authorizeWorkflow = async (nodeId: string, level: "read" | "write"): Promise<string> => {
-  const node = await resolveVisibleNodeOfTypes(
-    nodeId,
-    ["workflow"],
-    (other) =>
-      new ORPCError("BAD_REQUEST", {
-        message: `Node ${other.id} is a ${other.type}, not a workflow`,
-      }),
-  );
-  await assertNodePermission(node.id, level);
-  return node.id;
 };
 
 /**
@@ -225,6 +220,23 @@ const findRecordsForWorkflow: WorkflowRuntimeDeps["findRecords"] = async (
   return { records: records.slice(0, limit), total };
 };
 
+/**
+ * A step's Vault items, read in the current context: the request's caller, or
+ * the person the scheduler acts as (the host binds their Vault). A host that
+ * reads by name gets exactly these names.
+ */
+const readSecretsForWorkflow: WorkflowRuntimeDeps["readSecrets"] = async (names) => {
+  const env = await readContextVaultRuntimeEnvForNames(names);
+  const values: Record<string, string> = {};
+  const missing: string[] = [];
+  for (const name of names) {
+    const value = Object.hasOwn(env, name) ? env[name] : undefined;
+    if (typeof value === "string") values[name] = value;
+    else missing.push(name);
+  }
+  return { values, missing };
+};
+
 const resolveActorNames = async (actorIds: readonly string[]) => {
   const refs = await resolveUserRefs(actorIds);
   return Object.fromEntries(
@@ -248,7 +260,7 @@ const liveDeps = (options: { background?: boolean } = {}): WorkflowRuntimeDeps =
       if (!record || record.status !== "active") return null;
       return toWorkflowRecordSnapshot(record);
     },
-    authorizeWorkflow,
+    authorizeWorkflow: async (nodeId, level) => (await authorizeWorkflow(nodeId, level)).id,
     canDriveWorkflow: (nodeId) => hasNodePermission(nodeId, "write"),
     isNamedApprover: isNamedApproverForActor,
     updateRecord: updateRecordForWorkflow,
@@ -271,6 +283,13 @@ const liveDeps = (options: { background?: boolean } = {}): WorkflowRuntimeDeps =
       poll: pollSandboxFunction,
       stop: stopSandboxFunction,
     },
+    agentStep: {
+      start: startWorkflowAgent,
+      poll: pollWorkflowAgent,
+      answer: answerWorkflowAgent,
+      cancel: cancelWorkflowAgentTurn,
+    },
+    readSecrets: readSecretsForWorkflow,
     createId: () => id("wfr"),
     resolveActorNames,
     notify: emitNotificationEvent,
@@ -498,7 +517,7 @@ export const receiveWorkflowHook = async (
   const store = createDbWorkflowRunStore(() => options.db);
   try {
     await options.runAs(
-      { spaceId: queued.spaceId, actorId: queued.startedBy, startedVia: null },
+      { spaceId: queued.spaceId, actorId: queued.startedBy, startedVia: queued.startedVia },
       () => continueDueWorkflowRun(liveDeps({ background: true }), queued.runId),
     );
   } catch (error) {

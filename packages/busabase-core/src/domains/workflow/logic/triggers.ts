@@ -34,9 +34,13 @@ import { fieldChangeMatches } from "../utils/trigger-filter";
  * Rewrite one workflow's event subscriptions from the graph that just merged.
  *
  * Called inside the merge transaction, so the subscriptions change exactly
- * when the saved graph does. Manual-mode graphs, and triggers whose event is
- * not a record event, leave no rows. `armedBy` is whoever merged this version:
- * the runs it starts act as them.
+ * when the saved graph does. `armedBy` is whoever merged this version: the
+ * runs it starts act as them.
+ *
+ * A Manual-mode graph keeps its schedule rows, marked paused (`paused: true`,
+ * no `nextRunAt`), so a paused schedule is still listed with the others.
+ * Nothing queues a paused row. Its record-event and webhook triggers leave no
+ * rows, so they stay off until the workflow is back in Event mode.
  */
 export const syncWorkflowTriggers = async (
   db: BusabaseDatabase,
@@ -45,13 +49,16 @@ export const syncWorkflowTriggers = async (
     workflowNodeId: string;
     document: WorkflowDocument;
     armedBy: string;
+    /** The key or agent channel `armedBy` saved it through. Null for a person in the app. */
+    armedVia?: NonNullable<WorkflowTriggerConfig["armedVia"]> | null;
     now: Date;
   },
 ): Promise<void> => {
   await db
     .delete(busabaseWorkflowTriggers)
     .where(eq(busabaseWorkflowTriggers.workflowNodeId, args.workflowNodeId));
-  if (args.document.settings.executionMode !== "event") return;
+  const paused = args.document.settings.executionMode !== "event";
+  const via = args.armedVia ? { armedVia: args.armedVia } : {};
   const rows = args.document.nodes.flatMap((node): WorkflowTriggerInsertPO[] => {
     if (node.kind !== "trigger") return [];
     const row = {
@@ -62,11 +69,29 @@ export const syncWorkflowTriggers = async (
       armedBy: args.armedBy,
       createdAt: args.now,
     };
+    if (node.eventName === WORKFLOW_SCHEDULE_EVENT) {
+      const schedule = WorkflowScheduleSchema.parse(node.schedule ?? {});
+      return [
+        {
+          ...row,
+          eventType: WORKFLOW_SCHEDULE_EVENT,
+          baseId: null,
+          config: paused ? { schedule, paused: true, ...via } : { schedule, ...via },
+          nextRunAt: paused ? null : nextScheduledRun(schedule, args.now),
+        },
+      ];
+    }
+    if (paused) return [];
     if (isWorkflowRecordEvent(node.eventName)) {
       const fieldSlug = node.fieldSlug?.trim() ?? "";
-      const config: WorkflowTriggerConfig | null = fieldSlug
-        ? { fieldSlug, ...(node.toValue ? { toValue: node.toValue } : {}) }
-        : null;
+      const config: WorkflowTriggerConfig | null =
+        fieldSlug || args.armedVia
+          ? {
+              ...(fieldSlug ? { fieldSlug } : {}),
+              ...(fieldSlug && node.toValue ? { toValue: node.toValue } : {}),
+              ...via,
+            }
+          : null;
       return [
         {
           ...row,
@@ -77,25 +102,13 @@ export const syncWorkflowTriggers = async (
         },
       ];
     }
-    if (node.eventName === WORKFLOW_SCHEDULE_EVENT) {
-      const schedule = WorkflowScheduleSchema.parse(node.schedule ?? {});
-      return [
-        {
-          ...row,
-          eventType: WORKFLOW_SCHEDULE_EVENT,
-          baseId: null,
-          config: { schedule },
-          nextRunAt: nextScheduledRun(schedule, args.now),
-        },
-      ];
-    }
     if (node.eventName === WORKFLOW_WEBHOOK_EVENT && node.hookToken) {
       return [
         {
           ...row,
           eventType: WORKFLOW_WEBHOOK_EVENT,
           baseId: null,
-          config: { hookToken: node.hookToken },
+          config: { hookToken: node.hookToken, ...via },
           nextRunAt: null,
         },
       ];
@@ -106,6 +119,9 @@ export const syncWorkflowTriggers = async (
 };
 
 const INSERT_CHUNK = 500;
+
+/** A run a trigger starts stays within the key that saved the trigger, if one did. */
+const startedViaOf = (config: WorkflowTriggerConfig | null) => config?.armedVia ?? null;
 
 const suppression = new AsyncLocalStorage<true>();
 
@@ -178,6 +194,8 @@ export const enqueueWorkflowRunsForRecordEvent = async (
     const now = new Date();
     const rows: WorkflowRunInsertPO[] = [];
     for (const trigger of triggers) {
+      // Only schedule rows are ever paused; skip one anyway rather than run it.
+      if (trigger.config?.paused) continue;
       for (const recordId of recordIds) {
         const fieldSlug = trigger.config?.fieldSlug;
         if (fieldSlug && values) {
@@ -199,6 +217,7 @@ export const enqueueWorkflowRunsForRecordEvent = async (
           status: "queued",
           trigger: "event",
           startedBy: trigger.armedBy,
+          startedVia: startedViaOf(trigger.config),
           cursorNodeId: trigger.triggerNodeId,
           previousNodeId: null,
           recordId,
@@ -318,7 +337,9 @@ export const enqueueDueScheduledRuns = async (
     let queued = 0;
     for (const trigger of due) {
       const dueAt = trigger.nextRunAt;
-      if (!dueAt || (await isRestoreAutomationBlocked(trigger.spaceId))) continue;
+      // A paused schedule has no next run; the flag is checked too in case one ever does.
+      if (!dueAt || trigger.config?.paused) continue;
+      if (await isRestoreAutomationBlocked(trigger.spaceId)) continue;
       const schedule = WorkflowScheduleSchema.parse(trigger.config?.schedule ?? {});
       // Claim and queue together: a failed insert must not lose the slot.
       const didQueue = await db.transaction(async (tx) => {
@@ -340,10 +361,16 @@ export const enqueueDueScheduledRuns = async (
           status: "queued",
           trigger: "event",
           startedBy: trigger.armedBy,
+          startedVia: startedViaOf(trigger.config),
           cursorNodeId: trigger.triggerNodeId,
           previousNodeId: null,
           recordId: null,
-          payload: { event: WORKFLOW_SCHEDULE_EVENT, scheduledFor: dueAt.toISOString() },
+          payload: {
+            event: WORKFLOW_SCHEDULE_EVENT,
+            scheduledFor: dueAt.toISOString(),
+            // The schedule's own time zone, so steps can tell which day the run is for.
+            timezone: schedule.timezone,
+          },
           outputs: {},
           pause: null,
           resumeAt: null,
@@ -383,7 +410,13 @@ export const enqueueWorkflowHookRun = async (
 ): Promise<
   | { kind: "not_found" }
   | { kind: "busy" }
-  | { kind: "queued"; runId: string; spaceId: string; startedBy: string }
+  | {
+      kind: "queued";
+      runId: string;
+      spaceId: string;
+      startedBy: string;
+      startedVia: NonNullable<WorkflowTriggerConfig["armedVia"]> | null;
+    }
 > => {
   const triggers = await db
     .select({
@@ -402,7 +435,9 @@ export const enqueueWorkflowHookRun = async (
         isNull(busabaseNodes.deletedAt),
       ),
     );
-  const trigger = triggers.find((row) => sameToken(row.config?.hookToken, args.token));
+  const trigger = triggers.find(
+    (row) => !row.config?.paused && sameToken(row.config?.hookToken, args.token),
+  );
   if (!trigger) return { kind: "not_found" };
   if (await isRestoreAutomationBlocked(trigger.spaceId)) return { kind: "busy" };
 
@@ -425,6 +460,7 @@ export const enqueueWorkflowHookRun = async (
     status: "queued",
     trigger: "event",
     startedBy: trigger.armedBy,
+    startedVia: startedViaOf(trigger.config),
     cursorNodeId: trigger.triggerNodeId,
     previousNodeId: null,
     recordId: null,
@@ -437,5 +473,11 @@ export const enqueueWorkflowHookRun = async (
     startedAt: args.now,
     updatedAt: args.now,
   });
-  return { kind: "queued", runId, spaceId: trigger.spaceId, startedBy: trigger.armedBy };
+  return {
+    kind: "queued",
+    runId,
+    spaceId: trigger.spaceId,
+    startedBy: trigger.armedBy,
+    startedVia: startedViaOf(trigger.config),
+  };
 };

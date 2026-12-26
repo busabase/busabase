@@ -23,10 +23,11 @@ import {
 import { Button } from "kui/button";
 import { Input } from "kui/input";
 import { Textarea } from "kui/textarea";
-import { Ban, Check, FastForward, Play, RotateCcw, X } from "lucide-react";
+import { Ban, Bot, Check, FastForward, Play, RotateCcw, X } from "lucide-react";
 import { type Ref, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { type CoreI18nMessages, fmt, useCoreI18n, useCoreLocale } from "../../../i18n";
 import { presentCoreError } from "../../../i18n/localize-error";
+import { openAgentChatTab } from "../../dashboard/components/side-panel-sources";
 import { formatListDateTime } from "../../dashboard/helpers/format";
 import {
   formatWorkflowRunJson,
@@ -37,11 +38,13 @@ import {
   parseWorkflowRunPayload,
   upsertWorkflowRun,
   type WorkflowRunStepState,
+  workflowAgentStepOutput,
   workflowRunStatusLabelKey,
   workflowRunStepLabel,
   workflowRunStepStates,
   workflowRunsPollInterval,
 } from "../utils/run-view";
+import { agentWaitLabel } from "../utils/schedule-view";
 
 const RUN_LIST_LIMIT = 20;
 
@@ -56,6 +59,8 @@ const workflowGuideUrl = (locale: string) =>
 interface WorkflowRunStepName {
   id: string;
   label: string;
+  /** Agent steps: the agent asked, to open its conversation from a run. */
+  agentSlug?: string;
 }
 
 interface WorkflowRunsPanelProps {
@@ -89,6 +94,7 @@ const STEP_KINDS = new Set<string>([
   "trigger",
   "webhook",
   "function",
+  "agent",
   "condition",
   "wait",
   "approval",
@@ -171,6 +177,78 @@ function ConfirmCancel({
         </AlertDialogContent>
       </AlertDialog>
     </>
+  );
+}
+
+/** Opens an agent step's conversation in the side panel, where the person can read or answer it. */
+function OpenAgentConversation({
+  agentSlug,
+  sessionId,
+}: {
+  agentSlug: string | null;
+  sessionId: string;
+}) {
+  const copy = useCoreI18n().schedules;
+  if (!agentSlug) return null;
+  return (
+    <Button
+      className="w-fit"
+      data-workflow-run-open-conversation={sessionId}
+      onClick={() => openAgentChatTab(agentSlug, agentSlug, { sessionId })}
+      size="sm"
+      type="button"
+      variant="outline"
+    >
+      <Bot className="size-3.5" />
+      {copy.runOpenConversation}
+    </Button>
+  );
+}
+
+/** An agent step's answer: the first lines, with the rest one click away. */
+function AgentStepAnswer({
+  data,
+  steps,
+  stepId,
+}: {
+  data: Record<string, unknown>;
+  steps: readonly WorkflowRunStepName[];
+  stepId: string;
+}) {
+  const copy = useCoreI18n().schedules;
+  const [expanded, setExpanded] = useState(false);
+  const output = workflowAgentStepOutput(data);
+  const agentSlug = output.agentSlug ?? steps.find((step) => step.id === stepId)?.agentSlug ?? null;
+  if (!output.answer && !output.sessionId) return null;
+  const long = (output.answer?.length ?? 0) > 280 || (output.answer ?? "").split("\n").length > 4;
+  return (
+    <div className="grid gap-1.5" data-workflow-run-agent-answer="">
+      {output.answer ? (
+        <>
+          <span className="text-[10px] text-muted-foreground">{copy.runAnswer}</span>
+          <p
+            className={`whitespace-pre-wrap break-words bg-muted/40 p-2 text-foreground text-xs leading-snug ${
+              expanded ? "max-h-96 overflow-auto" : "line-clamp-4"
+            }`}
+          >
+            {output.answer}
+          </p>
+          {long ? (
+            <button
+              className="w-fit text-left text-primary text-xs underline underline-offset-2"
+              data-workflow-run-agent-answer-toggle=""
+              onClick={() => setExpanded((value) => !value)}
+              type="button"
+            >
+              {expanded ? copy.showLess : copy.showMore}
+            </button>
+          ) : null}
+        </>
+      ) : null}
+      {output.sessionId ? (
+        <OpenAgentConversation agentSlug={agentSlug} sessionId={output.sessionId} />
+      ) : null}
+    </div>
   );
 }
 
@@ -292,6 +370,31 @@ function WorkflowRunDetails({
         </div>
       ) : null}
 
+      {run.status === "waiting" && pause?.kind === "agent" ? (
+        <div
+          className="grid gap-2 border border-primary/40 bg-primary/5 px-2 py-2 text-xs"
+          data-agent-wait={pause.agentWait ?? "online"}
+          data-workflow-run-pause="agent"
+        >
+          <p className="text-foreground leading-snug">
+            {agentWaitLabel(pause.agentWait ?? "online", messages.schedules)}
+          </p>
+          {pause.deadlineAt ? (
+            <p className="text-muted-foreground leading-snug">
+              {fmt(messages.schedules.runAgentDeadline, {
+                time: formatRunTime(pause.deadlineAt, locale),
+              })}
+            </p>
+          ) : null}
+          {pause.agentSessionId ? (
+            <OpenAgentConversation
+              agentSlug={steps.find((step) => step.id === pause.nodeId)?.agentSlug ?? null}
+              sessionId={pause.agentSessionId}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
       {run.status === "waiting_approval" && pause?.kind === "approval" ? (
         <div
           className="grid gap-2 border border-primary/40 bg-primary/5 px-2 py-2 text-xs"
@@ -374,6 +477,13 @@ function WorkflowRunDetails({
         </p>
       ) : null}
 
+      {run.status === "failed" && pause?.kind === "agent" && pause.agentSessionId ? (
+        <OpenAgentConversation
+          agentSlug={steps.find((step) => step.id === pause.nodeId)?.agentSlug ?? null}
+          sessionId={pause.agentSessionId}
+        />
+      ) : null}
+
       {run.status === "failed" && canRetry ? (
         <div className="grid gap-1.5" data-workflow-run-retry-box="">
           <Button
@@ -453,6 +563,9 @@ function WorkflowRunDetails({
                     </span>
                   </summary>
                   <div className="grid gap-2 border-border/60 border-t px-2 py-2">
+                    {step.output.kind === "agent" ? (
+                      <AgentStepAnswer data={step.output.data} stepId={step.id} steps={steps} />
+                    ) : null}
                     <div className="grid gap-1">
                       <span className="text-[10px] text-muted-foreground">{copy.stepData}</span>
                       <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all bg-muted/40 p-2 font-mono text-[11px] text-foreground leading-snug">
@@ -956,6 +1069,14 @@ export function WorkflowRunsPanel({
                     </span>
                     {run.status === "failed" && run.error ? (
                       <span className="line-clamp-2 break-words text-destructive">{run.error}</span>
+                    ) : null}
+                    {run.status === "waiting" && run.pause?.kind === "agent" ? (
+                      <span
+                        className="truncate text-muted-foreground"
+                        data-workflow-run-agent-wait=""
+                      >
+                        {agentWaitLabel(run.pause.agentWait ?? "online", messages.schedules)}
+                      </span>
                     ) : null}
                   </button>
                 </li>

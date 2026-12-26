@@ -7,6 +7,7 @@ import { createRef, type ReactNode, type Ref } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CoreI18nProvider } from "../../../i18n";
 import { coreMessagesByLocale } from "../../../i18n/catalog";
+import { useSidePanelStore } from "../../dashboard/store/side-panel-store";
 import type { WorkflowRunStepState } from "../utils/run-view";
 import { WorkflowRunsPanel } from "./workflow-runs-panel";
 
@@ -104,7 +105,13 @@ function setup(
     canRun = true,
     decidable,
     retryable = [],
-  }: { canRun?: boolean; decidable?: string[]; retryable?: string[] } = {},
+    stepNames = steps,
+  }: {
+    canRun?: boolean;
+    decidable?: string[];
+    retryable?: string[];
+    stepNames?: { id: string; label: string; agentSlug?: string }[];
+  } = {},
 ) {
   let serverRuns = initialRuns;
   const list = vi.fn(
@@ -206,7 +213,7 @@ function setup(
           onHighlightChange={onHighlightChange}
           orpc={orpc}
           resetSelectionRef={resetSelectionRef}
-          steps={steps}
+          steps={stepNames}
           workflowNodeId="workflow-1"
         />
       </Providers>,
@@ -744,5 +751,122 @@ describe("WorkflowRunsPanel retry", () => {
         container.querySelector('[data-run-id="run-later"][aria-pressed="true"]'),
       ).not.toBeNull(),
     );
+  });
+});
+
+describe("WorkflowRunsPanel agent steps", () => {
+  const agentSteps = [
+    { id: "trigger", label: "Every morning" },
+    { id: "ask", label: "Ask Claude", agentSlug: "claude-acp" },
+  ];
+  const conversationTabs = () =>
+    useSidePanelStore
+      .getState()
+      .tabs.map((tab) => (tab.payload as { sessionId?: string } | undefined)?.sessionId);
+
+  it("says what a paused agent step waits for, with its conversation one click away", async () => {
+    const agentRun = run({
+      id: "run-agent",
+      status: "waiting",
+      cursorNodeId: "ask",
+      pause: {
+        kind: "agent",
+        nodeId: "ask",
+        resumeAt: "2026-10-30T10:01:00.000Z",
+        deadlineAt: "2026-10-30T10:30:00.000Z",
+        agentSessionId: "session-waiting",
+        agentWait: "permission",
+      },
+    });
+    const { renderPanel } = setup([agentRun], { stepNames: agentSteps });
+    const { container } = renderPanel();
+    await waitFor(() =>
+      expect(runItem(container, "run-agent").textContent).toContain(
+        messages.schedules.waitPermission,
+      ),
+    );
+    await openRun(container, "run-agent");
+    const pause = await waitFor(() => {
+      const element = container.querySelector<HTMLElement>('[data-workflow-run-pause="agent"]');
+      if (!element) throw new Error("agent pause not shown");
+      return element;
+    });
+    expect(pause.dataset.agentWait).toBe("permission");
+    expect(pause.textContent).toContain(messages.schedules.waitPermission);
+    fireEvent.click(
+      pause.querySelector('[data-workflow-run-open-conversation="session-waiting"]') as Element,
+    );
+    expect(conversationTabs()).toContain("session-waiting");
+  });
+
+  it("opens the conversation of an agent step that failed, which the error says is kept", async () => {
+    const failedRun = run({
+      id: "run-agent-failed",
+      status: "failed",
+      cursorNodeId: "ask",
+      error:
+        'Agent step "Ask Claude" (ask) failed: the agent did not finish within 1 minutes. Its turn was stopped; the conversation is kept.',
+      pause: {
+        kind: "agent",
+        nodeId: "ask",
+        resumeAt: null,
+        deadlineAt: "2026-10-30T10:01:00.000Z",
+        agentSessionId: "session-late",
+        agentWait: "reply",
+      },
+    });
+    const { renderPanel } = setup([failedRun], { stepNames: agentSteps });
+    const { container } = renderPanel();
+    await openRun(container, "run-agent-failed");
+    const open = await waitFor(() => {
+      const element = container.querySelector(
+        '[data-workflow-run-open-conversation="session-late"]',
+      );
+      if (!element) throw new Error("conversation link not shown");
+      return element;
+    });
+    expect(container.querySelector('[data-workflow-run-pause="agent"]')).toBeNull();
+    fireEvent.click(open);
+    expect(conversationTabs()).toContain("session-late");
+  });
+
+  it("shows an agent step's answer collapsed, and opens the conversation it came from", async () => {
+    const answer = Array.from(
+      { length: 8 },
+      (_, line) => `Lead ${line + 1}: follow up today.`,
+    ).join("\n");
+    const answered = run({
+      id: "run-answered",
+      outputs: {
+        ask: {
+          kind: "agent",
+          capturedAt: "2026-10-30T10:05:00.000Z",
+          record: null,
+          data: {
+            agentSlug: "claude-acp",
+            agentSessionId: "session-done",
+            reply: answer,
+            executed: true,
+          },
+        },
+      },
+    });
+    const { renderPanel } = setup([answered], { stepNames: agentSteps });
+    const { container } = renderPanel();
+    await openRun(container, "run-answered");
+    const box = await waitFor(() => {
+      const element = container.querySelector<HTMLElement>("[data-workflow-run-agent-answer]");
+      if (!element) throw new Error("agent answer not shown");
+      return element;
+    });
+    expect(box.textContent).toContain("Lead 8: follow up today.");
+    const toggle = box.querySelector<HTMLElement>("[data-workflow-run-agent-answer-toggle]");
+    expect(toggle?.textContent).toBe(messages.schedules.showMore);
+    fireEvent.click(toggle as Element);
+    expect(toggle?.textContent).toBe(messages.schedules.showLess);
+    fireEvent.click(
+      box.querySelector('[data-workflow-run-open-conversation="session-done"]') as Element,
+    );
+    expect(conversationTabs()).toContain("session-done");
   });
 });

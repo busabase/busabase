@@ -273,6 +273,48 @@ describe("playbooks.search / playbooks.get", () => {
     expect(result.items[0]?.matchedOn).toEqual(["description"]);
   });
 
+  it("finds a skill by the words of a phrasing, below one that has the whole phrase", async () => {
+    await seedScenario("playbooks-words");
+    const raw: RawClient = createRouterClient(busabaseRouter);
+    const ids = await asManager(() =>
+      createNodes(raw, [
+        {
+          kind: "create",
+          nodeType: "skill",
+          slug: "log-customer-call",
+          name: "Log a customer call",
+          description: "Use when someone asks to write up a customer call, meeting or visit",
+        },
+        {
+          kind: "create",
+          nodeType: "skill",
+          slug: "call-routing",
+          name: "Log a call transfer",
+          description: "Phone queue settings",
+        },
+        {
+          kind: "create",
+          nodeType: "skill",
+          slug: "release-notes",
+          name: "Release notes",
+          description: "Draft the notes for a release",
+        },
+      ]),
+    );
+    // What a real agent sent: no phrase is contained in the skill's own words.
+    const reworded = await asManager(() =>
+      raw.playbooks.search({ queries: ["record customer call", "log customer visit"] }),
+    );
+    expect(reworded.items.map((item) => item.nodeId)).toEqual([idOf(ids, "log-customer-call")]);
+
+    // "log a call" is a phrase of one name and only the words of the other.
+    const both = await asManager(() => raw.playbooks.search({ queries: ["log a call"] }));
+    expect(both.items.map((item) => [item.nodeId, item.score])).toEqual([
+      [idOf(ids, "call-routing"), 3],
+      [idOf(ids, "log-customer-call"), 1.5],
+    ]);
+  });
+
   it("I4: with two same-named skills, the one nearest nearNodeId ranks first", async () => {
     await seedScenario("playbooks-proximity");
     const raw: RawClient = createRouterClient(busabaseRouter);
@@ -400,6 +442,56 @@ describe("playbooks.search / playbooks.get", () => {
         raw.playbooks.get({ kind: "prompt", nodeId: payroll, key: "run-payroll" }),
       ),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("a new skill is found by the description in its own SKILL.md, whether merged at once or reviewed", async () => {
+    await seedScenario("playbooks-new-skill-description");
+    const raw: RawClient = createRouterClient(busabaseRouter);
+    const skillMd = (slug: string, description: string) =>
+      `---\nname: ${slug}\ndescription: ${description}\n---\n\n# ${slug}\n`;
+    await asManager(async () => {
+      await raw.fileTrees.create({
+        type: "skill",
+        slug: "visit-notes",
+        name: "Visit notes",
+        files: [
+          { path: "SKILL.md", content: skillMd("visit-notes", "Use after an onsite inspection") },
+        ],
+        autoMerge: true,
+      });
+      const pending = await raw.fileTrees.create({
+        type: "skill",
+        slug: "refund-desk",
+        name: "Refund desk",
+        files: [
+          {
+            path: "SKILL.md",
+            content: skillMd("refund-desk", "Use when a buyer wants money back"),
+          },
+        ],
+        autoMerge: false,
+      });
+      if (pending.materialized) throw new Error("expected a pending change request");
+      await raw.changeRequests.review({ changeRequestIds: [pending.id], verdict: "approved" });
+      await raw.changeRequests.merge({ changeRequestIds: [pending.id] });
+      // The caller's own wording is kept.
+      await raw.fileTrees.create({
+        type: "skill",
+        slug: "press-kit",
+        name: "Press kit",
+        description: "Logos and boilerplate",
+        files: [{ path: "SKILL.md", content: skillMd("press-kit", "Use for journalist requests") }],
+        autoMerge: true,
+      });
+    });
+    const names = async (query: string) =>
+      (await asManager(() => raw.playbooks.search({ queries: [query] }))).items.map(
+        (item) => item.nodeName,
+      );
+    expect(await names("onsite inspection")).toEqual(["Visit notes"]);
+    expect(await names("buyer wants money back")).toEqual(["Refund desk"]);
+    expect(await names("boilerplate")).toEqual(["Press kit"]);
+    expect(await names("journalist requests")).toEqual([]);
   });
 
   it("I6: merging a SKILL.md change moves the node description; the old wording stops matching", async () => {

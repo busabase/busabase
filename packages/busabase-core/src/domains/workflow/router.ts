@@ -12,6 +12,13 @@ import {
   retryStoredWorkflowRun,
   startStoredWorkflowRun,
 } from "./logic/run-service";
+import {
+  createSchedule,
+  listSchedules,
+  pauseSchedule,
+  resumeSchedule,
+  updateSchedule,
+} from "./logic/schedules";
 
 const os = implement(busabaseContract);
 
@@ -28,4 +35,13 @@ export const workflowRouter = {
     cancelQueuedStoredWorkflowRuns(input),
   ),
   resumeElapsed: os.workflows.resumeElapsed.handler(() => resumeElapsedStoredWorkflowRuns()),
+};
+
+/** Schedules: workflows that run on a timer, and the form for the one-step kind. */
+export const scheduleRouter = {
+  list: os.schedules.list.handler(() => listSchedules()),
+  create: os.schedules.create.handler(({ input }) => createSchedule(input)),
+  update: os.schedules.update.handler(({ input }) => updateSchedule(input)),
+  pause: os.schedules.pause.handler(({ input }) => pauseSchedule(input)),
+  resume: os.schedules.resume.handler(({ input }) => resumeSchedule(input)),
 };

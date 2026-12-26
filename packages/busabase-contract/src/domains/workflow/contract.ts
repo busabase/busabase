@@ -16,6 +16,13 @@ import {
   StartWorkflowRunInputSchema,
   WorkflowRunSchema,
 } from "./run";
+import {
+  CreateScheduleInputSchema,
+  ListSchedulesOutputSchema,
+  ScheduleNodeInputSchema,
+  ScheduleVOSchema,
+  UpdateScheduleInputSchema,
+} from "./schedules";
 
 /**
  * Workflow runs. Six procedures are public (`/api/v1`, MCP, CLI) so agents can
@@ -98,4 +105,69 @@ export const workflowRuntimeContract = {
     .input(CancelQueuedWorkflowRunsInputSchema)
     .output(CancelQueuedWorkflowRunsOutputSchema),
   resumeElapsed: oc.input(z.object({}).strict()).output(ResumeElapsedWorkflowRunsOutputSchema),
+};
+
+/**
+ * Schedules: every workflow that runs on a schedule, in one list, and a form
+ * for the one-step kind. Public (`/api/v1`, MCP, CLI) so an agent can set one up
+ * in one call instead of writing a workflow graph. Starting one now and
+ * retrying a failed run are the workflow procedures above.
+ */
+export const workflowSchedulesContract = {
+  list: oc
+    .route({
+      method: "GET",
+      path: "/schedules",
+      tags: ["Schedules"],
+      summary: "List the space's schedules",
+      successDescription:
+        "Every workflow with a schedule trigger that the caller can read, paused ones included, soonest next run first: when it runs, what it does, whose access it uses, and how its latest run went.",
+    })
+    // No `.input()`: it takes nothing, and `z.object({})` would publish an
+    // empty parameter object into OpenAPI and MCP (see `nodes.share.list`).
+    .output(ListSchedulesOutputSchema),
+  create: oc
+    .route({
+      method: "POST",
+      path: "/schedules",
+      tags: ["Schedules"],
+      summary: "Create a schedule",
+      successDescription:
+        "The new schedule: a workflow with this schedule as its trigger and one step (ask a connected agent, run code, or call a URL), already on. Its runs act as the caller, capped by the caller's key. Needs write where the workflow goes.",
+    })
+    .input(CreateScheduleInputSchema)
+    .output(ScheduleVOSchema),
+  update: oc
+    .route({
+      method: "PATCH",
+      path: "/schedules/{nodeId}",
+      tags: ["Schedules"],
+      summary: "Change a schedule",
+      successDescription:
+        "The schedule after the change. Only a schedule still in its one-step shape can be changed here; 409 once its workflow has been extended on the canvas. Saving it makes the caller the person its runs act as.",
+    })
+    .input(UpdateScheduleInputSchema)
+    .output(ScheduleVOSchema),
+  pause: oc
+    .route({
+      method: "POST",
+      path: "/schedules/{nodeId}/pause",
+      tags: ["Schedules"],
+      summary: "Pause a schedule",
+      successDescription:
+        "The paused schedule. Its workflow stops starting on its own (every trigger of it, not only the schedule); runs already going carry on. It stays in the list.",
+    })
+    .input(ScheduleNodeInputSchema)
+    .output(ScheduleVOSchema),
+  resume: oc
+    .route({
+      method: "POST",
+      path: "/schedules/{nodeId}/resume",
+      tags: ["Schedules"],
+      summary: "Resume a schedule",
+      successDescription:
+        "The schedule, on again from its next slot; missed slots are not made up. Its runs act as the caller from now on.",
+    })
+    .input(ScheduleNodeInputSchema)
+    .output(ScheduleVOSchema),
 };

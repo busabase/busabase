@@ -122,8 +122,11 @@ const guardedFetch = async (url: unknown, options: FetchOptions, timeoutMs: numb
  * worker thread.
  *
  * The globals exposed to the function are `input` (the JSON-decoded event
- * payload), a `console.log` that appends to a bounded log buffer, and a
- * `fetch(url, options)` that answers like the standard one. No `require`,
+ * payload), `secrets` (named values the caller hands in, such as a workflow
+ * step's Vault items; an empty object otherwise), a `console.log` that appends
+ * to a bounded log buffer, and a `fetch(url, options)` that answers like the
+ * standard one. Masking `secrets` out of what comes back is the caller's job.
+ * No `require`,
  * `process`, `import`, or any other Node/browser API is reachable from inside
  * the VM, so filesystem and env access remain structurally impossible. The
  * function body runs as an `async` function so a bare top-level `return` and
@@ -143,16 +146,22 @@ export async function runFunction(
   code: string,
   input: unknown,
   timeoutMs: number,
+  secrets: Readonly<Record<string, string>> = {},
 ): Promise<RunFunctionResult> {
   await acquireSlot();
   try {
-    return await runOnWorker(code, input, timeoutMs);
+    return await runOnWorker(code, input, timeoutMs, secrets);
   } finally {
     releaseSlot();
   }
 }
 
-const runOnWorker = (code: string, input: unknown, timeoutMs: number): Promise<RunFunctionResult> =>
+const runOnWorker = (
+  code: string,
+  input: unknown,
+  timeoutMs: number,
+  secrets: Readonly<Record<string, string>>,
+): Promise<RunFunctionResult> =>
   new Promise((resolve) => {
     let settled = false;
     let fetchCalls = 0;
@@ -164,6 +173,7 @@ const runOnWorker = (code: string, input: unknown, timeoutMs: number): Promise<R
         workerData: {
           code,
           input: input ?? null,
+          secrets: { ...secrets },
           timeoutMs,
           memoryLimitBytes: MEMORY_LIMIT_BYTES,
           logCapChars: LOG_CAP_CHARS,

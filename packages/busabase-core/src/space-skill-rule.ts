@@ -1,7 +1,7 @@
 /**
  * "Space skills" — worded once for every busabase skill surface.
  *
- * A space has its own skill (`/chayan`) only when one of its admins names it in the Cloud web app
+ * A space has its own skill (`/nanfeng`) only when one of its admins names it in the Cloud web app
  * (sidebar → Connect agents). Both prompts that dialog hands out — "Me" and "Invite teammates" —
  * lead to a server-rendered guide that installs it with `busabase-cli skill space`, so adding a
  * skill to someone's machine starts from a choice they made on the website. The general skill only
@@ -22,7 +22,7 @@ export const SPACE_SKILL_SECTION_TITLE = "Space skills";
  * can demand the whole block verbatim. `skill-doc.ts` interpolates it, so its escaped backticks are
  * resolved once here rather than re-escaped in a second template literal.
  */
-export const SPACE_SKILL_RULE_MARKDOWN = `Some spaces have a short name, such as \`/chayan\`, that works as a skill of its own. Whether to
+export const SPACE_SKILL_RULE_MARKDOWN = `Some spaces have a short name, such as \`/nanfeng\`, that works as a skill of its own. Whether to
 have one is the user's decision, made on the website: when they want a shortcut to a space, tell
 them to open that space in the browser → **Connect agents** (接入 Agent). An owner or admin names
 the space there, and the prompt they copy from that dialog sets the shortcut up in whichever agent

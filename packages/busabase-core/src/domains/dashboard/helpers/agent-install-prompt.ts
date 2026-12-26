@@ -42,19 +42,17 @@ export const buildAgentInstallCommand = (source: AgentInstallSource): string => 
     const ref = source.ref || "main";
     const encodedRef = encodeURIComponent(ref);
     const repo = `${source.owner}/${source.repo}`;
-    const repoUrl = `https://github.com/${repo}/tree/${encodedRef}`;
     const subdir = (source.subdir ?? "")
       .split("/")
       .filter(Boolean)
       .map(encodeURIComponent)
       .join("/");
+    // The CLI applies archive limits before --skill selection. Scope extraction to this template.
+    const templateUrl = `https://github.com/${repo}/tree/${encodedRef}/${subdir}`;
     // skills decodes fragment refs, but treats encoded tree refs as literal branch names.
-    const localSkillSource =
-      encodedRef === ref ? `${repoUrl}/${subdir}` : `${repo}/${subdir}#${encodedRef}`;
-    // The one template's own tree: selecting it with `--skill` downloads the whole catalog first,
-    // which is over the package file limit.
+    const localSkillSource = encodedRef === ref ? templateUrl : `${repo}/${subdir}#${encodedRef}`;
     return [
-      `npx --yes busabase-cli@latest install ${repoUrl}/${subdir}`,
+      `npx --yes busabase-cli@latest install ${templateUrl}`,
       `npx skills add ${localSkillSource}`,
     ].join("\n");
   }

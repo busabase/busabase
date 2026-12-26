@@ -14,9 +14,10 @@ import { FINISHED_WORKFLOW_RUN_STATUSES, type WorkflowRunStore } from "./run-sto
 
 const toDate = (value: string | null | undefined): Date | null => (value ? new Date(value) : null);
 
-/** When the scheduler should look at a waiting run again: a Wait's end, or a sandbox's next check. */
+/** When the scheduler should look at a waiting run again: a Wait's end, or a sandbox's or an agent's next check. */
 const resumeAtOf = (run: WorkflowRun): Date | null =>
-  run.status === "waiting" && (run.pause?.kind === "wait" || run.pause?.kind === "sandbox")
+  run.status === "waiting" &&
+  (run.pause?.kind === "wait" || run.pause?.kind === "sandbox" || run.pause?.kind === "agent")
     ? toDate(run.pause.resumeAt)
     : null;
 

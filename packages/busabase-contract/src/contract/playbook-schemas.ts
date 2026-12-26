@@ -8,8 +8,9 @@
  * the surface composes several domains.
  *
  * The server does no intent recognition. The agent sends several phrasings of
- * what the user wants; the server matches them as case-insensitive substrings
- * against skill name/slug/description and prompt label/body, and ranks. See
+ * what the user wants; the server matches each as a case-insensitive phrase, or
+ * failing that by its words, against skill name/slug/description and prompt
+ * label (prompt body: phrase only), and ranks. See
  * `apps/busabase/content/spec/agent-playbook-discovery.md` §6.
  *
  * Pure zod — no logic/db imports (client-safe: pulled into the browser bundle
@@ -58,7 +59,7 @@ const playbookSearchInputShape = {
     .max(PLAYBOOK_SEARCH_LIMITS.maxQueries)
     .default([])
     .describe(
-      '2–5 phrasings of what the user wants, in the user\'s language AND in English (e.g. ["记录客户拜访", "log customer visit", "visit"]). Each is matched as a case-insensitive substring; an item hit by more phrasings ranks higher. Empty = browse: every playbook, nearest first (at most 30).',
+      '2–5 phrasings of what the user wants, in the user\'s language AND in English (e.g. ["记录客户拜访", "log customer visit", "visit"]). Each is matched as a whole phrase, or by its words when the phrase itself is not there; an item hit by more phrasings ranks higher. Empty = browse: every playbook, nearest first (at most 30).',
     ),
   kinds: z
     .array(PlaybookKindSchema)

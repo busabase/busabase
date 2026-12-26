@@ -25,6 +25,7 @@ import {
   Archive,
   BookOpen,
   Bot,
+  CalendarClock,
   FolderOpen,
   FolderTree,
   Globe,
@@ -75,6 +76,7 @@ import { isCoreLocale } from "../../../i18n/locales";
 import { AirAppEngineAvailabilityProvider } from "../../airapp/components/engine-availability-context";
 import type { AirAppRunnerKind } from "../../airapp/components/runners/types";
 import type { AirAppEnginePlanGate } from "../../airapp/utils/engine-plan-gate";
+import { OpenVaultSettingsProvider } from "../../workflow/components/vault-settings-link";
 import { locatorExampleKind } from "../helpers/agent-locator";
 import { decideFolderFocusPersist } from "../helpers/folder-focus-persist";
 import { claimFolderModeIntro } from "../helpers/folder-mode-intro";
@@ -266,6 +268,7 @@ const WORKSPACE_SKELETON_ROWS = [
 type ContextualNavKey =
   | "inbox"
   | "activity"
+  | "schedules"
   | "archived"
   | "assets"
   | "embed-links"
@@ -296,6 +299,7 @@ const contextualNavKeyForPath = (location: string): ContextualNavKey | null => {
   const path = location.split("?")[0] ?? location;
   if (path === "/inbox" || path.startsWith("/inbox/")) return "inbox";
   if (path === "/activity") return "activity";
+  if (path === "/schedules") return "schedules";
   if (path === "/archived") return "archived";
   if (path === "/assets" || path.startsWith("/assets/")) return "assets";
   if (path === "/embed-links") return "embed-links";
@@ -338,6 +342,7 @@ const CONTEXTUAL_NAV_STORAGE_KEY = "busabase.dashboard.lastContextualNav.v1";
 const isContextualNavKey = (value: string | null): value is ContextualNavKey =>
   value === "inbox" ||
   value === "activity" ||
+  value === "schedules" ||
   value === "archived" ||
   value === "assets" ||
   value === "embed-links" ||
@@ -531,6 +536,13 @@ interface BusabaseDashboardShellProps {
    * feeds the row's memo.
    */
   hostContextualNavItems?: readonly HostContextualNavItem[];
+  /**
+   * Opens the host's Vault settings, where a person saves the secrets a
+   * workflow step or schedule names (`secrets.NAME`). Settings dialogs belong to
+   * the host, so the "Open Vault settings" links inside the dashboard call this.
+   * Omit it and those links open the Cloud settings URL in a new tab.
+   */
+  onOpenVaultSettings?: () => void;
 }
 
 const NO_HOST_CONTEXTUAL_NAV_ITEMS: readonly HostContextualNavItem[] = [];
@@ -587,6 +599,7 @@ function DashboardShellInner({
   currentUserId,
   canManageShares: canManageSharesProp,
   hostContextualNavItems = NO_HOST_CONTEXTUAL_NAV_ITEMS,
+  onOpenVaultSettings,
 }: BusabaseDashboardShellProps) {
   // The node targeted by the sidebar "•••" → Settings/Rename/Permissions
   // actions; drives the one shared `NodeSettingsDialog` rendered below (only
@@ -1660,6 +1673,8 @@ function DashboardShellInner({
         };
       case "activity":
         return { title: nav.activity, url: "/activity", icon: Activity };
+      case "schedules":
+        return { title: nav.schedules, url: "/schedules", icon: CalendarClock };
       case "archived":
         return { title: nav.archive, url: "/archived", icon: Archive };
       case "assets":
@@ -1693,6 +1708,7 @@ function DashboardShellInner({
     hostContextualNavItems,
     nav.inbox,
     nav.activity,
+    nav.schedules,
     nav.archive,
     nav.embedLinks,
     nav.shared,
@@ -2115,7 +2131,11 @@ function DashboardShellInner({
           pageClassName="gap-0 p-0"
           sidebarClassName="h-full"
         >
-          <FolderScopeContext.Provider value={folderScope}>{children}</FolderScopeContext.Provider>
+          <FolderScopeContext.Provider value={folderScope}>
+            <OpenVaultSettingsProvider value={onOpenVaultSettings ?? null}>
+              {children}
+            </OpenVaultSettingsProvider>
+          </FolderScopeContext.Provider>
         </DashboardLayout>
         {orpc && settingsTarget && (
           <AirAppEngineAvailabilityProvider

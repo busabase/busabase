@@ -84,6 +84,7 @@ import {
 import { getDateFieldOptions, parseDateFieldValue } from "../../base/utils/date-value";
 import { resolveEmbedPreview } from "../../base/utils/embed";
 import { getPrimaryField } from "../../base/utils/primary-field";
+import { resolveStackByField } from "../../base/utils/view-field-resolution";
 import { parseWhiteboardFieldValue } from "../../base/utils/whiteboard-value";
 import { readCalendarMonth } from "../helpers/calendar-month-url";
 import { getRecordTitle } from "../helpers/change-request";
@@ -156,7 +157,7 @@ import { AttachmentValuePreview } from "./attachment-value-preview";
 import { BusaBaseCalendar } from "./base-calendar";
 import { BusaBaseGallery } from "./base-gallery";
 import { BusaBaseGantt } from "./base-gantt";
-import { BusaBaseKanban, type KanbanMoveRecord, resolveStackByField } from "./base-kanban";
+import { BusaBaseKanban, type KanbanMoveRecord } from "./base-kanban";
 import {
   type BaseGridEditingContextValue,
   InlineCellEditor,

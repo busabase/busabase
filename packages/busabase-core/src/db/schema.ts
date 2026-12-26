@@ -11,6 +11,8 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { createAttachmentsTable } from "open-domains/attachments/schema";
+import { fileIdentityText } from "../domains/assets/schema/file-identity-expression";
 // Base-domain tables are referenced by the kernel CR tables (lazy FK thunks); the
 // import cycle with ../domains/base/schema resolves at runtime via live bindings.
 import { busabaseBases, busabaseRecords, busabaseViews } from "../domains/base/schema";
@@ -305,6 +307,9 @@ export const busabaseNodes = pgTable(
     index("busabase_nodes_parent_position_idx").on(base.parentId, base.position),
     index("busabase_nodes_effective_visibility_idx").on(base.spaceId, base.effectiveVisibility),
     index("busabase_nodes_effective_public_scope_idx").on(base.spaceId, base.effectivePublicScope),
+    index("busabase_nodes_file_identity_trgm_idx")
+      .using("gin", sql`(${fileIdentityText(base.name, base.description, base.slug)}) gin_trgm_ops`)
+      .where(sql`${base.type} in ('file', 'drive') and ${base.archivedAt} is null`),
   ],
 );
 
@@ -908,9 +913,8 @@ export type OperationPO = typeof busabaseOperations.$inferSelect;
 export type ReviewPO = typeof busabaseReviews.$inferSelect;
 export type AuditEventPO = typeof busabaseAuditEvents.$inferSelect;
 
-// Attachments table — shared, auth-agnostic (lives in open-domains; consumed by
-// both apps/busabase and Busabase Cloud).
-export * from "open-domains/attachments/schema";
+export type { Attachment, InsertAttachment } from "open-domains/attachments/schema";
+export const attachments = createAttachmentsTable({ indexFileNameTrgm: true });
 export * from "../domains/agents/schema/agent-session-commands";
 // External ACP agent sessions (Claude Code / Codex / remote Buda) and their
 // transcript. Local-subprocess rows are the only durable record of a session;

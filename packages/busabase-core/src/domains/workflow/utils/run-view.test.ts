@@ -216,8 +216,15 @@ describe("parseWorkflowRunLink", () => {
   it("reads the links notifications send", () => {
     expect(parseWorkflowRunLink("#approval-wfr_1")).toEqual({ openRuns: true, runId: "wfr_1" });
     expect(parseWorkflowRunLink("#failed-wfr_2")).toEqual({ openRuns: true, runId: "wfr_2" });
+    // An agent step waiting for the person to answer it.
+    expect(parseWorkflowRunLink("#agent-wfr_3")).toEqual({ openRuns: true, runId: "wfr_3" });
     expect(parseWorkflowRunLink("#approval")).toEqual({ openRuns: true, runId: null });
     expect(parseWorkflowRunLink("#failed")).toEqual({ openRuns: true, runId: null });
+  });
+
+  it("reads the links the Schedules page opens", () => {
+    expect(parseWorkflowRunLink("#run-wfr_3")).toEqual({ openRuns: true, runId: "wfr_3" });
+    expect(parseWorkflowRunLink("#runs")).toEqual({ openRuns: true, runId: null });
   });
 
   it("ignores every other fragment", () => {

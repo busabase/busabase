@@ -6,8 +6,9 @@ import "server-only";
  *
  * A playbook is either a Skill node or one custom scenario prompt stored on a
  * node (`busabase_nodes.agent_prompts`). The agent sends 2–5 phrasings of the
- * user's intent; this module matches them as case-insensitive substrings and
- * ranks the hits. It deliberately does NOT understand language: the agent does
+ * user's intent; this module matches each one as a case-insensitive phrase, or
+ * failing that by its words (`utils/phrase-match.ts`), and ranks the hits. It
+ * deliberately does NOT understand language: the agent does
  * the translating, which keeps the endpoint cheap, deterministic, and working
  * for CJK text that Postgres' `simple` tsvector cannot tokenize at all. See
  * `apps/busabase/content/spec/agent-playbook-discovery.md` §6.
@@ -59,6 +60,7 @@ import {
 import { ensureReady } from "../../../logic/seed";
 import { buildNodeAgentPrompts } from "../../dashboard/helpers/node-agent-prompts";
 import { listSkillFiles, readSkillDeclaredIntegrations, readSkillFile } from "../../skill/handlers";
+import { matchesByWords } from "../utils/phrase-match";
 import {
   assembleListIntegrations,
   resolveRequiredIntegrations,
@@ -72,6 +74,10 @@ const SKILL_ENTRY_FILE = "SKILL.md";
 
 /** §6.2 field weights. Name and slug are one field for scoring: a hit on both still counts once. */
 const FIELD_WEIGHT = { nameOrSlug: 3, description: 2, label: 3, body: 1 } as const;
+
+/** What one phrasing adds to the score when it hits as a whole phrase, and when only its words do. */
+const PHRASE_HIT = 1;
+const WORDS_HIT = 0.5;
 
 /** Rank bucket for "not related to `nearNodeId` at all" (and for "no `nearNodeId` given"). */
 const FAR = Number.MAX_SAFE_INTEGER;
@@ -180,7 +186,10 @@ interface Candidate {
 /**
  * §6.2 score: the summed weights of every field group any query hit, times
  * the number of DISTINCT queries that hit at least one field. A playbook three
- * phrasings agree on outranks one a single stray word touched.
+ * phrasings agree on outranks one a single stray word touched. A query whose
+ * words are there but not as one phrase counts half. Prompt bodies are matched
+ * as phrases only: a few hundred characters of prose contain two of almost any
+ * request's words.
  */
 const scoreCandidate = (
   candidate: Candidate,
@@ -194,15 +203,19 @@ const scoreCandidate = (
   const matchedGroups = new Set<keyof typeof FIELD_WEIGHT>();
   let queriesHit = 0;
   for (const query of queries) {
-    let hit = false;
+    let strength = 0;
     for (const field of lowered) {
-      if (field.texts.some((text) => text.includes(query))) {
-        hit = true;
-        matchedFields.add(field.name);
-        matchedGroups.add(field.group);
-      }
+      const hit = field.texts.some((text) => text.includes(query))
+        ? PHRASE_HIT
+        : field.group !== "body" && field.texts.some((text) => matchesByWords(query, text))
+          ? WORDS_HIT
+          : 0;
+      if (hit === 0) continue;
+      strength = Math.max(strength, hit);
+      matchedFields.add(field.name);
+      matchedGroups.add(field.group);
     }
-    if (hit) queriesHit += 1;
+    queriesHit += strength;
   }
   const weight = [...matchedGroups].reduce((sum, group) => sum + FIELD_WEIGHT[group], 0);
   const order: PlaybookMatchField[] = ["name", "slug", "label", "description", "body"];
