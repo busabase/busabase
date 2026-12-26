@@ -65,7 +65,7 @@ describe("authRecoveryHint — 403 names the level this endpoint needs", () => {
   it("falls back to the generic advice when the command maps to no single endpoint", () => {
     const hint = authRecoveryHint("FORBIDDEN", DEFAULT_BASE_URL);
     expect(hint).toContain("Confirm the target space");
-    expect(hint).not.toContain("requires an API key at level");
+    expect(hint).not.toContain("requires an Agent key at level");
   });
 
   it("always explains why a changeRequest key cannot merge its own proposal", () => {

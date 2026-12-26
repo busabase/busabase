@@ -1,6 +1,13 @@
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { type SpaceSkill, spaceSkillNameProblem } from "busabase-contract/contract/space-skill";
 import {
+  findPointers,
+  type PointerWriteResult,
+  type ReadPointer,
+  removePointers,
+  writePointer,
+} from "./pointer-skill.js";
+import {
   candidateSkillsDirs,
   dedupeByRealpath,
   discoverHomeBusabaseSkillDirs,
@@ -166,8 +173,8 @@ export function readSpaceSkillMarker(content: string): SpaceSkillMarker | null {
 /**
  * Where `skill space` installs. An explicit directory means exactly that one.
  * Otherwise: beside every user-level `busabase/SKILL.md` (Claude Code, Codex,
- * `~/.agents`), plus the skills folder of WorkBuddy and of CodeBuddy whenever that
- * agent is installed (its config folder exists) — the pointer works without the
+ * `~/.agents`), plus the skills folder of Codex, WorkBuddy and CodeBuddy whenever
+ * that agent is installed (its config folder exists) — the pointer works without the
  * busabase skill, since it runs the CLI through `npx`.
  * Never a project's `./.claude/skills`: that is often committed, and the pointer
  * carries a space id. With nowhere found, `~/.claude/skills`, the same default
@@ -186,7 +193,27 @@ export function resolveSpaceSkillDirs(input: {
   const tencent = tencentAgentSkillsDirs({ home: input.home, vars: input.vars }).filter((dir) =>
     input.fs.exists(dirname(dir)),
   );
-  const dirs = dedupeByRealpath([...discoverHomeBusabaseSkillDirs(input), ...tencent], input.fs);
+  const found = discoverHomeBusabaseSkillDirs(input);
+  // Codex reads `~/.agents/skills`, a folder that need not exist yet. Skipped when a
+  // busabase skill already gives Codex a folder: a second one would list the skill twice.
+  const vars = input.vars ?? process.env;
+  const agents = join(input.home, ".agents", "skills");
+  const codexHome = vars.CODEX_HOME?.trim() || join(input.home, ".codex");
+  const addCodex =
+    input.fs.exists(codexHome) &&
+    !found.some((dir) => dir === agents || dir === join(input.home, ".codex", "skills"));
+  // With nothing found, Claude Code would have had the fallback below: keep it.
+  const claude = join(input.home, ".claude");
+  const addClaude = addCodex && found.length === 0 && input.fs.exists(claude);
+  const dirs = dedupeByRealpath(
+    [
+      ...(addClaude ? [join(claude, "skills")] : []),
+      ...found,
+      ...(addCodex ? [agents] : []),
+      ...tencent,
+    ],
+    input.fs,
+  );
   return dirs.length > 0 ? dirs : [join(input.home, ".claude", "skills")];
 }
 
@@ -213,116 +240,45 @@ export interface FoundSpaceSkill {
   marker: SpaceSkillMarker;
 }
 
+const readPointer: ReadPointer = (content) => {
+  const marker = readSpaceSkillMarker(content);
+  return marker && { key: marker.spaceId, name: marker.name };
+};
+
 /** Pointers this command wrote, found by marker (never through a symlink). */
-export function findSpaceSkillFiles(input: {
+export const findSpaceSkillFiles = (input: {
   dirs: readonly string[];
   spaceId?: string;
   fs: SpaceIndexFs;
-}): FoundSpaceSkill[] {
-  const found: FoundSpaceSkill[] = [];
-  for (const dir of input.dirs) {
-    for (const entry of input.fs.listDir(dir)) {
-      if (input.fs.isSymlink(join(dir, entry))) continue;
-      const path = join(dir, entry, "SKILL.md");
-      if (input.fs.isSymlink(path)) continue;
-      const content = input.fs.readFile(path);
-      const marker = content === undefined ? null : readSpaceSkillMarker(content);
-      if (!marker || marker.name !== entry) continue;
-      if (input.spaceId === undefined || marker.spaceId === input.spaceId) {
-        found.push({ path, dir, marker });
-      }
-    }
-  }
-  return found;
-}
+}): FoundSpaceSkill[] =>
+  findPointers({ dirs: input.dirs, read: readPointer, key: input.spaceId, fs: input.fs }).map(
+    ({ path, dir, marker }) => ({ path, dir, marker: { spaceId: marker.key, name: marker.name } }),
+  );
 
-export interface SpaceSkillWriteResult {
-  path: string;
-  status: "written" | "unchanged" | "skipped" | "failed";
-  reason?: string;
-  /** This space's pointers under an older name (the admin renamed it) that this write replaced. */
-  replaced?: string[];
-}
+export type SpaceSkillWriteResult = PointerWriteResult;
 
 /**
  * Write `<dir>/<name>/SKILL.md` into each directory. No-clobber like `skill install`:
  * a file carrying our marker for this same space is ours to refresh; anything else at
  * that name — a hand-written skill, another space's pointer — needs `--force`.
  */
-export function writeSpaceSkill(input: {
+export const writeSpaceSkill = ({
+  spaceId,
+  ...input
+}: {
   dirs: readonly string[];
   spaceId: string;
   name: string;
   content: string;
   force: boolean;
   fs: SpaceIndexFs;
-}): SpaceSkillWriteResult[] {
-  const { fs } = input;
-  const content = input.content.endsWith("\n") ? input.content : `${input.content}\n`;
-  return input.dirs.map((dir): SpaceSkillWriteResult => {
-    const path = join(dir, input.name, "SKILL.md");
-    if (fs.isSymlink(join(dir, input.name)) || fs.isSymlink(path)) {
-      return { path, status: "failed", reason: "refusing to write through a symlink" };
-    }
-    if (fs.exists(path)) {
-      const existing = fs.readFile(path);
-      const marker = existing === undefined ? null : readSpaceSkillMarker(existing);
-      const ours = marker?.spaceId === input.spaceId;
-      if (!ours && !input.force) {
-        return {
-          path,
-          status: "skipped",
-          reason: marker
-            ? `another space's skill (${marker.spaceId}) already uses the name "${input.name}" there; pass --force to replace it`
-            : `a skill called "${input.name}" that busabase-cli did not write is already there; pass --force to replace it, or --dir to install elsewhere`,
-        };
-      }
-      if (ours && existing === content) {
-        return { path, status: "unchanged", ...withReplaced(dir) };
-      }
-    }
-    try {
-      fs.write(path, content);
-    } catch (error) {
-      return {
-        path,
-        status: "failed",
-        reason: `could not write it: ${error instanceof Error ? error.message : String(error)}`,
-      };
-    }
-    return { path, status: "written", ...withReplaced(dir) };
-  });
-
-  /** The admin renamed the skill: this space's pointer under the old name goes. */
-  function withReplaced(dir: string): { replaced?: string[] } {
-    const replaced: string[] = [];
-    for (const old of findSpaceSkillFiles({ dirs: [dir], spaceId: input.spaceId, fs })) {
-      if (old.marker.name === input.name) continue;
-      try {
-        fs.removeSkillFile(old.path);
-        replaced.push(old.path);
-      } catch {
-        // The new pointer is in place; a leftover is untidy, not wrong.
-      }
-    }
-    return replaced.length > 0 ? { replaced } : {};
-  }
-}
+}): SpaceSkillWriteResult[] =>
+  writePointer({ ...input, read: readPointer, key: spaceId, otherLabel: "another space's skill" });
 
 /** Delete this space's pointers (any name) from `dirs`. Returns what was removed. */
-export function removeSpaceSkill(input: {
+export const removeSpaceSkill = (input: {
   dirs: readonly string[];
   spaceId: string;
   fs: SpaceIndexFs;
-}): string[] {
-  const removed: string[] = [];
-  for (const file of findSpaceSkillFiles(input)) {
-    try {
-      input.fs.removeSkillFile(file.path);
-      removed.push(file.path);
-    } catch {
-      // leave it
-    }
-  }
-  return removed;
-}
+}): string[] =>
+  removePointers({ dirs: input.dirs, read: readPointer, key: input.spaceId, fs: input.fs });

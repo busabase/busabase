@@ -142,6 +142,21 @@ describe("resolveSpaceSkillDirs", () => {
     ]);
   });
 
+  // Codex loads user skills from ~/.agents/skills, never from ~/.claude.
+  it.each([
+    ["Codex alone", ["/home/u/.codex"], ["/home/u/.agents/skills"]],
+    [
+      "Codex beside Claude Code",
+      ["/home/u/.codex", "/home/u/.claude"],
+      ["/home/u/.claude/skills", "/home/u/.agents/skills"],
+    ],
+  ])("reaches %s without the busabase skill installed", (_name, present, expected) => {
+    const fs = memoryFs(Object.fromEntries(present.map((dir) => [dir, ""])));
+    expect(resolveSpaceSkillDirs({ cwd: "/repo", home: "/home/u", fs, vars: {} })).toEqual(
+      expected,
+    );
+  });
+
   it("never picks a project folder on its own, and falls back to ~/.claude/skills", () => {
     const fs = memoryFs({ "/repo/.claude/skills/busabase/SKILL.md": "x" });
     expect(resolveSpaceSkillDirs({ cwd: "/repo", home: "/home/u", fs, vars: {} })).toEqual([

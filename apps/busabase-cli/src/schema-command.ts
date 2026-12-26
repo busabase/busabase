@@ -168,7 +168,7 @@ export function renderEndpoint(endpoint: SchemaEndpoint): string {
     ...(endpoint.summary ? [`  ${endpoint.summary}`] : []),
     ...(endpoint.description ? [`  ${endpoint.description}`] : []),
     `  command: ${endpoint.command}`,
-    `  requires API key level: ${endpoint.requiredLevel}`,
+    `  requires Agent key level: ${endpoint.requiredLevel}`,
   ];
   if (endpoint.input !== undefined) {
     lines.push("", "input:", JSON.stringify(endpoint.input, null, 2));

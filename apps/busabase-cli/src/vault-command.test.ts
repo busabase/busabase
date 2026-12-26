@@ -140,7 +140,7 @@ describe("describeSources", () => {
       ),
     ).toBe(
       [
-        "[busabase-cli] vault: OPENAI_API_KEY (from API key Vault)",
+        "[busabase-cli] vault: OPENAI_API_KEY (from Agent key Vault)",
         "[busabase-cli] vault: DATABASE_URL ← DB_URL (from Space Vault)",
       ].join("\n"),
     );
@@ -294,7 +294,7 @@ describe("busabase-cli vault run over HTTP", () => {
         ...stderr.mock.calls.map((call) => String(call[0])),
         ...processStderr.mock.calls.map((call) => String(call[0])),
       ].join("\n");
-      expect(diagnostics).toContain("OPENAI_API_KEY (from API key Vault)");
+      expect(diagnostics).toContain("OPENAI_API_KEY (from Agent key Vault)");
       expect(`${printed}\n${diagnostics}`).not.toContain("sk-fixture-123");
       expect(`${printed}\n${diagnostics}`).not.toContain("eu-west-9");
     } finally {
@@ -353,7 +353,7 @@ describe("busabase-cli vault run over HTTP", () => {
           status: 404,
           json: {
             error:
-              "The requested secret or variable does not exist or cannot be read with this API key. Check it in Account Settings > Vault.",
+              "The requested secret or variable does not exist or cannot be read with this Agent key. Check it in Account Settings > Vault.",
             code: "NOT_FOUND",
           },
         }),

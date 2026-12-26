@@ -132,7 +132,7 @@ export function describeSources(
   sources: Record<string, VaultSource>,
 ): string {
   const label: Record<VaultSource, string> = {
-    api_key: "API key",
+    api_key: "Agent key",
     workspace: "Space",
     personal: "personal",
   };

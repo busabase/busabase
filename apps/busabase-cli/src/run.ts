@@ -96,6 +96,7 @@ import {
 } from "./errors.js";
 import { type UploadedVersionAsset, uploadFileVersion } from "./file-version-command.js";
 import { type OutputFormat, render, slim } from "./format.js";
+import { isLeftOutOfIndex } from "./help-index.js";
 import {
   agentConnectHint,
   type ConnectLinkResult,
@@ -150,11 +151,8 @@ import {
   updateBusabaseSkills,
 } from "./skill-auto-update.js";
 import {
-  buildPointerStub,
   buildRuntimeSkillDoc,
   installSkillDoc,
-  linkSkillDoc,
-  parseSkillIdentity,
   parseSkillTopic,
   resolveSkillDocument,
   resolveSkillMode,
@@ -163,6 +161,12 @@ import {
   SKILL_TOPICS,
   skillsDirDefaultHint,
 } from "./skill-command.js";
+import {
+  buildSkillLinkDoc,
+  removeSkillLink,
+  resolveSkillIdentity,
+  writeSkillLink,
+} from "./skill-link.js";
 import {
   homeSkillsDirs,
   legacySpaceIndexCleanupNotice,
@@ -1209,9 +1213,12 @@ function registerGeneratedCommands(program: Command, state: CliState): void {
       leaf.option("--dry-run", "print the request this would send and send nothing");
     }
     const procedureId = [...navPath, procKey].join(".");
+    // What to know before running it (who gets an email, what needs the user's yes).
+    // An agent that has only this CLI reads it here or nowhere.
+    if (route.description) leaf.addHelpText("after", `\n${route.description}`);
     leaf.addHelpText(
       "after",
-      `\nOpenAPI: ${route.method} ${route.path}\nRequires API key level: ${requiredLevelFor(procedureId).level}`,
+      `\nOpenAPI: ${route.method} ${route.path}\nRequires Agent key level: ${requiredLevelFor(procedureId).level}`,
     );
     if (procedureId === "nodes.updateMetadata") {
       leaf.addHelpText(
@@ -1281,13 +1288,19 @@ function registerGeneratedCommands(program: Command, state: CliState): void {
  * Per-command flag signature derived from the actual option definitions, e.g.
  * `--slug <slug> --name <name> [--description <text>]`. Used for both the root command
  * tree and each leaf's usage line, so help can never drift from the real surface.
+ * `requiredOnly` keeps what a call cannot go without and writes the rest as `[…]`:
+ * optional flags were most of the index, and each command's own `--help` explains them.
  */
-function flagSignature(cmd: Command): string {
+function flagSignature(cmd: Command, requiredOnly = false): string {
   const parts: string[] = [];
+  let optional = false;
   for (const option of cmd.options) {
     if (option.name() === "help" || GLOBAL_LONG_FLAGS.has(option.long ?? "")) continue;
-    parts.push(option.mandatory ? option.flags : `[${option.flags}]`);
+    if (option.mandatory) parts.push(option.flags);
+    else if (requiredOnly) optional = true;
+    else parts.push(`[${option.flags}]`);
   }
+  if (optional) parts.push("[…]");
   return parts.join(" ");
 }
 
@@ -1308,15 +1321,19 @@ const isHelpHidden = (cmd: Command): boolean =>
 let showAllCommands = false;
 
 /**
- * Root help "Commands:" section: every leaf with its full flag signature (the flat
- * commander listing would only show group names). Generated from the command tree,
- * never hand-written.
+ * Root help "Commands:" section: one entry per leaf (the flat commander listing would
+ * only show group names). Generated from the command tree, never hand-written. The
+ * index leaves out the commands in `help-index.ts` and all optional flags; `--help-all`
+ * prints both.
  */
 function commandsSection(program: Command, showAll = false): string {
   const lines: string[] = ["Commands:"];
-  const skip = (cmd: Command) => cmd.name() === "help" || (!showAll && isHelpHidden(cmd));
+  const skip = (cmd: Command, group?: string) =>
+    cmd.name() === "help" ||
+    (!showAll &&
+      (isHelpHidden(cmd) || isLeftOutOfIndex([group, cmd.name()].filter(Boolean).join(" "))));
   const entry = (prefix: string, cmd: Command) => {
-    const sig = [prefix, flagSignature(cmd)].filter(Boolean).join(" ");
+    const sig = [prefix, flagSignature(cmd, !showAll)].filter(Boolean).join(" ");
     const desc = cmd.description();
     if (!desc) return `  ${sig}`;
     if (sig.length <= 40) return `  ${sig.padEnd(42)}${desc}`;
@@ -1324,7 +1341,7 @@ function commandsSection(program: Command, showAll = false): string {
   };
   for (const cmd of program.commands) {
     if (skip(cmd)) continue;
-    const leaves = cmd.commands.filter((leaf) => !skip(leaf));
+    const leaves = cmd.commands.filter((leaf) => !skip(leaf, cmd.name()));
     if (leaves.length > 0) {
       lines.push("");
       // A group is normally just a namespace, so only its leaves are worth listing.
@@ -1333,9 +1350,10 @@ function commandsSection(program: Command, showAll = false): string {
       // without this the runnable parent would be missing from the index entirely.
       if (cmd.registeredArguments.length > 0) lines.push(entry(cmd.name(), cmd));
       for (const leaf of leaves) lines.push(entry(`${cmd.name()} ${leaf.name()}`, leaf));
-    } else if (cmd.commands.length === 0) {
-      // A group whose every leaf is hidden is not itself runnable — printing it
-      // as a leaf would advertise a command that does nothing.
+    } else if (cmd.commands.length === 0 || cmd.registeredArguments.length > 0) {
+      // A group whose every leaf is left out is not itself runnable — printing it
+      // as a leaf would advertise a command that does nothing. Unless it takes its
+      // own argument, like `install <source>`, which runs without any leaf.
       lines.push(entry(cmd.name(), cmd));
     }
   }
@@ -1357,9 +1375,12 @@ Cloud): \`space list\` / \`space use\`.
 New here? \`busabase-cli guide\` is the operating manual — read \`workspace\` before
 proposing changes. No server yet, or this CLI is all you have? \`skill\` prints the
 same manual straight from the binary, \`skill setup\` prints the onboarding doc, and
-\`skill install\` drops it into your agent's skills directory. Endpoint commands a
-task command already covers are hidden; \`--help-all\` prints them (they all still
-run).
+\`skill install\` drops it into your agent's skills directory.
+
+This list is the short one: \`<command> --help\` explains a command and its optional
+flags ([…] above). \`skills\`, \`drives\`, \`airapps\`, \`docs\` and \`folders\` also have
+their own \`create\`, \`get\`, \`files\`, \`read-file\`: the \`nodes\` commands with the type
+filled in. \`--help-all\` prints every command with every flag.
 
 Docs: https://busabase.com/docs · Troubleshooting: ${DOCS_TROUBLESHOOTING}`;
 
@@ -1766,7 +1787,7 @@ function registerSkillCommand(program: Command, state: CliState): void {
   const withKeyOption = () =>
     new Option(
       "--with-key",
-      "interpolate the resolved API key into the examples (off by default — the document is written to disk)",
+      "interpolate the resolved Agent key into the examples (off by default — the document is written to disk)",
     );
 
   /** Both the printing and the installing path need the same document; build it once, here. */
@@ -1807,7 +1828,7 @@ own /SETUP_SKILL.md, which is edition-aware and current; if that server is old,
 unreachable, or not a Busabase host, the bundled copy is printed instead and a
 note saying so goes to stderr — stdout stays clean for redirection either way.
 
-The API key is NOT written into the document unless you pass --with-key, because
+The Agent key is NOT written into the document unless you pass --with-key, because
 \`skill install\` puts this file inside your project.
 
 Note the singular. \`skill\` is THIS CLI's own instruction manual, and is the same on
@@ -1943,70 +1964,110 @@ loaded; the update applies from its next session.`,
     });
 
   addGlobalFlags(skill.command("link"))
-    .argument("[dir]", `skills directory; default: ./.agents/skills, else ./.claude/skills`)
-    .description("Point this repo at a Skill node hosted in a workspace, without copying it")
-    .requiredOption("--node-id <id>", "the Skill node whose body stays canonical")
+    .argument("[dir]", "skills directory; default: see below")
+    .description("Install one of a space's skills for your agents, as a pointer (not a copy)")
+    .requiredOption("--node-id <id>", "the Skill node to install")
     .addOption(new Option("--dir <path>", "same as the positional argument"))
-    .addOption(new Option("--force", "replace an existing skill of the same name"))
+    .addOption(new Option("--force", "replace a same-named skill this command did not write"))
+    .addOption(new Option("--remove", "delete this skill's pointer from this machine"))
     .addHelpText(
       "after",
       `
-\`install\` writes a COPY. \`link\` writes a POINTER: a short SKILL.md holding only the
-hosted skill's own name and description plus the command to fetch its body, so the
-body itself never lands on disk here.
+Writes <dir>/<the skill's name>/SKILL.md: its name, its description and the command
+that reads it. The steps themselves stay in Busabase and are read on every use, so an
+edit there is live at once and there is no copy to go stale.
 
-Use it when one skill has to serve several repositories. Vendoring a copy into each
-one means copies that drift; a pointer means every repository reads the one body, and
-an edit to it — reviewed once, through a Change Request — is live for all of them at
-the same moment.
+  busabase-cli skill link --node-id nodmtv5rwuofuhaqwl            # for you, in every project
+  busabase-cli skill link .agents/skills --node-id nodmtv5rwuofuhaqwl   # for one repository
+  busabase-cli skill link --node-id nodmtv5rwuofuhaqwl --remove   # take it off this machine
 
-  busabase-cli skill link --node-id nodmtv5rwuofuhaqwl
+Run it again to pick up a changed name or description. A file this command wrote is
+refreshed without --force; any other skill of that name is never overwritten without it.
 
-Writes <dir>/<the skill's own name>/SKILL.md. The name comes from the hosted
-frontmatter, not from you, because that name is how an agent resolves "read the
-crm-visits skill in this folder".
-
-A pointer names a specific node in a specific space, so: everyone who uses it needs
-read access to that space, and it must never be published as a template — a template
-materializes fresh resources in the installer's space, while these ids name yours.
-Default target when neither is present: ${skillsDirDefaultHint()}`,
+Default location: your user-level skills folders, chosen as \`skill space\` does. Never a
+project folder unless you pass one: a project is often committed, and the pointer names
+a specific space. Everyone who uses it needs read access to that space, and it must
+never be published as a template.`,
     )
     .action(async (dir: string | undefined, _opts: OptionValues, cmd: Command) => {
       const opts = cmd.optsWithGlobals();
       const config = resolveConfig(opts);
-      state.config = config;
+      const env = spaceSkillEnv();
+      const explicit = dir ?? (opts.dir as string | undefined);
       const nodeId = String(opts.nodeId);
-      const client = createBusabaseClient(config);
-      const file = await client.fileTrees.readFile({ nodeId, type: "skill", filePath: "SKILL.md" });
-      const identity = parseSkillIdentity(String(file.content ?? ""));
-      const target = resolveSkillsDir({
-        explicit: dir ?? (opts.dir as string | undefined),
-        cwd: process.cwd(),
-        home: homedir(),
-        exists: existsSync,
-      });
-      const result = linkSkillDoc({
-        dir: target,
-        name: identity.name,
-        content: buildPointerStub({
-          ...identity,
-          nodeId,
-          spaceId: config.spaceId,
-        }),
-        force: Boolean(opts.force),
-      });
-      if (!result.written) {
-        throw new CliOutcomeError("CONFLICT", `Not linked: ${result.path} — ${result.reason}`);
-      }
-      if (config.output === "json") {
-        console.log(render({ path: result.path, name: identity.name, nodeId }, "json"));
+      state.config = config;
+
+      if (opts.remove) {
+        // Local only: no credential, no server — also works after access has ended.
+        const dirs = explicit
+          ? resolveSpaceSkillDirs({ ...env, explicit })
+          : homeSkillsDirs(env.home);
+        const removed = removeSkillLink({ dirs, nodeId, fs: env.fs });
+        if (config.output === "json") {
+          console.log(render({ nodeId, removed }, "json"));
+          return;
+        }
+        if (removed.length === 0) {
+          console.log(`No pointer to ${nodeId} is installed — nothing removed.`);
+          return;
+        }
+        console.log("Removed (the skill itself is still in Busabase):");
+        for (const path of removed) console.log(`  ${path}`);
         return;
       }
-      console.log(`Linked the \`${identity.name}\` skill to node ${nodeId} at:`);
-      console.log(`  ${result.path}`);
+
+      const refreshedToken = await maybeAutoRefresh(config.baseUrl, config.apiKey);
+      if (refreshedToken) config.apiKey = refreshedToken;
+      assertCredentialNotExpired(config.apiKey);
+      // The pointer pins the space it was installed from, so it must be the one the skill
+      // was actually read in — resolved once, then used for both reads.
+      const { space, client } = await resolveTargetSpace(createBusabaseClient(config), config);
+      const [file, detail] = await Promise.all([
+        client.fileTrees.readFile({ nodeId, type: "skill", filePath: "SKILL.md" }),
+        client.nodes.get({ nodeId, type: "skill" }),
+      ]);
+      const { node } = detail;
+      const identity = resolveSkillIdentity({ content: String(file.content ?? ""), node });
+      const results = writeSkillLink({
+        dirs: resolveSpaceSkillDirs({ ...env, explicit }),
+        nodeId: node.id,
+        name: identity.name,
+        content: buildSkillLinkDoc({
+          ...identity,
+          nodeId: node.id,
+          space,
+          baseUrl: config.baseUrl,
+        }),
+        force: Boolean(opts.force),
+        fs: env.fs,
+      });
+      const installed = results.filter((r) => r.status === "written" || r.status === "unchanged");
+      const problems = results.filter((r) => r.status === "skipped" || r.status === "failed");
+      if (installed.length === 0) {
+        throw new CliOutcomeError(
+          "CONFLICT",
+          `Not installed: ${problems.map((r) => `${r.path} — ${r.reason}`).join("; ")}`,
+        );
+      }
+      if (config.output === "json") {
+        console.log(
+          render(
+            // `path` is what this command printed before it could write more than one.
+            { path: installed[0].path, name: identity.name, nodeId: node.id, results },
+            "json",
+          ),
+        );
+        return;
+      }
+      console.log(`Installed "${node.name}" as /${identity.name} at:`);
+      for (const result of installed) console.log(`  ${result.path}`);
+      for (const result of problems) {
+        console.error(`[busabase-cli] ${result.status} ${result.path} — ${result.reason}`);
+      }
       console.error(
-        "\n[busabase-cli] this is a pointer, not a copy — the body stays in the workspace " +
-          "and is fetched on use. Everyone using it needs read access to that space.",
+        `\n[busabase-cli] It works from the agent's next session. This is a pointer: the skill stays in ` +
+          `"${space.name}" and is read on every use. If your agent keeps its skills in another ` +
+          "folder, run this again with --dir <that folder>.",
       );
     });
 
@@ -2256,7 +2317,7 @@ export function buildProgram(state: CliState = {}): Command {
       "after",
       () => `
 Connecting an AI agent for the first time? Have it read the official setup guide — it signs in
-through a browser link and installs the Busabase skills, no API key to paste:
+through a browser link and installs the Busabase skills, no Agent key to paste:
   ${new URL("/SETUP_SKILL.md", resolveConfig(program.opts()).baseUrl).toString()}`,
     );
   addGlobalFlags(program);
@@ -2387,7 +2448,7 @@ Examples:
   busabase-cli space-instructions update --body "" --expected-version 4
 
 OpenAPI: PUT /api/v1/space-instructions
-Requires API key level: manage`,
+Requires Agent key level: manage`,
     )
     .action(
       runAction(state, (client, opts) => {
@@ -2419,7 +2480,7 @@ Examples:
   busabase-cli space-welcome get --output json
 
 OpenAPI: GET /api/v1/space-welcome
-Requires API key level: read`,
+Requires Agent key level: read`,
     )
     .action(
       runAction(state, (client) => {
@@ -2453,7 +2514,7 @@ Examples:
   busabase-cli space-welcome set --clear --expected-version 1
 
 OpenAPI: PUT /api/v1/space-welcome
-Requires API key level: manage`,
+Requires Agent key level: manage`,
     )
     .action(
       runAction(state, (client, opts) => {
@@ -2485,15 +2546,15 @@ Run interactively, login explains the connection choices and writes the selected
 Busabase instance to ~/.busabase/.env:
   1. Local/Desktop on this computer — no account, no login
   2. Busabase Cloud — device sign-in (recommended; works over SSH)
-  3. Busabase Cloud — paste an API key
+  3. Busabase Cloud — paste an Agent key
   4. Self-hosted Busabase — device sign-in
-  5. Self-hosted Busabase — paste an API key
+  5. Self-hosted Busabase — paste an Agent key
 The flags below skip the menu (handy for scripts / CI):
 
   busabase-cli login                                   # pick from the menu
   busabase-cli login --device-code                     # Cloud device sign-in
   busabase-cli login --oauth                           # legacy same-machine callback
-  busabase-cli login --api-key sk_…                    # Cloud API key (headless/CI)
+  busabase-cli login --api-key sk_…                    # Cloud Agent key (headless/CI)
   busabase-cli login --base-url http://localhost:15419 # connect to a local server (no auth)
   busabase-cli login --refresh                         # rotate the OAuth token set (auto-runs too)
   busabase-cli login --profile work                    # add a SECOND account, then switch to it
@@ -2895,6 +2956,10 @@ Examples:
       "Set a node's custom scenario prompts. They are ADDED after the node type's built-in scenario prompts in the Agent Prompts dialog — the built-ins are always kept — and agents find them with `playbooks search`. Capability prompts (what the node type can actually do) are unaffected.",
     )
     .requiredOption("--node-id <id>", "node id to customize")
+    .option(
+      "--field-id <id>",
+      "with a Base's node id: one `skill` field to customize instead of the whole Base. Every record's cell in that field then offers these prompts",
+    )
     .requiredOption(
       "--file <path>",
       "JSON file: an array of { key, intent?, label, body } — see the help text below",
@@ -2916,7 +2981,8 @@ locale) is reported entry-by-entry and nothing is written. \`--file\`'s
 contents ARE the array to store; this command does not reshape it.
 
 Examples:
-  busabase-cli nodes set-agent-prompts --node-id nod_123 --file prompts.json`,
+  busabase-cli nodes set-agent-prompts --node-id nod_123 --file prompts.json
+  busabase-cli nodes set-agent-prompts --node-id nod_base --field-id bsf_123 --file prompts.json`,
     )
     .option("--dry-run", "print the request this would send and send nothing")
     .action(
@@ -2942,6 +3008,14 @@ Examples:
           );
         }
         const nodeId = opts.nodeId as string;
+        const fieldId = opts.fieldId as string | undefined;
+        if (fieldId) {
+          return await client.bases.updateFieldAgentPrompts({
+            baseId: nodeId,
+            fieldId,
+            agentPrompts: parsed.data,
+          });
+        }
         // The `agent_prompts` column is the only place the server reads these
         // from, so it is the only place worth writing them.
         //
@@ -3314,7 +3388,7 @@ OpenAPI: GET /api/v1/integrations/{slug}/tools`,
 
   addGlobalFlags(program.command("grep"))
     .description(
-      "Search files, node content, Base records, and custom prompts with one pattern (unified grep; use `assets grep` for files-only)",
+      "Search files, node content, Base records, and custom prompts with one pattern (add `--sources files` for files only)",
     )
     .requiredOption("--pattern <regex>", "literal or regex pattern")
     .option("--flags <flags>", 'RegExp flags, e.g. "i" for case-insensitive')
@@ -3943,14 +4017,14 @@ To copy a still-live space's current content into another space, use
 Reads only the names you list (POST /api/v1/vault/runtime), puts them in the
 command's environment, and relays its output with each secret replaced by
 ${"`<concealed>`"} (variables stay readable). Values are never printed, logged,
-or written to disk, and the Busabase API key itself is removed from the
+or written to disk, and the Busabase Agent key itself is removed from the
 child's environment.
 
   busabase-cli vault run --name OPENAI_API_KEY -- python task.py
   busabase-cli vault run --name DB_URL:DATABASE_URL --name REGION -- node sync.js
   busabase-cli vault run --profile task-x --name OPENAI_API_KEY -- true   # check it resolves
 
-Names resolve personal → Space → API key (most specific wins). The scope each
+Names resolve personal → Space → Agent key (most specific wins). The scope each
 value came from goes to stderr, never the value. If any name does not exist or
 this key cannot read it, nothing runs (exit 4) and the error does not say which;
 check the names in Account Settings > Vault. Repeated misses pause the key's
@@ -4364,8 +4438,8 @@ export function explainError(
     body = [
       `Unauthorized (401) from ${base}.`,
       config.apiKey
-        ? "  The credential was rejected or expired — run `busabase-cli login` to sign in again (browser OAuth or an API key)."
-        : "  This host needs sign-in. Run `busabase-cli login` (browser OAuth or an API key), or pass --api-key <token> / export BUSABASE_API_KEY=….",
+        ? "  The credential was rejected or expired — run `busabase-cli login` to sign in again (browser OAuth or an Agent key)."
+        : "  This host needs sign-in. Run `busabase-cli login` (browser OAuth or an Agent key), or pass --api-key <token> / export BUSABASE_API_KEY=….",
       "  Meant to hit a local server? Add --base-url http://localhost:15419 (or export BUSABASE_BASE_URL=…).",
     ].join("\n");
   } else if (
@@ -4383,7 +4457,7 @@ export function explainError(
       `  (underlying error: ${msg})`,
     ].join("\n");
   } else {
-    body = `${msg}\n  (base URL: ${base}${config.apiKey ? ", with API key" : ", no API key"})`;
+    body = `${msg}\n  (base URL: ${base}${config.apiKey ? ", with Agent key" : ", no Agent key"})`;
   }
   if (classified?.requestId) body += `\n  Request ID: ${classified.requestId}`;
   if (classified?.writeOutcome === "unknown") {

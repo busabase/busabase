@@ -6,7 +6,7 @@ client generated from the shared oRPC contract.
 
 > **Connecting an AI agent?** Have it read
 > [busabase.com/SETUP_SKILL.md](https://busabase.com/SETUP_SKILL.md): it signs in through a browser
-> link (`busabase-cli login`) and installs the Busabase skills — no API key to paste.
+> link (`busabase-cli login`) and installs the Busabase skills — no Agent key to paste.
 
 > Want the server too? Install [`busabase`](https://www.npmjs.com/package/busabase)
 > instead — it bundles this CLI **and** adds `busabase server`, so `busabase <cmd>`
@@ -218,17 +218,17 @@ How should this CLI connect?
      Use when you run `busabase server` or the Busabase Desktop app locally.
   2. Busabase Cloud — device sign-in (recommended)
      Works locally, over SSH, and in containers; approve from any browser.
-  3. Busabase Cloud — paste an API key
+  3. Busabase Cloud — paste an Agent key
      Best for CI, servers, or agents where a browser is not available.
   4. Self-hosted Busabase — device sign-in
      Use your team's Busabase URL when it supports device authorization.
-  5. Self-hosted Busabase — paste an API key
+  5. Self-hosted Busabase — paste an Agent key
      Use your team's Busabase URL with a long-lived key for automation.
 ```
 
 - **1 (local)** just saves `BUSABASE_BASE_URL` — the open-source `busabase server` needs
   no account. (It checks the server is reachable and actually open first.)
-- **2–5** obtain an `sk_…` API key (selected or created during browser consent, or pasted), verify it against
+- **2–5** obtain an `sk_…` Agent key (created for this computer when you approve in the browser, or pasted), verify it against
   `/api/v1/auth`, and save everything.
 
 Flags skip the menu (for scripts / CI):
@@ -237,7 +237,7 @@ Flags skip the menu (for scripts / CI):
 busabase-cli login                                   # pick from the menu
 busabase-cli login --device-code                     # Cloud/remote device sign-in
 busabase-cli login --oauth                           # legacy same-machine loopback OAuth
-busabase-cli login --api-key sk_…                    # Cloud API key (headless/CI)
+busabase-cli login --api-key sk_…                    # Cloud Agent key (headless/CI)
 busabase-cli login --base-url http://localhost:15419 # connect to a local server (no auth)
 busabase-cli login --refresh                         # rotate the current OAuth token set
 busabase-cli login --profile work                    # sign in as a SECOND account
@@ -245,8 +245,8 @@ busabase-cli logout                                  # revoke the token family +
 busabase-cli logout --profile work                   # …just that account
 ```
 
-Device authorization uses a short-lived, opaque login session only for the hand-off. In the
-browser you select an existing API key or create a new one; the waiting CLI exchanges the
+Device authorization uses a short-lived, opaque login session only for the hand-off. When you
+approve in the browser, this computer gets a new Agent key of its own; the waiting CLI exchanges the
 temporary session for that key, immediately discards the session, and saves only the `sk_…`
 credential. The key secret is never rendered in the browser or printed by device login.
 
@@ -256,9 +256,9 @@ Space) and, when the account belongs to more than one, prints the full list and 
 to switch with `busabase-cli space use <id>` if the default isn't the one you wanted. An
 explicit `--space-id` always wins over the default.
 
-`--refresh` applies only to standard OAuth token sets created by `login --oauth`. API keys are
-not refreshable; if a key expires or is revoked, run `busabase-cli login` again and select or
-create another key. Credentials are saved with restricted file permissions.
+`--refresh` applies only to standard OAuth token sets created by `login --oauth`. Agent keys are
+not refreshable; if a key expires or is revoked, run `busabase-cli login` again and
+approve a new one. Credentials are saved with restricted file permissions.
 
 ## Space instructions
 
@@ -347,6 +347,25 @@ first), `function` (code, with Vault secrets by name) or `webhook` (call a URL).
 workflows scheduled on their own canvas and paused ones, with each one's next run and last result.
 Run one now with `workflows start`. See [Schedules](https://busabase.com/docs/schedules).
 
+### Asking another agent
+
+Hand a message to an external agent connected to the space (Claude Code or Codex on this machine, a Buda agent)
+and read what came back. The conversation is on your Agents page, where you can watch, answer or stop
+it:
+
+```bash
+busabase-cli agents list
+busabase-cli agents ask --agent-slug claude-acp --prompt "Which open deals had no activity this week?"
+busabase-cli agents get-answer --conversation-id ags_123 --message-id ask_123   # waits up to 20 seconds
+busabase-cli agents stop --conversation-id ags_123
+```
+
+`ask` needs a `write` key and sends at once, so an agent using this CLI should do it only when you
+asked for it, or after showing you the message and getting your yes. The agent you ask may only read Busabase, or with
+`--access changeRequest` propose changes for review; permission for anything else it wants to do on its
+machine is still asked of you, on the Agents page. See
+[Chat with agents](https://busabase.com/docs/agent-chat).
+
 ## Getting the instructions, when the CLI is all you have
 
 Agents reach Busabase from four directions, and which one they land on is rarely a
@@ -359,7 +378,7 @@ rather than assuming one of the others already did.
 busabase-cli skill              # the everyday manual, generated for your base URL
 busabase-cli skill setup        # the one-time onboarding document
 busabase-cli skill install      # write it into your agent's skills directory
-busabase-cli skill link --node-id <id>  # point at a Skill node hosted in a workspace
+busabase-cli skill link --node-id <id>  # install one of a space's skills, as a pointer (not a copy)
 busabase-cli skill space        # install the skill this space's admin published (/nanfeng …)
 busabase-cli space overview     # what that skill reads live: the space's rules, Bases, apps, skills
 ```
@@ -380,6 +399,15 @@ user-level `busabase` skill (`~/.claude/skills`, `~/.agents/skills`,
 folder on Windows; `WORKBUDDY_CONFIG_DIR` / `CODEBUDDY_CONFIG_DIR` move them); `--dir` picks a folder, `--space` another
 space, `--remove` deletes it. Re-running refreshes it, follows a rename, and deletes
 it if the admin has since removed the skill.
+
+`skill link` does the same for one Skill node, so you can call it by name in any
+project. It writes the skill's name, its description and the command that reads the
+rest; the steps stay in Busabase and are read on every use. It installs in the same
+folders as `skill space`, or in the one you pass (`skill link .agents/skills --node-id
+<id>` for one repository). Re-running follows a changed name or description, `--remove`
+deletes the pointer without a sign-in, and a skill it did not write is never replaced
+without `--force`. Up to 1.17 it wrote to the current project's skills folder by
+default; now it goes to a project only when you name the folder.
 
 Older versions wrote a `busabase-space-<slug>` index skill for every space on every
 login, `space use`, create, archive and install. That is retired: each run now
@@ -458,7 +486,9 @@ record first, then have the Agent that holds the local file extract the text wit
 manage the space, `put-text` refuses an asset that is not on any record yet. Mark the slot with `--none` only after local extraction
 confirms that no usable text exists.
 
-Run `busabase-cli --help` for the full command list.
+`busabase-cli --help` lists the commands with their required flags, `busabase-cli
+<command> --help` explains one, and `busabase-cli --help-all` prints every command with
+every flag, including second spellings the short list leaves out (they all still run).
 
 New full backups use archive format 3. Consistent snapshots require the updated
 server and CLI to retain six-digit timestamp precision and original view metadata. Older clients refuse the new format; the updated CLI still reads

@@ -631,7 +631,7 @@ export const checkAirApp = (sources: AirAppSources): AirAppFinding[] => {
   if (sources.browserDownloads !== undefined) {
     const downloads = sources.browserDownloads;
     if (/BUSABASE_API_KEY/i.test(downloads)) {
-      error("airapp/credential", "An API key reference in browser source.");
+      error("airapp/credential", "An Agent key reference in browser source.");
     }
     if (/Bearer\s+(?!\$\{)[A-Za-z0-9_.-]{8,}/.test(downloads)) {
       error("airapp/credential", "A literal Bearer token in browser source.");

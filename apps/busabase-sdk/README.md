@@ -2,7 +2,7 @@
 
 Typed TypeScript / JavaScript SDK for the [Busabase](https://busabase.com) OpenAPI REST API. Talks to a local or remote `busabase server`, or to Busabase Cloud.
 
-It's the programmatic sibling of [`busabase-cli`](../busabase-cli): same connection model (server root, optional API key, optional space), but shipped as an importable, fully-typed library instead of a command-line tool.
+It's the programmatic sibling of [`busabase-cli`](../busabase-cli): same connection model (server root, optional Agent key, optional space), but shipped as an importable, fully-typed library instead of a command-line tool.
 
 ## Install
 
@@ -42,7 +42,7 @@ Every constructor field is optional and falls back to an environment variable:
 
 ## Local AirApp OAuth
 
-Local Hono apps can connect without asking the user to run the CLI or paste an API key. Start a PKCE authorization request, validate the callback, exchange the code, then register the returned token set in the local Busabase credential directory:
+Local Hono apps can connect without asking the user to run the CLI or paste an Agent key. Start a PKCE authorization request, validate the callback, exchange the code, then register the returned token set in the local Busabase credential directory:
 
 ```ts
 import {
@@ -232,7 +232,7 @@ await client.records.search({ fieldSlug: "email", valueText: "a@b.com" });
 
 ## App users (Busabase Cloud)
 
-Let the end users of your app (a shop's buyers) sign in with an emailed 6-digit code and read only their own rows. Everything runs on the app's **server** with its API key; the browser only talks to your own routes, and the session token lives in an HttpOnly cookie on your domain. Turn sign-in on first with `bb.appUsers.putSettings({ appId, enabled: true, appName: "My Shop" })` (`manage` on the AirApp node). Settings are only on/off and the name used in sign-in emails: which rows belong to whom is your server's choice, made per query with `ownerField` — an App user (`appUser`) column, or a plain text column (e.g. `customer-account`), where you store the app user's id when writing the row. An App user column shows each id as the person's email in Busabase; with a text column, keep a separate column for the human-readable email.
+Let the end users of your app (a shop's buyers) sign in with an emailed 6-digit code and read only their own rows. Everything runs on the app's **server** with its Agent key; the browser only talks to your own routes, and the session token lives in an HttpOnly cookie on your domain. Turn sign-in on first with `bb.appUsers.putSettings({ appId, enabled: true, appName: "My Shop" })` (`manage` on the AirApp node). Settings are only on/off and the name used in sign-in emails: which rows belong to whom is your server's choice, made per query with `ownerField` — an App user (`appUser`) column, or a plain text column (e.g. `customer-account`), where you store the app user's id when writing the row. An App user column shows each id as the person's email in Busabase; with a text column, keep a separate column for the human-readable email.
 
 ```ts
 import { Busabase, appUserSessionCookie, clearAppUserSessionCookie, getAppUserSessionToken } from "busabase-sdk";

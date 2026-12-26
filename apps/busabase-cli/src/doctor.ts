@@ -335,7 +335,7 @@ export function renderDoctor(report: DoctorReport): string {
 
 /** Locations doctor knows nothing about, stated so absence is not read as proof. */
 export const DOCTOR_BLIND_SPOTS = [
-  "API key permission level (read / changeRequest / write / manage) — the server does not report it; you find out by being refused",
+  "Agent key permission level (read / changeRequest / write / manage) — the server does not report it; you find out by being refused",
   "whether this CLI's compiled contract still matches the server's endpoints",
   "MCP configured in any host other than Claude Code",
   "which version of the agent skill is installed — SKILL.md carries no version field yet",

@@ -171,7 +171,7 @@ async function verifyAuth(baseUrl: string, token: string): Promise<AuthVerify> {
   });
   if (res.status === 401) {
     throw new Error(
-      `The credential was rejected (401) by ${baseUrl}. If it's an API key, check it in Dashboard → Settings → API Keys; if it's an OAuth login, run \`busabase-cli login\` again.`,
+      `The credential was rejected (401) by ${baseUrl}. If it's an Agent key, check it in Dashboard → Settings → Agent Keys; if it's an OAuth login, run \`busabase-cli login\` again.`,
     );
   }
   if (!res.ok) {
@@ -555,7 +555,7 @@ async function pollDeviceApiKey(
             ? finalized.error
             : (finalized.error?.message ?? finalized.message);
         throw new Error(
-          `Device sign-in could not finalize the selected API key${finalizeError ? `: ${finalizeError}` : ` (HTTP ${finalizeResponse.status})`}.`,
+          `Device sign-in could not finalize the selected Agent key${finalizeError ? `: ${finalizeError}` : ` (HTTP ${finalizeResponse.status})`}.`,
         );
       }
       return {
@@ -787,7 +787,7 @@ export function authRecoveryHint(
     // instead of "ask an admin for more" and leaving them to guess how much more.
     const needed =
       endpoint?.procedureId && endpoint.level
-        ? `\`${endpoint.procedureId}\` requires an API key at level \`${endpoint.level}\`${
+        ? `\`${endpoint.procedureId}\` requires an Agent key at level \`${endpoint.level}\`${
             endpoint.declared ? "" : " (no explicit policy for it; the server fails closed to this)"
           }. Check yours with \`busabase-cli whoami\`. `
         : "";
@@ -833,11 +833,11 @@ async function chooseTarget(): Promise<LoginTarget> {
   say("     Use when you run `busabase server` or the Busabase Desktop app locally.");
   say("  2. Busabase Cloud — device sign-in (recommended)");
   say("     Works locally, over SSH, and in containers; approve from any browser.");
-  say("  3. Busabase Cloud — paste an API key");
+  say("  3. Busabase Cloud — paste an Agent key");
   say("     Best for CI, servers, or agents where a browser is not available.");
   say("  4. Self-hosted Busabase — device sign-in");
   say("     Use your team's Busabase URL when it supports device authorization.");
-  say("  5. Self-hosted Busabase — paste an API key");
+  say("  5. Self-hosted Busabase — paste an Agent key");
   say("     Use your team's Busabase URL with a long-lived key for automation.");
   const choice = await ask("Choose 1-5 [2]: ");
 
@@ -931,7 +931,7 @@ export async function runLogin(options: LoginOptions): Promise<Record<string, st
   if (method === "none") {
     if (await probeAuthRequired(baseUrl)) {
       throw new Error(
-        `${baseUrl} requires sign-in. Re-run \`busabase-cli login\` and pick a Cloud or self-hosted option (OAuth or API key).`,
+        `${baseUrl} requires sign-in. Re-run \`busabase-cli login\` and pick a Cloud or self-hosted option (OAuth or Agent key).`,
       );
     }
     writeDotEnvFile({
@@ -970,10 +970,10 @@ export async function runLogin(options: LoginOptions): Promise<Record<string, st
     apiKeyExpiresAt = result.apiKeyExpiresAt;
   } else {
     if (!apiKey) {
-      say("Create a key in the dashboard → Settings → API Keys (shown once).");
-      apiKey = await ask("Paste your API key (sk_…): ");
+      say("Create a key in the dashboard → Settings → Agent Keys (shown once).");
+      apiKey = await ask("Paste your Agent key (sk_…): ");
     }
-    if (!apiKey) throw new Error("No API key provided.");
+    if (!apiKey) throw new Error("No Agent key provided.");
     token = apiKey;
   }
 
@@ -1009,7 +1009,7 @@ export async function runLogin(options: LoginOptions): Promise<Record<string, st
     availableSpaces: (verify.spaces ?? []).map((space) => `${space.name} [${space.id}]`).join(", "),
     createdSpace: String(Boolean(verify.createdSpace)),
     bootstrapRequired: String(Boolean(verify.bootstrapRequired)),
-    expiresAt: expiresAt ?? apiKeyExpiresAt ?? "(no expiry — API key)",
+    expiresAt: expiresAt ?? apiKeyExpiresAt ?? "(no expiry — Agent key)",
     baseUrl,
     config: activeCredentialPath(),
   };
@@ -1031,7 +1031,7 @@ export async function runRefresh(options: LogoutOptions): Promise<Record<string,
     return {
       status: "nothing to refresh",
       detail:
-        "This credential is an API key and cannot be refreshed. Only OAuth token sets refresh.",
+        "This credential is an Agent key and cannot be refreshed. Only OAuth token sets refresh.",
     };
   }
 
@@ -1139,7 +1139,7 @@ export async function runLogout(options: LogoutOptions): Promise<Record<string, 
       revoked = "revoke request failed (cleared locally anyway)";
     }
   } else if (token) {
-    revoked = "API key cleared locally (revoke it in the dashboard to disable it)";
+    revoked = "Agent key cleared locally (revoke it in the dashboard to disable it)";
   }
 
   // BUSABASE_DEVICE_ID stays: it identifies this machine, not the signed-in account.

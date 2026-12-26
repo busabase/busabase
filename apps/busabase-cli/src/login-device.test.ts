@@ -201,7 +201,7 @@ describe("runLogin --device-code", () => {
     });
     expect(vi.mocked(global.fetch).mock.calls).toHaveLength(callsBeforeCredentialActions);
     await expect(runLogout({ baseUrl: CLOUD, apiKey: API_KEY })).resolves.toMatchObject({
-      detail: "API key cleared locally (revoke it in the dashboard to disable it)",
+      detail: "Agent key cleared locally (revoke it in the dashboard to disable it)",
     });
     expect(vi.mocked(global.fetch).mock.calls).toHaveLength(callsBeforeCredentialActions);
   });
@@ -222,7 +222,7 @@ describe("runLogin --device-code", () => {
         return jsonResponse({ access_token: ACCESS_TOKEN, expires_in: 3600 });
       }
       if (url.endsWith("/api/v1/device/finalize")) {
-        return jsonResponse({ error: "The selected API key was deleted" }, 409);
+        return jsonResponse({ error: "The selected Agent key was deleted" }, 409);
       }
       throw new Error(`Unexpected request: ${url}`);
     }) as typeof fetch;
