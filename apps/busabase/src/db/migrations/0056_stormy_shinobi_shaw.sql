@@ -1,0 +1,5 @@
+CREATE INDEX IF NOT EXISTS "busabase_nodes_file_identity_trgm_idx" ON "busabase_nodes" USING gin ((coalesce("name", '') || E'\n' || coalesce("description", '') || E'\n' || coalesce("slug", '')) gin_trgm_ops) WHERE "busabase_nodes"."type" in ('file', 'drive') and "busabase_nodes"."archived_at" is null;--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "attachments_file_name_trgm_idx" ON "attachments" USING gin ("file_name" gin_trgm_ops);--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "busabase_asset_usages_space_updated_idx" ON "busabase_asset_usages" USING btree (coalesce("space_id", ''),"updated_at","id");--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "busabase_asset_usages_identity_trgm_idx" ON "busabase_asset_usages" USING gin ((coalesce("path", '') || E'\n' || coalesce("metadata" ->> 'displayName', '')) gin_trgm_ops);--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "busabase_assets_name_trgm_idx" ON "busabase_assets" USING gin ("name" gin_trgm_ops);

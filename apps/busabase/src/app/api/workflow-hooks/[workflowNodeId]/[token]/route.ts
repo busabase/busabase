@@ -9,6 +9,7 @@ import {
   receiveWorkflowHook,
   respondToWorkflowHook,
 } from "busabase-core/domains/workflow/run-service";
+import { readBuiltinVaultRuntimeEnv } from "~/domains/vault/logic/vault";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +20,8 @@ const handle = async (request: Request, { params }: Context): Promise<Response> 
     receiveWorkflowHook({
       ...args,
       db: await getDb(),
-      runAs: (_actor, fn) => runWithLocalContext({}, fn),
+      runAs: (_actor, fn) =>
+        runWithLocalContext({ loadVaultRuntimeEnv: readBuiltinVaultRuntimeEnv }, fn),
     }),
   );
 

@@ -29,6 +29,7 @@ import {
 } from "busabase-core/domains/agents/logic/agent-session-store";
 import { processDueWorkflowRuns } from "busabase-core/domains/workflow/run-service";
 import { resumeCloudTunnelOnBoot } from "~/domains/settings/logic/cloud-tunnel-client";
+import { readBuiltinVaultRuntimeEnv } from "~/domains/vault/logic/vault";
 
 /**
  * Declare what this build is, before anything asks.
@@ -97,8 +98,9 @@ type GlobalWithWorkflowTick = typeof globalThis & {
   __busabaseWorkflowTickRunning?: boolean;
 };
 
-// One local user, so every run continues as that user. A tick that is still
-// busy (a slow function step) is not stacked with another.
+// One local user, so every run continues as that user, with their Vault (read
+// only when a step asks for an item). A tick that is still busy (a slow
+// function step) is not stacked with another.
 async function tickWorkflows(): Promise<void> {
   const state = globalThis as GlobalWithWorkflowTick;
   if (state.__busabaseWorkflowTickRunning) return;
@@ -106,7 +108,8 @@ async function tickWorkflows(): Promise<void> {
   try {
     const result = await processDueWorkflowRuns({
       db: await getDb(),
-      runAs: (_actor, fn) => runWithLocalContext({}, fn),
+      runAs: (_actor, fn) =>
+        runWithLocalContext({ loadVaultRuntimeEnv: readBuiltinVaultRuntimeEnv }, fn),
     });
     if (result.continued + result.interrupted + result.orphaned > 0) {
       console.info("[workflows] scheduler tick", result);
