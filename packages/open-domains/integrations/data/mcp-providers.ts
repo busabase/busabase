@@ -3,6 +3,8 @@ import {
   IntegrationProviderManifestSchema,
   type McpHeaderTokenProvider,
   McpHeaderTokenProviderSchema,
+  type McpScanProvider,
+  McpScanProviderSchema,
   type McpSecretLinkProvider,
   McpSecretLinkProviderSchema,
 } from "../types/provider";
@@ -1254,6 +1256,24 @@ export const MCP_SECRET_LINK_PROVIDERS: readonly McpSecretLinkProvider[] = Objec
   ].map((provider) => Object.freeze(McpSecretLinkProviderSchema.parse(provider))),
 );
 
+/**
+ * Providers signed in to by confirming in the provider's own app (two device
+ * flows, see `logic/feishu`). Feishu has no registration our redirect URL could
+ * use, but it lets a tool create an app for the person who confirms.
+ */
+export const MCP_SCAN_PROVIDERS: readonly McpScanProvider[] = Object.freeze(
+  [
+    {
+      providerKey: "feishu-mcp",
+      displayName: "飞书",
+      description:
+        "Feishu / Lark: find, read, write and comment on documents (not Sheets or Base).",
+      docsUrl: "https://open.feishu.cn/document/mcp_open_tools/developers-call-remote-mcp-server",
+      protocol: "feishu",
+    },
+  ].map((provider) => Object.freeze(McpScanProviderSchema.parse(provider))),
+);
+
 const oauthByKey = new Map(MCP_OAUTH_PROVIDERS.map((manifest) => [manifest.providerKey, manifest]));
 const headerByKey = new Map(
   MCP_HEADER_TOKEN_PROVIDERS.map((provider) => [provider.providerKey, provider]),
@@ -1276,3 +1296,7 @@ const linkByKey = new Map(
 
 export const findMcpSecretLinkProvider = (providerKey: string) =>
   linkByKey.get(providerKey) ?? null;
+
+const scanByKey = new Map(MCP_SCAN_PROVIDERS.map((provider) => [provider.providerKey, provider]));
+
+export const findMcpScanProvider = (providerKey: string) => scanByKey.get(providerKey) ?? null;

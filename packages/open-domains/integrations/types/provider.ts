@@ -125,3 +125,19 @@ export const McpSecretLinkProviderSchema = z.object({
 });
 
 export type McpSecretLinkProvider = z.infer<typeof McpSecretLinkProviderSchema>;
+
+/**
+ * A provider the person signs in to by confirming on their phone or in a tab
+ * (two device flows): it creates an app in their organisation, so there is no
+ * developer console, redirect URL or token to paste.
+ */
+export const McpScanProviderSchema = z.object({
+  providerKey: z.string().min(1),
+  displayName: z.string().min(1),
+  description: z.string().optional(),
+  docsUrl: z.string().url().optional(),
+  /** Which protocol signs in; see `logic/feishu`. */
+  protocol: z.literal("feishu"),
+});
+
+export type McpScanProvider = z.infer<typeof McpScanProviderSchema>;
