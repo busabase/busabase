@@ -1,6 +1,6 @@
 {
   "name": "busabase-cms-sdk",
-  "version": "1.18.0",
+  "version": "1.19.0",
   "description": "Typed Posts, Pages, Categories, and Tags for Busabase CMS, Next.js, and Fumadocs.",
   "keywords": [
     "busabase",

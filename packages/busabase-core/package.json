@@ -1,7 +1,7 @@
 {
   "name": "busabase-core",
   "description": "Shared Busabase open-core protocol, local store, API helpers, and dashboard components.",
-  "version": "1.18.0",
+  "version": "1.19.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -108,6 +108,10 @@
     "./domains/airapp/nodepod-runner": {
       "types": "./src/domains/airapp/components/runners/nodepod-runner.ts",
       "default": "./src/domains/airapp/components/runners/nodepod-runner.ts"
+    },
+    "./domains/airapp/source-cache": {
+      "types": "./src/domains/airapp/components/runners/source-cache.ts",
+      "default": "./src/domains/airapp/components/runners/source-cache.ts"
     },
     "./domains/airapp/preview-sandbox": {
       "types": "./src/domains/airapp/utils/preview-sandbox.ts",
@@ -609,6 +613,10 @@
       "types": "./src/skill-doc.ts",
       "default": "./src/skill-doc.ts"
     },
+    "./skill-version": {
+      "types": "./src/skill-version.ts",
+      "default": "./src/skill-version.ts"
+    },
     "./mcp-skill": {
       "types": "./src/mcp-skill.ts",
       "default": "./src/mcp-skill.ts"
@@ -737,7 +745,7 @@
     "@orpc/standard-server": "^1.14.6",
     "@orpc/tanstack-query": "1.14.6",
     "@orpc/zod": "^1.14.6",
-    "@r1ck404/nodepod": "^1.11.2",
+    "@r1ck404/nodepod": "^1.12.0",
     "@radix-ui/react-dialog": "^1.1.23",
     "@tanstack/react-query": "^5.101.0",
     "@tanstack/react-virtual": "^3.13.12",

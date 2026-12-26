@@ -1,6 +1,6 @@
 {
   "name": "busabase-sdk",
-  "version": "1.18.0",
+  "version": "1.19.0",
   "description": "Typed TypeScript/JavaScript SDK for the Busabase OpenAPI REST API. Talks to a local or remote `busabase server` (or Busabase Cloud).",
   "keywords": [
     "busabase",
