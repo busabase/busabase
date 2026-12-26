@@ -683,6 +683,27 @@ const applyAgentPrompts = async (
   }
 };
 
+/** The column version of {@link applyAgentPrompts}, and never fatal for the same reason. */
+const applyFieldAgentPrompts = async (
+  client: PackageClient,
+  base: { id: string; fields: ReadonlyArray<{ id: string; slug: string }> },
+  node: PackageBaseNode,
+  state: ApplyResult,
+): Promise<void> => {
+  for (const { slug, agentPrompts } of node.base.fields) {
+    if (!agentPrompts?.length) continue;
+    const fieldId = base.fields.find((field) => field.slug === slug)?.id;
+    try {
+      if (!fieldId) throw new Error("the field was not created");
+      await client.bases.updateFieldAgentPrompts({ baseId: base.id, fieldId, agentPrompts });
+    } catch (error) {
+      state.warnings.push(
+        `Could not set agent prompts on field "${node.slug}.${slug}": ${(error as Error).message}. The Base installed fine; that field will offer only the built-in prompts.`,
+      );
+    }
+  }
+};
+
 // ── Pass 1 helpers ───────────────────────────────────────────────────────────
 
 /**
@@ -943,6 +964,7 @@ const createBase = async (
   indexFields(fieldIds, node.slug, result.fields);
   await stampResource(client, app, result.nodeId, node.slug, state);
   await applyAgentPrompts(client, result.nodeId, node, state);
+  await applyFieldAgentPrompts(client, result, node, state);
 
   // Created one at a time, in package order: each new view joins the end of
   // the Base's tab order, so the first one listed is the one the Base opens on.

@@ -104,6 +104,7 @@ const serializeField = (field: PackageBaseField): Record<string, unknown> =>
     required: field.required,
     position: field.position,
     options: sortKeysDeep(field.options),
+    agentPrompts: serializeAgentPrompts(field.agentPrompts),
   });
 
 const serializeView = (view: PackageView): Record<string, unknown> =>
