@@ -1,7 +1,7 @@
 {
   "name": "busabase-contract",
   "description": "Client-safe Busabase surface: oRPC contracts (OSS + cloud), node-type kernel, VO types, and the oRPC client factories. Pure leaf — no db/logic/server deps. Consumed by busabase-cli, busabase-mobile, busabase-core, busabase, and busabase-cloud.",
-  "version": "1.17.0",
+  "version": "1.18.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -42,6 +42,14 @@
     "./contract/integrations": {
       "types": "./src/contract/integrations.ts",
       "default": "./src/contract/integrations.ts"
+    },
+    "./contract/space-billing": {
+      "types": "./src/contract/space-billing.ts",
+      "default": "./src/contract/space-billing.ts"
+    },
+    "./contract/space-settings": {
+      "types": "./src/contract/space-settings.ts",
+      "default": "./src/contract/space-settings.ts"
     },
     "./contract/space-skill": {
       "types": "./src/contract/space-skill.ts",
@@ -210,6 +218,10 @@
     "./domains/workflow/run": {
       "types": "./src/domains/workflow/run.ts",
       "default": "./src/domains/workflow/run.ts"
+    },
+    "./domains/workflow/schedules": {
+      "types": "./src/domains/workflow/schedules.ts",
+      "default": "./src/domains/workflow/schedules.ts"
     },
     "./domains/skill/contract": {
       "types": "./src/domains/skill/contract.ts",

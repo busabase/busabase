@@ -1,7 +1,17 @@
 {
   "name": "busabase-cms-sdk",
-  "version": "1.17.0",
+  "version": "1.18.0",
   "description": "Typed Posts, Pages, Categories, and Tags for Busabase CMS, Next.js, and Fumadocs.",
+  "keywords": [
+    "busabase",
+    "cms",
+    "headless-cms",
+    "nextjs",
+    "fumadocs",
+    "blog",
+    "mdx",
+    "open-source"
+  ],
   "license": "MIT",
   "homepage": "https://github.com/busabase/busabase/tree/main/packages/busabase-cms-sdk",
   "repository": {

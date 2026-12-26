@@ -1,7 +1,7 @@
 {
   "name": "busabase-core",
   "description": "Shared Busabase open-core protocol, local store, API helpers, and dashboard components.",
-  "version": "1.17.0",
+  "version": "1.18.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -448,6 +448,38 @@
     "./base/field-types": {
       "types": "./src/domains/base/field-types.ts",
       "default": "./src/domains/base/field-types.ts"
+    },
+    "./form/submission-errors": {
+      "types": "./src/domains/form/utils/submission-errors.ts",
+      "default": "./src/domains/form/utils/submission-errors.ts"
+    },
+    "./dashboard/use-record-find": {
+      "types": "./src/domains/dashboard/hooks/use-record-find.ts",
+      "default": "./src/domains/dashboard/hooks/use-record-find.ts"
+    },
+    "./dashboard/record-reading": {
+      "types": "./src/domains/dashboard/helpers/record-reading.ts",
+      "default": "./src/domains/dashboard/helpers/record-reading.ts"
+    },
+    "./filetree/readme-path": {
+      "types": "./src/domains/filetree/utils/readme-path.ts",
+      "default": "./src/domains/filetree/utils/readme-path.ts"
+    },
+    "./dashboard/skill-overview-actions": {
+      "types": "./src/domains/dashboard/helpers/skill-overview-actions.ts",
+      "default": "./src/domains/dashboard/helpers/skill-overview-actions.ts"
+    },
+    "./dashboard/view-grouping": {
+      "types": "./src/domains/dashboard/helpers/view-grouping.ts",
+      "default": "./src/domains/dashboard/helpers/view-grouping.ts"
+    },
+    "./dashboard/view-summaries": {
+      "types": "./src/domains/dashboard/helpers/view-summaries.ts",
+      "default": "./src/domains/dashboard/helpers/view-summaries.ts"
+    },
+    "./domains/doc/utils/leading-title": {
+      "types": "./src/domains/doc/utils/leading-title.ts",
+      "default": "./src/domains/doc/utils/leading-title.ts"
     },
     "./base/choice-colors": {
       "types": "./src/domains/base/utils/choice-colors.ts",
