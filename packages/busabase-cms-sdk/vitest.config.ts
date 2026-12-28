@@ -11,6 +11,10 @@ export default defineConfig({
         __dirname,
         "../busabase-contract/src/contract/cloud.ts",
       ),
+      "busabase-contract/domains/tasks/types": path.resolve(
+        __dirname,
+        "../busabase-contract/src/domains/tasks/types.ts",
+      ),
       "busabase-contract/domains": path.resolve(
         __dirname,
         "../busabase-contract/src/domains/registry.ts",
