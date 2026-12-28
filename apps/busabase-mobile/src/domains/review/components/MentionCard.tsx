@@ -27,7 +27,7 @@ interface MentionCardProps {
 export function MentionCard({ item, onPress, last }: MentionCardProps) {
   const tokens = useTokens();
   const author = formatUserRefLabel(item.author, item.authorId);
-  const openable = mentionDestination(item.href).kind !== "none";
+  const openable = mentionDestination(item.href, item).kind !== "none";
 
   const content = (
     <>

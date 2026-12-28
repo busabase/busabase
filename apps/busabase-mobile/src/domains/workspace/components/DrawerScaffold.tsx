@@ -1,8 +1,10 @@
 import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { hasCapability } from "busabase-contract/domains";
 import type { NodeVO } from "busabase-contract/types";
+import { visibleAncestorPath } from "busabase-core/dashboard/node-path-loading";
 import { NODE_TREE_PREFETCH_DEPTH } from "busabase-core/dashboard/node-tree-depth";
 import { useLazyNodeChildren } from "busabase-core/dashboard/use-lazy-node-children";
+import { useLoadNodePath } from "busabase-core/dashboard/use-load-node-path";
 import { usePathname, useRouter } from "expo-router";
 import { Menu } from "lucide-react-native";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
@@ -127,9 +129,8 @@ export function DrawerScaffold({
     baseNodes: nodesQuery.data ?? EMPTY_NODES,
   });
   // Expansion outlives this scaffold (it remounts on every route); loaded
-  // children do not. Fetch every expanded folder the tree is missing, which is
-  // also how a reveal below opens a path level by level. Cached reads return at
-  // once.
+  // children do not. Fetch every expanded folder the tree is missing. Cached
+  // reads return at once.
   useEffect(() => {
     for (const nodeId of unloadedExpandedIds(loadedTree, expandedIds)) onExpandNode(nodeId);
   }, [loadedTree, expandedIds, onExpandNode]);
@@ -152,6 +153,9 @@ export function DrawerScaffold({
   useEffect(() => {
     if (ancestorsQuery.data) expandNodes(ancestorsQuery.data.ancestorIds);
   }, [ancestorsQuery.data]);
+  // Phones feel this most: the whole path is one wait, however deep it goes.
+  const activePath = useMemo(() => visibleAncestorPath(ancestorsQuery.data), [ancestorsQuery.data]);
+  useLoadNodePath({ nodes: loadedTree, path: activePath, onExpandNode });
 
   // Counted by the server, not by whatever fit in a page. This used to fetch
   // with an empty input — the default `limit: 50` — and count the rows that came

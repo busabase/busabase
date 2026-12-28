@@ -23,5 +23,7 @@ export interface NodePermissionPrincipal {
   id: string;
   principalId: string;
   principalType: "user" | "team" | "space";
+  /** Absent from servers that predate it; null when the person or group is gone. */
+  principalName?: string | null;
   role: PermissionLevel;
 }

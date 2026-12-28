@@ -4,7 +4,6 @@ import {
   buildPermissionNodeIndex,
   findInheritedPrivateNode,
   resolveNodePermissionAccess,
-  toMutablePrincipalType,
 } from "./node-permissions";
 
 const node = (
@@ -110,11 +109,5 @@ describe("node permission access", () => {
       isPrivate: false,
       isLimited: false,
     });
-  });
-
-  it("narrows legacy team grants to the mutable user endpoint shape", () => {
-    expect(toMutablePrincipalType("team")).toBe("user");
-    expect(toMutablePrincipalType("user")).toBe("user");
-    expect(toMutablePrincipalType("space")).toBe("space");
   });
 });

@@ -27,6 +27,7 @@ interface OAuthTokenResponse {
 
 const TOKEN_REFRESH_WINDOW_MS = 5 * 60 * 1000;
 let refreshPromise: Promise<CloudSession | null> | null = null;
+let signInPending = false;
 
 const bytesToBase64Url = (bytes: Uint8Array) => {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -166,7 +167,27 @@ export async function getValidBusabaseCloudSession(): Promise<CloudSession | nul
   return refreshPromise;
 }
 
+/**
+ * Whether an incoming deep link is the answer to a sign-in this process is
+ * already waiting on. Android delivers that link twice: to the auth session,
+ * which finishes the sign-in, and to the router, which must then stay put
+ * instead of opening the "Sign-in interrupted" screen.
+ */
+export function isPendingSignInCallback(url: string): boolean {
+  const [target] = url.split(/[?#]/);
+  return signInPending && target === busabaseConfig.oauthRedirectUri;
+}
+
 export async function signInWithBusabaseCloud(): Promise<CloudSession> {
+  signInPending = true;
+  try {
+    return await runCloudSignIn();
+  } finally {
+    signInPending = false;
+  }
+}
+
+async function runCloudSignIn(): Promise<CloudSession> {
   const request = await buildAuthorizeUrl();
   const result = await WebBrowser.openAuthSessionAsync(
     request.url,
