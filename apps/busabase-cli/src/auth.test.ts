@@ -1,13 +1,14 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   collectProfileStatus,
   findSpace,
   renderAuthStatus,
   runAuthConfigList,
   runAuthConfigSet,
+  runAuthStatus,
   runAuthSwitch,
   runSpaceUse,
   type VerifiedAuth,
@@ -41,12 +42,16 @@ beforeEach(async () => {
   originalHome = process.env.HOME;
   delete process.env.BUSABASE_PROFILE;
   delete process.env.BUSABASE_CONFIG;
+  for (const key of ["BUSABASE_API_KEY", "BUSABASE_BASE_URL", "BUSABASE_SPACE_ID"]) {
+    delete process.env[key];
+  }
   home = await mkdtemp(join(tmpdir(), "busabase-auth-"));
   process.env.HOME = home;
   resetActiveCredentialTarget();
 });
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   process.env.HOME = originalHome;
   resetActiveCredentialTarget();
   await rm(home, { force: true, recursive: true });
@@ -126,6 +131,37 @@ describe("renderAuthStatus", () => {
   it("tells a single-account user how to add a second one", () => {
     writeDotEnvFile({ BUSABASE_BASE_URL: "https://cloud.test", BUSABASE_API_KEY: "sk_1" });
     expect(renderAuthStatus(collectProfileStatus())).toContain("login --profile");
+  });
+});
+
+describe("runAuthStatus as JSON", () => {
+  const status = () =>
+    JSON.parse(runAuthStatus("json")) as Array<ReturnType<typeof collectProfileStatus>[number]>;
+
+  it("shows a key that lives in the environment, so an agent does not ask to sign in again", () => {
+    vi.stubEnv("BUSABASE_API_KEY", "sk_env_secret");
+    vi.stubEnv("BUSABASE_BASE_URL", "https://cloud.test");
+    vi.stubEnv("BUSABASE_SPACE_ID", "spc_env");
+    expect(status()).toEqual([
+      {
+        profile: "default",
+        active: true,
+        baseUrl: "https://cloud.test",
+        spaceId: "spc_env",
+        credential: "api_key",
+        fromEnv: ["BUSABASE_API_KEY", "BUSABASE_BASE_URL", "BUSABASE_SPACE_ID"],
+      },
+    ]);
+    expect(runAuthStatus("json")).not.toContain("sk_env_secret");
+  });
+
+  it("leaves the other accounts, and an unexported setup, as stored", () => {
+    seedProfiles();
+    expect(status()).toEqual(collectProfileStatus());
+    vi.stubEnv("BUSABASE_API_KEY", "sk_env_secret");
+    const [stored, shown] = [collectProfileStatus(), status()];
+    expect(shown.filter((s) => !s.active)).toEqual(stored.filter((s) => !s.active));
+    expect(shown.find((s) => s.active)?.fromEnv).toEqual(["BUSABASE_API_KEY"]);
   });
 });
 

@@ -20,6 +20,40 @@ describe("render json", () => {
   });
 });
 
+describe("write receipts", () => {
+  const pending = {
+    id: "crq_1",
+    baseId: "bse_1",
+    status: "in_review",
+    base: { id: "bse_1", name: "Tasks" },
+    materialized: false,
+  };
+
+  it("puts the outcome first and keeps everything else", () => {
+    const json = render(pending, "json");
+    expect(Object.keys(JSON.parse(json)).slice(0, 3)).toEqual(["id", "status", "materialized"]);
+    expect(JSON.parse(json)).toEqual(pending);
+    expect(render(pending, "text").split("\n").slice(0, 3)).toEqual([
+      "id            crq_1",
+      "status        in_review",
+      "materialized  false",
+    ]);
+  });
+
+  it("says a record landed in text mode, where only its fields are printed", () => {
+    const record = { id: "rec_1", status: "active", headCommit: { payload: { title: "a" } } };
+    expect(render({ ...record, materialized: true }, "text")).toBe(
+      "id            rec_1\nmaterialized  true\ntitle         a",
+    );
+    expect(render(record, "text")).toBe("id     rec_1\ntitle  a");
+  });
+
+  it("leaves anything that is not a receipt in its own order", () => {
+    const row = { name: "a", status: "open", id: "1" };
+    expect(Object.keys(JSON.parse(render(row, "json")))).toEqual(["name", "status", "id"]);
+  });
+});
+
 describe("render text", () => {
   it("prints Busabase nodes as a terminal-friendly tree by default", () => {
     const out = render(

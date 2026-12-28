@@ -739,6 +739,121 @@ describe("busabase-cli commands", () => {
     });
   });
 
+  describe("asking people", () => {
+    const capture = () => {
+      const seen: { method: string; path: string; task: string | null; body: unknown }[] = [];
+      global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = input instanceof Request ? input : new Request(input, init);
+        const body = await request.text();
+        seen.push({
+          method: request.method,
+          path: new URL(request.url).pathname,
+          task: request.headers.get("x-busabase-task"),
+          body: body ? JSON.parse(body) : undefined,
+        });
+        return jsonResponse({ id: "crq_9", status: "in_review" });
+      }) as typeof fetch;
+      vi.spyOn(console, "log").mockImplementation(() => undefined);
+      vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+      return seen;
+    };
+    const run = (...args: string[]) =>
+      runCli(["--base-url", "http://localhost:15419", "--output", "json", ...args]);
+    const originalZone = process.env.TZ;
+    afterEach(() => {
+      if (originalZone === undefined) delete process.env.TZ;
+      else process.env.TZ = originalZone;
+    });
+
+    it("creates one task from plain flags, in this computer's time zone", async () => {
+      process.env.TZ = "Asia/Shanghai";
+      const seen = capture();
+      const flags = "--title Poster --assignee zhou@x.test --due-date 2026-12-31 --done-when 39";
+      expect(await run("tasks", "create", ...flags.split(" "))).toBe(0);
+      expect(seen).toEqual([
+        {
+          method: "POST",
+          path: "/api/v1/tasks",
+          task: null,
+          body: {
+            timeZone: "Asia/Shanghai",
+            tasks: [
+              {
+                title: "Poster",
+                assignee: "zhou@x.test",
+                dueDate: "2026-12-31",
+                brief: { doneWhen: "39" },
+              },
+            ],
+          },
+        },
+      ]);
+    });
+
+    it("takes several as JSON, and says nothing about the zone of a machine on UTC", async () => {
+      process.env.TZ = "UTC";
+      const seen = capture();
+      const tasks = [
+        { title: "Site", assignee: "Lin" },
+        { title: "Poster", assignee: "Zhou" },
+      ];
+      const json = JSON.stringify(tasks);
+      expect(await run("tasks", "create", "--group-title", "Price", "--tasks-json", json)).toBe(0);
+      expect(seen[0]?.body).toEqual({ groupTitle: "Price", tasks });
+    });
+
+    it("passes on the code that came with what the person was shown", async () => {
+      process.env.TZ = "UTC";
+      const seen = capture();
+      const ask = ["tasks", "create", "--title", "Poster", "--assignee", "Zhou"];
+      expect(await run(...ask)).toBe(0);
+      expect(await run(...ask, "--confirmation", "3f9a01bc")).toBe(0);
+      const tasks = [{ title: "Poster", assignee: "Zhou" }];
+      expect(seen.map(({ body }) => body)).toEqual([
+        { tasks },
+        { tasks, confirmation: "3f9a01bc" },
+      ]);
+    });
+
+    it("changes only what is given", async () => {
+      const seen = capture();
+      const task = ["tasks", "update", "--task-id", "tsk_1"];
+      expect(await run(...task, "--seen")).toBe(0);
+      expect(await run(...task, "--clear-due-date", "--why", "Costs")).toBe(0);
+      expect(await run(...task, "--status", "done", "--confirmed-by-user")).toBe(0);
+      expect(await run(...task, "--confirmed-by-user")).toBe(EXIT_CODES.USAGE);
+      expect(seen.map(({ path, body }) => [path, body])).toEqual([
+        ["/api/v1/tasks/tsk_1", { seen: true }],
+        ["/api/v1/tasks/tsk_1", { dueDate: null, brief: { why: "Costs" } }],
+        ["/api/v1/tasks/tsk_1", { status: "done", confirmedByUser: true }],
+      ]);
+    });
+
+    it("sends nothing when it is unclear what is meant", async () => {
+      const seen = capture();
+      for (const args of [
+        ["create", "--title", "Poster"],
+        ["create", "--title", "Poster", "--tasks-json", "[]"],
+        ["update", "--task-id", "tsk_1"],
+        ["update", "--task-id", "tsk_1", "--due-date", "2026-12-31", "--clear-due-date"],
+      ])
+        expect(await run("tasks", ...args), args.join(" ")).toBe(EXIT_CODES.USAGE);
+      expect(seen).toEqual([]);
+    });
+
+    it("names the task on a change, through typed and raw commands", async () => {
+      const seen = capture();
+      const change = ["records", "update-change-request", "--record-id", "rec_1"];
+      const fields = ["--fields-json", '{"title":"x"}'];
+      expect(await run(...change, ...fields, "--task", "tsk_1")).toBe(0);
+      const raw = "api --method post --path /records/rec_1/change-requests --body-json {}";
+      expect(await run(...raw.split(" "), "--task", "tsk_1")).toBe(0);
+      expect(seen.map(({ task }) => task)).toEqual(["tsk_1", "tsk_1"]);
+      expect(await run(...change, ...fields, "--task", "crq_1")).toBe(EXIT_CODES.USAGE);
+      expect(seen).toHaveLength(2);
+    });
+  });
+
   describe("--playbook attribution", () => {
     const originalPlaybookEnv = process.env.BUSABASE_PLAYBOOK;
     afterEach(() => {

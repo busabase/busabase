@@ -11,7 +11,7 @@ import {
   writeSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 /**
  * Credential + settings storage for every Busabase client.
@@ -198,10 +198,20 @@ export interface TargetSelector {
   config?: string;
 }
 
+/** The profile a credential file belongs to, or undefined for a file of the user's own. */
+function profileNameOf(path: string): string | undefined {
+  const file = resolve(path);
+  const name = basename(file, ".env");
+  return dirname(file) === profilesDir() && file.endsWith(".env") && PROFILE_NAME_RE.test(name)
+    ? name
+    : undefined;
+}
+
 /**
  * Resolve which file this invocation reads and writes.
  *
- * - `--config <path>`: that file alone. No mirror, no `config.json`.
+ * - `--config <path>`: that file alone. No mirror, no `config.json`. A path inside
+ *   `profiles/` is that profile, so the mirror still follows when it is the active one.
  * - `--profile <name>` / `BUSABASE_PROFILE`: `profiles/<name>.env` directly, so two
  *   terminals driving two accounts never trip over each other's `.env`. Writes still
  *   refresh the mirror when that profile is the active one.
@@ -210,9 +220,10 @@ export interface TargetSelector {
  */
 export function resolveCredentialTarget(selector: TargetSelector = {}): CredentialTarget {
   const explicit = selector.config ?? process.env.BUSABASE_CONFIG;
-  if (explicit) return { path: explicit };
+  const named = explicit ? profileNameOf(explicit) : undefined;
+  if (explicit && !named) return { path: explicit };
 
-  const requested = selector.profile ?? process.env.BUSABASE_PROFILE;
+  const requested = named ?? selector.profile ?? process.env.BUSABASE_PROFILE;
   const current = currentProfileName();
 
   if (requested) {
@@ -249,6 +260,28 @@ export function activeCredentialTarget(): CredentialTarget {
   return activeTarget ?? resolveCredentialTarget();
 }
 
+/**
+ * Sign-in can wait minutes for approval, and another terminal may run `auth switch`
+ * meanwhile. Keep the profile this command started with, but look up again whether it is
+ * the active one, so the `.env` mirror always holds the account `config.json` names.
+ */
+function refreshCredentialTarget(): CredentialTarget {
+  const target = activeCredentialTarget();
+  const { profile } = target;
+  if (!profile || !isMultiProfile()) return target;
+  const active = profile === currentProfileName();
+  if (target.path === dotEnvPath() && active) {
+    activeTarget = { ...target, secondaryPath: profilePath(profile) };
+  } else {
+    activeTarget = {
+      path: profilePath(profile),
+      secondaryPath: active ? dotEnvPath() : undefined,
+      profile,
+    };
+  }
+  return activeTarget;
+}
+
 /** Test seam — drop the pinned target so the next call re-resolves. */
 export function resetActiveCredentialTarget(): void {
   activeTarget = undefined;
@@ -282,7 +315,7 @@ export function loadDotEnvFile(): Record<string, string> {
  * skill/curl/SDK path always sees the active account.
  */
 export function writeDotEnvFile(updates: Record<string, string | null>): void {
-  const target = activeCredentialTarget();
+  const target = refreshCredentialTarget();
   const merged = { ...readEnvFileAt(target.path) };
   for (const [key, value] of Object.entries(updates)) {
     if (value === null) delete merged[key];

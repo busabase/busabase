@@ -16,7 +16,11 @@ import { isSafeNodeIdentity } from "../node-identity.js";
 import { materializeAttachmentDependency } from "./attachment-dependencies.js";
 import { BackupContentIntegrityError, canonicalHash, RawBlobSpool } from "./raw-blob-spool.js";
 import { SpooledTable } from "./spooled-table.js";
-import { captureSqlSnapshot, type SnapshotDependency } from "./sql-snapshot.js";
+import {
+  captureSqlSnapshot,
+  isTableUnknownToServer,
+  type SnapshotDependency,
+} from "./sql-snapshot.js";
 
 /**
  * The CLI's shared `withRetry` (retry.ts) wraps `fetch` and only inspects the
@@ -246,7 +250,7 @@ const DUMP_FOREIGN_KEYS: Partial<Record<DumpTable, Record<string, DumpTable>>> =
   nodeSubscriptions: { nodeId: "nodes" },
   forms: { nodeId: "nodes", targetBaseId: "bases" },
   commits: { baseId: "bases", nodeId: "nodes" },
-  changeRequests: { baseId: "bases", nodeId: "nodes" },
+  changeRequests: { baseId: "bases", nodeId: "nodes", taskId: "tasks" },
   operations: {
     changeRequestId: "changeRequests",
     baseId: "bases",
@@ -260,6 +264,8 @@ const DUMP_FOREIGN_KEYS: Partial<Record<DumpTable, Record<string, DumpTable>>> =
     changeRequestId: "changeRequests",
     operationId: "operations",
     commitId: "commits",
+    nodeId: "nodes",
+    taskId: "tasks",
   },
   commentMentions: { commentId: "comments" },
   agentSessionEvents: { sessionId: "agentSessions" },
@@ -294,6 +300,7 @@ const DUMP_FOREIGN_KEYS: Partial<Record<DumpTable, Record<string, DumpTable>>> =
     changeRequestId: "changeRequests",
     operationId: "operations",
     commitId: "commits",
+    taskId: "tasks",
   },
 };
 
@@ -709,9 +716,12 @@ async function exportFullWithSpool(
               const message = error instanceof Error ? error.message : String(error);
               log(`  retrying ${table} page (attempt ${attempt}/${retries}): ${message}`);
             },
-            undefined,
+            (error) => !isTableUnknownToServer(table, error),
             retries,
-          );
+          ).catch((error: unknown) => {
+            if (cursor || !isTableUnknownToServer(table, error)) throw error;
+            return { rows: [], nextCursor: null };
+          });
           if (
             !page ||
             !Array.isArray(page.rows) ||

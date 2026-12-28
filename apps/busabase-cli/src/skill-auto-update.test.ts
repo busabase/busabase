@@ -72,6 +72,8 @@ interface FakeGithub {
   rawDown?: boolean;
   /** Raw paths that fail once with a network error, then succeed. */
   flakyOnce?: Set<string>;
+  /** The published tree marks every file executable. */
+  executable?: boolean;
   /** codeload.github.com answers 500. */
   tarballDown?: boolean;
 }
@@ -95,7 +97,7 @@ async function tarball(gh: FakeGithub): Promise<Buffer> {
   return gzipSync(Buffer.concat(chunks));
 }
 
-const treeBody = (files: Files) => ({
+const treeBody = (files: Files, mode = "100644") => ({
   sha: "x",
   truncated: false,
   tree: [
@@ -110,7 +112,7 @@ const treeBody = (files: Files) => ({
     .concat(
       Object.entries(files).map(([p, content]) => ({
         path: p,
-        mode: "100644",
+        mode,
         type: "blob",
         sha: gitBlobSha(Buffer.from(content)),
       })),
@@ -132,7 +134,9 @@ function makeFetch(gh: FakeGithub): typeof fetch {
     const tree = /\/git\/trees\/([0-9a-f]{40})\?recursive=1$/.exec(url);
     if (tree) {
       const files = gh.trees[tree[1]];
-      return files ? json(treeBody(files)) : new Response("{}", { status: 404 });
+      return files
+        ? json(treeBody(files, gh.executable ? "100755" : undefined))
+        : new Response("{}", { status: 404 });
     }
     if (url === `https://codeload.github.com/busabase/skills/tar.gz/${gh.commit}`) {
       return gh.tarballDown
@@ -580,6 +584,20 @@ describe("updateBusabaseSkills — `busabase-cli skill update`", () => {
     expect(result?.outcomes[0]?.status).toBe("updated");
     expect(gh.calls).toContain(`https://codeload.github.com/busabase/skills/tar.gz/${NEW_COMMIT}`);
     expect(await readTree(path.join(home, ".agents", "skills", "busabase"))).toEqual(NEW_FILES);
+  });
+
+  it("never makes a downloaded file executable, whatever the published tree says", async () => {
+    await installOldBusabase();
+    const gh = newRelease();
+    gh.executable = true;
+
+    expect((await updateBusabaseSkills(env(gh)))?.outcomes[0]?.status).toBe("updated");
+
+    const dir = path.join(home, ".agents", "skills", "busabase");
+    expect(await readTree(dir)).toEqual(NEW_FILES);
+    for (const file of Object.keys(NEW_FILES)) {
+      expect((await lstat(path.join(dir, file))).mode & 0o111).toBe(0);
+    }
   });
 
   it("keeps the old copy intact when a downloaded file does not match the published version", async () => {

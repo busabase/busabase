@@ -163,6 +163,7 @@ export const IMPORT_ORDER: DumpTable[] = [
   "recordLayouts",
   "forms",
   "commits",
+  "tasks",
   "changeRequests",
   "operations",
   "records",

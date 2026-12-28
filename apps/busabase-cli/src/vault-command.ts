@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { Transform, type TransformCallback } from "node:stream";
+import { CONNECTION_ENV_PREFIXES } from "busabase-sdk";
 import { CliOutcomeError } from "./errors.js";
 
 /**
@@ -105,9 +106,12 @@ export const requestedNames = (mappings: readonly VaultNameMapping[]): string[] 
 ];
 
 /**
- * The child's environment: the caller's, minus the Busabase credential that
- * fetched the values, plus the named values. Dropping the credential means the
- * child cannot use it to fetch anything else from the Vault.
+ * The child's environment: the caller's, minus the credentials that can fetch the
+ * values, plus the named values. Both products' variables go, because either can be
+ * the one in use. This keeps the key out of anything that prints or uploads its
+ * environment (a crash report, `env` in a debug log). It is not a sandbox: the child
+ * runs as the same user and can still read the saved credential file, so a
+ * `busabase-cli` started inside it signs in as the caller.
  */
 export function childEnvironment(
   base: NodeJS.ProcessEnv,
@@ -115,7 +119,10 @@ export function childEnvironment(
   values: Record<string, string>,
 ): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...base };
-  delete env.BUSABASE_API_KEY;
+  for (const prefix of CONNECTION_ENV_PREFIXES) {
+    delete env[`${prefix}_API_KEY`];
+    delete env[`${prefix}_REFRESH_TOKEN`];
+  }
   for (const mapping of mappings) {
     const value = values[mapping.name];
     if (value === undefined) {

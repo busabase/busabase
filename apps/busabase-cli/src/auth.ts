@@ -6,6 +6,7 @@ import {
   isMultiProfile,
   listProfileNames,
   loadConfigFile,
+  loadDotEnvFile,
   readProfile,
   removeProfile,
   setCurrentProfile,
@@ -48,6 +49,8 @@ export interface ProfileStatus {
   credential: "oauth" | "api_key" | "none";
   /** OAuth access-token expiry (ISO), when one is stored. */
   expiresAt?: string;
+  /** JSON only: the exported variables whose values are shown here instead of the stored ones. */
+  fromEnv?: string[];
 }
 
 const UNSET = "(not set)";
@@ -136,9 +139,31 @@ export function renderAuthStatus(statuses: ProfileStatus[]): string {
   return lines.join("\n");
 }
 
+/**
+ * The active profile as commands will actually use it. JSON is what agents read, and they
+ * never see the "is exported" notes below the list: one whose key lives in the environment
+ * (a container, a cloud agent) read "none" and asked its owner to sign in all over again.
+ */
+const withEnvOverrides = (status: ProfileStatus): ProfileStatus => {
+  const { BUSABASE_API_KEY, BUSABASE_BASE_URL, BUSABASE_SPACE_ID } = process.env;
+  const env = { BUSABASE_API_KEY, BUSABASE_BASE_URL, BUSABASE_SPACE_ID };
+  const fromEnv = Object.entries(env).flatMap(([key, value]) => (value ? [key] : []));
+  if (!status.active || fromEnv.length === 0) return status;
+  // An exported key is static, whatever the stored sign-in it stands in for.
+  const { expiresAt, ...rest } = status;
+  return {
+    ...rest,
+    baseUrl: BUSABASE_BASE_URL || status.baseUrl,
+    spaceId: BUSABASE_SPACE_ID || status.spaceId,
+    credential: BUSABASE_API_KEY ? "api_key" : status.credential,
+    ...(expiresAt && !BUSABASE_API_KEY ? { expiresAt } : {}),
+    fromEnv,
+  };
+};
+
 export function runAuthStatus(output: OutputFormat): string {
   const statuses = collectProfileStatus();
-  if (output === "json") return JSON.stringify(statuses, null, 2);
+  if (output === "json") return JSON.stringify(statuses.map(withEnvOverrides), null, 2);
   return renderAuthStatus(statuses);
 }
 
@@ -307,6 +332,7 @@ export function findSpace(entries: SpaceEntry[], selector: string): SpaceEntry {
 }
 
 export interface SpaceUseOptions {
+  baseUrl?: string;
   auth: VerifiedAuth;
   targetedSpaceId?: string;
   /** Space id, slug or name; omitted means prompt. */
@@ -315,10 +341,8 @@ export interface SpaceUseOptions {
 }
 
 /**
- * Point the active account at another of its spaces. Writes only
- * `BUSABASE_SPACE_ID`, through the same target the rest of this invocation uses —
- * so it lands in the right profile (and refreshes the `.env` mirror) without
- * touching the credential itself.
+ * Save the space in the active profile. Bind a new selection to its server
+ * without copying an environment-supplied API key into the credential file.
  */
 export async function runSpaceUse(options: SpaceUseOptions): Promise<Record<string, string>> {
   const interactive = options.interactive ?? process.stdin.isTTY === true;
@@ -348,7 +372,12 @@ export async function runSpaceUse(options: SpaceUseOptions): Promise<Record<stri
         : findSpace(entries, answer);
   }
 
-  writeDotEnvFile({ BUSABASE_SPACE_ID: chosen.id });
+  writeDotEnvFile({
+    BUSABASE_SPACE_ID: chosen.id,
+    ...(options.baseUrl && !loadDotEnvFile().BUSABASE_BASE_URL
+      ? { BUSABASE_BASE_URL: options.baseUrl }
+      : {}),
+  });
   say(`✓ Now targeting space "${chosen.name}" (${chosen.id}).`);
   return {
     status: "space selected",

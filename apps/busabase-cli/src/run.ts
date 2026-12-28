@@ -2,12 +2,18 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename } from "node:path";
+import type { MemberInviteLink } from "busabase-contract/contract/cloud";
 import { expandGrepGroups } from "busabase-contract/contract/grep-schemas";
 import { customAgentPromptsSchema } from "busabase-contract/contract/node-agent-prompt-schemas";
 import {
   BUSABASE_PLAYBOOK_HEADER,
   parsePlaybookRef,
 } from "busabase-contract/contract/playbook-schemas";
+import {
+  BUSABASE_TASK_HEADER,
+  parseTaskId,
+  TASK_DRAFT_HINT,
+} from "busabase-contract/domains/tasks/types";
 import { BUSABASE_TASKS, TASK_SUPERSEDED_MCP_TOOLS } from "busabase-contract/tasks";
 import {
   type BusabaseClient,
@@ -52,11 +58,13 @@ import {
   isMultiProfile,
   listProfileNames,
   loadConfigFile,
-  loadDotEnvFile,
+  profilePath,
   profilesDir,
   resolveCredentialTarget,
   setActiveCredentialTarget,
+  type TargetSelector,
 } from "./config-file.js";
+import { readConnection } from "./connection.js";
 import {
   type ContractProcedure,
   contractProcedures,
@@ -91,6 +99,7 @@ import {
   EXIT_CODES,
   errorEnvelope,
   formatErrorMessage,
+  isExpiredAgentKey,
   isRouteMissing,
   toIssues,
 } from "./errors.js";
@@ -106,11 +115,18 @@ import {
   requestConnectLink,
   waitForIntegration,
 } from "./integrations-command.js";
+import { inviteLinkNotice } from "./invite-link-notice.js";
+import {
+  type KeyExpiryObservation,
+  observeKeyExpiry,
+  takeKeyExpiryNotice,
+} from "./key-expiry-notice.js";
 import {
   assertCredentialNotExpired,
   authRecoveryHint,
   isInteractive,
   isLocalHost,
+  matchesCredentialHost,
   maybeAutoRefresh,
   openBrowser,
   runLogin,
@@ -121,6 +137,7 @@ import { guessMimeType } from "./mime-type.js";
 import { type CheckLayer, runCheck } from "./package/check.js";
 import { runExport, runIndex, runInstall } from "./package/commands.js";
 import { paginateAll } from "./paginate.js";
+import { claimSingleAccountLogin, PENDING_RESUME_CODE } from "./pending-login.js";
 import {
   type PlaybookKindFlag,
   PROMPTS_UNSUPPORTED,
@@ -188,6 +205,7 @@ import {
 } from "./space-skill.js";
 import { spaceWelcomeGetCommand, spaceWelcomeSetCommand } from "./space-welcome-command.js";
 import { registerTaskCommands } from "./task-command.js";
+import { registerPeopleTaskCommands } from "./tasks-command.js";
 import { checkForUpdate, compareVersions, updateChecksDisabled } from "./update-check.js";
 import { uploadTextNotice } from "./upload-text-notice.js";
 import {
@@ -207,7 +225,12 @@ import { findChangeRequestId, waitForChangeRequest } from "./wait.js";
  * factory; it drives {@link render}. `retries` is already baked into `fetch`,
  * but is carried separately for commands that retry above the fetch layer.
  */
-type ResolvedConfig = BusabaseConfig & { output: OutputFormat; retries: number };
+type ResolvedConfig = BusabaseConfig & {
+  output: OutputFormat;
+  retries: number;
+  /** Set when the connection came from the other product's exported variables. */
+  envPrefix?: string;
+};
 
 /** Public docs page covering every error below, for both Cloud and local. Linked from each error. */
 const DOCS_TROUBLESHOOTING = "https://busabase.com/docs/troubleshooting";
@@ -227,6 +250,22 @@ function configuredOutput(): OutputFormat | undefined {
   return saved === "text" || saved === "table" || saved === "json" ? saved : undefined;
 }
 
+/** What this run's responses said about the end of the key in use. */
+const keyExpiry: KeyExpiryObservation = {};
+
+// A temporary account is a file selection, not permission to make it the global default.
+// Only an explicit login --profile should activate another account after sign-in.
+function loginTarget(activate = false): TargetSelector {
+  const { path, profile } = activeCredentialTarget();
+  if (!profile) return { config: path };
+  if (activate) return { profile };
+  // Name the file: `--profile` in the printed command would switch the active account back
+  // if the user changed it while the sign-in was waiting for approval.
+  return isMultiProfile() || profile !== currentProfileName()
+    ? { config: profilePath(profile) }
+    : {};
+}
+
 /**
  * Precedence: explicit flag > exported env var > credential file > default. Reading the
  * file directly means `busabase-cli` works straight after onboarding without a manual `source`,
@@ -234,12 +273,12 @@ function configuredOutput(): OutputFormat | undefined {
  *
  * Which credential file that is comes from `--config` / `--profile` (see
  * {@link resolveCredentialTarget}); with neither, it is `~/.busabase/.env` exactly as before.
- * Pinning the target here — ahead of the first {@link loadDotEnvFile} — means every later
+ * Pinning the target here — ahead of the first {@link readConnection} — means every later
  * read *and write* in this process (including login's token rotation) lands on the same file.
  */
 function resolveConfig(
   opts: OptionValues,
-  { strict = true }: { strict?: boolean } = {},
+  { strict = true, account = false }: { strict?: boolean; account?: boolean } = {},
 ): ResolvedConfig {
   setActiveCredentialTarget(
     resolveCredentialTarget({
@@ -247,15 +286,16 @@ function resolveConfig(
       config: opts.config as string | undefined,
     }),
   );
-  const file = loadDotEnvFile();
-  const baseUrl =
-    (opts.baseUrl as string | undefined) ??
-    process.env.BUSABASE_BASE_URL ??
-    file.BUSABASE_BASE_URL ??
-    DEFAULT_BASE_URL;
+  const { API_KEY, BASE_URL, env, file, envPrefix } = readConnection(
+    opts.baseUrl as string | undefined,
+    // `account` commands manage this CLI's own sign-in, and a key passed by hand belongs to
+    // this product's server. Neither may land on a server named by the other product's variables.
+    { otherBrand: !account && opts.apiKey === undefined },
+  );
   const retries = (opts.retries as number | undefined) ?? DEFAULT_RETRIES;
   return {
-    baseUrl,
+    baseUrl: BASE_URL,
+    envPrefix,
     /**
      * The number itself, not just the `fetch` built from it. `backup` retries
      * at a level this wrapper cannot reach — see `FullExportOptions.retries` —
@@ -265,15 +305,13 @@ function resolveConfig(
     retries,
     // The CLI has no --web-url flag yet; same-origin is the overwhelmingly common
     // case, matching busabase-sdk's own resolveConfig default.
-    webUrl: process.env.BUSABASE_WEB_URL ?? file.BUSABASE_WEB_URL ?? baseUrl,
-    apiKey:
-      (opts.apiKey as string | undefined) ?? process.env.BUSABASE_API_KEY ?? file.BUSABASE_API_KEY,
+    webUrl: env.BUSABASE_WEB_URL ?? file.BUSABASE_WEB_URL ?? BASE_URL,
+    apiKey: (opts.apiKey as string | undefined) ?? API_KEY,
     spaceId:
-      (opts.spaceId as string | undefined) ??
-      process.env.BUSABASE_SPACE_ID ??
-      file.BUSABASE_SPACE_ID,
+      (opts.spaceId as string | undefined) ?? env.BUSABASE_SPACE_ID ?? file.BUSABASE_SPACE_ID,
     sourceChannel: "cli",
     playbook: resolvePlaybook(opts.playbook as string | undefined, strict),
+    task: opts.task as string | undefined,
     // `x-busabase-agent`: which agent client (Claude Code, Codex…) is running
     // this CLI, so a key shared by several agents still says who did what.
     headers: agentClientHeaders(process.env),
@@ -281,7 +319,7 @@ function resolveConfig(
     // One wrapper serves the typed client (`createBusabaseClient` takes a
     // `fetch`) and `rawFetch`, so health / openapi / `api` retry the same way
     // every contract call does.
-    fetch: withStrictSnapshotTransport(withRetry(fetch, { retries })),
+    fetch: observeKeyExpiry(withStrictSnapshotTransport(withRetry(fetch, { retries })), keyExpiry),
   };
 }
 
@@ -308,6 +346,12 @@ function resolvePlaybook(flag: string | undefined, strict: boolean): string | un
   }
   return fromEnv;
 }
+
+const parseTaskOption = (value: string): string => {
+  const taskId = parseTaskId(value);
+  if (!taskId) throw new InvalidArgumentError("expected a task id like `tsk…` from `tasks list`");
+  return taskId;
+};
 
 const parsePlaybookOption = (value: string): string => {
   const trimmed = value.trim();
@@ -338,6 +382,7 @@ const GLOBAL_LONG_FLAGS = new Set([
   "--wait",
   "--wait-timeout",
   "--playbook",
+  "--task",
 ]);
 
 function addGlobalFlags(cmd: Command): Command {
@@ -377,7 +422,8 @@ function addGlobalFlags(cmd: Command): Command {
       "--playbook <kind:nodeId[:key]>",
       "the playbook you are following (from `playbooks search`); recorded on the change request (env BUSABASE_PLAYBOOK)",
       parsePlaybookOption,
-    );
+    )
+    .option("--task <id>", TASK_DRAFT_HINT, parseTaskOption);
 }
 
 const parseNum = (value: string): number => {
@@ -510,6 +556,7 @@ async function rawFetch(
       ...(config.spaceId ? { "x-busabase-space": config.spaceId } : {}),
       "x-busabase-channel": "cli",
       ...(config.playbook ? { [BUSABASE_PLAYBOOK_HEADER]: config.playbook } : {}),
+      ...(config.task ? { [BUSABASE_TASK_HEADER]: config.task } : {}),
       ...(typeof config.headers === "object" ? config.headers : {}),
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -882,6 +929,8 @@ interface GenField {
   kind: GenFlagKind;
   required: boolean;
   choices?: string[];
+  /** What the contract says about it, which MCP tools already show. */
+  description?: string;
   /** This is the sole field and its JSON value IS the whole input, not a single property of it. */
   root?: boolean;
   /** Fixed by the command name (a union discriminator) — sent, but never a flag. */
@@ -958,7 +1007,8 @@ function fieldsFromShape(shape: Record<string, any>): GenField[] {
   for (const [key, sub] of Object.entries(shape)) {
     const { inner: unwrapped, optional, nullable } = unwrapSchema(sub);
     const { kind, choices } = classifyKind(unwrapped);
-    const field: GenField = { key, kind, required: !optional, choices };
+    const description = sub.description ?? unwrapped?.description;
+    const field: GenField = { key, kind, required: !optional, choices, description };
     if (!optional && nullable && kind !== "boolean" && kind !== "json") field.nullable = true;
     fields.push(field);
   }
@@ -1088,6 +1138,19 @@ const GENERATED_SKIP = new Set<string>([
 /** Routes that change nothing — they run for real under `--dry-run`, so no flag is offered. */
 const READ_ROUTE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
+/**
+ * Two ways to let people in, in two command groups: whoever opens one `--help` learns of the
+ * other. Here and not in the route descriptions, which MCP also shows and which has only one.
+ */
+const SEE_ALSO: Record<string, string> = {
+  "spaces.create":
+    "Next: `space-settings set-join-link --enabled --space-id <id>` lets people join at the returned `joinAddress`. Ask the user first.",
+  "spaceSettings.setJoinLink":
+    "See also: `members create-invite-link` makes a separate link with its own role, expiry and number of uses.",
+  "members.createInviteLink":
+    "See also: `space-settings set-join-link` turns on the space's one fixed address, which ends in `/join` and is easier to say aloud or print. It needs a `manage` key, and people wait for approval by default.",
+};
+
 /** Walk `cloudContract` and register a leaf command per procedure not already covered by hand. */
 function registerGeneratedCommands(program: Command, state: CliState): void {
   const getGroup = (displayName: string, tag?: string): Command =>
@@ -1169,11 +1232,12 @@ function registerGeneratedCommands(program: Command, state: CliState): void {
     for (const f of fields) {
       // Pinned by the command name (the union discriminator) — no flag for it.
       if (f.pinned !== undefined) continue;
+      const about = f.description ?? f.key;
       const flag = `--${opaqueJsonFields.has(f.key) ? "opaque-" : ""}${kebab(f.key)}`;
       // A body field named like a global flag (e.g. spaceId) is served by the global flag/header.
       if (GLOBAL_LONG_FLAGS.has(flag)) continue;
       if (f.nullable) {
-        const opt = new Option(`${flag} <value>`, `${f.key} (or --clear-${kebab(f.key)})`);
+        const opt = new Option(`${flag} <value>`, `${about} (or --clear-${kebab(f.key)})`);
         if (f.kind === "enum") opt.choices(f.choices ?? []);
         if (f.kind === "number") opt.argParser(parseNum);
         leaf.addOption(opt);
@@ -1181,27 +1245,27 @@ function registerGeneratedCommands(program: Command, state: CliState): void {
         continue;
       }
       if (f.kind === "boolean") {
-        leaf.option(flag, `${f.key} (boolean)`);
+        leaf.option(flag, f.description ?? `${f.key} (boolean)`);
         // Without a negative form a boolean could only ever be sent as true
         // (e.g. `app-users put-settings` could not turn sign-in off).
         leaf.option(`--no-${flag.slice(2)}`, `send ${f.key}: false`);
       } else if (f.kind === "json") {
         const jsonFlag = `${flag}-json <json|@file>`;
-        const desc = `${f.key} as JSON${f.required ? "" : " (optional)"}`;
+        const desc = `${f.description ?? `${f.key} as JSON`}${f.required ? "" : " (optional)"}`;
         if (f.required) leaf.requiredOption(jsonFlag, desc);
         else leaf.option(jsonFlag, desc);
       } else if (f.kind === "enum") {
-        const opt = new Option(`${flag} <value>`, f.key).choices(f.choices ?? []);
+        const opt = new Option(`${flag} <value>`, about).choices(f.choices ?? []);
         if (f.required) opt.makeOptionMandatory();
         leaf.addOption(opt);
       } else if (f.kind === "number") {
         const label = `${flag} <value>`;
-        const desc = `${f.key}${f.required ? "" : " (optional)"}`;
+        const desc = `${about}${f.required ? "" : " (optional)"}`;
         if (f.required) leaf.requiredOption(label, desc, parseNum);
         else leaf.option(label, desc, parseNum);
       } else {
         const label = `${flag} <value>`;
-        const desc = `${f.key}${f.required ? "" : " (optional)"}`;
+        const desc = `${about}${f.required ? "" : " (optional)"}`;
         if (f.required) leaf.requiredOption(label, desc);
         else leaf.option(label, desc);
       }
@@ -1220,16 +1284,23 @@ function registerGeneratedCommands(program: Command, state: CliState): void {
       "after",
       `\nOpenAPI: ${route.method} ${route.path}\nRequires Agent key level: ${requiredLevelFor(procedureId).level}`,
     );
+    if (SEE_ALSO[procedureId]) leaf.addHelpText("after", `\n${SEE_ALSO[procedureId]}`);
     if (procedureId === "nodes.updateMetadata") {
       leaf.addHelpText(
         "after",
         '\nExample: busabase-cli nodes update-metadata --node-id nod_123 --metadata-json \'{"sourceSnapshotSha256":"<snapshot>","automaticSync":false}\'\nThe metadata JSON is a flat field object; do not wrap it in {"metadata": ...}.',
       );
     }
+    if (procedureId === "assets.get") {
+      leaf.addHelpText(
+        "after",
+        "\nReturns { asset, usages }: the file is under `asset` and its id is `asset.id`. `assets upload` prints the file on its own, with that id as `assetId`.",
+      );
+    }
     leaf.action(
       runAction(
         state,
-        (client, opts) => {
+        async (client, opts) => {
           // Recorded before the call so a 403 can name this endpoint's required level.
           state.procedureId = procedureId;
           let input: unknown = {};
@@ -1265,7 +1336,12 @@ function registerGeneratedCommands(program: Command, state: CliState): void {
           // Dynamic navigation of the typed client requires `any`.
           let target: any = client;
           for (const segment of navPath) target = target[segment];
-          return fields.length > 0 ? target[procKey](input) : target[procKey]();
+          const call = fields.length > 0 ? target[procKey](input) : target[procKey]();
+          if (procedureId !== "members.createInviteLink") return call;
+          const link: MemberInviteLink = await call;
+          const notice = inviteLinkNotice(link);
+          if (notice) console.error(notice);
+          return link;
         },
         route.method,
       ),
@@ -1463,7 +1539,7 @@ async function collectDoctorChecks(
     label: "Base URL",
     probe: "local",
     state: "ok",
-    detail: `${config.baseUrl}  (from ${settingOrigin(opts.baseUrl, "BUSABASE_BASE_URL", envFile.keys)})`,
+    detail: `${config.baseUrl}  (from ${config.envPrefix && opts.baseUrl === undefined ? `$${config.envPrefix}_BASE_URL` : settingOrigin(opts.baseUrl, "BUSABASE_BASE_URL", envFile.keys)})`,
   });
 
   const envNotes = envOverrideNotes();
@@ -2490,7 +2566,8 @@ Requires Agent key level: read`,
     );
   addGlobalFlags(spaceWelcome.command("set").alias("update"))
     .description("Choose or clear this space's welcome page (space managers only)")
-    .option("--node <nodeId>", "id of an existing Doc or HTML node in this space")
+    .option("--node-id <nodeId>", "id of an existing Doc or HTML node in this space")
+    .addOption(new Option("--node <nodeId>", "same as --node-id").conflicts("nodeId"))
     .option("--clear", "remove the welcome page; Home shows its built-in Getting started")
     .requiredOption(
       "--expected-version <n>",
@@ -2504,13 +2581,13 @@ Requires Agent key level: read`,
 Write the guide first as a Doc or HTML node (for example
 \`busabase-cli nodes create-change-request --type doc …\`), then point the
 welcome page at it. Home shows it above everything else to every member who
-can read that node. Pass exactly one of --node or --clear. A concurrent change
+can read that node. Pass exactly one of --node-id or --clear. A concurrent change
 returns CONFLICT without overwriting it; this is workspace configuration, not a
 Change Request.
 
 Examples:
   busabase-cli space-welcome get --output json
-  busabase-cli space-welcome set --node nod_123 --expected-version 0
+  busabase-cli space-welcome set --node-id nod_123 --expected-version 0
   busabase-cli space-welcome set --clear --expected-version 1
 
 OpenAPI: PUT /api/v1/space-welcome
@@ -2520,7 +2597,7 @@ Requires Agent key level: manage`,
       runAction(state, (client, opts) => {
         state.procedureId = "spaceWelcome.update";
         return spaceWelcomeSetCommand(client, {
-          node: opts.node as string | undefined,
+          nodeId: (opts.nodeId ?? opts.node) as string | undefined,
           clear: Boolean(opts.clear),
           expectedVersion: opts.expectedVersion as number,
         });
@@ -2575,8 +2652,14 @@ Do not restart login after showing the URL — a restart invalidates it.`,
     )
     .action(async (_opts: OptionValues, cmd: Command) => {
       const opts = cmd.optsWithGlobals();
-      const config = resolveConfig(opts);
+      const named =
+        opts.profile ?? opts.config ?? process.env.BUSABASE_PROFILE ?? process.env.BUSABASE_CONFIG;
+      if (!named && (opts.resume || opts.resumeCode === PENDING_RESUME_CODE)) {
+        opts.config = claimSingleAccountLogin();
+      }
+      const config = resolveConfig(opts, { account: true });
       state.config = config;
+      const target = loginTarget(Boolean(opts.profile));
       const summary = opts.refresh
         ? await runRefresh({ baseUrl: config.baseUrl, apiKey: config.apiKey })
         : await runLogin({
@@ -2593,13 +2676,14 @@ Do not restart login after showing the URL — a restart invalidates it.`,
             resume: Boolean(opts.resume),
             resumeCode: opts.resumeCode as string | undefined,
             baseUrlGiven: cmd.getOptionValueSourceWithGlobals("baseUrl") === "cli",
-            profile: opts.profile as string | undefined,
+            target,
           });
       // Only after a successful sign-in: preserve the account already on disk as
       // `default` and make this one active. Doing it here (not before) keeps a
       // failed login side-effect-free — no profiles/ appears out of nowhere.
-      const profile = opts.profile as string | undefined;
-      if (profile && !opts.refresh) activateLoggedInProfile(profile);
+      if (opts.profile && target.profile && !opts.refresh && opts.wait !== false) {
+        activateLoggedInProfile(target.profile);
+      }
       console.log(render(summary, config.output));
     });
 
@@ -2607,7 +2691,7 @@ Do not restart login after showing the URL — a restart invalidates it.`,
     .description("Revoke the saved OAuth token family (if any) and clear ~/.busabase/.env")
     .action(async (_opts: OptionValues, cmd: Command) => {
       const opts = cmd.optsWithGlobals();
-      const config = resolveConfig(opts);
+      const config = resolveConfig(opts, { account: true });
       state.config = config;
       const summary = await runLogout({ baseUrl: config.baseUrl, apiKey: config.apiKey });
       console.log(render(summary, config.output));
@@ -2744,6 +2828,9 @@ than as a 403 later. The choice is stored in the active profile and mirrored to
     .action(async (selector: string | undefined, _opts: OptionValues, sub: Command) => {
       const opts = sub.optsWithGlobals();
       const config = resolveConfig(opts);
+      if (!matchesCredentialHost(config.baseUrl)) {
+        throw new Error("Select the profile for this server before changing its space.");
+      }
       const refreshedToken = await maybeAutoRefresh(config.baseUrl, config.apiKey);
       if (refreshedToken) config.apiKey = refreshedToken;
       state.config = config;
@@ -2751,6 +2838,7 @@ than as a 403 later. The choice is stored in the active profile and mirrored to
       const client = createBusabaseClient(config);
       const summary = await runSpaceUse({
         auth: await client.auth.verify(),
+        baseUrl: config.baseUrl === DEFAULT_BASE_URL ? undefined : normalizeBaseUrl(config.baseUrl),
         targetedSpaceId: config.spaceId,
         selector,
       });
@@ -3587,7 +3675,9 @@ Each comes back in requiredIntegrations, checked for this credential: anything n
 Example:
   busabase-cli assets upload --file ./cover.png --output json
 
+Returns { id, assetId, attachmentId, url, fileName, mimeType, size }; id and assetId are the same.
 Use the JSON output directly in an attachment field value, e.g. {"cover_image":[<output>]}.
+\`assets get\` answers { asset, usages } instead, with the file under \`asset\`.
 
 For a binary file such as a PDF, image, or Office document, the upload only stores the original
 bytes. Once the record references the upload, extract searchable text from your local copy with the
@@ -4018,7 +4108,9 @@ Reads only the names you list (POST /api/v1/vault/runtime), puts them in the
 command's environment, and relays its output with each secret replaced by
 ${"`<concealed>`"} (variables stay readable). Values are never printed, logged,
 or written to disk, and the Busabase Agent key itself is removed from the
-child's environment.
+child's environment. That keeps it out of anything that prints its environment;
+it is not a sandbox. The command runs as you and can still read your saved
+credentials, so a busabase-cli it starts is signed in as you.
 
   busabase-cli vault run --name OPENAI_API_KEY -- python task.py
   busabase-cli vault run --name DB_URL:DATABASE_URL --name REGION -- node sync.js
@@ -4208,6 +4300,11 @@ OpenAPI: GET /files/{nodeId}/versions, POST /assets/upload-urls, POST /assets/co
   // Fill in every remaining contract procedure as a generated command, so the CLI
   // covers the full OpenAPI surface. Runs AFTER the curated commands above so those
   // win on name collisions.
+  registerPeopleTaskCommands(program, {
+    addGlobalFlags,
+    parseJsonValue,
+    runAction: (handler) => runAction(state, (client, opts) => handler(client, opts)),
+  });
   registerGeneratedCommands(program, state);
 
   // Derived help — every leaf's usage line comes from its own option definitions,
@@ -4245,6 +4342,11 @@ export async function runCli(argv: string[], observed?: RunObservation): Promise
     return await runCliWithState(argv, state);
   } finally {
     if (observed && state.config) observed.baseUrl = state.config.baseUrl;
+    // stderr, after the output: stdout is what `--output json` callers parse.
+    if (state.config) {
+      const notice = await takeKeyExpiryNotice(keyExpiry, state.config.baseUrl);
+      if (notice) console.error(notice);
+    }
   }
 }
 
@@ -4301,9 +4403,11 @@ async function runCliWithState(argv: string[], state: CliState): Promise<number>
     // recovery command for THIS connection (base URL + profile pre-filled), so
     // an agent hitting a 401 mid-task recovers without reverse-engineering the
     // stderr prose. See content/spec/cli-first-login-ux.md in apps/busabase.
-    if (classified.code === "UNAUTHORIZED" || classified.code === "FORBIDDEN") {
+    if (isExpiredAgentKey(error)) {
+      // The server's message already is the recovery: extend the same key.
+      classified.hint = classified.message;
+    } else if (classified.code === "UNAUTHORIZED" || classified.code === "FORBIDDEN") {
       const hintConfig = state.config ?? resolveConfig({}, { strict: false });
-      const profile = isMultiProfile() ? activeCredentialTarget().profile : undefined;
       // The command's own contract id when it has one; otherwise resolve the last
       // request off the wire, which is the only way to name the endpoint behind a
       // curated task command (it may legitimately call several).
@@ -4312,10 +4416,16 @@ async function runCliWithState(argv: string[], state: CliState): Promise<number>
         (state.lastRequest
           ? matchRoute(state.lastRequest.method, state.lastRequest.pathname)?.id
           : undefined);
-      classified.hint = authRecoveryHint(classified.code, hintConfig.baseUrl, profile, {
+      classified.hint = authRecoveryHint(classified.code, hintConfig.baseUrl, loginTarget(), {
         procedureId,
         ...(procedureId ? requiredLevelFor(procedureId) : {}),
       });
+      // A new sign-in cannot replace a rejected key that is still being read from there.
+      if (classified.code === "UNAUTHORIZED" && hintConfig.envPrefix) {
+        classified.hint =
+          `This request used the exported \`${hintConfig.envPrefix}_*\` variables. Correct them, or ` +
+          "run `busabase-cli login` to use an account of this CLI instead.";
+      }
     }
     // The envelope goes to stdout because that is where a caller parsing
     // `--output json` already reads from; the prose still goes to stderr, so a
@@ -4431,7 +4541,9 @@ export function explainError(
   const lower = msg.toLowerCase();
 
   let body: string;
-  if (
+  if (isExpiredAgentKey(error)) {
+    body = msg;
+  } else if (
     status === 401 ||
     (status === undefined && (lower.includes("401") || lower.includes("unauthorized")))
   ) {
