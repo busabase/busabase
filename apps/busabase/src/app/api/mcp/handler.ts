@@ -1,10 +1,12 @@
 import { BUSABASE_RELAY_PERMISSION_LEVEL_HEADER } from "busabase-contract/access-control/api-key-level";
 import { createBusabaseOpenApiClient } from "busabase-contract/api-client";
+import { agentClientHeaders, BUSABASE_AGENT_HEADER } from "busabase-contract/contract/agent-client";
 import { busabaseContract } from "busabase-contract/contract/busabase";
 import {
   BUSABASE_PLAYBOOK_HEADER,
   parsePlaybookRef,
 } from "busabase-contract/contract/playbook-schemas";
+import { BUSABASE_TASK_HEADER, TaskArgumentSchema } from "busabase-contract/domains/tasks/types";
 import { AGENT_EXCLUDED_MCP_TOOLS, TASK_SUPERSEDED_MCP_TOOLS } from "busabase-contract/tasks";
 import {
   getContextEmbedOrigin,
@@ -19,6 +21,7 @@ import {
 import {
   BUSABASE_MCP_AIRAPP_URI,
   BUSABASE_MCP_APPS_TOPIC,
+  BUSABASE_MCP_INPUT_ALIASES,
   BUSABASE_MCP_PRIORITY_TOOL_NAMES,
   BUSABASE_MCP_SKILL_URI,
   BUSABASE_SELF_HOSTED_GUIDE_TOPICS,
@@ -50,11 +53,11 @@ export const resolveLocalMcpBaseUrl = (): string =>
   getContextEmbedOrigin() ?? "http://localhost:15419";
 
 /**
- * Playbook attribution (spec §11b H1): an agent names the playbook it is
- * following and the change request records it. Same argument and header as
+ * What a change request can carry: the playbook followed (spec §11b H1) and the
+ * task it is prepared for. Same arguments and headers as
  * Cloud's `public-tools.ts`; this server just has no `targetSpaceId` beside it.
  */
-export const LOCAL_MCP_PLAYBOOK_SCHEMA = z.object({
+export const LOCAL_MCP_WRITE_SCHEMA = z.object({
   playbook: z
     .string()
     .trim()
@@ -66,6 +69,7 @@ export const LOCAL_MCP_PLAYBOOK_SCHEMA = z.object({
       "Optional. The playbook you are following, as `kind:nodeId[:key]` from playbooks_search (e.g. `prompt:nod_123:log-visit`). Recorded on the change request so the person can see which playbook produced it.",
     )
     .optional(),
+  task: TaskArgumentSchema.optional(),
 });
 
 /**
@@ -75,16 +79,20 @@ export const LOCAL_MCP_PLAYBOOK_SCHEMA = z.object({
  * (harmless on a read: the header only matters on a request that opens a CR).
  */
 export const getLocalMcpAdditionalInputSchema = (tool: DiscoveredOpenApiTool) =>
-  getBusabaseMcpToolAnnotations(tool).readOnlyHint ? undefined : LOCAL_MCP_PLAYBOOK_SCHEMA;
+  getBusabaseMcpToolAnnotations(tool).readOnlyHint || tool.keyPath[0] === "tasks"
+    ? undefined
+    : LOCAL_MCP_WRITE_SCHEMA;
 
-export const getLocalMcpPlaybookHeaders = (
+export const getLocalMcpWriteHeaders = (
   context: McpToolCallContext | undefined,
 ): Record<string, string> => {
-  const args = context?.args;
-  const value =
-    args && typeof args === "object" ? (args as Record<string, unknown>).playbook : undefined;
-  const playbook = typeof value === "string" ? value.trim() : "";
-  return playbook && parsePlaybookRef(playbook) ? { [BUSABASE_PLAYBOOK_HEADER]: playbook } : {};
+  const args = (context?.args ?? {}) as Record<string, unknown>;
+  const playbook = typeof args.playbook === "string" ? args.playbook.trim() : "";
+  return {
+    ...(playbook && parsePlaybookRef(playbook) ? { [BUSABASE_PLAYBOOK_HEADER]: playbook } : {}),
+    // As given: the server refuses a task that does not hold up.
+    ...(typeof args.task === "string" ? { [BUSABASE_TASK_HEADER]: args.task.trim() } : {}),
+  };
 };
 
 const openApiMcpHandler = createOpenApiMcpHandler({
@@ -106,7 +114,7 @@ const openApiMcpHandler = createOpenApiMcpHandler({
     ...busabaseLocalMcpTaskTools(),
   ],
   additionalInputSchema: getLocalMcpAdditionalInputSchema,
-  additionalToolsInputSchema: LOCAL_MCP_PLAYBOOK_SCHEMA,
+  additionalToolsInputSchema: LOCAL_MCP_WRITE_SCHEMA,
   // Same method-derived annotations as Cloud, so read-only POSTs (`playbooks_search`, `grep`)
   // are labelled read-only here too and a client can call them without a write prompt.
   annotations: getBusabaseMcpToolAnnotations,
@@ -119,7 +127,7 @@ const openApiMcpHandler = createOpenApiMcpHandler({
   // `resolveRelayPermissionContext` picks it up and `node-acl.ts` enforces it.
   // Absent a ceiling (any ordinary local caller) this sends no header and the
   // permissive local default stands.
-  createClient: (_extra, context) => {
+  createClient: (extra, context) => {
     const ceiling = getContextPermissionLevelIsCeiling() ? getContextPermissionLevel() : undefined;
     return createBusabaseOpenApiClient({
       // The CLI can start this prebuilt Next bundle on any loopback port.
@@ -129,7 +137,10 @@ const openApiMcpHandler = createOpenApiMcpHandler({
       baseUrl: resolveLocalMcpBaseUrl(),
       headers: {
         ...(ceiling ? { [BUSABASE_RELAY_PERMISSION_LEVEL_HEADER]: ceiling } : {}),
-        ...getLocalMcpPlaybookHeaders(context),
+        ...getLocalMcpWriteHeaders(context),
+        // Same reason as the ceiling. Without it, what an agent started from Busabase writes
+        // reads as the person talking to themselves instead of "via Claude Code".
+        ...agentClientHeaders(extra.requestInfo?.headers[BUSABASE_AGENT_HEADER]),
       },
     });
   },
@@ -147,6 +158,7 @@ const openApiMcpHandler = createOpenApiMcpHandler({
   // spellings, and the endpoint one is the worse of the two (creating a Skill
   // through it silently omits the default scaffold).
   exclude: (tool) => withheldFromMcp.has(tool.name),
+  inputAliases: BUSABASE_MCP_INPUT_ALIASES,
   // This server returned NO instructions at all until now, so its agents received none of the
   // approval-first rules — nothing but the API's own permissions stopped one from merging its
   // own proposal or filing a change request titled `cmtmr1th34`. Cloud's document could not be
