@@ -1,8 +1,10 @@
+import { ORPCError } from "@orpc/server";
 import { runWithBusabaseContext, runWithLocalContext } from "busabase-core/context";
 import { resolveOssFilePreviewRuntimeConfig } from "busabase-core/domains/filetree/preview-config";
 import { withRequestAttribution } from "busabase-core/logic/request-attribution";
 import { getBusabaseOpenApiSpec } from "busabase-core/openapi";
 import { BUSABASE_API_ALLOW_HEADERS, BUSABASE_API_METHODS } from "busabase-core/openapi/cors";
+import { encodeBusabaseOpenApiError } from "busabase-core/openapi/error-envelope";
 import { createBusabaseOpenApiHandler } from "busabase-core/openapi/handler";
 import { busabaseRouter } from "busabase-core/router";
 import { busabaseDemoRouter } from "busabase-core/router-demo";
@@ -64,6 +66,17 @@ async function handle(request: Request) {
   }
 
   const vaultRuntimeEnv = await readBuiltinVaultRuntimeEnv();
+  // A write can be refused before it reaches a procedure (it names a task that
+  // is closed or somebody else's), outside oRPC's own error handling.
+  const attributed = () =>
+    withRequestAttribution(request, run).catch((error: unknown) => {
+      if (!(error instanceof ORPCError)) throw error;
+      return addCorsHeaders(
+        Response.json(encodeBusabaseOpenApiError(error), { status: error.status }),
+        BUSABASE_API_METHODS,
+        BUSABASE_API_ALLOW_HEADERS,
+      );
+    });
   return runWithLocalContext(
     {
       vaultRuntimeEnv,
@@ -77,7 +90,7 @@ async function handle(request: Request) {
     // Only a write carrying `x-busabase-playbook` / `x-busabase-agent` gets any
     // source provenance here; every other local request stays exactly as before
     // (no provenance). Cloud runs the same function, so both record alike.
-    () => withRequestAttribution(request, run),
+    attributed,
   );
 }
 

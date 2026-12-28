@@ -6,8 +6,8 @@ import { createMcpToolsFromOpenApiContract } from "openlib/mcp";
 import { describe, expect, it } from "vitest";
 import {
   getLocalMcpAdditionalInputSchema,
-  getLocalMcpPlaybookHeaders,
-  LOCAL_MCP_PLAYBOOK_SCHEMA,
+  getLocalMcpWriteHeaders,
+  LOCAL_MCP_WRITE_SCHEMA,
   resolveLocalMcpBaseUrl,
 } from "../src/app/api/mcp/handler";
 
@@ -131,24 +131,40 @@ describe("self-hosted MCP catalog", () => {
       return tool;
     };
     expect(getLocalMcpAdditionalInputSchema(toolNamed("nodes_update_agent_prompts"))).toBe(
-      LOCAL_MCP_PLAYBOOK_SCHEMA,
+      LOCAL_MCP_WRITE_SCHEMA,
     );
     for (const name of ["playbooks_search", "grep", "auth_verify"]) {
       expect(getLocalMcpAdditionalInputSchema(toolNamed(name)), name).toBeUndefined();
     }
 
     // A malformed ref is rejected (a prompt needs its key); a good one is trimmed.
-    expect(LOCAL_MCP_PLAYBOOK_SCHEMA.safeParse({ playbook: "prompt:nod_1" }).success).toBe(false);
-    expect(LOCAL_MCP_PLAYBOOK_SCHEMA.safeParse({ playbook: " skill:nod_1 " }).data).toEqual({
+    expect(LOCAL_MCP_WRITE_SCHEMA.safeParse({ playbook: "prompt:nod_1" }).success).toBe(false);
+    expect(LOCAL_MCP_WRITE_SCHEMA.safeParse({ playbook: " skill:nod_1 " }).data).toEqual({
       playbook: "skill:nod_1",
     });
 
     const tool = toolNamed("nodes_update_agent_prompts");
     expect(
-      getLocalMcpPlaybookHeaders({ tool, args: { playbook: " prompt:nod_123:log-visit " } }),
+      getLocalMcpWriteHeaders({ tool, args: { playbook: " prompt:nod_123:log-visit " } }),
     ).toEqual({ "x-busabase-playbook": "prompt:nod_123:log-visit" });
-    expect(getLocalMcpPlaybookHeaders({ tool, args: {} })).toEqual({});
-    expect(getLocalMcpPlaybookHeaders({ tool, args: { playbook: "skill:nod_1:key" } })).toEqual({});
-    expect(getLocalMcpPlaybookHeaders(undefined)).toEqual({});
+    expect(getLocalMcpWriteHeaders({ tool, args: {} })).toEqual({});
+    expect(getLocalMcpWriteHeaders({ tool, args: { playbook: "skill:nod_1:key" } })).toEqual({});
+    expect(getLocalMcpWriteHeaders(undefined)).toEqual({});
+  });
+
+  it("offers `task` where a change can wait as a draft, and never drops a bad one", () => {
+    const tool = publishedTools().find(({ name }) => name === "nodes_update_agent_prompts");
+    const create = publishedTools().find(({ name }) => name === "tasks_create");
+    if (!tool || !create) throw new Error("not published");
+    expect(LOCAL_MCP_WRITE_SCHEMA.safeParse({ task: " tsk_1 " }).data).toEqual({ task: "tsk_1" });
+    expect(LOCAL_MCP_WRITE_SCHEMA.safeParse({ task: "crq_1" }).success).toBe(false);
+    expect(getLocalMcpWriteHeaders({ tool, args: { task: "tsk_1" } })).toEqual({
+      "x-busabase-task": "tsk_1",
+    });
+    // Without its task the write would take effect, so the server gets to refuse it.
+    expect(getLocalMcpWriteHeaders({ tool, args: { task: "?" } })).toEqual({
+      "x-busabase-task": "?",
+    });
+    expect(getLocalMcpAdditionalInputSchema(create)).toBeUndefined();
   });
 });
