@@ -32,6 +32,7 @@ export const en = {
     review: "Review",
     home: "Home",
     inbox: "Inbox",
+    tasks: "Tasks",
     search: "Search",
     activity: "Activity",
     graph: "Graph View",
@@ -67,6 +68,13 @@ export const en = {
     workspaceError: "Could not load workspace",
     workspaceEmpty: "Nothing here yet",
   },
+  tasks: {
+    whatChanges: "What would change",
+    needUpdate: "Tasks are not available here yet",
+    needUpdateHint: "Update Busabase on this server to use them.",
+    noDay: "No day",
+    showMore: "Show more",
+  },
   workspaceSelector: {
     demoWorkspace: "Demo workspace",
     selfHostedWorkspace: "Self-hosted workspace",
@@ -80,6 +88,17 @@ export const en = {
   },
   // The landing digest — mirrors the web dashboard's `home` block
   // (packages/busabase-core/src/i18n/messages.ts). Keep the wording in sync.
+  activity: {
+    title: "Activity",
+    recordHistory: "History",
+    loading: "Loading activity",
+    empty: "No activity yet",
+    today: "Today",
+    earlier: "Earlier",
+    loadOlder: "Load older activity",
+    loadOlderFailed: "Couldn't load older activity",
+    back: "Go back",
+  },
   home: {
     title: "Home",
     subtitle: "Where you left off",
@@ -371,8 +390,9 @@ export const en = {
     makePrivate: "Restrict access",
     makePrivateHint: "Only the people below (and space admins) can see this",
     inheritedLockHint: 'Already private via "{name}" — manage access there',
-    peopleHeading: "People & spaces with access",
+    peopleHeading: "People & groups with access",
     everyone: "Everyone in this space",
+    group: "Group",
     noGrants: "No one has been granted access yet.",
     loadingGrants: "Loading access",
     grantHeading: "Grant access",

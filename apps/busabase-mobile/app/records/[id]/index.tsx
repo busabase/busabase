@@ -33,6 +33,7 @@ import { collectRelationRecordIds } from "~/domains/base/utils/relation-ids";
 import { CommentsSection } from "~/domains/review/components/CommentsSection";
 import { StatusBadge, useStatusLabel } from "~/domains/review/components/StatusBadge";
 import { SUBMITTED_BY } from "~/domains/review/utils/submitted-by";
+import { ContentTasks } from "~/domains/tasks/components/ContentTasks";
 import { ConnectionGuard } from "~/domains/workspace/components/ConnectionGuard";
 import { DrawerScaffold } from "~/domains/workspace/components/DrawerScaffold";
 import { useCurrentWorkspaceScope } from "~/domains/workspace/hooks/use-current-workspace-scope";
@@ -241,7 +242,7 @@ function RecordDetailContent() {
             <NativeRow
               key={changeRequest.id}
               title={getChangeRequestTitle(changeRequest)}
-              subtitle={`${changeRequest.submittedBy} · ${formatDate(changeRequest.updatedAt)}`}
+              subtitle={`${changeRequest.submittedByUser?.name || changeRequest.submittedBy} · ${formatDate(changeRequest.updatedAt)}`}
               trailing={<StatusBadge status={changeRequest.status} />}
               onPress={() =>
                 router.push({
@@ -260,6 +261,7 @@ function RecordDetailContent() {
         />
       </NativeSection>
 
+      <ContentTasks content={{ recordId: record.id, name: getRecordTitle(record) }} />
       <CommentsSection subjectType="record" subjectId={record.id} />
 
       <NativeBottomSheet

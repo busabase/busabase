@@ -1,6 +1,6 @@
 import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ChangeRequestVO } from "busabase-contract/types";
-import { getChangeRequestTitle } from "busabase-core/dashboard/change-request";
+import { getChangeRequestTitle, getOperationSubject } from "busabase-core/dashboard/change-request";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { ArrowLeft } from "lucide-react-native";
 import { useState } from "react";
@@ -16,6 +16,13 @@ import {
 } from "~/components/native-screen";
 import { Button } from "~/components/ui/Button";
 import { TextInput } from "~/components/ui/TextInput";
+import {
+  DraftChangesSection,
+  DraftReviewSection,
+  YourOkBar,
+} from "~/domains/tasks/components/DraftReview";
+import { useHeldDraftIds } from "~/domains/tasks/hooks/use-held-drafts";
+import { useTaskCopy } from "~/domains/tasks/hooks/use-task-copy";
 import { ConnectionGuard } from "~/domains/workspace/components/ConnectionGuard";
 import { DrawerScaffold } from "~/domains/workspace/components/DrawerScaffold";
 import { useCurrentWorkspaceScope } from "~/domains/workspace/hooks/use-current-workspace-scope";
@@ -41,6 +48,7 @@ function ChangeRequestDetailContent() {
   const buda = useBusabaseOrpc();
   const currentScope = useCurrentWorkspaceScope(buda?.scopeKey);
   const queryClient = useQueryClient();
+  const { copy: taskCopy } = useTaskCopy();
   const changeRequestId = typeof params.id === "string" ? params.id : "";
   const [rejectMode, setRejectMode] = useState(false);
   const [discardRejectOpen, setDiscardRejectOpen] = useState(false);
@@ -52,6 +60,7 @@ function ChangeRequestDetailContent() {
       : { queryKey: ["no-connection", "change-request", changeRequestId], queryFn: skipToken },
   );
   const changeRequest = (crQuery.data as ChangeRequestVO | undefined) ?? null;
+  const heldDraftIds = useHeldDraftIds(changeRequest);
   useMobileQueryRecovery(
     buda && changeRequestId
       ? [buda.orpc.changeRequests.get.queryOptions({ input: { changeRequestId } }).queryKey]
@@ -61,17 +70,17 @@ function ChangeRequestDetailContent() {
   const reviewMutation = useMutation({
     mutationFn: async ({
       workspace,
-      id,
+      ids,
       verdict,
       reason,
     }: {
       workspace: NonNullable<typeof buda>;
-      id: string;
+      ids: string[];
       verdict: ReviewVerdict;
       reason?: string;
     }) =>
       workspace.client.changeRequests.review({
-        changeRequestIds: [id],
+        changeRequestIds: ids,
         verdict,
         reason,
       }),
@@ -161,10 +170,22 @@ function ChangeRequestDetailContent() {
     );
   }
 
-  const canReview = changeRequest.status === "in_review";
-  const canMerge = changeRequest.status === "approved";
+  // Prepared for somebody's task: only their OK counts, and it is not a review.
+  const { task } = changeRequest;
+  const isHeld = Boolean(task?.heldFor);
+  const yourTaskId = task?.heldForYou ? task.id : null;
+  const canReview = changeRequest.status === "in_review" && !isHeld;
+  const canMerge = changeRequest.status === "approved" && !isHeld;
+  const canSayOk =
+    changeRequest.status === "in_review" || changeRequest.status === "changes_requested";
   const operations = [...changeRequest.operations].sort((a, b) => a.position - b.position);
   const scopeName = changeRequest.base?.name ?? changeRequest.node?.name ?? "Node tree";
+  const heldTitle =
+    heldDraftIds.length > 1
+      ? (task?.title ?? scopeName)
+      : (changeRequest.base?.name ??
+        changeRequest.node?.name ??
+        (operations[0] ? getOperationSubject(operations[0]) : scopeName));
   const rejectSheetVisible = rejectMode && !discardRejectOpen;
   const closeRejectSheet = () => {
     if (reviewMutation.isPending) {
@@ -186,7 +207,13 @@ function ChangeRequestDetailContent() {
     reviewMutation.reset();
   };
   const footer =
-    canReview || canMerge || actionError ? (
+    yourTaskId && canSayOk ? (
+      <YourOkBar
+        changeRequest={changeRequest}
+        onDifferent={() => setRejectMode(true)}
+        taskId={yourTaskId}
+      />
+    ) : canReview || canMerge || actionError ? (
       <ReviewActionBar
         actionError={actionError}
         anyPending={anyPending}
@@ -194,7 +221,11 @@ function ChangeRequestDetailContent() {
         canReview={canReview}
         onApprove={() => {
           if (buda)
-            reviewMutation.mutate({ workspace: buda, id: changeRequestId, verdict: "approved" });
+            reviewMutation.mutate({
+              workspace: buda,
+              ids: [changeRequestId],
+              verdict: "approved",
+            });
         }}
         onApproveMerge={() => {
           if (buda) approveMergeMutation.mutate({ workspace: buda, id: changeRequestId });
@@ -216,27 +247,38 @@ function ChangeRequestDetailContent() {
 
   return (
     <DrawerScaffold
-      title={getChangeRequestTitle(changeRequest)}
+      title={isHeld ? heldTitle : getChangeRequestTitle(changeRequest)}
       titleNumberOfLines={2}
-      subtitle={`${scopeName} · ${formatDate(changeRequest.updatedAt)}`}
+      subtitle={
+        isHeld
+          ? formatDate(changeRequest.updatedAt)
+          : `${scopeName} · ${formatDate(changeRequest.updatedAt)}`
+      }
       headerLeading={headerLeading}
       footer={footer}
     >
-      <ChangeRequestSummarySection changeRequest={changeRequest} />
-      <ChangeRequestOperationsSection
-        operations={operations}
-        onOpenOperation={(operation) =>
-          router.push({
-            pathname: "/change-requests/[id]/operations/[operationId]",
-            params: { id: changeRequest.id, operationId: operation.id },
-          })
-        }
-      />
-      <ReviewHistorySection changeRequest={changeRequest} />
+      {task ? <DraftReviewSection changeRequest={changeRequest} task={task} /> : null}
+      {isHeld ? (
+        <DraftChangesSection changeRequest={changeRequest} />
+      ) : (
+        <>
+          <ChangeRequestSummarySection changeRequest={changeRequest} />
+          <ChangeRequestOperationsSection
+            operations={operations}
+            onOpenOperation={(operation) =>
+              router.push({
+                pathname: "/change-requests/[id]/operations/[operationId]",
+                params: { id: changeRequest.id, operationId: operation.id },
+              })
+            }
+          />
+          <ReviewHistorySection changeRequest={changeRequest} />
+        </>
+      )}
       <CommentsSection subjectType="change_request" subjectId={changeRequest.id} />
       <NativeBottomSheet
         visible={rejectSheetVisible}
-        title="Request changes"
+        title={isHeld ? taskCopy.different : "Request changes"}
         showCloseButton
         onClose={closeRejectSheet}
         footer={
@@ -248,16 +290,16 @@ function ChangeRequestDetailContent() {
               />
             ) : null}
             <Button
-              label="Send back for changes"
-              variant="destructive"
+              label={isHeld ? taskCopy.sendBack : "Send back for changes"}
+              variant={isHeld ? "primary" : "destructive"}
               loading={reviewMutation.isPending}
-              disabled={reviewMutation.isPending}
+              disabled={reviewMutation.isPending || (isHeld && !rejectReason.trim())}
               fullWidth
               onPress={() => {
                 if (!buda) return;
                 reviewMutation.mutate({
                   workspace: buda,
-                  id: changeRequestId,
+                  ids: isHeld ? heldDraftIds : [changeRequestId],
                   verdict: "rejected",
                   reason: rejectReason.trim() || undefined,
                 });
@@ -267,7 +309,7 @@ function ChangeRequestDetailContent() {
         }
       >
         <TextInput
-          label="What should change?"
+          label={isHeld ? taskCopy.toAgentPlaceholder : "What should change?"}
           value={rejectReason}
           multiline
           style={styles.reasonInput}

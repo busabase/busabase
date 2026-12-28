@@ -34,7 +34,11 @@ vi.mock("./session-store", () => ({
 
 import * as Crypto from "expo-crypto";
 import * as WebBrowser from "expo-web-browser";
-import { getValidBusabaseCloudSession, signInWithBusabaseCloud } from "./oauth";
+import {
+  getValidBusabaseCloudSession,
+  isPendingSignInCallback,
+  signInWithBusabaseCloud,
+} from "./oauth";
 
 const originalFetch = global.fetch;
 
@@ -176,5 +180,30 @@ describe("signInWithBusabaseCloud authorization request", () => {
     });
     expect(url.searchParams.get("code_challenge")).toBeTruthy();
     expect(url.searchParams.get("state")).toBeTruthy();
+  });
+});
+
+describe("isPendingSignInCallback", () => {
+  const callback = "busabase://oauth/callback?code=abc&state=xyz";
+
+  it("claims the callback only while a sign-in is waiting for it", async () => {
+    vi.mocked(Crypto.getRandomBytes).mockImplementation((length) => new Uint8Array(length));
+    vi.mocked(Crypto.digestStringAsync).mockResolvedValue("digest");
+    let finish: (result: WebBrowser.WebBrowserAuthSessionResult) => void = () => {};
+    vi.mocked(WebBrowser.openAuthSessionAsync).mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+
+    expect(isPendingSignInCallback(callback)).toBe(false);
+    const signIn = signInWithBusabaseCloud();
+    await vi.waitFor(() => expect(WebBrowser.openAuthSessionAsync).toHaveBeenCalled());
+    expect(isPendingSignInCallback(callback)).toBe(true);
+    expect(isPendingSignInCallback("busabase://drawer/settings")).toBe(false);
+
+    finish({ type: "cancel" } as WebBrowser.WebBrowserAuthSessionResult);
+    await expect(signIn).rejects.toThrow("cancelled");
+    expect(isPendingSignInCallback(callback)).toBe(false);
   });
 });

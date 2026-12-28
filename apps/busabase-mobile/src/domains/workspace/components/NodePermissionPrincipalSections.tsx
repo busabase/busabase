@@ -1,4 +1,4 @@
-import { Shield, Trash2, Users } from "lucide-react-native";
+import { Shield, Trash2, Users, UsersRound } from "lucide-react-native";
 import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
 import { NativeChipList, NativeRow, NativeSection } from "~/components/native-screen";
 import { Button } from "~/components/ui/Button";
@@ -64,12 +64,20 @@ export function NodePermissionPrincipalSections({
             <NativeRow
               key={principal.id}
               title={
-                principal.principalType === "space" ? t.permissions.everyone : principal.principalId
+                principal.principalType === "space"
+                  ? t.permissions.everyone
+                  : (principal.principalName ?? principal.principalId)
               }
-              subtitle={roleLabels[principal.role]}
+              subtitle={
+                principal.principalType === "team"
+                  ? `${t.permissions.group} · ${roleLabels[principal.role]}`
+                  : roleLabels[principal.role]
+              }
               leading={
                 principal.principalType === "space" ? (
                   <Users size={18} color={tokens.mutedForeground} />
+                ) : principal.principalType === "team" ? (
+                  <UsersRound size={18} color={tokens.mutedForeground} />
                 ) : (
                   <Shield size={18} color={tokens.mutedForeground} />
                 )

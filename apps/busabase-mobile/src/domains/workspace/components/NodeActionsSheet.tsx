@@ -1,11 +1,13 @@
 import { getNodeType, hasCapability } from "busabase-contract/domains";
 import type { NodeVO } from "busabase-contract/types";
+import { useRouter } from "expo-router";
 import {
   FolderOpen,
   FolderPlus,
   FolderTree,
   Globe,
   type LucideIcon,
+  MessageCircle,
   Pencil,
   Shield,
   Sparkles,
@@ -109,6 +111,7 @@ export function NodeActionsSheet({
 }: NodeActionsSheetProps) {
   const tokens = useTokens();
   const { t } = useI18n();
+  const router = useRouter();
   const [mode, setMode] = useState<Mode>("menu");
   const treeForSheets = useFullNodeTree(mode === "move" || mode === "permissions", nodes);
 
@@ -144,6 +147,18 @@ export function NodeActionsSheet({
           },
         ]
       : []),
+    {
+      key: "comments",
+      label: t.recordView.commentsSection,
+      icon: MessageCircle,
+      onPress: () => {
+        onClose();
+        router.push({
+          pathname: "/comments/[nodeId]",
+          params: { nodeId: node.id, name: node.name },
+        });
+      },
+    },
     ...(canRename
       ? [
           {

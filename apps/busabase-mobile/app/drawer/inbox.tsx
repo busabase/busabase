@@ -70,7 +70,7 @@ function InboxContent() {
   const openMention = (item: (typeof mentions.items)[number]) => {
     // Stamped on open regardless of where it goes — the person has seen it.
     mentions.markRead(item.commentId);
-    const destination = mentionDestination(item.href);
+    const destination = mentionDestination(item.href, item);
     if (destination.kind === "change-request") {
       router.push({
         pathname: "/change-requests/[id]",
@@ -83,6 +83,10 @@ function InboxContent() {
       });
     } else if (destination.kind === "record") {
       router.push({ pathname: "/records/[id]", params: { id: destination.recordId } });
+    } else if (destination.kind === "node") {
+      router.push({ pathname: "/comments/[nodeId]", params: { nodeId: destination.nodeId } });
+    } else if (destination.kind === "task") {
+      router.push({ pathname: "/tasks/[id]", params: { id: destination.taskId } });
     }
     // `none`: the card does not offer a press at all, so there is nothing here.
   };

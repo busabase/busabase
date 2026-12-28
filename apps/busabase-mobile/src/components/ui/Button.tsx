@@ -1,6 +1,7 @@
 import * as Haptics from "expo-haptics";
 import type { ReactNode } from "react";
 import { Pressable, type PressableProps, StyleSheet, Text, View } from "react-native";
+import { useI18n } from "~/i18n";
 import { mobile, radius, typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
 
@@ -26,6 +27,7 @@ export function Button({
   ...rest
 }: ButtonProps) {
   const tokens = useTokens();
+  const { t } = useI18n();
   const isDisabled = disabled || loading;
 
   const handlePress: PressableProps["onPress"] = (event) => {
@@ -78,7 +80,7 @@ export function Button({
       <View style={styles.content}>
         {leadingIcon ? <View style={styles.icon}>{leadingIcon}</View> : null}
         <Text numberOfLines={2} style={[typography.bodyEm, styles.label, { color }]}>
-          {loading ? "Loading..." : label}
+          {loading ? t.common.loading : label}
         </Text>
       </View>
     </Pressable>

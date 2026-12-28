@@ -5,23 +5,15 @@ import {
   isHomeDigestEmpty,
 } from "busabase-core/dashboard/home";
 import { useRouter } from "expo-router";
-import {
-  ChevronRight,
-  CircleDot,
-  FileText,
-  GitCommitHorizontal,
-  GitPullRequest,
-  ListChecks,
-  ShieldCheck,
-} from "lucide-react-native";
+import { ChevronRight } from "lucide-react-native";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useBusabaseOrpc } from "~/api/use-busabase-orpc";
-import { NativeErrorState, NativeLoadingState, NativeRow } from "~/components/native-screen";
+import { NativeErrorState, NativeLoadingState } from "~/components/native-screen";
+import { ActivityEventRow } from "~/domains/review/components/ActivityEventRow";
 import { ChangeRequestCard } from "~/domains/review/components/ChangeRequestCard";
 import { useActivityFeed } from "~/domains/review/hooks/use-activity-feed";
 import { usePendingChangeRequests } from "~/domains/review/hooks/use-pending-change-requests";
-import type { ActivityEvent, ActivityTone } from "~/domains/review/types/activity-events";
 import { ConnectionGuard } from "~/domains/workspace/components/ConnectionGuard";
 import { CreateNodeModal } from "~/domains/workspace/components/CreateNodeModal";
 import { DrawerScaffold } from "~/domains/workspace/components/DrawerScaffold";
@@ -31,17 +23,8 @@ import { useKnownNodeCache } from "~/domains/workspace/hooks/use-known-node-cach
 import type { KnownNode } from "~/domains/workspace/utils/known-node-cache";
 import { getMobileNodeDestination } from "~/domains/workspace/utils/node-navigation";
 import { fmt, useI18n } from "~/i18n";
-import { formatListDateTime } from "~/lib/format";
 import { mobile, radius, spacing, typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
-
-const toneIcons: Record<ActivityTone, typeof GitPullRequest> = {
-  audit: ShieldCheck,
-  change_request: GitPullRequest,
-  operation: ListChecks,
-  commit: GitCommitHorizontal,
-  record: FileText,
-};
 
 /** Dashed hint line used where a section has nothing yet — never a blank gap. */
 function HomeHint({ children }: { children: string }) {
@@ -176,19 +159,6 @@ function HomeContent() {
     router.push({ pathname: destination.pathname, params: destination.params } as never);
   };
 
-  const openEvent = (event: ActivityEvent) => {
-    if (event.target.kind === "change-request") {
-      router.push({ pathname: "/change-requests/[id]", params: { id: event.target.id } });
-    } else if (event.target.kind === "operation") {
-      router.push({
-        pathname: "/change-requests/[id]/operations/[operationId]",
-        params: { id: event.target.changeRequestId, operationId: event.target.operationId },
-      });
-    } else if (event.target.kind === "record") {
-      router.push({ pathname: "/records/[id]", params: { id: event.target.id } });
-    }
-  };
-
   const refetchAll = () => {
     pendingQuery.refetch();
     void activityQuery.refetch();
@@ -297,19 +267,13 @@ function HomeContent() {
                   { backgroundColor: tokens.card, borderColor: tokens.border },
                 ]}
               >
-                {activityEvents.map((event, index) => {
-                  const Icon = toneIcons[event.tone] ?? CircleDot;
-                  return (
-                    <NativeRow
-                      key={event.id}
-                      title={event.title}
-                      subtitle={formatListDateTime(event.timestamp)}
-                      leading={<Icon size={18} color={tokens.mutedForeground} />}
-                      onPress={event.target.kind === "none" ? undefined : () => openEvent(event)}
-                      last={index === activityEvents.length - 1}
-                    />
-                  );
-                })}
+                {activityEvents.map((event, index) => (
+                  <ActivityEventRow
+                    key={event.id}
+                    event={event}
+                    last={index === activityEvents.length - 1}
+                  />
+                ))}
               </View>
             ) : (
               <HomeHint>{t.home.activityEmptyBody}</HomeHint>

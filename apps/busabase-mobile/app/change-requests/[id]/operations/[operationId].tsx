@@ -16,14 +16,13 @@ import {
   NativeSection,
 } from "~/components/native-screen";
 import { Button } from "~/components/ui/Button";
-import { FieldList } from "~/domains/base/components/FieldList";
 import { RecordForm } from "~/domains/base/components/RecordForm";
 import {
   buildInitialFormValues,
-  getChangedFieldValues,
   normalizeFormValues,
   type RecordFormValue,
 } from "~/domains/base/utils/record-form";
+import { ChangesPreview } from "~/domains/review/components/ChangesPreview";
 import { CommentsSection } from "~/domains/review/components/CommentsSection";
 import { getOperationStatusLabel, operationLabels } from "~/domains/review/utils/busabase-display";
 import { SUBMITTED_BY } from "~/domains/review/utils/submitted-by";
@@ -140,7 +139,6 @@ function OperationDetailContent() {
   }
 
   const label = operationLabels[operation.operation] ?? operation.operation;
-  const changedFields = getChangedFieldValues(operation.baseFields, operation.headCommit.payload);
   const footer =
     changeRequest.status === "in_review" ? (
       <NativeActionBar>
@@ -166,12 +164,7 @@ function OperationDetailContent() {
     >
       <OperationSummarySection operation={operation} />
       <NativeSection title="Changes">
-        <FieldList
-          fields={changedFields}
-          definitions={changeRequest.base?.fields ?? []}
-          highlight
-          variant="grouped"
-        />
+        <ChangesPreview changeRequest={changeRequest} operation={operation} />
       </NativeSection>
 
       <CommentsSection subjectType="operation" subjectId={operation.id} />

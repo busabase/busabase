@@ -12,10 +12,12 @@ import { useInfiniteActivityFeed } from "~/domains/review/hooks/use-activity-fee
 import type { ActivityEvent } from "~/domains/review/types/activity-events";
 import { ConnectionGuard } from "~/domains/workspace/components/ConnectionGuard";
 import { DrawerScaffold } from "~/domains/workspace/components/DrawerScaffold";
+import { useI18n } from "~/i18n";
 
 const ACTIVITY_PAGE_SIZE = 25;
 
 function ActivityContent() {
+  const { t } = useI18n();
   const query = useInfiniteActivityFeed(ACTIVITY_PAGE_SIZE);
 
   const { today, earlier } = useMemo(() => {
@@ -34,31 +36,31 @@ function ActivityContent() {
 
   return (
     <DrawerScaffold
-      title="Activity"
+      title={t.activity.title}
       refreshing={query.isRefetching}
       onRefresh={() => void query.refetch()}
     >
-      {query.isLoading ? <NativeLoadingState label="Loading activity" /> : null}
+      {query.isLoading ? <NativeLoadingState label={t.activity.loading} /> : null}
       {query.error ? (
         <NativeErrorState message={query.error.message} onRetry={() => void query.refetch()} />
       ) : null}
       {!query.isLoading && !query.error && today.length === 0 && earlier.length === 0 ? (
-        <NativeEmptyState title="No activity yet" />
+        <NativeEmptyState title={t.activity.empty} />
       ) : null}
       {today.length > 0 ? (
-        <NativeSection title="Today" caption={`${today.length}`}>
+        <NativeSection title={t.activity.today} caption={`${today.length}`}>
           {today.map((event, index) => renderRow(event, index, today.length))}
         </NativeSection>
       ) : null}
       {earlier.length > 0 ? (
-        <NativeSection title="Earlier" caption={`${earlier.length}`}>
+        <NativeSection title={t.activity.earlier} caption={`${earlier.length}`}>
           {earlier.map((event, index) => renderRow(event, index, earlier.length))}
         </NativeSection>
       ) : null}
       {!query.isLoading && !query.error && query.hasNextPage ? (
         <NativeActionBar>
           <Button
-            label="Load older activity"
+            label={t.activity.loadOlder}
             variant="secondary"
             loading={query.isFetchingNextPage}
             fullWidth

@@ -9,10 +9,99 @@ import { useTokens } from "~/theme/use-tokens";
 import { NativeBottomSheet } from "./native-bottom-sheet";
 import { NativeActionBar } from "./native-screen-states";
 import { Button } from "./ui/Button";
+import { TextInput } from "./ui/TextInput";
 
 interface NativeChoiceOption {
   id: string;
   name: string;
+  /** Tells two choices with the same name apart. */
+  hint?: string | null;
+}
+
+interface NativeChoiceListProps {
+  choices: ReadonlyArray<NativeChoiceOption>;
+  selected: readonly string[];
+  multiple?: boolean;
+  onToggle: (id: string) => void;
+  /** What the search box says. It is there once the list is too long to look through. */
+  searchLabel?: string;
+}
+
+/** More than this does not fit on a phone at once. */
+const SEARCHABLE_FROM = 8;
+
+/** The choices themselves, for a sheet that asks one thing. */
+export function NativeChoiceList({
+  choices,
+  multiple = false,
+  onToggle,
+  searchLabel,
+  selected,
+}: NativeChoiceListProps) {
+  const tokens = useTokens();
+  const [query, setQuery] = useState("");
+  const wanted = query.trim().toLowerCase();
+  const shown = wanted
+    ? choices.filter(({ hint, name }) => `${name} ${hint ?? ""}`.toLowerCase().includes(wanted))
+    : choices;
+  return (
+    <>
+      {searchLabel && choices.length > SEARCHABLE_FROM ? (
+        <TextInput
+          accessibilityLabel={searchLabel}
+          onChangeText={setQuery}
+          placeholder={searchLabel}
+          value={query}
+        />
+      ) : null}
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        nestedScrollEnabled
+        style={[styles.choiceOptions, { borderColor: tokens.border }]}
+      >
+        {shown.map((choice, index) => {
+          const isSelected = selected.includes(choice.id);
+          return (
+            <Pressable
+              key={choice.id}
+              accessibilityRole={multiple ? "checkbox" : "radio"}
+              accessibilityState={multiple ? { checked: isSelected } : { selected: isSelected }}
+              style={({ pressed }) => [
+                styles.choiceOption,
+                index < shown.length - 1 && {
+                  borderBottomWidth: StyleSheet.hairlineWidth,
+                  borderColor: tokens.border,
+                },
+                {
+                  backgroundColor: isSelected ? tokens.primaryMuted : tokens.surface,
+                  opacity: pressed ? 0.72 : 1,
+                },
+              ]}
+              onPress={() => {
+                void Haptics.selectionAsync();
+                onToggle(choice.id);
+              }}
+            >
+              <View style={styles.choiceValue}>
+                <Text numberOfLines={2} style={[typography.body, { color: tokens.foreground }]}>
+                  {choice.name}
+                </Text>
+                {choice.hint ? (
+                  <Text
+                    numberOfLines={1}
+                    style={[typography.small, { color: tokens.mutedForeground }]}
+                  >
+                    {choice.hint}
+                  </Text>
+                ) : null}
+              </View>
+              {isSelected ? <Check size={18} color={tokens.foreground} /> : null}
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+    </>
+  );
 }
 
 interface NativeChoicePickerProps {
@@ -23,6 +112,7 @@ interface NativeChoicePickerProps {
   multiple?: boolean;
   onToggle: (id: string) => void;
   onClear: () => void;
+  searchLabel?: string;
 }
 
 export function NativeChoicePicker({
@@ -33,6 +123,7 @@ export function NativeChoicePicker({
   multiple = false,
   onToggle,
   onClear,
+  searchLabel,
 }: NativeChoicePickerProps) {
   const tokens = useTokens();
   const { t } = useI18n();
@@ -97,45 +188,16 @@ export function NativeChoicePicker({
           ) : undefined
         }
       >
-        <ScrollView
-          nestedScrollEnabled
-          style={[styles.choiceOptions, { borderColor: tokens.border }]}
-        >
-          {choices.map((choice, index) => {
-            const isSelected = selected.includes(choice.id);
-            return (
-              <Pressable
-                key={choice.id}
-                accessibilityRole={multiple ? "checkbox" : "radio"}
-                accessibilityState={multiple ? { checked: isSelected } : { selected: isSelected }}
-                style={({ pressed }) => [
-                  styles.choiceOption,
-                  index < choices.length - 1 && {
-                    borderBottomWidth: StyleSheet.hairlineWidth,
-                    borderColor: tokens.border,
-                  },
-                  {
-                    backgroundColor: isSelected ? tokens.primaryMuted : tokens.surface,
-                    opacity: pressed ? 0.72 : 1,
-                  },
-                ]}
-                onPress={() => {
-                  void Haptics.selectionAsync();
-                  onToggle(choice.id);
-                  if (!multiple) setOpen(false);
-                }}
-              >
-                <Text
-                  numberOfLines={2}
-                  style={[typography.body, styles.choiceValue, { color: tokens.foreground }]}
-                >
-                  {choice.name}
-                </Text>
-                {isSelected ? <Check size={18} color={tokens.foreground} /> : null}
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+        <NativeChoiceList
+          choices={choices}
+          multiple={multiple}
+          onToggle={(id) => {
+            onToggle(id);
+            if (!multiple) setOpen(false);
+          }}
+          searchLabel={searchLabel}
+          selected={selected}
+        />
       </NativeBottomSheet>
     </>
   );

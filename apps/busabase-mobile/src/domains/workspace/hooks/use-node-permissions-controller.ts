@@ -8,7 +8,7 @@ import type {
   NodePermissionVisibility,
   PermissionLevel,
 } from "../types/node-permissions";
-import { resolveNodePermissionAccess, toMutablePrincipalType } from "../utils/node-permissions";
+import { resolveNodePermissionAccess } from "../utils/node-permissions";
 
 interface Options {
   visible: boolean;
@@ -97,11 +97,11 @@ export const useNodePermissionsController = ({
     mutationFn: async ({
       principalType,
       principalId,
-    }: Omit<NodePermissionPrincipal, "id" | "role">) => {
+    }: Pick<NodePermissionPrincipal, "principalId" | "principalType">) => {
       if (!busabase) throw new Error(t.common.notConnected);
       return busabase.client.nodes.principals.remove({
         nodeId: node.id,
-        principalType: toMutablePrincipalType(principalType),
+        principalType,
         principalId,
       });
     },
@@ -139,7 +139,7 @@ export const useNodePermissionsController = ({
     principals,
     principalsLoading: principalsQuery.isLoading,
     removePending: removeMutation.isPending,
-    removePrincipal: (principal: Omit<NodePermissionPrincipal, "id" | "role">) =>
+    removePrincipal: (principal: Pick<NodePermissionPrincipal, "principalId" | "principalType">) =>
       removeMutation.mutate(principal),
     resetErrors,
     setNewPrincipalId,
