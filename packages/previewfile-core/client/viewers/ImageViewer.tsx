@@ -15,6 +15,7 @@ interface ImageViewerProps {
   watermark?: string | null;
   noDownload?: boolean;
   fitToContainer?: boolean;
+  crossOrigin?: "anonymous";
 }
 
 export default function ImageViewer({
@@ -25,6 +26,7 @@ export default function ImageViewer({
   watermark,
   noDownload,
   fitToContainer = false,
+  crossOrigin,
 }: ImageViewerProps) {
   const { LL } = useI18n();
   const minHeightClass = useViewerMinHeightClass();
@@ -163,6 +165,7 @@ export default function ImageViewer({
 
       <img
         src={fileUrl}
+        crossOrigin={crossOrigin}
         alt={fileName}
         className={`max-w-full max-h-full object-contain${fitToContainer ? " w-auto h-auto shrink-0" : ""} ${isLoading ? "opacity-0" : "opacity-100"} transition-opacity duration-300`}
         onContextMenu={noDownload ? (e) => e.preventDefault() : undefined}

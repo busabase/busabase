@@ -35,6 +35,7 @@ describe("getBetterAuthRateLimitConfig", () => {
 
     expect(config.max).toBe(250);
     expect(config.customRules["/sign-in/email"]).toEqual({ window: 60, max: 7 });
+    expect(config.customRules["/sign-in/sso"]).toEqual({ window: 60, max: 100 });
     expect(config.customRules["/sign-up/email"]).toEqual({ window: 300, max: 5 });
     expect(config.customRules["/request-password-reset"]).toEqual({ window: 300, max: 3 });
     expect(config.customRules["/send-verification-email"]).toEqual({ window: 60, max: 1 });

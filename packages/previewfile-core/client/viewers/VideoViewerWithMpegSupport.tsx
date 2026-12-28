@@ -26,6 +26,7 @@ interface VideoViewerProps {
    * shows the "format not supported" state.
    */
   transcode?: boolean;
+  crossOrigin?: "anonymous";
   options?: Record<string, unknown>;
   className?: string;
   onReady?: (player: Player) => void;
@@ -62,6 +63,7 @@ export default function VideoViewer({
   watermark,
   noDownload = false,
   transcode = true,
+  crossOrigin,
   options = {},
   className = "",
   onReady,
@@ -230,6 +232,7 @@ export default function VideoViewer({
       const mergedOptions: VideoJsOptions = {
         ...DEFAULT_VIDEOJS_OPTIONS,
         language: videoJsLanguage(language),
+        ...(crossOrigin && { crossOrigin }),
         ...options,
         sources: [
           {
@@ -295,6 +298,7 @@ export default function VideoViewer({
     playbackMimeType,
     noDownload,
     language,
+    crossOrigin,
     options,
     onReady,
     onError,

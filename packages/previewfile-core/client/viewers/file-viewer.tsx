@@ -117,6 +117,13 @@ export interface FileViewerProps {
    */
   previewSession?: { shortUrl: string; accessPassword?: string };
   /**
+   * Load images, audio and video in CORS mode, as every other viewer already
+   * loads its file. A page served with `Cross-Origin-Embedder-Policy:
+   * require-corp` needs it for a file on another origin that sends no
+   * `Cross-Origin-Resource-Policy`, such as a signed storage URL.
+   */
+  crossOrigin?: "anonymous";
+  /**
    * The 3D model viewer (`previewfile-core/client/viewers/model-3d`). Opt-in
    * because it brings @react-three/fiber's global JSX types into the host's
    * program; without it 3D models get the "unsupported" card.
@@ -136,6 +143,7 @@ export function FileViewer({
   pdfScrollMode = "single",
   transcodeVideo = true,
   previewSession,
+  crossOrigin,
   model3dViewer: Model3DViewer,
 }: FileViewerProps) {
   const file = { fileName, mimeType };
@@ -157,6 +165,7 @@ export function FileViewer({
           mimeType={mimeType}
           fileSize={fileSize}
           fitToContainer={fitToContainer}
+          crossOrigin={crossOrigin}
         />
       );
     case FileType.TIFF:
@@ -176,10 +185,11 @@ export function FileViewer({
           watermark={watermark}
           noDownload={noDownload}
           transcode={transcodeVideo}
+          crossOrigin={crossOrigin}
         />
       );
     case FileType.AUDIO:
-      return <AudioViewer {...viewer} />;
+      return <AudioViewer {...viewer} crossOrigin={crossOrigin} />;
     case FileType.SILK_AUDIO:
       return <SilkAudioViewer {...viewer} />;
     case FileType.SUBTITLE:

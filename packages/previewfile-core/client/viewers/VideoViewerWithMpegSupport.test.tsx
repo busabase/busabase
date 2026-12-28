@@ -61,6 +61,14 @@ beforeEach(() => {
 });
 
 describe("VideoViewer", () => {
+  it("loads the video in CORS mode only when asked", () => {
+    const video = { fileUrl: "https://example.test/clip.mp4", mimeType: "video/mp4" };
+    render(<VideoViewer {...video} />);
+    expect(lastPlayer().options).not.toHaveProperty("crossOrigin");
+    render(<VideoViewer {...video} crossOrigin="anonymous" />);
+    expect(lastPlayer().options).toHaveProperty("crossOrigin", "anonymous");
+  });
+
   describe("layout", () => {
     const root = (container: HTMLElement) => container.firstElementChild as HTMLElement;
 

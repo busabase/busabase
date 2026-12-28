@@ -5,8 +5,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Circle } from "lucide-react";
 import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from "react";
+import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SettingsDialogShell } from "./SettingsDialogShell";
+import { SettingsDialogShell, useSettingsDialogActions } from "./SettingsDialogShell";
 
 afterEach(cleanup);
 
@@ -292,6 +293,32 @@ describe("SettingsDialogShell mobile drill-down", () => {
     expect(screen.queryByRole("button", { name: /Back/ })).toBeNull();
   });
 
+  it("opens on the content when a tab asks for it on mount", () => {
+    const Outcome = () => {
+      const showContent = useSettingsDialogActions()?.showContent;
+      useEffect(() => showContent?.(), [showContent]);
+      return <div>GitHub is taken</div>;
+    };
+    const shell = (open: boolean) => (
+      <SettingsDialogShell
+        open={open}
+        onOpenChange={vi.fn()}
+        title="Settings"
+        closeLabel="Close"
+        sections={sections}
+        activeTab="environment"
+        onTabChange={vi.fn()}
+      >
+        {open && <Outcome />}
+      </SettingsDialogShell>
+    );
+    const { container, rerender } = render(shell(false));
+    rerender(shell(true));
+    expect(hasHiddenClass(findMobileList(container))).toBe(true);
+    cleanup();
+    expect(hasHiddenClass(findMobileList(render(shell(true)).container))).toBe(true);
+  });
+
   it("resets to the list view whenever the dialog re-opens", () => {
     const baseProps = {
       onOpenChange: vi.fn(),
@@ -366,5 +393,47 @@ describe("SettingsDialogShell mobile drill-down", () => {
     expect(onTabChange).toHaveBeenCalledWith("billing", "space");
     expect(hasHiddenClass(findMobileList(container))).toBe(true);
     expect(screen.getByRole("button", { name: /Back/ })).toBeTruthy();
+  });
+
+  it("opens on the linked tab when asked to, and back still leads to the list", () => {
+    const shell = (open: boolean, activeTab: string, openOnActiveTab: boolean) => (
+      <SettingsDialogShell
+        open={open}
+        onOpenChange={vi.fn()}
+        title="Settings"
+        closeLabel="Close"
+        openOnActiveTab={openOnActiveTab}
+        sections={[
+          {
+            key: "space",
+            title: "Space Settings",
+            icon: Circle,
+            tabs: [
+              { id: "people", label: "People", icon: Circle },
+              { id: "billing", label: "Billing", icon: Circle },
+            ],
+          },
+        ]}
+        activeTab={activeTab}
+        onTabChange={vi.fn()}
+      >
+        <div>Content</div>
+      </SettingsDialogShell>
+    );
+    const { container, rerender } = render(shell(false, "people", false));
+    rerender(shell(true, "people", true));
+    expect(hasHiddenClass(findMobileList(container))).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(hasHiddenClass(findMobileList(container))).toBe(false);
+
+    // The host writing the tab back must not undo "back".
+    rerender(shell(true, "billing", true));
+    expect(hasHiddenClass(findMobileList(container))).toBe(false);
+
+    // Opened again without a tab: the list, as before.
+    rerender(shell(false, "people", false));
+    rerender(shell(true, "people", false));
+    expect(hasHiddenClass(findMobileList(container))).toBe(false);
   });
 });

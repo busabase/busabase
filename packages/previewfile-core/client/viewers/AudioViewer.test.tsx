@@ -59,6 +59,14 @@ describe("AudioViewer", () => {
     }
   });
 
+  it("loads the audio in CORS mode only when asked", () => {
+    const { container, rerender } = render(<AudioViewer fileUrl="/a.mp3" fileName="a.mp3" />);
+    const audio = container.querySelector("audio");
+    expect(audio).not.toHaveAttribute("crossorigin");
+    rerender(<AudioViewer fileUrl="/a.mp3" fileName="a.mp3" crossOrigin="anonymous" />);
+    expect(audio).toHaveAttribute("crossorigin", "anonymous");
+  });
+
   it("loads again when another file is shown", () => {
     const { container, rerender } = render(<AudioViewer fileUrl="/a.mp3" fileName="a.mp3" />);
     fireEvent.loadedMetadata(container.querySelector("audio") as HTMLAudioElement);

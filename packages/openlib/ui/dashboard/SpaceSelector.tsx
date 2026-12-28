@@ -219,7 +219,8 @@ export function SpaceSelector({
 }: SpaceSelectorProps) {
   const { isMobile, state } = useSidebar();
   const isCollapsed = state === "collapsed";
-  const avatarSize = compact || isCollapsed ? "xxs" : "sm";
+  // 32px: the size every other sidebar header and the loading placeholder use.
+  const avatarSize = compact || isCollapsed ? "xxs" : "xs";
   const labels = { ...defaultLabels, ...customLabels };
   // Only show the Cloud/Local type badge when the list actually has a
   // remote entry to distinguish from — see SpaceTypeBadge's doc comment.
