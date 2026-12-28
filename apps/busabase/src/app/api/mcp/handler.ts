@@ -1,5 +1,6 @@
 import { BUSABASE_RELAY_PERMISSION_LEVEL_HEADER } from "busabase-contract/access-control/api-key-level";
 import { createBusabaseOpenApiClient } from "busabase-contract/api-client";
+import { agentClientHeaders, BUSABASE_AGENT_HEADER } from "busabase-contract/contract/agent-client";
 import { busabaseContract } from "busabase-contract/contract/busabase";
 import {
   BUSABASE_PLAYBOOK_HEADER,
@@ -19,6 +20,7 @@ import {
 import {
   BUSABASE_MCP_AIRAPP_URI,
   BUSABASE_MCP_APPS_TOPIC,
+  BUSABASE_MCP_INPUT_ALIASES,
   BUSABASE_MCP_PRIORITY_TOOL_NAMES,
   BUSABASE_MCP_SKILL_URI,
   BUSABASE_SELF_HOSTED_GUIDE_TOPICS,
@@ -119,7 +121,7 @@ const openApiMcpHandler = createOpenApiMcpHandler({
   // `resolveRelayPermissionContext` picks it up and `node-acl.ts` enforces it.
   // Absent a ceiling (any ordinary local caller) this sends no header and the
   // permissive local default stands.
-  createClient: (_extra, context) => {
+  createClient: (extra, context) => {
     const ceiling = getContextPermissionLevelIsCeiling() ? getContextPermissionLevel() : undefined;
     return createBusabaseOpenApiClient({
       // The CLI can start this prebuilt Next bundle on any loopback port.
@@ -130,6 +132,9 @@ const openApiMcpHandler = createOpenApiMcpHandler({
       headers: {
         ...(ceiling ? { [BUSABASE_RELAY_PERMISSION_LEVEL_HEADER]: ceiling } : {}),
         ...getLocalMcpPlaybookHeaders(context),
+        // Same reason as the ceiling. Without it, what an agent started from Busabase writes
+        // reads as the person talking to themselves instead of "via Claude Code".
+        ...agentClientHeaders(extra.requestInfo?.headers[BUSABASE_AGENT_HEADER]),
       },
     });
   },
@@ -147,6 +152,7 @@ const openApiMcpHandler = createOpenApiMcpHandler({
   // spellings, and the endpoint one is the worse of the two (creating a Skill
   // through it silently omits the default scaffold).
   exclude: (tool) => withheldFromMcp.has(tool.name),
+  inputAliases: BUSABASE_MCP_INPUT_ALIASES,
   // This server returned NO instructions at all until now, so its agents received none of the
   // approval-first rules — nothing but the API's own permissions stopped one from merging its
   // own proposal or filing a change request titled `cmtmr1th34`. Cloud's document could not be

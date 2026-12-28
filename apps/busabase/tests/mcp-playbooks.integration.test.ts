@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 /**
  * The self-hosted `/api/mcp` publishes this workspace's playbooks through MCP's own
@@ -72,6 +72,38 @@ describe("self-hosted MCP playbook prompts and resources", () => {
       error?: { message: string };
     };
   };
+
+  it("signs what an agent writes with the agent's name", async () => {
+    // Tool calls go back to this same server over HTTP; hand them to its route.
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      return v1[request.method as "GET" | "POST"](request);
+    });
+    const comment = async (headers: Record<string, string>, body: string) => {
+      const { result, error } = await rpc(
+        "tools/call",
+        {
+          name: "comments_create",
+          arguments: { subjectType: "node", subjectId: "nod_root", body },
+        },
+        headers,
+      );
+      expect(error).toBeUndefined();
+      expect(result?.isError, JSON.stringify(result)).toBeFalsy();
+    };
+    await comment({ "x-busabase-agent": "claude-code" }, "from the agent");
+    await comment({}, "from an unnamed client");
+
+    const comments = (await api("GET", "/comments?subjectType=node&subjectId=nod_root")) as Array<{
+      body: string;
+      via: string | null;
+    }>;
+    expect(comments.map(({ body, via }) => [body, via])).toEqual([
+      ["from the agent", "Claude Code"],
+      ["from an unnamed client", null],
+    ]);
+    vi.unstubAllGlobals();
+  });
 
   it("lists custom prompts and skills next to the static documents, and serves them", async () => {
     await api("POST", "/nodes/change-requests", {
