@@ -71,9 +71,13 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
-    # The suite takes 19-20 minutes; at 20 a run whose every test passed was
-    # cancelled on its last package. The limit only catches a hang.
+    # Run whole, the suite takes 35 minutes, 28 of them busabase-core. Split so a
+    # release does not wait for one long line; the limit only catches a hang.
     timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [core-1, core-2, rest]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -83,14 +87,19 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile ${{ env.INSTALL_FILTER }}
       - run: pnpm --filter busabase-sdk build
+      - if: matrix.part == 'core-1'
+        run: pnpm --filter busabase-core run test --shard=1/2
+      - if: matrix.part == 'core-2'
+        run: pnpm --filter busabase-core run test --shard=2/2
       # Same INSTALL_FILTER scoping as typecheck above (not `pnpm -r`) —
       # busabase-mobile/busabase-desktop don't define a `test` script today
       # so `-r` would happen to skip them too, but scoping explicitly means
       # that stays true by construction instead of by coincidence. Runs
-      # busabase-core (the bulk of the suite), busabase-cli, busabase-sdk,
-      # and busabase's own vitest tests. All PGLite-backed, no external
-      # services.
-      - run: pnpm ${{ env.INSTALL_FILTER }} --if-present run test
+      # everything but busabase-core: busabase-cli, busabase-sdk, busabase's
+      # own vitest tests and the shared packages. All PGLite-backed, no
+      # external services.
+      - if: matrix.part == 'rest'
+        run: pnpm ${{ env.INSTALL_FILTER }} --filter "!busabase-core" --if-present run test
 
   email-artifact:
     name: Email SDK package
