@@ -35,6 +35,8 @@ The open-source context database &amp; workspace where Claude Code, Codex, Curso
 <a href="https://github.com/busabase/busabase/stargazers"><img src="https://img.shields.io/github/stars/busabase/busabase?style=social" alt="GitHub stars" /></a>
 </p>
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-busabase-busabase-4e375d19/badge.svg)](https://www.tensorblock.co/mcp/servers/github-busabase-busabase-4e375d19)
+
 <p>
 <a href="#quick-start"><b>Quick Start</b></a> &nbsp;·&nbsp;
 <a href="#features">Features</a> &nbsp;·&nbsp;

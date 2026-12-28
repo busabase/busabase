@@ -29,6 +29,8 @@
 <a href="https://github.com/busabase/busabase/stargazers"><img src="https://img.shields.io/github/stars/busabase/busabase?style=social" alt="GitHub stars" /></a>
 </p>
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-busabase-busabase-4e375d19/badge.svg)](https://www.tensorblock.co/mcp/servers/github-busabase-busabase-4e375d19)
+
 <p>
 <a href="#快速开始"><b>快速开始</b></a> &nbsp;·&nbsp;
 <a href="#功能">功能</a> &nbsp;·&nbsp;
