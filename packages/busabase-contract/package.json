@@ -1,7 +1,7 @@
 {
   "name": "busabase-contract",
   "description": "Client-safe Busabase surface: oRPC contracts (OSS + cloud), node-type kernel, VO types, and the oRPC client factories. Pure leaf — no db/logic/server deps. Consumed by busabase-cli, busabase-mobile, busabase-core, busabase, and busabase-cloud.",
-  "version": "1.19.0",
+  "version": "1.20.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -14,6 +14,10 @@
     ".": {
       "types": "./src/index.ts",
       "default": "./src/index.ts"
+    },
+    "./access-control/agent-key-expiry": {
+      "types": "./src/access-control/agent-key-expiry.ts",
+      "default": "./src/access-control/agent-key-expiry.ts"
     },
     "./access-control/api-key-level": {
       "types": "./src/access-control/api-key-level.ts",
@@ -290,6 +294,15 @@
     "./domains/base/contract/view-schemas": {
       "types": "./src/domains/base/contract/view-schemas.ts",
       "default": "./src/domains/base/contract/view-schemas.ts"
+    },
+    "./domains/tasks/due-date": "./src/domains/tasks/due-date.ts",
+    "./domains/tasks/types": {
+      "types": "./src/domains/tasks/types.ts",
+      "default": "./src/domains/tasks/types.ts"
+    },
+    "./domains/waiting/types": {
+      "types": "./src/domains/waiting/types.ts",
+      "default": "./src/domains/waiting/types.ts"
     },
     "./domains/space-instructions/types": {
       "types": "./src/domains/space-instructions/types.ts",

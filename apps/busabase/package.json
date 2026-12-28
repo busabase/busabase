@@ -1,6 +1,6 @@
 {
   "name": "busabase",
-  "description": "Open-source context database & workspace for AI agents: a database, knowledge base, apps library and skills hub your team and its agents share. Track customers and tasks, keep decisions and research, share how-to skills, and have agents build internal tools. Every change keeps its history, and the ones that matter can wait for a person to review. Local-first and self-hostable: `npx busabase server`.",
+  "description": "Open-source context database & workspace for AI agents: database, knowledge base, apps library and skills hub your team and its agents share. Track customers, keep decisions, reuse skills, build internal tools. Review changes that matter. Self-hostable.",
   "keywords": [
     "agent-workspace",
     "ai-agents",
@@ -20,7 +20,7 @@
     "pglite",
     "cli"
   ],
-  "version": "1.19.0",
+  "version": "1.20.0",
   "private": false,
   "license": "MIT",
   "homepage": "https://github.com/busabase/busabase/tree/main/apps/busabase",

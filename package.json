@@ -1,7 +1,7 @@
 {
   "name": "busabase-repo",
   "private": true,
-  "version": "1.19.0",
+  "version": "1.20.0",
   "packageManager": "pnpm@10.15.1",
   "workspaces": [
     "apps/*",

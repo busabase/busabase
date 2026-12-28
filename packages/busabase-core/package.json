@@ -1,7 +1,7 @@
 {
   "name": "busabase-core",
   "description": "Shared Busabase open-core protocol, local store, API helpers, and dashboard components.",
-  "version": "1.19.0",
+  "version": "1.20.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -117,6 +117,10 @@
       "types": "./src/domains/airapp/utils/preview-sandbox.ts",
       "default": "./src/domains/airapp/utils/preview-sandbox.ts"
     },
+    "./domains/airapp/preview-viewport": {
+      "types": "./src/domains/airapp/components/AirAppPreviewViewport.tsx",
+      "default": "./src/domains/airapp/components/AirAppPreviewViewport.tsx"
+    },
     "./domains/airapp/nodepod-service-worker": {
       "types": "./src/domains/airapp/utils/nodepod-service-worker.ts",
       "default": "./src/domains/airapp/utils/nodepod-service-worker.ts"
@@ -140,6 +144,18 @@
     "./domains/workflow/run-service": {
       "types": "./src/domains/workflow/logic/run-service.ts",
       "default": "./src/domains/workflow/logic/run-service.ts"
+    },
+    "./domains/tasks/reminders": {
+      "types": "./src/domains/tasks/logic/reminders.ts",
+      "default": "./src/domains/tasks/logic/reminders.ts"
+    },
+    "./domains/tasks/utils/task-view": {
+      "types": "./src/domains/tasks/utils/task-view.ts",
+      "default": "./src/domains/tasks/utils/task-view.ts"
+    },
+    "./domains/tasks/hand-over": {
+      "types": "./src/domains/tasks/logic/finish.ts",
+      "default": "./src/domains/tasks/logic/finish.ts"
     },
     "./domains/assets/storage-cleanup-logic": {
       "types": "./src/domains/assets/logic/storage-cleanup-logic.ts",
@@ -429,6 +445,10 @@
       "types": "./src/domains/dashboard/helpers/home.ts",
       "default": "./src/domains/dashboard/helpers/home.ts"
     },
+    "./dashboard/operation-diff": {
+      "types": "./src/domains/dashboard/helpers/operation-diff.ts",
+      "default": "./src/domains/dashboard/helpers/operation-diff.ts"
+    },
     "./dashboard/change-request": {
       "types": "./src/domains/dashboard/helpers/change-request.ts",
       "default": "./src/domains/dashboard/helpers/change-request.ts"
@@ -569,6 +589,14 @@
       "types": "./src/domains/dashboard/hooks/use-lazy-node-children.ts",
       "default": "./src/domains/dashboard/hooks/use-lazy-node-children.ts"
     },
+    "./dashboard/use-load-node-path": {
+      "types": "./src/domains/dashboard/hooks/use-load-node-path.ts",
+      "default": "./src/domains/dashboard/hooks/use-load-node-path.ts"
+    },
+    "./dashboard/node-path-loading": {
+      "types": "./src/domains/dashboard/utils/node-path-loading.ts",
+      "default": "./src/domains/dashboard/utils/node-path-loading.ts"
+    },
     "./dashboard/node-tree-depth": {
       "types": "./src/domains/dashboard/utils/node-tree-depth.ts",
       "default": "./src/domains/dashboard/utils/node-tree-depth.ts"
@@ -637,6 +665,10 @@
       "types": "./src/i18n/messages.ts",
       "default": "./src/i18n/messages.ts"
     },
+    "./i18n/tasks": {
+      "types": "./src/i18n/tasks.ts",
+      "default": "./src/i18n/tasks.ts"
+    },
     "./i18n/zh-cn": {
       "types": "./src/i18n/zh-CN.ts",
       "default": "./src/i18n/zh-CN.ts"
@@ -684,6 +716,10 @@
     "./domains/base/utils/view-field-resolution": {
       "types": "./src/domains/base/utils/view-field-resolution.ts",
       "default": "./src/domains/base/utils/view-field-resolution.ts"
+    },
+    "./domains/doc/utils/line-changes": {
+      "types": "./src/domains/doc/utils/line-changes.ts",
+      "default": "./src/domains/doc/utils/line-changes.ts"
     },
     "./domains/doc/utils/video-url": {
       "types": "./src/domains/doc/utils/video-url.ts",
