@@ -1,7 +1,7 @@
 {
   "name": "busabase-core",
   "description": "Shared Busabase open-core protocol, local store, API helpers, and dashboard components.",
-  "version": "1.19.0",
+  "version": "1.19.1",
   "private": true,
   "type": "module",
   "exports": {
@@ -116,6 +116,10 @@
     "./domains/airapp/preview-sandbox": {
       "types": "./src/domains/airapp/utils/preview-sandbox.ts",
       "default": "./src/domains/airapp/utils/preview-sandbox.ts"
+    },
+    "./domains/airapp/preview-viewport": {
+      "types": "./src/domains/airapp/components/AirAppPreviewViewport.tsx",
+      "default": "./src/domains/airapp/components/AirAppPreviewViewport.tsx"
     },
     "./domains/airapp/nodepod-service-worker": {
       "types": "./src/domains/airapp/utils/nodepod-service-worker.ts",
@@ -568,6 +572,14 @@
     "./dashboard/use-lazy-node-children": {
       "types": "./src/domains/dashboard/hooks/use-lazy-node-children.ts",
       "default": "./src/domains/dashboard/hooks/use-lazy-node-children.ts"
+    },
+    "./dashboard/use-load-node-path": {
+      "types": "./src/domains/dashboard/hooks/use-load-node-path.ts",
+      "default": "./src/domains/dashboard/hooks/use-load-node-path.ts"
+    },
+    "./dashboard/node-path-loading": {
+      "types": "./src/domains/dashboard/utils/node-path-loading.ts",
+      "default": "./src/domains/dashboard/utils/node-path-loading.ts"
     },
     "./dashboard/node-tree-depth": {
       "types": "./src/domains/dashboard/utils/node-tree-depth.ts",
