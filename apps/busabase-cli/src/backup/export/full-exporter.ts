@@ -260,6 +260,7 @@ const DUMP_FOREIGN_KEYS: Partial<Record<DumpTable, Record<string, DumpTable>>> =
     changeRequestId: "changeRequests",
     operationId: "operations",
     commitId: "commits",
+    nodeId: "nodes",
   },
   commentMentions: { commentId: "comments" },
   agentSessionEvents: { sessionId: "agentSessions" },

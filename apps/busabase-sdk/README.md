@@ -38,6 +38,8 @@ Every constructor field is optional and falls back to an environment variable:
 | `apiKey`  | `BUSABASE_API_KEY`   | — (none; local is open)    |
 | `spaceId` | `BUSABASE_SPACE_ID`  | no header; multi-space Cloud calls require one |
 
+The same variables with a `VIKABASE_` prefix also work. The `BUSABASE_*` set is used first. When none of it is set, a `VIKABASE_*` set is used as a whole, provided it includes `VIKABASE_BASE_URL`. The two sets are never mixed, so a key only goes to its own server.
+
 `baseUrl` accepts either the server root (`http://host`) or the full API path (`http://host/api/v1`) — the `/api/v1` suffix is normalized away.
 
 ## Local AirApp OAuth

@@ -393,7 +393,7 @@ describe("runLogin --no-wait / --resume-code (two-turn agent flow)", () => {
       expect(statSync(pendingLoginPath()).mode & 0o777).toBe(0o600);
     }
     expect(summary.expires_in).toBe("900");
-    expect(summary.hint).toContain("busabase-cli login --resume`");
+    expect(summary.hint).toContain("busabase-cli login --base-url https://busabase.com --resume`");
     expect(summary.hint).toContain("END THIS TURN");
     // Turn 1 must not open a browser, must not poll, and must persist no
     // credential — only the (non-secret) device id the URL carries.
@@ -438,7 +438,9 @@ describe("runLogin --no-wait / --resume-code (two-turn agent flow)", () => {
 
     expect(error).toBeInstanceOf(Error);
     expect((error as Error).message).toContain("expired");
-    expect((error as Error).message).toContain("busabase-cli login --no-wait");
+    expect((error as Error).message).toContain(
+      "busabase-cli login --base-url https://busabase.com --no-wait",
+    );
     expect(loadDotEnvFile()).toEqual({});
   });
 
@@ -506,7 +508,7 @@ describe("runLogin --resume (the code saved on this machine)", () => {
         expiresAt: Date.now() + 900_000,
         ...over,
       },
-      profile,
+      { profile },
     );
 
   const settle = async (login: Promise<Record<string, string>>) => {
@@ -563,10 +565,12 @@ describe("runLogin --resume (the code saved on this machine)", () => {
     waiting();
     waiting({ deviceCode: "work-code" }, "work");
 
-    await settle(runLogin({ baseUrl: CLOUD, resume: true, profile: "work", browser: true }));
+    await settle(
+      runLogin({ baseUrl: CLOUD, resume: true, target: { profile: "work" }, browser: true }),
+    );
 
     expect(tokenRequests[0]?.deviceCode).toBe("work-code");
-    expect(existsSync(pendingLoginPath("work"))).toBe(false);
+    expect(existsSync(pendingLoginPath({ profile: "work" }))).toBe(false);
     expect(existsSync(pendingLoginPath())).toBe(true);
   });
 
@@ -574,7 +578,9 @@ describe("runLogin --resume (the code saved on this machine)", () => {
     const tokenRequests = server(approved);
     const error = await settle(runLogin({ baseUrl: CLOUD, resume: true, browser: true }));
     expect((error as Error).message).toContain("No sign-in is waiting");
-    expect((error as Error).message).toContain("busabase-cli login --no-wait");
+    expect((error as Error).message).toContain(
+      "busabase-cli login --base-url https://busabase.com --no-wait",
+    );
     expect(tokenRequests).toEqual([]);
   });
 
@@ -601,7 +607,9 @@ describe("runLogin --resume (the code saved on this machine)", () => {
     });
     waiting();
     const error = await settle(runLogin({ baseUrl: CLOUD, resume: true, browser: true }));
-    expect((error as Error).message).toContain("busabase-cli login --resume");
+    expect((error as Error).message).toContain(
+      "busabase-cli login --base-url https://busabase.com --resume",
+    );
     expect(existsSync(pendingLoginPath())).toBe(true);
   });
 });

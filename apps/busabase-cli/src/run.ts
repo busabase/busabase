@@ -52,11 +52,13 @@ import {
   isMultiProfile,
   listProfileNames,
   loadConfigFile,
-  loadDotEnvFile,
+  profilePath,
   profilesDir,
   resolveCredentialTarget,
   setActiveCredentialTarget,
+  type TargetSelector,
 } from "./config-file.js";
+import { readConnection } from "./connection.js";
 import {
   type ContractProcedure,
   contractProcedures,
@@ -91,6 +93,7 @@ import {
   EXIT_CODES,
   errorEnvelope,
   formatErrorMessage,
+  isExpiredAgentKey,
   isRouteMissing,
   toIssues,
 } from "./errors.js";
@@ -107,10 +110,16 @@ import {
   waitForIntegration,
 } from "./integrations-command.js";
 import {
+  type KeyExpiryObservation,
+  observeKeyExpiry,
+  takeKeyExpiryNotice,
+} from "./key-expiry-notice.js";
+import {
   assertCredentialNotExpired,
   authRecoveryHint,
   isInteractive,
   isLocalHost,
+  matchesCredentialHost,
   maybeAutoRefresh,
   openBrowser,
   runLogin,
@@ -121,6 +130,7 @@ import { guessMimeType } from "./mime-type.js";
 import { type CheckLayer, runCheck } from "./package/check.js";
 import { runExport, runIndex, runInstall } from "./package/commands.js";
 import { paginateAll } from "./paginate.js";
+import { claimSingleAccountLogin, PENDING_RESUME_CODE } from "./pending-login.js";
 import {
   type PlaybookKindFlag,
   PROMPTS_UNSUPPORTED,
@@ -207,7 +217,12 @@ import { findChangeRequestId, waitForChangeRequest } from "./wait.js";
  * factory; it drives {@link render}. `retries` is already baked into `fetch`,
  * but is carried separately for commands that retry above the fetch layer.
  */
-type ResolvedConfig = BusabaseConfig & { output: OutputFormat; retries: number };
+type ResolvedConfig = BusabaseConfig & {
+  output: OutputFormat;
+  retries: number;
+  /** Set when the connection came from the other product's exported variables. */
+  envPrefix?: string;
+};
 
 /** Public docs page covering every error below, for both Cloud and local. Linked from each error. */
 const DOCS_TROUBLESHOOTING = "https://busabase.com/docs/troubleshooting";
@@ -227,6 +242,22 @@ function configuredOutput(): OutputFormat | undefined {
   return saved === "text" || saved === "table" || saved === "json" ? saved : undefined;
 }
 
+/** What this run's responses said about the end of the key in use. */
+const keyExpiry: KeyExpiryObservation = {};
+
+// A temporary account is a file selection, not permission to make it the global default.
+// Only an explicit login --profile should activate another account after sign-in.
+function loginTarget(activate = false): TargetSelector {
+  const { path, profile } = activeCredentialTarget();
+  if (!profile) return { config: path };
+  if (activate) return { profile };
+  // Name the file: `--profile` in the printed command would switch the active account back
+  // if the user changed it while the sign-in was waiting for approval.
+  return isMultiProfile() || profile !== currentProfileName()
+    ? { config: profilePath(profile) }
+    : {};
+}
+
 /**
  * Precedence: explicit flag > exported env var > credential file > default. Reading the
  * file directly means `busabase-cli` works straight after onboarding without a manual `source`,
@@ -234,12 +265,12 @@ function configuredOutput(): OutputFormat | undefined {
  *
  * Which credential file that is comes from `--config` / `--profile` (see
  * {@link resolveCredentialTarget}); with neither, it is `~/.busabase/.env` exactly as before.
- * Pinning the target here — ahead of the first {@link loadDotEnvFile} — means every later
+ * Pinning the target here — ahead of the first {@link readConnection} — means every later
  * read *and write* in this process (including login's token rotation) lands on the same file.
  */
 function resolveConfig(
   opts: OptionValues,
-  { strict = true }: { strict?: boolean } = {},
+  { strict = true, account = false }: { strict?: boolean; account?: boolean } = {},
 ): ResolvedConfig {
   setActiveCredentialTarget(
     resolveCredentialTarget({
@@ -247,15 +278,16 @@ function resolveConfig(
       config: opts.config as string | undefined,
     }),
   );
-  const file = loadDotEnvFile();
-  const baseUrl =
-    (opts.baseUrl as string | undefined) ??
-    process.env.BUSABASE_BASE_URL ??
-    file.BUSABASE_BASE_URL ??
-    DEFAULT_BASE_URL;
+  const { API_KEY, BASE_URL, env, file, envPrefix } = readConnection(
+    opts.baseUrl as string | undefined,
+    // `account` commands manage this CLI's own sign-in, and a key passed by hand belongs to
+    // this product's server. Neither may land on a server named by the other product's variables.
+    { otherBrand: !account && opts.apiKey === undefined },
+  );
   const retries = (opts.retries as number | undefined) ?? DEFAULT_RETRIES;
   return {
-    baseUrl,
+    baseUrl: BASE_URL,
+    envPrefix,
     /**
      * The number itself, not just the `fetch` built from it. `backup` retries
      * at a level this wrapper cannot reach — see `FullExportOptions.retries` —
@@ -265,13 +297,10 @@ function resolveConfig(
     retries,
     // The CLI has no --web-url flag yet; same-origin is the overwhelmingly common
     // case, matching busabase-sdk's own resolveConfig default.
-    webUrl: process.env.BUSABASE_WEB_URL ?? file.BUSABASE_WEB_URL ?? baseUrl,
-    apiKey:
-      (opts.apiKey as string | undefined) ?? process.env.BUSABASE_API_KEY ?? file.BUSABASE_API_KEY,
+    webUrl: env.BUSABASE_WEB_URL ?? file.BUSABASE_WEB_URL ?? BASE_URL,
+    apiKey: (opts.apiKey as string | undefined) ?? API_KEY,
     spaceId:
-      (opts.spaceId as string | undefined) ??
-      process.env.BUSABASE_SPACE_ID ??
-      file.BUSABASE_SPACE_ID,
+      (opts.spaceId as string | undefined) ?? env.BUSABASE_SPACE_ID ?? file.BUSABASE_SPACE_ID,
     sourceChannel: "cli",
     playbook: resolvePlaybook(opts.playbook as string | undefined, strict),
     // `x-busabase-agent`: which agent client (Claude Code, Codex…) is running
@@ -281,7 +310,7 @@ function resolveConfig(
     // One wrapper serves the typed client (`createBusabaseClient` takes a
     // `fetch`) and `rawFetch`, so health / openapi / `api` retry the same way
     // every contract call does.
-    fetch: withStrictSnapshotTransport(withRetry(fetch, { retries })),
+    fetch: observeKeyExpiry(withStrictSnapshotTransport(withRetry(fetch, { retries })), keyExpiry),
   };
 }
 
@@ -1463,7 +1492,7 @@ async function collectDoctorChecks(
     label: "Base URL",
     probe: "local",
     state: "ok",
-    detail: `${config.baseUrl}  (from ${settingOrigin(opts.baseUrl, "BUSABASE_BASE_URL", envFile.keys)})`,
+    detail: `${config.baseUrl}  (from ${config.envPrefix && opts.baseUrl === undefined ? `$${config.envPrefix}_BASE_URL` : settingOrigin(opts.baseUrl, "BUSABASE_BASE_URL", envFile.keys)})`,
   });
 
   const envNotes = envOverrideNotes();
@@ -2575,8 +2604,14 @@ Do not restart login after showing the URL — a restart invalidates it.`,
     )
     .action(async (_opts: OptionValues, cmd: Command) => {
       const opts = cmd.optsWithGlobals();
-      const config = resolveConfig(opts);
+      const named =
+        opts.profile ?? opts.config ?? process.env.BUSABASE_PROFILE ?? process.env.BUSABASE_CONFIG;
+      if (!named && (opts.resume || opts.resumeCode === PENDING_RESUME_CODE)) {
+        opts.config = claimSingleAccountLogin();
+      }
+      const config = resolveConfig(opts, { account: true });
       state.config = config;
+      const target = loginTarget(Boolean(opts.profile));
       const summary = opts.refresh
         ? await runRefresh({ baseUrl: config.baseUrl, apiKey: config.apiKey })
         : await runLogin({
@@ -2593,13 +2628,14 @@ Do not restart login after showing the URL — a restart invalidates it.`,
             resume: Boolean(opts.resume),
             resumeCode: opts.resumeCode as string | undefined,
             baseUrlGiven: cmd.getOptionValueSourceWithGlobals("baseUrl") === "cli",
-            profile: opts.profile as string | undefined,
+            target,
           });
       // Only after a successful sign-in: preserve the account already on disk as
       // `default` and make this one active. Doing it here (not before) keeps a
       // failed login side-effect-free — no profiles/ appears out of nowhere.
-      const profile = opts.profile as string | undefined;
-      if (profile && !opts.refresh) activateLoggedInProfile(profile);
+      if (opts.profile && target.profile && !opts.refresh && opts.wait !== false) {
+        activateLoggedInProfile(target.profile);
+      }
       console.log(render(summary, config.output));
     });
 
@@ -2607,7 +2643,7 @@ Do not restart login after showing the URL — a restart invalidates it.`,
     .description("Revoke the saved OAuth token family (if any) and clear ~/.busabase/.env")
     .action(async (_opts: OptionValues, cmd: Command) => {
       const opts = cmd.optsWithGlobals();
-      const config = resolveConfig(opts);
+      const config = resolveConfig(opts, { account: true });
       state.config = config;
       const summary = await runLogout({ baseUrl: config.baseUrl, apiKey: config.apiKey });
       console.log(render(summary, config.output));
@@ -2744,6 +2780,9 @@ than as a 403 later. The choice is stored in the active profile and mirrored to
     .action(async (selector: string | undefined, _opts: OptionValues, sub: Command) => {
       const opts = sub.optsWithGlobals();
       const config = resolveConfig(opts);
+      if (!matchesCredentialHost(config.baseUrl)) {
+        throw new Error("Select the profile for this server before changing its space.");
+      }
       const refreshedToken = await maybeAutoRefresh(config.baseUrl, config.apiKey);
       if (refreshedToken) config.apiKey = refreshedToken;
       state.config = config;
@@ -2751,6 +2790,7 @@ than as a 403 later. The choice is stored in the active profile and mirrored to
       const client = createBusabaseClient(config);
       const summary = await runSpaceUse({
         auth: await client.auth.verify(),
+        baseUrl: config.baseUrl === DEFAULT_BASE_URL ? undefined : normalizeBaseUrl(config.baseUrl),
         targetedSpaceId: config.spaceId,
         selector,
       });
@@ -4018,7 +4058,9 @@ Reads only the names you list (POST /api/v1/vault/runtime), puts them in the
 command's environment, and relays its output with each secret replaced by
 ${"`<concealed>`"} (variables stay readable). Values are never printed, logged,
 or written to disk, and the Busabase Agent key itself is removed from the
-child's environment.
+child's environment. That keeps it out of anything that prints its environment;
+it is not a sandbox. The command runs as you and can still read your saved
+credentials, so a busabase-cli it starts is signed in as you.
 
   busabase-cli vault run --name OPENAI_API_KEY -- python task.py
   busabase-cli vault run --name DB_URL:DATABASE_URL --name REGION -- node sync.js
@@ -4245,6 +4287,11 @@ export async function runCli(argv: string[], observed?: RunObservation): Promise
     return await runCliWithState(argv, state);
   } finally {
     if (observed && state.config) observed.baseUrl = state.config.baseUrl;
+    // stderr, after the output: stdout is what `--output json` callers parse.
+    if (state.config) {
+      const notice = await takeKeyExpiryNotice(keyExpiry, state.config.baseUrl);
+      if (notice) console.error(notice);
+    }
   }
 }
 
@@ -4301,9 +4348,11 @@ async function runCliWithState(argv: string[], state: CliState): Promise<number>
     // recovery command for THIS connection (base URL + profile pre-filled), so
     // an agent hitting a 401 mid-task recovers without reverse-engineering the
     // stderr prose. See content/spec/cli-first-login-ux.md in apps/busabase.
-    if (classified.code === "UNAUTHORIZED" || classified.code === "FORBIDDEN") {
+    if (isExpiredAgentKey(error)) {
+      // The server's message already is the recovery: extend the same key.
+      classified.hint = classified.message;
+    } else if (classified.code === "UNAUTHORIZED" || classified.code === "FORBIDDEN") {
       const hintConfig = state.config ?? resolveConfig({}, { strict: false });
-      const profile = isMultiProfile() ? activeCredentialTarget().profile : undefined;
       // The command's own contract id when it has one; otherwise resolve the last
       // request off the wire, which is the only way to name the endpoint behind a
       // curated task command (it may legitimately call several).
@@ -4312,10 +4361,16 @@ async function runCliWithState(argv: string[], state: CliState): Promise<number>
         (state.lastRequest
           ? matchRoute(state.lastRequest.method, state.lastRequest.pathname)?.id
           : undefined);
-      classified.hint = authRecoveryHint(classified.code, hintConfig.baseUrl, profile, {
+      classified.hint = authRecoveryHint(classified.code, hintConfig.baseUrl, loginTarget(), {
         procedureId,
         ...(procedureId ? requiredLevelFor(procedureId) : {}),
       });
+      // A new sign-in cannot replace a rejected key that is still being read from there.
+      if (classified.code === "UNAUTHORIZED" && hintConfig.envPrefix) {
+        classified.hint =
+          `This request used the exported \`${hintConfig.envPrefix}_*\` variables. Correct them, or ` +
+          "run `busabase-cli login` to use an account of this CLI instead.";
+      }
     }
     // The envelope goes to stdout because that is where a caller parsing
     // `--output json` already reads from; the prose still goes to stderr, so a
@@ -4431,7 +4486,9 @@ export function explainError(
   const lower = msg.toLowerCase();
 
   let body: string;
-  if (
+  if (isExpiredAgentKey(error)) {
+    body = msg;
+  } else if (
     status === 401 ||
     (status === undefined && (lower.includes("401") || lower.includes("unauthorized")))
   ) {

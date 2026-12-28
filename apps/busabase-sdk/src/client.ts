@@ -4,6 +4,7 @@ import { OpenAPILink } from "@orpc/openapi-client/fetch";
 import { type CloudContract, cloudContract } from "busabase-contract/contract/cloud";
 import { BUSABASE_PLAYBOOK_HEADER } from "busabase-contract/contract/playbook-schemas";
 import type { BusabaseSourceChannel } from "busabase-contract/types";
+import { readConnectionEnv, sameBaseUrl } from "./env.js";
 import { normalizeBaseUrl } from "./url.js";
 
 export { normalizeBaseUrl };
@@ -96,25 +97,30 @@ export interface ResolvedConfig {
   fetch?: typeof fetch;
 }
 
-const env = (key: string): string | undefined => {
+const connectionEnv = (config: BusabaseConfig) => {
   // Guard `process` so the SDK stays importable in a browser / edge runtime.
-  if (typeof process === "undefined" || !process.env) {
-    return undefined;
-  }
-  const value = process.env[key];
-  return value && value.length > 0 ? value : undefined;
+  if (typeof process === "undefined" || !process.env) return {};
+  const { values, fallback } = readConnectionEnv(process.env);
+  if (!fallback) return values;
+  // The other product's variables describe one account on one server. A caller that passes
+  // its own key or a different server must not get the rest of that account mixed in.
+  const applies =
+    config.apiKey === undefined &&
+    (config.baseUrl === undefined || sameBaseUrl(config.baseUrl, values.BASE_URL ?? ""));
+  return applies ? values : {};
 };
 
 /** Fill in missing config fields from environment variables and defaults. */
 export function resolveConfig(config: BusabaseConfig = {}): ResolvedConfig {
-  const baseUrl = normalizeBaseUrl(config.baseUrl ?? env("BUSABASE_BASE_URL") ?? DEFAULT_BASE_URL);
+  const env = connectionEnv(config);
+  const baseUrl = normalizeBaseUrl(config.baseUrl ?? env.BASE_URL ?? DEFAULT_BASE_URL);
   return {
     baseUrl,
     // Same-origin is the overwhelmingly common case (Cloud, and a local OSS
     // server), so default to it rather than forcing every caller to repeat it.
-    webUrl: normalizeBaseUrl(config.webUrl ?? env("BUSABASE_WEB_URL") ?? baseUrl),
-    apiKey: config.apiKey ?? env("BUSABASE_API_KEY"),
-    spaceId: config.spaceId ?? env("BUSABASE_SPACE_ID"),
+    webUrl: normalizeBaseUrl(config.webUrl ?? env.WEB_URL ?? baseUrl),
+    apiKey: config.apiKey ?? env.API_KEY,
+    spaceId: config.spaceId ?? env.SPACE_ID,
     sourceChannel: config.sourceChannel ?? "sdk",
     playbook: config.playbook?.trim() || undefined,
     headers: config.headers,

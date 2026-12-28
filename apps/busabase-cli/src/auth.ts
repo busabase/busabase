@@ -6,6 +6,7 @@ import {
   isMultiProfile,
   listProfileNames,
   loadConfigFile,
+  loadDotEnvFile,
   readProfile,
   removeProfile,
   setCurrentProfile,
@@ -307,6 +308,7 @@ export function findSpace(entries: SpaceEntry[], selector: string): SpaceEntry {
 }
 
 export interface SpaceUseOptions {
+  baseUrl?: string;
   auth: VerifiedAuth;
   targetedSpaceId?: string;
   /** Space id, slug or name; omitted means prompt. */
@@ -315,10 +317,8 @@ export interface SpaceUseOptions {
 }
 
 /**
- * Point the active account at another of its spaces. Writes only
- * `BUSABASE_SPACE_ID`, through the same target the rest of this invocation uses —
- * so it lands in the right profile (and refreshes the `.env` mirror) without
- * touching the credential itself.
+ * Save the space in the active profile. Bind a new selection to its server
+ * without copying an environment-supplied API key into the credential file.
  */
 export async function runSpaceUse(options: SpaceUseOptions): Promise<Record<string, string>> {
   const interactive = options.interactive ?? process.stdin.isTTY === true;
@@ -348,7 +348,12 @@ export async function runSpaceUse(options: SpaceUseOptions): Promise<Record<stri
         : findSpace(entries, answer);
   }
 
-  writeDotEnvFile({ BUSABASE_SPACE_ID: chosen.id });
+  writeDotEnvFile({
+    BUSABASE_SPACE_ID: chosen.id,
+    ...(options.baseUrl && !loadDotEnvFile().BUSABASE_BASE_URL
+      ? { BUSABASE_BASE_URL: options.baseUrl }
+      : {}),
+  });
   say(`✓ Now targeting space "${chosen.name}" (${chosen.id}).`);
   return {
     status: "space selected",

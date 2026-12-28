@@ -3,10 +3,16 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { hostname as osHostname } from "node:os";
+import { resolve as resolvePath } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { BUSABASE_CLI_CLIENT_ID } from "busabase-contract/auth/device-authorization";
 import { DEFAULT_BASE_URL, normalizeBaseUrl } from "busabase-sdk";
-import { activeCredentialPath, loadDotEnvFile, writeDotEnvFile } from "./config-file.js";
+import {
+  activeCredentialPath,
+  loadDotEnvFile,
+  type TargetSelector,
+  writeDotEnvFile,
+} from "./config-file.js";
 import {
   clearPendingLogin,
   PENDING_RESUME_CODE,
@@ -72,8 +78,8 @@ export interface LoginOptions {
   resume?: boolean;
   /** `--resume-code <code>`: the older spelling; `pending` means the saved one. */
   resumeCode?: string;
-  /** Active `--profile`, echoed into agent-facing resume/recovery commands only. */
-  profile?: string;
+  /** Credential selector to carry into device-login hints. */
+  target?: TargetSelector;
 }
 
 export interface LogoutOptions {
@@ -595,7 +601,7 @@ async function pollDeviceApiKey(
 async function deviceLogin(
   baseUrl: string,
   useBrowser: boolean,
-  profile?: string,
+  target?: TargetSelector,
 ): Promise<{ token: string; apiKeyExpiresAt?: string }> {
   const auth = await requestDeviceAuthorization(baseUrl);
   say("");
@@ -616,12 +622,12 @@ async function deviceLogin(
     say(
       `[AI agent] This command blocks (up to ${Math.round(auth.expiresInSeconds / 60)} minutes) until the user approves in a browser. ` +
         "If your harness only delivers a turn's final message, the user will never see the URL above. Instead run " +
-        `\`${buildLoginCommand(baseUrl, profile, "--no-wait --output json")}\`, send verification_url to the user as your final message, ` +
+        `\`${buildLoginCommand(baseUrl, target, "--no-wait --output json")}\`, send verification_url to the user as your final message, ` +
         "end the turn, and finish later with `--resume`. Do not restart login after showing the URL — a restart invalidates it.",
     );
   }
   say("Waiting for authorization…");
-  return pollDeviceApiKey(baseUrl, auth, buildLoginCommand(baseUrl, profile, ""));
+  return pollDeviceApiKey(baseUrl, auth, buildLoginCommand(baseUrl, target, ""));
 }
 
 /**
@@ -634,7 +640,8 @@ async function resumeDeviceLogin(
   requestedBaseUrl: string,
   options: LoginOptions,
 ): Promise<{ baseUrl: string; token: string; apiKeyExpiresAt?: string }> {
-  const { profile, resumeCode } = options;
+  const { target, resumeCode } = options;
+  const profile = target?.profile;
   if (resumeCode && resumeCode !== PENDING_RESUME_CODE) {
     say("Resuming device sign-in…");
     const result = await pollDeviceApiKey(
@@ -644,30 +651,30 @@ async function resumeDeviceLogin(
         intervalSeconds: 5,
         expiresInSeconds: DEVICE_CODE_TTL_SECONDS,
       },
-      buildLoginCommand(requestedBaseUrl, profile, "--no-wait"),
+      buildLoginCommand(requestedBaseUrl, target, "--no-wait"),
     );
     return { baseUrl: requestedBaseUrl, ...result };
   }
 
-  const pending = readPendingLogin(profile);
+  const pending = readPendingLogin(target);
   if (!pending) {
     throw new Error(
       `No sign-in is waiting on this machine${profile ? ` for profile "${profile}"` : ""}. ` +
-        `Run \`${buildLoginCommand(requestedBaseUrl, profile, "--no-wait")}\` to start one.`,
+        `Run \`${buildLoginCommand(requestedBaseUrl, target, "--no-wait")}\` to start one.`,
     );
   }
   const { baseUrl } = pending;
   if (options.baseUrlGiven && requestedBaseUrl !== baseUrl) {
     throw new Error(
       `The sign-in waiting on this machine is for ${baseUrl}, not ${requestedBaseUrl}. ` +
-        `Finish it with \`${buildLoginCommand(baseUrl, profile, "--resume")}\`, or start one for ` +
-        `the other server with \`${buildLoginCommand(requestedBaseUrl, profile, "--no-wait")}\`.`,
+        `Finish it with \`${buildLoginCommand(baseUrl, target, "--resume")}\`, or start one for ` +
+        `the other server with \`${buildLoginCommand(requestedBaseUrl, target, "--no-wait")}\`.`,
     );
   }
-  const restart = buildLoginCommand(baseUrl, profile, "--no-wait");
+  const restart = buildLoginCommand(baseUrl, target, "--no-wait");
   const remainingSeconds = Math.floor((pending.expiresAt - Date.now()) / 1000);
   if (remainingSeconds <= 0) {
-    clearPendingLogin(profile);
+    clearPendingLogin(target);
     throw new Error(`The device code expired. Run \`${restart}\` to request a new one.`);
   }
 
@@ -681,12 +688,12 @@ async function resumeDeviceLogin(
         expiresInSeconds: remainingSeconds,
       },
       restart,
-      buildLoginCommand(baseUrl, profile, "--resume"),
+      buildLoginCommand(baseUrl, target, "--resume"),
     );
-    clearPendingLogin(profile);
+    clearPendingLogin(target);
     return { baseUrl, ...result };
   } catch (error) {
-    if (!(error instanceof DeviceNetworkError)) clearPendingLogin(profile);
+    if (!(error instanceof DeviceNetworkError)) clearPendingLogin(target);
     throw error;
   }
 }
@@ -747,24 +754,37 @@ function pickSpaceId(verify: AuthVerify, preselected?: string): string | undefin
   return fallback;
 }
 
+/** An explicit host override must not change credentials saved for another server. */
+export function matchesCredentialHost(baseUrl: string): boolean {
+  const saved = loadDotEnvFile();
+  // Nothing saved yet, so there is no other server's credential to protect.
+  if (!saved.BUSABASE_BASE_URL && !saved.BUSABASE_API_KEY && !saved[REFRESH_TOKEN_KEY]) return true;
+  // Legacy credentials without a URL still belong to the product's default host.
+  return (
+    normalizeBaseUrl(saved.BUSABASE_BASE_URL ?? DEFAULT_BASE_URL) === normalizeBaseUrl(baseUrl)
+  );
+}
+
 // ── Agent-facing recovery commands ────────────────────────────────────────────
 
-/**
- * Assemble a copy-paste-runnable `busabase-cli login …` for THIS connection —
- * non-default base URL and active profile included — so an agent (or the JSON
- * error envelope) never hands the user a command that targets the wrong host
- * or the wrong account.
- */
+// Quote each value separately so a path with spaces or shell metacharacters stays one argument.
+// cmd.exe does not treat single quotes as quotes, and every Windows path has backslashes;
+// double quotes work in cmd, PowerShell and Git Bash, and a path cannot contain one.
+export const shellArg = (value: string, platform: NodeJS.Platform = process.platform) => {
+  if (/^[a-zA-Z0-9_./:@+-]+$/.test(value)) return value;
+  if (platform === "win32") return `"${value}"`;
+  return "'" + value.replaceAll("'", "'\\''") + "'";
+};
+
 export const buildLoginCommand = (
   baseUrl: string,
-  profile: string | undefined,
+  target: TargetSelector | undefined,
   suffix: string,
 ): string => {
-  const parts = ["busabase-cli login"];
-  if (normalizeBaseUrl(baseUrl) !== normalizeBaseUrl(DEFAULT_BASE_URL)) {
-    parts.push(`--base-url ${normalizeBaseUrl(baseUrl)}`);
-  }
-  if (profile) parts.push(`--profile ${profile}`);
+  // Even the default server must override a different address in the saved profile.
+  const parts = ["busabase-cli login", "--base-url", shellArg(normalizeBaseUrl(baseUrl))];
+  if (target?.config) parts.push("--config", shellArg(resolvePath(target.config)));
+  else if (target?.profile) parts.push("--profile", shellArg(target.profile));
   if (suffix) parts.push(suffix);
   return parts.join(" ");
 };
@@ -778,7 +798,7 @@ export const buildLoginCommand = (
 export function authRecoveryHint(
   code: "UNAUTHORIZED" | "FORBIDDEN",
   baseUrl: string,
-  profile?: string,
+  target?: TargetSelector,
   endpoint?: { procedureId?: string; level?: string; declared?: boolean },
 ): string {
   if (code === "FORBIDDEN") {
@@ -799,8 +819,8 @@ export function authRecoveryHint(
       "can propose but deliberately cannot merge its own proposal."
     );
   }
-  const start = buildLoginCommand(baseUrl, profile, "--no-wait --output json");
-  const resume = buildLoginCommand(baseUrl, profile, "--resume");
+  const start = buildLoginCommand(baseUrl, target, "--no-wait --output json");
+  const resume = buildLoginCommand(baseUrl, target, "--resume");
   return (
     `Run \`${start}\` to get verification_url. Show verification_url to the user ` +
     "EXACTLY as returned (an opaque string — never re-encode, trim, or re-wrap it) and end this " +
@@ -889,9 +909,9 @@ export async function runLogin(options: LoginOptions): Promise<Record<string, st
         intervalSeconds: auth.intervalSeconds,
         expiresAt: Date.now() + auth.expiresInSeconds * 1000,
       },
-      options.profile,
+      options.target,
     );
-    const resume = buildLoginCommand(baseUrl, options.profile, "--resume");
+    const resume = buildLoginCommand(baseUrl, options.target, "--resume");
     return {
       status: "authorization pending",
       verification_url: auth.verificationUrl,
@@ -952,7 +972,7 @@ export async function runLogin(options: LoginOptions): Promise<Record<string, st
   let apiKeyExpiresAt: string | undefined;
   let refreshTokenValue: string | undefined;
   if (method === "device") {
-    const result = await deviceLogin(baseUrl, options.browser, options.profile);
+    const result = await deviceLogin(baseUrl, options.browser, options.target);
     token = result.token;
     apiKeyExpiresAt = result.apiKeyExpiresAt;
   } else if (method === "device-resume") {

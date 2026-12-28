@@ -62,4 +62,13 @@ for (const notice of skillNotices) console.error(notice);
 await startBackgroundRefresh({ baseUrl: observed.baseUrl, entry: process.argv[1] });
 
 await flushStdio();
-process.exit(exitCode);
+if (process.platform === "win32") {
+  // On Windows, process.exit() while fetch is still closing its handles can abort Node
+  // ("Assertion failed: !(handle->flags & UV_HANDLE_CLOSING)"), so a command that worked
+  // reports failure. Let the process end by itself; the unref'd timer only fires if
+  // something else, such as a slow DNS lookup, is still holding it open.
+  process.exitCode = exitCode;
+  setTimeout(() => process.exit(exitCode), 1000).unref();
+} else {
+  process.exit(exitCode);
+}

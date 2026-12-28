@@ -1,29 +1,45 @@
 import { DEFAULT_BASE_URL } from "busabase-sdk";
 import { describe, expect, it } from "vitest";
-import { authRecoveryHint, buildLoginCommand } from "./login";
+import { authRecoveryHint, buildLoginCommand, shellArg } from "./login";
 import { requiredLevelFor } from "./schema-command";
 
+describe("shellArg", () => {
+  it("quotes for the shells of the platform it runs on", () => {
+    expect(shellArg("work", "win32")).toBe("work");
+    expect(shellArg("C:\\Users\\it's me\\work.env", "win32")).toBe(
+      '"C:\\Users\\it\'s me\\work.env"',
+    );
+    expect(shellArg("/home/it's me/work.env", "linux")).toBe("'/home/it'\\''s me/work.env'");
+  });
+});
+
 describe("buildLoginCommand", () => {
-  it("omits --base-url for the default Cloud host", () => {
+  it("pins the default Cloud host when starting sign-in", () => {
     expect(buildLoginCommand(DEFAULT_BASE_URL, undefined, "--no-wait")).toBe(
-      "busabase-cli login --no-wait",
+      "busabase-cli login --base-url https://busabase.com --no-wait",
     );
   });
 
   it("carries a self-hosted base URL and the active profile", () => {
-    expect(buildLoginCommand("https://busabase.example.com", "work", "--resume-code abc")).toBe(
+    expect(
+      buildLoginCommand("https://busabase.example.com", { profile: "work" }, "--resume-code abc"),
+    ).toBe(
       "busabase-cli login --base-url https://busabase.example.com --profile work --resume-code abc",
     );
   });
 
-  it("renders a bare login command when the suffix is empty", () => {
-    expect(buildLoginCommand(DEFAULT_BASE_URL, undefined, "")).toBe("busabase-cli login");
+  it("pins the server for a blocking retry", () => {
+    expect(buildLoginCommand(DEFAULT_BASE_URL, undefined, "")).toBe(
+      "busabase-cli login --base-url https://busabase.com",
+    );
   });
 });
 
 describe("authRecoveryHint", () => {
   it("gives a 401 the full two-turn recovery, pre-filled for this connection", () => {
-    const hint = authRecoveryHint("UNAUTHORIZED", "https://busabase.example.com", "work");
+    const hint = authRecoveryHint("UNAUTHORIZED", "https://busabase.example.com", {
+      profile: "work",
+    });
     expect(hint).toContain(
       "busabase-cli login --base-url https://busabase.example.com --profile work --no-wait --output json",
     );

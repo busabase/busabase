@@ -1,3 +1,4 @@
+import { readConnectionEnv } from "./env.js";
 import {
   BUSABASE_AIRAPP_CLIENT_ID,
   BusabaseOAuthError,
@@ -168,7 +169,7 @@ export const describeBusabaseAirAppRuntime = (
     runtime: runtime || "standalone",
     knownRuntime: asKnownBusabaseAirAppRuntime(runtime),
     hosted: isBusabaseAirAppHosted(runtime),
-    devProxy: (env.BUSABASE_BASE_URL || "").trim() !== "",
+    devProxy: (readConnectionEnv(env).values.BASE_URL || "").trim() !== "",
     nodeId: readBusabaseAirAppNodeId(env),
   };
 };
@@ -382,13 +383,13 @@ export class BusabaseAirAppLocalGateway {
   }
 
   async #target(): Promise<GatewayTarget | null> {
-    const environment = this.#environment();
-    if (environment.BUSABASE_BASE_URL) {
-      const selectedSpaceId = environment.BUSABASE_SPACE_ID?.trim();
+    const { values: environment } = readConnectionEnv(this.#environment());
+    if (environment.BASE_URL) {
+      const selectedSpaceId = environment.SPACE_ID?.trim();
       return {
-        baseUrl: normalizeOrigin(environment.BUSABASE_BASE_URL),
-        accessToken: environment.BUSABASE_API_KEY || "",
-        source: environment.BUSABASE_API_KEY ? "environment" : "open-server",
+        baseUrl: normalizeOrigin(environment.BASE_URL),
+        accessToken: environment.API_KEY || "",
+        source: environment.API_KEY ? "environment" : "open-server",
         ...(selectedSpaceId
           ? { selectedSpace: { id: selectedSpaceId, name: selectedSpaceId } }
           : this.#environmentSelectedSpace

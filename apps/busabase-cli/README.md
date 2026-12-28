@@ -192,6 +192,10 @@ docs' `curl` snippets and any SDK reading that file follow along automatically â
 they never need to know profiles exist. The `BUSABASE_PROFILE` line inside `.env`
 is there to tell you which account you got; `config.json` is what actually decides.
 
+Connection variables with a `VIKABASE_` prefix are accepted too. The order is `BUSABASE_*`
+variables, the account saved by `login`, then a `VIKABASE_*` set that includes
+`VIKABASE_BASE_URL`. The two sets are never mixed, so a key only goes to its own server.
+
 Two shells can drive two accounts at once: `--profile`/`BUSABASE_PROFILE` reads that
 account's file directly and leaves the shared `.env` alone. `--config <path>` goes
 further and points at any file you like, ignoring profiles entirely.

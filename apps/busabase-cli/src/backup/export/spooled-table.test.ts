@@ -351,7 +351,9 @@ console.log(JSON.stringify({checked,commitsChecked,rows:manifest.tables.fieldVal
       const result = await run(
         process.execPath,
         ["--max-old-space-size=96", "--import", import.meta.resolve("tsx"), fixture, archivePath],
-        { timeout: 90_000, maxBuffer: 1024 * 1024 },
+        // Proves the heap stays bounded, not that it is fast: a CI runner usually needs
+        // about 55s, and a slow one has gone past 90s.
+        { timeout: 180_000, maxBuffer: 1024 * 1024 },
       );
       expect(JSON.parse(result.stdout.trim())).toEqual({
         checked: 128_000,
@@ -361,6 +363,6 @@ console.log(JSON.stringify({checked,commitsChecked,rows:manifest.tables.fieldVal
         spools: 0,
       });
     },
-    95_000,
+    185_000,
   );
 });
