@@ -1,5 +1,6 @@
 import { oc } from "@orpc/contract";
 import { z } from "zod";
+import { createMessageSchema } from "../../contract/create-message";
 import { pendingChangeRequestSchema } from "../../contract/schemas";
 import { FileNodeVOSchema, FileVersionListVOSchema } from "./types";
 
@@ -16,6 +17,7 @@ export const createFileNodeInputSchema = z.object({
     .regex(/^[a-z0-9-]+$/),
   name: z.string().min(1),
   description: z.string().optional().default(""),
+  message: createMessageSchema,
   assetId: z.string().min(1),
   visibility: z
     .enum(["private", "workspace", "public"])

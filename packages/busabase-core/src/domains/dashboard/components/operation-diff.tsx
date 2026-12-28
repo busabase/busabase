@@ -24,20 +24,22 @@ import type {
 } from "busabase-contract/types";
 import { ArrowRight, Minus, Plus } from "lucide-react";
 import { iStringParse } from "openlib/i18n/i-string";
+import { useMemo } from "react";
 import { type CoreI18nMessages, fmt, useCoreI18n, useCoreLocale } from "../../../i18n";
 import { fieldVisibilityMessages } from "../../../i18n/field-visibility";
 import { gridGroupSummaryMessages, summaryMenuLabel } from "../../../i18n/grid-group-summary";
 import { gridRowHeightMessages } from "../../../i18n/grid-row-height";
 import { isFolderFieldType } from "../../base/field-types";
+import { compareLines, foldUnchanged } from "../../doc/utils/line-changes";
 import { getFieldName } from "../helpers/field";
-import { fieldValueToString, formatAttachmentSize } from "../helpers/format";
+import { fieldValueToString } from "../helpers/format";
 import {
-  extractOperationFieldChanges,
   type FieldChangeStatus,
   getFieldOrderDiffModel,
+  getOperationFieldChanges,
   isFieldReorderOperation,
   isViewOperation,
-  type OperationFieldValueChange,
+  type OperationFieldChange,
   stableStringify,
 } from "../helpers/operation-diff";
 import { DriveFieldPathList } from "./drive-field-tree";
@@ -46,61 +48,15 @@ import { FieldValuePreview } from "./field-preview";
 export {
   type FieldChangeStatus,
   getFieldOrderDiffModel,
+  getOperationFieldChanges,
+  getOperationFieldLabel,
   isFieldReorderOperation,
   isInternalFormulaMetadata,
   isViewOperation,
+  type OperationFieldChange,
   stableStringify,
   valuesEqual,
 } from "../helpers/operation-diff";
-
-export interface OperationFieldChange extends OperationFieldValueChange {
-  label: string;
-}
-
-export const getOperationFieldLabel = (
-  changeRequest: ChangeRequestVO,
-  operation: OperationVO,
-  slug: string,
-  messages?: CoreI18nMessages,
-) => {
-  if (operation.operation === "file_version_update") {
-    if (slug === "fileName") return messages?.operationDiff.fileName ?? "File";
-    if (slug === "size") return messages?.operationDiff.fileSize ?? "Size";
-    if (slug === "mimeType") return messages?.operationDiff.fileType ?? "File type";
-  }
-  if (isViewOperation(operation)) {
-    if (slug === "name") return messages?.operationDiff.name ?? "Name";
-    if (slug === "config") return messages?.operationDiff.configuration ?? "Configuration";
-    if (slug === "description") return messages?.operationDiff.description ?? "Description";
-    if (slug === "position") return messages?.operationDiff.position ?? "Position";
-  }
-  return getFieldName(changeRequest, slug);
-};
-
-export const getOperationFieldChanges = (
-  changeRequest: ChangeRequestVO,
-  operation: OperationVO,
-  messages?: CoreI18nMessages,
-): OperationFieldChange[] => {
-  // A view's tab position is stored 0-based; people count tabs from 1.
-  const display = (slug: string, value: unknown) =>
-    isViewOperation(operation) && slug === "position" && typeof value === "number"
-      ? value + 1
-      : operation.operation === "file_version_update" &&
-          slug === "size" &&
-          typeof value === "number"
-        ? formatAttachmentSize(value)
-        : value;
-  return extractOperationFieldChanges(operation).map(
-    (change): OperationFieldChange => ({
-      ...change,
-      label: getOperationFieldLabel(changeRequest, operation, change.slug, messages),
-      beforeValue:
-        change.beforeValue === undefined ? undefined : display(change.slug, change.beforeValue),
-      afterValue: display(change.slug, change.afterValue),
-    }),
-  );
-};
 
 export const isLongTextValue = (value: unknown) =>
   typeof value === "string" && (value.length > 56 || value.includes("\n"));
@@ -406,6 +362,57 @@ export function ChangeStatusBadge({
   );
 }
 
+const LINE_CLASS_NAMES = {
+  same: "text-muted-foreground",
+  removed: "bg-rejected/17 text-rejected-strong line-through dark:text-rejected-soft",
+  added: "bg-merged/17 text-merged-strong dark:text-merged-soft",
+} as const;
+
+/** A document's old and new text, reduced to the lines that are different. */
+export function TextLinesDiff({
+  after,
+  before,
+  messages,
+}: {
+  after: string;
+  before: string;
+  messages: CoreI18nMessages;
+}) {
+  const lines = useMemo(() => foldUnchanged(compareLines(before, after)), [after, before]);
+  return (
+    <div
+      className="overflow-hidden rounded-md border border-border/60 text-sm leading-6"
+      data-text-lines-diff=""
+    >
+      {lines.map((line, index) =>
+        line.kind === "folded" ? (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the list is rebuilt as a whole
+          <p className="bg-muted/30 px-3 text-muted-foreground text-xs leading-6" key={index}>
+            {fmt(messages.operationDiff.unchangedLines, { count: line.count })}
+          </p>
+        ) : (
+          <p
+            className={`flex gap-2 px-3 ${LINE_CLASS_NAMES[line.kind]}`}
+            data-line={line.kind}
+            // biome-ignore lint/suspicious/noArrayIndexKey: the list is rebuilt as a whole
+            key={index}
+          >
+            <span aria-hidden className="w-2 shrink-0 select-none text-center">
+              {{ added: "+", removed: "−", same: "" }[line.kind]}
+            </span>
+            {line.kind === "same" ? null : (
+              <span className="sr-only">
+                {messages.operationDiff[line.kind === "added" ? "after" : "before"]}
+              </span>
+            )}
+            <span className="min-w-0 whitespace-pre-wrap break-words">{line.text || " "}</span>
+          </p>
+        ),
+      )}
+    </div>
+  );
+}
+
 export function FieldValueDiff({
   change,
   field,
@@ -509,7 +516,15 @@ export function OperationFieldChangeRow({
         <ChangeStatusBadge messages={messages} status={change.status} />
       </div>
       <div className="min-w-0">
-        {isConfig ? (
+        {operation.operation === "doc_update" &&
+        typeof change.beforeValue === "string" &&
+        typeof change.afterValue === "string" ? (
+          <TextLinesDiff
+            after={change.afterValue}
+            before={change.beforeValue}
+            messages={messages}
+          />
+        ) : isConfig ? (
           change.status === "changed" ? (
             <ViewConfigDiff
               changeRequest={changeRequest}

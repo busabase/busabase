@@ -12,6 +12,7 @@ import {
   resolveEmbedLinksCreatePermissionPolicy,
   resolveProcedurePermissionPolicy,
   resolveRequiredLevel,
+  takesEffectAtOnce,
 } from "./api-key-level";
 
 describe("DEFAULT_NEW_API_KEY_LEVEL", () => {
@@ -454,5 +455,25 @@ describe("resolveEmbedLinksCreatePermissionPolicy", () => {
     const policy = resolveEmbedLinksCreatePermissionPolicy({ type: "change-request" });
     expect(hasApiKeyLevel("changeRequest", policy.level)).toBe(true);
     expect(hasApiKeyLevel("read", policy.level)).toBe(false);
+  });
+});
+
+describe("takesEffectAtOnce", () => {
+  it("is true for what nobody can propose, with and without the mount key", () => {
+    for (const path of [
+      ["webhooks", "create"],
+      ["vault", "update"],
+      ["dump", "importTables"],
+    ]) {
+      expect(takesEffectAtOnce(path, {})).toBe(true);
+      expect(takesEffectAtOnce(["workbench", ...path], {})).toBe(true);
+    }
+  });
+
+  it("is false for content, and for a link that only asks for a decision", () => {
+    expect(takesEffectAtOnce(["docs", "create"], {})).toBe(false);
+    expect(takesEffectAtOnce(["comments", "create"], {})).toBe(false);
+    expect(takesEffectAtOnce(["embedLinks", "create"], { type: "change-request" })).toBe(false);
+    expect(takesEffectAtOnce(["embedLinks", "create"], { type: "base" })).toBe(true);
   });
 });

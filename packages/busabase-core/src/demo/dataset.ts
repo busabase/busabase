@@ -3917,6 +3917,13 @@ export const buildDemoDataset = (
         subjectType: comment.subjectType,
         subjectId: comment.subjectId,
         ...base,
+        nodeId: null,
+        rootCommentId: null,
+        via: null,
+        resolvedAt: null,
+        resolvedBy: null,
+        editedAt: null,
+        deletedAt: null,
         authorId: comment.authorId,
         body: comment.body,
         mentions: mentionSpansFromLabels(comment.body, comment.mentions ?? []).map(

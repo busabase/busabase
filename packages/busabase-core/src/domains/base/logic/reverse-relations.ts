@@ -234,6 +234,31 @@ export type ReverseRelationWrite = {
   removed: string[];
 };
 
+/** The live columns that reverse ones are computed from, by id. */
+const loadForwardFields = async (db: Db, ids: readonly string[]) => {
+  const rows =
+    ids.length === 0
+      ? []
+      : await db
+          .select({
+            id: busabaseBaseFields.id,
+            baseId: busabaseBaseFields.baseId,
+            slug: busabaseBaseFields.slug,
+            required: busabaseBaseFields.required,
+            options: busabaseBaseFields.options,
+          })
+          .from(busabaseBaseFields)
+          .innerJoin(busabaseBases, eq(busabaseBases.id, busabaseBaseFields.baseId))
+          .where(
+            and(
+              inArray(busabaseBaseFields.id, [...new Set(ids)]),
+              eq(busabaseBases.spaceId, getContextSpaceId()),
+              isNull(busabaseBaseFields.deletedAt),
+            ),
+          );
+  return new Map(rows.map((row) => [row.id, row]));
+};
+
 /**
  * Take reverse columns out of incoming record writes and return what they ask
  * for on the forward side. Mutates each entry's `fields` in place (the key is
@@ -272,9 +297,33 @@ export const stripReverseRelationInput = async (
         new Map([[baseId, baseFields]]),
       )
     : new Map<string, Record<string, string[]>>();
+  const { loadDraftedFields } = await import("../../tasks/logic/overlapping-drafts");
+  const drafted = await loadDraftedFields(db);
+  const forwardById = await loadForwardFields(
+    db,
+    drafted.size > 0 ? reverse.map((field) => reverseOfFieldIdOf(field) as string) : [],
+  );
+  /** Records whose link to this one an earlier draft for the same task changes. */
+  const draftedLinks = (recordId: string, field: FieldLike, live: string[]) => {
+    const forward = forwardById.get(reverseOfFieldIdOf(field) as string);
+    const added: string[] = [];
+    const removed: string[] = [];
+    for (const [sourceId, { baseId: sourceBaseId, fields }] of drafted) {
+      if (!forward || sourceBaseId !== forward.baseId || !Object.hasOwn(fields, forward.slug)) {
+        continue;
+      }
+      const isLinked = (toIdList(fields[forward.slug]) ?? []).includes(recordId);
+      if (isLinked && !live.includes(sourceId)) added.push(sourceId);
+      if (!isLinked && live.includes(sourceId)) removed.push(sourceId);
+    }
+    return { added, removed };
+  };
   const pending: Array<{ field: FieldLike; recordId: string; added: string[]; removed: string[] }> =
     [];
   for (const entry of touched) {
+    const isOnlyLinks = Object.keys(entry.fields).every((key) =>
+      reverse.some((field) => field.slug === key),
+    );
     for (const field of reverse) {
       if (!Object.hasOwn(entry.fields, field.slug)) continue;
       const incoming = toIdList(entry.fields[field.slug]);
@@ -291,40 +340,35 @@ export const stripReverseRelationInput = async (
         continue;
       }
       const now = current.get(entry.recordId)?.[field.slug] ?? [];
-      if (sameIdSet(incoming, now)) continue;
+      const inDrafts = draftedLinks(entry.recordId, field, now);
+      if (sameIdSet(incoming, now)) {
+        if (inDrafts.added.length + inDrafts.removed.length === 0) continue;
+        if (!isOnlyLinks) {
+          throw new ORPCError("CONFLICT", {
+            message: `"${field.slug}" was sent as it is now, but an earlier draft for this task changes it. Nothing was prepared. Leave "${field.slug}" out to keep what that draft says, or send only "${field.slug}" to take it back`,
+            data: { reason: "links_in_draft", slug: field.slug },
+          });
+        }
+      }
+      // Whatever a draft makes of a link is written again: this is the last word on it.
       pending.push({
         field,
         recordId: entry.recordId,
-        added: incoming.filter((id) => !now.includes(id)),
-        removed: now.filter((id) => !incoming.includes(id)),
+        added: incoming.filter((id) => !now.includes(id) || inDrafts.removed.includes(id)),
+        removed: [...now, ...inDrafts.added].filter((id) => !incoming.includes(id)),
       });
     }
   }
   if (pending.length === 0) return [];
 
-  const forwardIds = [...new Set(pending.map((item) => reverseOfFieldIdOf(item.field) as string))];
-  const forwardRows = await db
-    .select({
-      id: busabaseBaseFields.id,
-      baseId: busabaseBaseFields.baseId,
-      slug: busabaseBaseFields.slug,
-      required: busabaseBaseFields.required,
-      options: busabaseBaseFields.options,
-    })
-    .from(busabaseBaseFields)
-    .innerJoin(busabaseBases, eq(busabaseBases.id, busabaseBaseFields.baseId))
-    .where(
-      and(
-        inArray(busabaseBaseFields.id, forwardIds),
-        eq(busabaseBases.spaceId, getContextSpaceId()),
-        isNull(busabaseBaseFields.deletedAt),
-      ),
-    );
-  const forwardById = new Map(forwardRows.map((row) => [row.id, row]));
+  const forward = await loadForwardFields(
+    db,
+    pending.map((item) => reverseOfFieldIdOf(item.field) as string),
+  );
 
   const writes: ReverseRelationWrite[] = pending.map((item) => {
-    const forward = forwardById.get(reverseOfFieldIdOf(item.field) as string);
-    if (!forward) {
+    const forwardField = forward.get(reverseOfFieldIdOf(item.field) as string);
+    if (!forwardField) {
       throw badReverseValue(
         item.field.slug,
         "forward_not_found",
@@ -334,11 +378,11 @@ export const stripReverseRelationInput = async (
     return {
       recordId: item.recordId,
       reverseSlug: item.field.slug,
-      forwardBaseId: forward.baseId,
-      forwardFieldId: forward.id,
-      forwardFieldSlug: forward.slug,
-      forwardSingle: forward.options?.multiple === false,
-      forwardRequired: forward.required === true,
+      forwardBaseId: forwardField.baseId,
+      forwardFieldId: forwardField.id,
+      forwardFieldSlug: forwardField.slug,
+      forwardSingle: forwardField.options?.multiple === false,
+      forwardRequired: forwardField.required === true,
       added: item.added,
       removed: item.removed,
     };
@@ -462,8 +506,9 @@ const assertForwardRequiredSatisfiedOrThrow = async (
 /**
  * Turn reverse-column writes into per-Base forward field updates, starting from
  * each source record's CURRENT head payload (read now, so it reflects anything
- * the caller's own change request just merged). Writes are applied in order;
- * records whose forward value ends up unchanged are left out.
+ * the caller's own change request just merged), or from what an earlier draft for
+ * the same task makes of it. Writes are applied in order; records whose forward
+ * value ends up unchanged are left out.
  */
 export const buildForwardRelationUpdates = async (
   db: Db,
@@ -483,7 +528,9 @@ export const buildForwardRelationUpdates = async (
   const payloadById = new Map(
     heads.map((row) => [row.id, (row.payload ?? {}) as Record<string, unknown>]),
   );
-  type Cell = { before: string[]; after: string[] };
+  const { loadDraftedFields } = await import("../../tasks/logic/overlapping-drafts");
+  const draftedById = await loadDraftedFields(db);
+  type Cell = { live: string[]; before: string[]; after: string[]; isDrafted: boolean };
   // baseId → recordId → forward slug → cell
   const byBase = new Map<string, Map<string, Map<string, Cell>>>();
   const cellOf = (write: ReverseRelationWrite, sourceId: string): Cell => {
@@ -493,8 +540,11 @@ export const buildForwardRelationUpdates = async (
     records.set(sourceId, cells);
     let cell = cells.get(write.forwardFieldSlug);
     if (!cell) {
-      const before = toIdList(payloadById.get(sourceId)?.[write.forwardFieldSlug]) ?? [];
-      cell = { before, after: [...before] };
+      const live = toIdList(payloadById.get(sourceId)?.[write.forwardFieldSlug]) ?? [];
+      const drafted = draftedById.get(sourceId)?.fields;
+      const isDrafted = drafted !== undefined && Object.hasOwn(drafted, write.forwardFieldSlug);
+      const before = isDrafted ? (toIdList(drafted[write.forwardFieldSlug]) ?? []) : live;
+      cell = { live, before, after: [...before], isDrafted };
       cells.set(write.forwardFieldSlug, cell);
     }
     return cell;
@@ -503,6 +553,10 @@ export const buildForwardRelationUpdates = async (
     for (const sourceId of write.removed) {
       const cell = cellOf(write, sourceId);
       cell.after = cell.after.filter((id) => id !== write.recordId);
+      // The draft had moved its one link here: taking that back leaves it where it is.
+      if (write.forwardSingle && cell.after.length === 0 && !cell.live.includes(write.recordId)) {
+        cell.after = [...cell.live];
+      }
     }
     for (const sourceId of write.added) {
       const cell = cellOf(write, sourceId);
@@ -522,7 +576,7 @@ export const buildForwardRelationUpdates = async (
         const same =
           cell.before.length === cell.after.length &&
           cell.before.every((id, index) => cell.after[index] === id);
-        if (!same) fields[slug] = cell.after;
+        if (!same || cell.isDrafted) fields[slug] = cell.after;
       }
       if (Object.keys(fields).length > 0) updates.push({ recordId, fields });
     }

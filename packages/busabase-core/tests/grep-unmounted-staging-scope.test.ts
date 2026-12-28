@@ -147,6 +147,29 @@ describe("grep — unmounted staging uploads in an unscoped search", () => {
     expect(result.coverage.files.missing).toEqual([bobStagedNoText]);
   });
 
+  it("tells only the uploader that the file has to be attached first", async () => {
+    const write = (actorId: string, ceiling?: "read") =>
+      runWithBusabaseContext(
+        {
+          spaceId: LOCAL_SPACE_ID,
+          actorId,
+          isSpaceManager: false,
+          credentialPermissionCeiling: ceiling,
+        },
+        () => client.assets.putText({ assetId: aliceStagedNoText, text: "extracted" }),
+      );
+    await expect(write("alice")).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: expect.stringContaining("is not attached to a record or node yet"),
+    });
+    // Nobody else learns that the id exists, and a key too weak to write is not sent attaching.
+    for (const refused of [write("bob"), write("alice", "read")]) {
+      await expect(refused).rejects.toMatchObject({
+        message: `Asset not found: ${aliceStagedNoText}`,
+      });
+    }
+  });
+
   it("loads text rows for more ids than one statement can bind", async () => {
     const ids = Array.from({ length: 70_000 }, (_, i) => `ast_absent_${i}`);
     ids.push(aliceStaged);

@@ -7,6 +7,9 @@ import { z } from "zod";
 import { recordSchema } from "../domains/base/contract/record-schemas";
 import { auditEventSchema, changeRequestSchema } from "./schemas";
 
+/** The task an activity event is about. */
+export const activityTaskSchema = z.object({ id: z.string(), title: z.string() });
+
 /**
  * One activity-feed row, discriminated by `kind`. Each carries the VO(s) the
  * client needs to render its title/body/href:
@@ -38,6 +41,7 @@ export const activityItemSchema = z.discriminatedUnion("kind", [
     timestamp: z.string(),
     auditEvent: auditEventSchema,
     record: recordSchema.nullable(),
+    task: activityTaskSchema.nullable().optional().describe("The task a `task.*` event is about."),
   }),
 ]);
 

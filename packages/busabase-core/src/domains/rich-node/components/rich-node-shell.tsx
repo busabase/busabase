@@ -14,6 +14,7 @@ import { fmt, useCoreI18n, useCoreLocale } from "../../../i18n";
 import { presentCoreError } from "../../../i18n/localize-error";
 import { NodeActionsMenu } from "../../dashboard/components/node-actions-menu";
 import { NodeAgentPromptsButton } from "../../dashboard/components/node-agent-prompts-button";
+import { NodeCommentsButton } from "../../dashboard/components/node-comments";
 import { NodePinButton, nodeSidePanelTabId } from "../../dashboard/components/node-pin-button";
 import {
   FullscreenPreviewSurface,
@@ -347,6 +348,7 @@ export function RichNodeShell({
         {reviewRequestId ? <RichNodeReviewLink requestId={reviewRequestId} /> : null}
         <div className={richNodeActionClusterClass} data-rich-node-actions="">
           {!isAnonymous && actions}
+          <NodeCommentsButton nodeId={node.id} nodeName={node.name} orpc={orpc} />
           <NodePinButton
             payload={{ nodeId: node.id }}
             tabId={nodeSidePanelTabId(nodeType, node.id)}

@@ -35,6 +35,7 @@ import {
   Inbox,
   LayoutGrid,
   Link2,
+  ListTodo,
   Lock,
   LogIn,
   MapPin,
@@ -110,9 +111,11 @@ import {
   copyAgentLocator,
   copySkillInstallPrompt,
 } from "../hooks/use-copy-locator";
+import { useLoadNodePath } from "../hooks/use-load-node-path";
 import type { MoveNodePayload } from "../hooks/use-move-node";
 import { DashboardOrpcProvider } from "../orpc-context";
 import { folderHomePath } from "../utils/folder-mode-route";
+import { visibleAncestorPath } from "../utils/node-path-loading";
 import { parseSidebarNodeRoute } from "../utils/node-route";
 import { getSidebarTopLevelNodes } from "../utils/sidebar-node-tree";
 import type { AgentIntegrationTarget } from "./agent-install-panel";
@@ -927,8 +930,8 @@ function DashboardShellInner({
   // on a cold load (refresh / bookmark / shared link / "recently visited"
   // jump) none of the ancestors have been fetched, and an ancestor that has
   // not been fetched cannot be recognised as one. Asking the server once
-  // breaks that deadlock — NavMain opens each id it gets back, each expansion
-  // loads the next level, and the chain unrolls down to the active row.
+  // breaks that deadlock — NavMain opens each id it gets back, and
+  // `useLoadNodePath` below asks for all of their levels at once.
   const ancestorsQuery = useQuery(
     orpc && activeNodeRef
       ? {
@@ -946,12 +949,14 @@ function DashboardShellInner({
     () => new Set(ancestorsQuery.data?.ancestorIds ?? []),
     [ancestorsQuery.data],
   );
+  const activePath = useMemo(() => visibleAncestorPath(ancestorsQuery.data), [ancestorsQuery.data]);
+  useLoadNodePath({ nodes, path: activePath, onExpandNode });
 
   // ── Folder mode ─────────────────────────────────────────────────────────
   // The focused folder as a real node. Top-level folders are already in the
   // depth-bounded tree; a deeper one (entered from its "•••" menu, or opened
-  // from a shared `/f/…` link) arrives once its ancestors have been expanded
-  // below — the same chain-unrolling the active-row ancestors use.
+  // from a shared `/f/…` link) arrives once its ancestors have been loaded
+  // below — the same way the active row's are.
   const focusFolderNode = useMemo(() => {
     if (!focusSlug) return null;
     for (const node of nodeIndex.values()) {
@@ -979,17 +984,20 @@ function DashboardShellInner({
     const visible = new Set(data.ancestors.map((ancestor) => ancestor.id));
     return data.ancestorIds.some((id) => !visible.has(id));
   }, [focusAncestorsQuery.data]);
-  // Expand every not-yet-loaded ancestor, then the folder itself, so its rows
-  // (and one level below them) are in the tree the sidebar renders from.
+  // Load the ancestors together, then the folder itself (its id is only known once
+  // its row is in the tree), so its rows (and one level below them) are in the tree
+  // the sidebar renders from.
+  const focusPath = useMemo(
+    () => visibleAncestorPath(focusAncestorsQuery.data),
+    [focusAncestorsQuery.data],
+  );
+  useLoadNodePath({ nodes, path: focusPath, onExpandNode });
   useEffect(() => {
-    if (!onExpandNode || !focusSlug) return;
-    const isUnloaded = (node: NodeVO | undefined) =>
-      Boolean(node && (node.hasChildren ?? false) && node.children.length === 0);
-    for (const id of focusAncestorIds ?? []) {
-      if (isUnloaded(nodeIndex.get(id))) onExpandNode(id);
+    if (!onExpandNode || !focusFolderNode) return;
+    if (focusFolderNode.hasChildren && focusFolderNode.children.length === 0) {
+      onExpandNode(focusFolderNode.id);
     }
-    if (focusFolderNode && isUnloaded(focusFolderNode)) onExpandNode(focusFolderNode.id);
-  }, [onExpandNode, focusSlug, focusAncestorIds, nodeIndex, focusFolderNode]);
+  }, [onExpandNode, focusFolderNode]);
   // A folder that is gone, archived, or not visible to this person: say so and
   // show the whole space rather than an empty, unexplained sidebar.
   const focusAncestorsLoaded =
@@ -1721,14 +1729,16 @@ function DashboardShellInner({
     canUseSharedFilter,
   ]);
 
-  // Pinned nav (fixed at the top, never scrolls): Home + Search only. Home is
+  // Pinned nav (fixed at the top, never scrolls): Home, Search, Tasks. Home is
   // the landing page and carries the aggregate "needs your attention" badge;
   // Inbox/Activity/Archive/Assets moved into the Space Selector menu so the
-  // resting sidebar stays at two rows plus the node tree.
+  // resting sidebar stays at a few rows plus the node tree. Tasks is one of them
+  // because what a teammate asks of you is not something to go looking for.
   //
   // In folder mode Home is the folder's own page, Search searches the folder,
-  // and Inbox is pinned beside them UNscoped: a review waiting on you is never
+  // and Tasks and Inbox are pinned beside them UNscoped: what waits on you is never
   // hidden just because it is about something outside the folder.
+  const tasksNavItem: NavItem = { title: nav.tasks, url: "/tasks", icon: ListTodo };
   const pinnedNav: NavGroup[] = [
     {
       label: "",
@@ -1740,6 +1750,7 @@ function DashboardShellInner({
         ? [
             { title: folderCopy.folderHome, url: folderHomePath(focusSlug), icon: House },
             { title: nav.search, url: "", icon: Search, onClick: "search" },
+            tasksNavItem,
             {
               title: nav.inbox,
               url: "/inbox",
@@ -1755,6 +1766,7 @@ function DashboardShellInner({
               badge: activeChangeRequestCount || undefined,
             },
             { title: nav.search, url: "", icon: Search, onClick: "search" },
+            tasksNavItem,
           ],
     },
   ];

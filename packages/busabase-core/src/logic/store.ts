@@ -21,6 +21,7 @@ export {
   updateViewInputSchema,
   viewConfigSchema,
 } from "./base-schemas";
+export * from "./comments";
 export * from "./cr-lifecycle";
 export * from "./field-values";
 export { listInputSchema } from "./kernel";

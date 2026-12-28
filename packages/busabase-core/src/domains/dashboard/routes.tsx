@@ -115,6 +115,19 @@ export const getBusabaseDashboardRoutes = (
       title: messages?.routes.activity ?? "Activity",
     },
     {
+      // What people asked of each other: the list, one task, or one round of them.
+      path: "/tasks",
+      component: dashboard,
+      breadcrumb: messages?.routes.tasks ?? "Tasks",
+      title: messages?.routes.tasks ?? "Tasks",
+    },
+    {
+      path: "/tasks/:taskId",
+      component: dashboard,
+      breadcrumb: messages?.routes.tasks ?? "Tasks",
+      title: messages?.routes.tasks ?? "Tasks",
+    },
+    {
       // Space-level Schedules page: every workflow that runs on a schedule.
       path: "/schedules",
       component: dashboard,

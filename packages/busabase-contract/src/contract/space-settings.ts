@@ -22,8 +22,8 @@ export const SPACE_DESCRIPTION_MAX_LENGTH = 200;
 
 /**
  * Only `name`: it is all the web's own create dialog sends. The web route also accepts a
- * `slug`, but only to ignore it for older clients — a new space is addressed by its id —
- * so it is not offered here at all.
+ * `slug`, but only to ignore it for older clients — a new space is on the Free plan, which
+ * has no custom address, so it is addressed by its id. `space-settings` changes that later.
  */
 export const CreateSpaceApiInputSchema = z.object({
   name: z
@@ -45,6 +45,11 @@ export const CreatedSpaceApiVOSchema = z.object({
   slug: z.string(),
   createdAt: z.string().describe("ISO 8601 timestamp."),
   url: z.string().describe("The space's home page, to open in a browser."),
+  joinAddress: z
+    .object({ url: z.string(), enabled: z.boolean() })
+    .describe(
+      "Where people outside the space can join, and whether that is on. A new space starts with it off: `PUT /space-settings/join-link` turns it on.",
+    ),
 });
 export type CreatedSpaceApiVO = z.infer<typeof CreatedSpaceApiVOSchema>;
 
@@ -72,6 +77,15 @@ export type SpaceSettingsVO = z.infer<typeof SpaceSettingsVOSchema>;
 export const UpdateSpaceSettingsInputSchema = z
   .object({
     name: z.string().trim().min(1).max(255).optional().describe("The space's display name."),
+    slug: z
+      .string()
+      .trim()
+      .min(1)
+      .max(63)
+      .optional()
+      .describe(
+        "The name in the space's web address, and in its join address: short enough to say aloud, such as `acme`. Lowercase letters, numbers and hyphens; unique; not a reserved word.",
+      ),
     description: z
       .string()
       .trim()
@@ -93,7 +107,7 @@ export const UpdateSpaceSettingsInputSchema = z
       .describe("What people call that skill. Defaults to the space's name."),
   })
   .refine((input) => Object.values(input).some((value) => value !== undefined), {
-    message: "Give at least one of name, description, skillName or skillDisplayName.",
+    message: "Give at least one of name, slug, description, skillName or skillDisplayName.",
   });
 export type UpdateSpaceSettingsInput = z.output<typeof UpdateSpaceSettingsInputSchema>;
 
@@ -115,6 +129,12 @@ const errors = {
   FORBIDDEN: { status: 403, message: "Forbidden", data: ErrorResponseSchema },
 } as const;
 
+/** Changing the address can also lose to a rule or to another space. */
+const addressErrors = {
+  BAD_REQUEST: { status: 400, message: "Bad Request", data: ErrorResponseSchema },
+  CONFLICT: { status: 409, message: "Conflict", data: ErrorResponseSchema },
+} as const;
+
 export const cloudSpacesRoutes = {
   /**
    * There is no session fallback: in a browser, the web's own "New space" runs the same
@@ -128,7 +148,7 @@ export const cloudSpacesRoutes = {
       tags: ["Spaces"],
       summary: "Create a space",
       description:
-        "Creates a new space owned by the Agent key's owner, with the same quota as creating one in the web app (a Free account owns one space; a paid plan raises or removes the limit). Requires an Agent key that is `manage`-level and not bound to a space: a `write` key is refused with 403 and told how to get a manage key, and so is a key bound to one space. Browser sessions are not accepted. A reached quota is 403 with `data.code` `USAGE_LIMIT_EXCEEDED`. Every creation is recorded with the user, the key, the IP address, and the user agent. Then send the returned `id` as `x-busabase-space` to work in the new space with the same key.",
+        "Creates a new space owned by the Agent key's owner, with the same quota as creating one in the web app (a Free account owns one space; a paid plan raises or removes the limit). Requires an Agent key that is `manage`-level and not bound to a space: a `write` key is refused with 403 and told how to get a manage key, and so is a key bound to one space. Browser sessions are not accepted. A reached quota is 403 with `data.code` `USAGE_LIMIT_EXCEEDED`. Every creation is recorded with the user, the key, the IP address, and the user agent. Then send the returned `id` as `x-busabase-space` to work in the new space with the same key. A new space is on the Free plan and addressed by its id; on a Pro or Enterprise plan, `slug` in `PATCH /space-settings` gives it a short address.",
       successDescription: "The new space. The key's owner is its owner.",
       spec: (operation) => ({ ...operation, security: [{ bearerAuth: [] }] }),
     })
@@ -156,13 +176,13 @@ export const cloudSpaceSettingsRoutes = {
       method: "PATCH",
       path: "/space-settings",
       tags: ["Space settings"],
-      summary: "Change the space's name, description or short name",
+      summary: "Change the space's name, address, description or short name",
       description:
-        "Changes only the fields sent. Needs an owner or admin with a `manage`-level Agent key. The description is public to anyone holding an invite link. Every change is recorded with the user and the key.",
+        "Changes only the fields sent. Needs an owner or admin with a `manage`-level Agent key. The description is public to anyone holding an invite link. `slug` is the space's web address and needs a Pro or Enterprise plan: 403 carries the upgrade link, 409 means another space has it. The previous address redirects to the new one until another space takes it. Every change is recorded with the user and the key.",
       successDescription: "The space's settings after the change.",
       spec: (operation) => ({ ...operation, security: [{ bearerAuth: [] }] }),
     })
-    .errors(errors)
+    .errors({ ...errors, ...addressErrors })
     .input(UpdateSpaceSettingsInputSchema)
     .output(SpaceSettingsVOSchema),
   setJoinLink: oc

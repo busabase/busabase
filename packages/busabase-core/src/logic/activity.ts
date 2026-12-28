@@ -24,6 +24,7 @@ import {
   busabaseRecords,
 } from "../db/schema";
 import { applyPlaybookAttributionVisibility } from "../domains/playbooks/logic/playbook-attribution";
+import { busabaseTasks } from "../domains/tasks/schema/tasks";
 import {
   buildAuditSubjectAclSql,
   buildChangeRequestAclSql,
@@ -163,6 +164,7 @@ export const listActivityPaged = async (
       changeRequestId: busabaseAuditEvents.changeRequestId,
       operationId: busabaseAuditEvents.operationId,
       commitId: busabaseAuditEvents.commitId,
+      taskId: busabaseAuditEvents.taskId,
     },
     "permission",
     // Walked through the (space, created_at, id) index until a page is full:
@@ -502,6 +504,16 @@ export const listActivityPaged = async (
     auditPOs.map((event) => toAuditEventVO(event, auditUsers)),
   );
   const auditById = new Map(auditVOs.map((event) => [event.id, event]));
+  const taskIdOf = new Map(auditPOs.map((event) => [event.id, event.taskId]));
+  const taskIds = [...new Set(auditPOs.flatMap((event) => event.taskId ?? []))];
+  const tasks =
+    taskIds.length > 0
+      ? await db
+          .select({ id: busabaseTasks.id, title: busabaseTasks.title })
+          .from(busabaseTasks)
+          .where(inArray(busabaseTasks.id, taskIds))
+      : [];
+  const taskById = new Map(tasks.map((task) => [task.id, task]));
 
   const items: ActivityItem[] = [];
   for (const event of page) {
@@ -529,6 +541,7 @@ export const listActivityPaged = async (
           timestamp: event.ts.toISOString(),
           auditEvent,
           record: event.recordId ? (recordById.get(event.recordId) ?? null) : null,
+          task: taskById.get(taskIdOf.get(event.id) ?? "") ?? null,
         });
     }
   }

@@ -41,28 +41,6 @@ export const UserMeResponseSchema = z.object({
   createdAt: z.string(),
 });
 
-export const AgentTaskStatusSchema = z.enum([
-  "pending",
-  "in_progress",
-  "completed",
-  "failed",
-  "cancelled",
-]);
-
-export const AgentTaskListItemSchema = z.object({
-  id: z.union([z.string(), z.number()]),
-  title: z.string(),
-  description: z.string().nullable(),
-  status: z.string(),
-  priority: z.string(),
-  createdAt: z.string(),
-  completedAt: z.string().nullable(),
-});
-
-export const AgentTaskDetailSchema = AgentTaskListItemSchema.extend({
-  result: z.string().nullable(),
-});
-
 // ── Members (cloud-only) ──────────────────────────────────────────────────────
 // The web People settings page's invitation features, for an API key. Standalone
 // zod: this package cannot import share-domains or the cloud app, so Cloud pins
@@ -138,6 +116,13 @@ export type MemberInviteLink = z.infer<typeof MemberInviteLinkSchema>;
 
 export const MemberInviteLinkIdRequestSchema = z.object({ inviteLinkId: z.string() });
 
+export const MemberGroupSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  memberCount: z.number(),
+});
+export type MemberGroup = z.infer<typeof MemberGroupSchema>;
+
 export const MemberJoinRequestSchema = z.object({
   id: z.string(),
   userId: z.string(),
@@ -200,6 +185,20 @@ const MEMBERS_PERMISSION_NOTE =
  * routes the CLI calls and the routes Cloud serves cannot drift apart.
  */
 export const cloudMembersRoutes = {
+  listGroups: oc
+    .route({
+      method: "GET",
+      path: "/members/groups",
+      tags: ["Members"],
+      summary: "List the space's groups",
+      description:
+        "Every member of the space may read this, with any key level. It names groups and how many people are in each, never the people.",
+      successDescription:
+        "The space's groups, each with its `id`. Grant a node to a group with `principalType: team` and that id.",
+      spec: securedOperation,
+    })
+    .errors({ ...authenticatedErrors, ...forbiddenErrors })
+    .output(z.array(MemberGroupSchema)),
   invite: oc
     .route({
       method: "POST",
@@ -365,62 +364,6 @@ const cloudExtraRoutes = {
       })
       .errors(authenticatedErrors)
       .output(UserMeResponseSchema),
-  },
-  agentTasks: {
-    list: oc
-      .route({
-        method: "GET",
-        path: "/agent-tasks",
-        tags: ["Agent Tasks"],
-        summary: "List agent tasks",
-        successDescription: "List of agent tasks",
-        inputStructure: "detailed",
-        spec: (operation) => ({
-          ...operation,
-          security: [{ bearerAuth: [] }],
-        }),
-      })
-      .errors(authenticatedErrors)
-      .input(
-        z.object({
-          query: z.object({
-            limit: z.string().optional(),
-            offset: z.string().optional(),
-            status: AgentTaskStatusSchema.optional(),
-          }),
-        }),
-      )
-      .output(
-        z.object({
-          tasks: z.array(AgentTaskListItemSchema),
-          total: z.number(),
-        }),
-      ),
-    get: oc
-      .route({
-        method: "GET",
-        path: "/agent-tasks/{id}",
-        tags: ["Agent Tasks"],
-        summary: "Get agent task",
-        successDescription: "Agent task details",
-        inputStructure: "detailed",
-        spec: (operation) => ({
-          ...operation,
-          security: [{ bearerAuth: [] }],
-        }),
-      })
-      .errors({
-        ...authenticatedErrors,
-        ...notFoundErrors,
-      })
-      .input(
-        z.object({
-          params: z.object({
-            id: z.string(),
-          }),
-        }),
-      )
-      .output(AgentTaskDetailSchema),
   },
   // Cloud keeps the same public top-level client shape, but the route definitions
   // now come from the OSS/Cloud workbench contract so tunnels and Desktop expose

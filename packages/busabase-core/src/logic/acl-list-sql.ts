@@ -13,17 +13,26 @@ import {
   sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { getContextIsSpaceManager, getContextSpaceId, isAnonymousVisitor } from "../context";
+import {
+  getContextIsSpaceManager,
+  getContextSpaceId,
+  isAnonymousVisitor,
+  isPublicVisitor,
+  isSpaceBoundCredential,
+  resolveActorId,
+} from "../context";
 import type { getDb } from "../db";
 import {
   busabaseBases,
   busabaseChangeRequests,
+  busabaseComments,
   busabaseCommits,
   busabaseNodes,
   busabaseOperations,
   busabaseRecords,
+  busabaseTasks,
 } from "../db/schema";
-import { rootNodeIdForSpace } from "./kernel";
+import { CURRENT_USER_ID, rootNodeIdForSpace } from "./kernel";
 import { buildNodeVisibilityCondition } from "./node-acl";
 
 /**
@@ -275,6 +284,8 @@ export interface AuditSubjectColumns {
   changeRequestId: Ref;
   operationId: Ref;
   commitId: Ref;
+  /** Set only by callers whose rows can be about a task. */
+  taskId?: Ref;
 }
 
 export interface AuditSubjectAclSql {
@@ -356,10 +367,16 @@ export const buildAuditSubjectAclSql = (
   const operationNeedsCheck = (operationAcl as ChangeRequestAclSql).needsScopeCheck;
   const commitVisible = (commitAcl as ChangeRequestAclSql).visible;
   const commitNeedsCheck = (commitAcl as ChangeRequestAclSql).needsScopeCheck;
+  // The feeds everybody reads leave out tasks limited to two people, also for
+  // the managers who could open them.
+  const aboutTask: [SQL, SQL][] = subject.taskId
+    ? [[present(subject.taskId), taskReachable(db, subject.taskId, { publicOnly: true }, plan)]]
+    : [];
 
   return {
     visible: caseWhen(
       [
+        ...aboutTask,
         [noSubject, bool(manager)],
         [present(subject.changeRequestId), byChangeRequest.visible],
         [
@@ -376,12 +393,153 @@ export const buildAuditSubjectAclSql = (
     ),
     needsScopeCheck: caseWhen(
       [
+        ...aboutTask.map(([when]): [SQL, SQL] => [when, bool(false)]),
         [noSubject, bool(false)],
         [present(subject.changeRequestId), byChangeRequest.needsScopeCheck],
         [present(subject.operationId), operationRow(operationNeedsCheck)],
         [present(subject.commitId), commitRow(commitNeedsCheck)],
       ],
       bool(false),
+    ),
+  };
+};
+
+/** The columns of `busabase_tasks` (or an alias of it) that decide who sees a task. */
+export type TaskAclColumns = Record<
+  "spaceId" | "requesterId" | "assigneeId" | "visibility" | "nodeId" | "recordId",
+  AnyColumn
+>;
+
+/**
+ * Whether the caller may see a task. The ONE rule, for lists, single reads,
+ * comments, activity and what waits for somebody:
+ *
+ * - the two people in it always may;
+ * - so may a space manager, also when it is limited to the two;
+ * - everybody else only a `public` one: with the content it is on, or as a
+ *   member when it is on none. Once that content is archived or gone, nobody
+ *   else: a task that lost its place must not open up to the whole space.
+ *
+ * Never a link holder or a published site's key: tasks are between members.
+ */
+export const buildTaskAclSql = (
+  db: Db,
+  task: TaskAclColumns = busabaseTasks,
+  plan: AclPlan = "probe",
+): SQL => {
+  if (isPublicVisitor() || isSpaceBoundCredential()) return sql`false`;
+  const inSpace = eq(task.spaceId, getContextSpaceId());
+  if (getContextIsSpaceManager()) return inSpace;
+  const me = resolveActorId(CURRENT_USER_ID);
+  const node = alias(busabaseNodes, "acl_task_node");
+  const record = alias(busabaseRecords, "acl_task_record");
+  const contentReachable = and(
+    nodeReachable(db, task.nodeId, "permission"),
+    existsFor(
+      plan,
+      db
+        .select({ one })
+        .from(node)
+        .where(and(eq(node.id, task.nodeId), isNull(node.archivedAt), isNull(node.deletedAt))),
+    ),
+    or(
+      isNull(task.recordId),
+      existsFor(
+        plan,
+        db
+          .select({ one })
+          .from(record)
+          .where(and(eq(record.id, task.recordId), eq(record.status, "active"))),
+      ),
+    ),
+  );
+  return and(
+    inSpace,
+    or(
+      eq(task.requesterId, me),
+      eq(task.assigneeId, me),
+      and(eq(task.visibility, "public"), or(isNull(task.nodeId), contentReachable)),
+    ),
+  ) as SQL;
+};
+
+/** The same rule for a row that only names its task, for example an audit event. */
+export const taskReachable = (
+  db: Db,
+  taskId: Ref,
+  options: { publicOnly?: boolean } = {},
+  plan: AclPlan = "probe",
+): SQL => {
+  const task = alias(busabaseTasks, "acl_task");
+  return existsFor(
+    plan,
+    db
+      .select({ one })
+      .from(task)
+      .where(
+        and(
+          eq(task.id, taskId),
+          options.publicOnly ? eq(task.visibility, "public") : undefined,
+          buildTaskAclSql(db, task, plan),
+        ),
+      ),
+  );
+};
+
+/**
+ * Whether the caller may read a comment, for an outer query over
+ * `busabase_comments`. A comment is exactly as readable as what it is on:
+ *
+ * - a node: that node, and only while it is not archived (an archived node has
+ *   no page to read the comment on; restoring it brings the comment back);
+ * - a record: the record's Base node. Not the change request of whatever commit
+ *   was the head when the comment was written, which may span other nodes;
+ * - a task: that task, see `buildTaskAclSql`;
+ * - a change request / operation / commit: as `buildAuditSubjectAclSql`.
+ */
+export const buildCommentAclSql = (db: Db, plan: AclPlan = "probe"): AuditSubjectAclSql => {
+  const absent = sql`null::text`;
+  const byChange = buildAuditSubjectAclSql(
+    db,
+    {
+      baseId: absent,
+      recordId: absent,
+      changeRequestId: busabaseComments.changeRequestId,
+      operationId: busabaseComments.operationId,
+      commitId: busabaseComments.commitId,
+    },
+    "permission",
+    plan,
+  );
+  const node = alias(busabaseNodes, "acl_comment_node");
+  const nodeOpen = existsFor(
+    plan,
+    db
+      .select({ one })
+      .from(node)
+      .where(
+        and(eq(node.id, busabaseComments.nodeId), isNull(node.archivedAt), isNull(node.deletedAt)),
+      ),
+  );
+  const isNode = eq(busabaseComments.subjectType, "node");
+  const isRecord = eq(busabaseComments.subjectType, "record");
+  const isTask = eq(busabaseComments.subjectType, "task");
+  return {
+    visible: caseWhen(
+      [
+        [isNode, and(nodeOpen, nodeReachable(db, busabaseComments.nodeId, "permission")) as SQL],
+        [isRecord, recordReachable(db, busabaseComments.recordId, plan)],
+        [isTask, taskReachable(db, busabaseComments.taskId, {}, plan)],
+      ],
+      byChange.visible,
+    ),
+    needsScopeCheck: caseWhen(
+      [
+        [isNode, bool(false)],
+        [isRecord, bool(false)],
+        [isTask, bool(false)],
+      ],
+      byChange.needsScopeCheck,
     ),
   };
 };

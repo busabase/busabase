@@ -1,4 +1,8 @@
 import type { BaseFieldVO, ChangeRequestVO, OperationVO } from "busabase-contract/types";
+import { iStringParse } from "openlib/i18n/i-string";
+import type { CoreI18nMessages } from "../../../i18n/messages";
+import { getFieldName } from "./field";
+import { formatAttachmentSize } from "./format";
 
 export interface FieldOrderDiffModel {
   afterIds: string[];
@@ -158,6 +162,34 @@ export type FieldChangeStatus = "added" | "changed";
 export const isViewOperation = (operation: Pick<OperationVO, "operation">) =>
   operation.operation.startsWith("view_");
 
+const isNodeOperation = (operation: Pick<OperationVO, "operation">) =>
+  operation.operation.startsWith("node_");
+
+/** How a structure change is addressed and stored. The title already says what it does. */
+const NODE_BOOKKEEPING: ReadonlySet<string> = new Set([
+  "kind",
+  "nodeId",
+  "nodeType",
+  "ref",
+  "parentNodeRef",
+  "position",
+  "mergeMode",
+  "defaultView",
+]);
+
+const isEmpty = (value: unknown) =>
+  value === "" || (typeof value === "object" && value !== null && Object.keys(value).length === 0);
+
+const isInternalNodeMetadata = (
+  { operation }: Pick<OperationVO, "operation">,
+  slug: string,
+  value: unknown,
+) =>
+  operation.startsWith("node_") &&
+  (NODE_BOOKKEEPING.has(slug) ||
+    (operation === "node_create" &&
+      (slug === "slug" || slug === "parentNodeId" || isEmpty(value))));
+
 /** Merge guards belong to the commit, not to the author's editable field settings. */
 export const isInternalFormulaMetadata = (
   operation: Pick<OperationVO, "operation">,
@@ -208,7 +240,8 @@ export const extractOperationFieldChanges = (
         !isInternalFormulaMetadata(operation, slug) &&
         !isInternalFieldOrigin(operation, slug) &&
         !isInternalViewConfigMetadata(operation, slug) &&
-        !isInternalFileVersionMetadata(operation, slug),
+        !isInternalFileVersionMetadata(operation, slug) &&
+        !isInternalNodeMetadata(operation, slug, value),
     )
     .map(([slug, afterValue]): OperationFieldValueChange => {
       const hasBefore = before != null && slug in before && before[slug] !== undefined;
@@ -222,4 +255,73 @@ export const extractOperationFieldChanges = (
     .filter(
       (change) => change.status === "added" || !valuesEqual(change.beforeValue, change.afterValue),
     );
+};
+
+/** The columns of a new Base and the files of a new Skill, by the names people know. */
+const nodePartText = (slug: string, value: unknown) => {
+  if (!Array.isArray(value)) return value;
+  if (slug === "fields") return value.map(({ name }) => iStringParse(name)).join(", ");
+  if (slug === "initialFiles") return value.map(({ path }) => path).join("\n");
+  return value;
+};
+
+export interface OperationFieldChange extends OperationFieldValueChange {
+  label: string;
+}
+
+export const getOperationFieldLabel = (
+  changeRequest: ChangeRequestVO,
+  operation: OperationVO,
+  slug: string,
+  messages?: CoreI18nMessages,
+) => {
+  if (operation.operation === "file_version_update") {
+    if (slug === "fileName") return messages?.operationDiff.fileName ?? "File";
+    if (slug === "size") return messages?.operationDiff.fileSize ?? "Size";
+    if (slug === "mimeType") return messages?.operationDiff.fileType ?? "File type";
+  }
+  if (operation.operation === "doc_update" && slug === "body") {
+    return messages?.operationDiff.text ?? "Text";
+  }
+  if (isNodeOperation(operation)) {
+    if (slug === "name") return messages?.operationDiff.name ?? "Name";
+    if (slug === "description") return messages?.operationDiff.description ?? "Description";
+    if (slug === "body") return messages?.operationDiff.text ?? "Text";
+    if (slug === "fields") return messages?.operationDiff.allFields ?? "Fields";
+    if (slug === "initialFiles") return messages?.operationDiff.fileName ?? "File";
+  }
+  if (isViewOperation(operation)) {
+    if (slug === "name") return messages?.operationDiff.name ?? "Name";
+    if (slug === "config") return messages?.operationDiff.configuration ?? "Configuration";
+    if (slug === "description") return messages?.operationDiff.description ?? "Description";
+    if (slug === "position") return messages?.operationDiff.position ?? "Position";
+  }
+  return getFieldName(changeRequest, slug);
+};
+
+export const getOperationFieldChanges = (
+  changeRequest: ChangeRequestVO,
+  operation: OperationVO,
+  messages?: CoreI18nMessages,
+): OperationFieldChange[] => {
+  // A view's tab position is stored 0-based; people count tabs from 1.
+  const display = (slug: string, value: unknown) =>
+    isViewOperation(operation) && slug === "position" && typeof value === "number"
+      ? value + 1
+      : operation.operation === "file_version_update" &&
+          slug === "size" &&
+          typeof value === "number"
+        ? formatAttachmentSize(value)
+        : isNodeOperation(operation)
+          ? nodePartText(slug, value)
+          : value;
+  return extractOperationFieldChanges(operation).map(
+    (change): OperationFieldChange => ({
+      ...change,
+      label: getOperationFieldLabel(changeRequest, operation, change.slug, messages),
+      beforeValue:
+        change.beforeValue === undefined ? undefined : display(change.slug, change.beforeValue),
+      afterValue: display(change.slug, change.afterValue),
+    }),
+  );
 };

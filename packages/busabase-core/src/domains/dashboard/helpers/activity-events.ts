@@ -127,6 +127,14 @@ const getAuditActionLabel = (event: AuditEventVO, messages?: CoreI18nMessages) =
   return messages?.activity.recordedAuditEvent ?? "recorded an audit event";
 };
 
+/** "task.created" is about a task; its words are kept apart from content's. */
+const taskActionOf = (action: string): keyof CoreI18nMessages["activity"]["taskActions"] | null => {
+  const [subject, name] = action.split(".");
+  return subject === "task" && name && name in coreMessagesEn.activity.taskActions
+    ? (name as keyof CoreI18nMessages["activity"]["taskActions"])
+    : null;
+};
+
 const directAuditActionKeys = {
   "base.created": "baseCreated",
   "field.created": "fieldCreated",
@@ -257,7 +265,12 @@ export const buildActivityEventFromItem = (
       provenance: identity.provenance,
       sourceLabel,
       timestamp: item.timestamp,
-      title: getOperationTitle(operation, item.changeRequest.base, messages),
+      title: getOperationTitle(
+        operation,
+        item.changeRequest.base,
+        messages,
+        item.changeRequest.node,
+      ),
       tone: operation.status === "pending" ? "operation" : "commit",
     };
   }
@@ -291,6 +304,7 @@ export const buildActivityEventFromItem = (
   }
 
   const event = item.auditEvent;
+  const taskAction = taskActionOf(event.action);
   const actor = buildActivityIdentity(
     event.actor,
     event.actorId,
@@ -298,25 +312,32 @@ export const buildActivityEventFromItem = (
     messages,
   );
   return {
-    actionLabel: getAuditActionLabel(event, messages),
+    actionLabel: taskAction
+      ? (messages ?? coreMessagesEn).activity.taskActions[taskAction]
+      : getAuditActionLabel(event, messages),
     actorImage: actor.image,
     actorName: actor.name,
     body: "",
-    href: event.recordId
-      ? `/base/${item.record?.base.slug ?? "unknown"}/${event.recordId}`
-      : event.changeRequestId
-        ? `/inbox/${event.changeRequestId}`
-        : "/activity",
+    href: item.task
+      ? `/tasks/${item.task.id}`
+      : event.recordId
+        ? `/base/${item.record?.base.slug ?? "unknown"}/${event.recordId}`
+        : event.changeRequestId
+          ? `/inbox/${event.changeRequestId}`
+          : "/activity",
     id: `audit:${event.id}`,
     provenance: actor.provenance,
-    sourceLabel: event.recordId
-      ? item.record?.base.name
-      : event.changeRequestId
-        ? (messages?.activity.changeRequest ?? "change request")
-        : (messages?.activity.audit ?? "audit"),
+    sourceLabel: taskAction
+      ? (messages ?? coreMessagesEn).nav.tasks
+      : event.recordId
+        ? item.record?.base.name
+        : event.changeRequestId
+          ? (messages?.activity.changeRequest ?? "change request")
+          : (messages?.activity.audit ?? "audit"),
     timestamp: item.timestamp,
-    title:
-      event.action === "record.viewed"
+    title: taskAction
+      ? (item.task?.title ?? (messages ?? coreMessagesEn).nav.tasks)
+      : event.action === "record.viewed"
         ? String(event.metadata.title ?? shortIdentifier(event.recordId))
         : messages
           ? getLocalizedAuditEventTitle(event, messages)

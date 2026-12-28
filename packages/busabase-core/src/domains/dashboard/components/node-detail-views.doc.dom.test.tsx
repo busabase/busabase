@@ -7,6 +7,7 @@ import { useEffect, useImperativeHandle, useRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CoreI18nProvider } from "../../../i18n";
 import type { DocEditorProps } from "../../doc/components";
+import { noTasksClient } from "../../tasks/utils/task-fixture";
 import { useTopbarNodeActionsStore } from "../store/topbar-node-actions-store";
 
 const navigate = vi.fn();
@@ -109,6 +110,7 @@ function makeOrpc() {
         mutationOptions: () => ({ mutationFn: updateContentMutation }),
       },
     },
+    tasks: noTasksClient,
   } as unknown as BusabaseQueryUtils;
 }
 

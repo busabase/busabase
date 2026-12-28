@@ -955,6 +955,14 @@ export const importTableRows = async (input: ImportTablesInput): Promise<ImportT
       if (Object.hasOwn(columns, key) && mapped[key] === sourceRootId) mapped[key] = targetRootId;
     if (input.table === "embedLinks" && mapped.type === "node" && mapped.typeId === sourceRootId)
       mapped.typeId = targetRootId;
+    // A comment names its subject twice: the `nodeId` above and this loose pair,
+    // which is what a discussion is listed by.
+    if (
+      input.table === "comments" &&
+      mapped.subjectType === "node" &&
+      mapped.subjectId === sourceRootId
+    )
+      mapped.subjectId = targetRootId;
     return mapped;
   });
   if (input.table === "nodePrincipals") {

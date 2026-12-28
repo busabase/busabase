@@ -1,10 +1,13 @@
 import type { ChangeRequestVO, OperationVO, RecordVO } from "busabase-contract/types";
 import { describe, expect, it } from "vitest";
+import { dashboardDe } from "../../../i18n/de";
 import { coreMessagesEn } from "../../../i18n/messages";
+import { dashboardZhCN } from "../../../i18n/zh-CN";
 import { LIST_OMITTED_LONG_TEXT_VALUE } from "../utils/list-payload-preview";
 import {
   getChangeRequestTitle,
   getOperationImpact,
+  getOperationLabel,
   getOperationTitle,
   getRecordTitle,
   getRestoredSlugChanges,
@@ -173,4 +176,15 @@ describe("a File node's new version", () => {
       `Upload new version ${shortIdentifier("cmtmxhviiowgeo2397")}`,
     );
   });
+});
+
+it("names a new page in the reader's language", () => {
+  const operation = {
+    operation: "node_create",
+    headCommit: { payload: { nodeType: "doc" } },
+  } as unknown as OperationVO;
+  expect(getOperationLabel(operation)).toBe("Create doc");
+  expect(getOperationLabel(operation, coreMessagesEn)).toBe("Create doc");
+  expect(getOperationLabel(operation, dashboardZhCN)).toBe("创建文档");
+  expect(getOperationLabel(operation, dashboardDe)).toBe("Erstellen Dokument");
 });

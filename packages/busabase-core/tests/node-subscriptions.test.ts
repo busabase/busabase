@@ -403,8 +403,38 @@ describe("node subscriptions", () => {
       actorIds: ["admin", "granted", "outsider"],
       managerIds: new Set(["admin"]),
       restrictedVisibility: false,
+      teamIdsByActor: new Map(),
     });
     expect([...allowed].sort()).toEqual(["admin", "granted"]);
+
+    // Through a group: only the people the host says are in the granted one.
+    await runWithBusabaseContext(
+      {
+        spaceId: LOCAL_SPACE_ID,
+        actorId: "alice",
+        isSpaceManager: true,
+        resolveTeams: async () => new Map([["team_eng", "Engineering"]]),
+      },
+      () =>
+        raw.nodes.principals.add({
+          nodeId: privateNodeId,
+          principalType: "team",
+          principalId: "team_eng",
+          role: "read",
+        }),
+    );
+    const viaGroup = await filterActorsWithNodeReadAccess(db, {
+      spaceId: LOCAL_SPACE_ID,
+      nodeId: privateNodeId,
+      actorIds: ["engineer", "operator", "outsider"],
+      managerIds: new Set(),
+      restrictedVisibility: false,
+      teamIdsByActor: new Map([
+        ["engineer", ["team_ops", "team_eng"]],
+        ["operator", ["team_ops"]],
+      ]),
+    });
+    expect([...viaGroup]).toEqual(["engineer"]);
 
     // Open mode, default visibility: every candidate can read.
     const open = await filterActorsWithNodeReadAccess(db, {
@@ -413,6 +443,7 @@ describe("node subscriptions", () => {
       actorIds: ["a", "b"],
       managerIds: new Set(),
       restrictedVisibility: false,
+      teamIdsByActor: new Map(),
     });
     expect([...open].sort()).toEqual(["a", "b"]);
     // Restricted mode hides a node with no explicit visibility from non-managers.
@@ -422,6 +453,7 @@ describe("node subscriptions", () => {
       actorIds: ["a", "admin"],
       managerIds: new Set(["admin"]),
       restrictedVisibility: true,
+      teamIdsByActor: new Map(),
     });
     expect([...restricted]).toEqual(["admin"]);
   });

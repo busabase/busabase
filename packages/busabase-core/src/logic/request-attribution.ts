@@ -11,9 +11,12 @@ import "server-only";
  *   Self-reported; a label for readers, never identity or authorization.
  * - `x-busabase-playbook` — the playbook followed; validated by
  *   `withDeclaredPlaybook`.
+ * - `x-busabase-task` — the task the call is made for; see `withDeclaredTask`.
+ *   Not a label: it decides that the change waits as a draft, so a value that
+ *   does not hold up fails the request.
  *
- * Reads write nothing to attribute and skip both. A missing or garbage header
- * is dropped silently — attribution never fails a write.
+ * Reads write nothing to attribute and skip all three. A missing or garbage
+ * agent or playbook is dropped silently — attribution never fails a write.
  */
 
 import {
@@ -22,6 +25,7 @@ import {
 } from "busabase-contract/contract/agent-client";
 import { getContextSourceProvenance, runWithContextAgent } from "../context";
 import { withDeclaredPlaybook } from "../domains/playbooks/logic/playbook-attribution";
+import { withDeclaredTask } from "../domains/tasks/logic/drafts";
 import { sniffSourceChannel } from "./source-attribution";
 
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -30,7 +34,7 @@ export const withRequestAttribution = async <T>(
   request: { method: string; headers: Headers },
   fn: () => Promise<T>,
 ): Promise<T> => {
-  const withPlaybook = () => withDeclaredPlaybook(request, fn);
+  const withPlaybook = () => withDeclaredPlaybook(request, () => withDeclaredTask(request, fn));
   if (READ_METHODS.has(request.method.toUpperCase())) return withPlaybook();
   const agent = normalizeAgentClient(request.headers.get(BUSABASE_AGENT_HEADER));
   if (!agent) return withPlaybook();

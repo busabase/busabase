@@ -7,6 +7,7 @@ import { useState } from "react";
 import { fmt, useCoreI18n } from "../../../i18n";
 import { NodeActionsMenu } from "../../dashboard/components/node-actions-menu";
 import { NodeAgentPromptsButton } from "../../dashboard/components/node-agent-prompts-button";
+import { NodeCommentsButton } from "../../dashboard/components/node-comments";
 import {
   PREVIEW_DETAIL_TAB_LIST_CLASS,
   PREVIEW_DETAIL_TAB_TRIGGER_CLASS,
@@ -145,6 +146,7 @@ export function AirAppDetailView({ orpc, slug, onNodeLoaded }: NodeDetailProps) 
           nodeName={airapp.node.name}
           nodeType="airapp"
         />
+        <NodeCommentsButton nodeId={airapp.node.id} nodeName={airapp.node.name} orpc={orpc} />
         <AirAppPinButton airapp={airapp} />
         <NodeActionsMenu
           nodeId={airapp.node.id}

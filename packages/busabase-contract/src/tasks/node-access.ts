@@ -18,7 +18,7 @@ import type { BusabaseTaskClient, TaskDefinition } from "./types";
 export interface NodePermissionInput {
   nodeId: string;
   action: "list" | "grant" | "revoke";
-  principalType?: "user" | "space";
+  principalType?: "user" | "team" | "space";
   principalId?: string;
   role?: "read" | "changeRequest" | "write" | "manage";
 }
@@ -28,7 +28,8 @@ export const nodePermissionTask: TaskDefinition<NodePermissionInput> = {
   cliPath: ["nodes", "permission"],
   summary: "List, grant, or revoke a principal's access on a node",
   guidance:
-    "Grants access to a named user or space INSIDE the workspace — this is not link sharing (see `node_share`). " +
+    "Grants access to a named user, a group (`team`), or the whole space INSIDE the workspace — this is not link sharing (see `node_share`). " +
+    "A group grant follows the group: whoever is in it has the access. Find group ids with `members list-groups` (MCP: `members_list_groups`). " +
     "Requires `manage` on the node. Roles escalate: read < changeRequest < write < manage; " +
     "`changeRequest` lets someone propose changes without being able to merge them.",
   annotations: { readOnly: false, destructive: false },
@@ -44,15 +45,16 @@ export const nodePermissionTask: TaskDefinition<NodePermissionInput> = {
     {
       name: "principalType",
       kind: "enum",
-      choices: ["user", "space"],
+      choices: ["user", "team", "space"],
       appliesWhen: { param: "action", values: ["grant", "revoke"] },
-      description: "Whether the grant targets a user or a whole space.",
+      description:
+        "Whether the grant targets one user, a group (`team`), or everyone in the space.",
     },
     {
       name: "principalId",
       kind: "string",
       appliesWhen: { param: "action", values: ["grant", "revoke"] },
-      description: "Id of the user or space.",
+      description: "Id of the user or group. For everyone in the space, pass `space`.",
     },
     {
       name: "role",
@@ -65,6 +67,7 @@ export const nodePermissionTask: TaskDefinition<NodePermissionInput> = {
   examples: [
     "busabase-cli nodes permission --node-id nod_1 --action list",
     "busabase-cli nodes permission --node-id nod_1 --action grant --principal-type user --principal-id usr_1 --role changeRequest",
+    "busabase-cli nodes permission --node-id nod_1 --action grant --principal-type team --principal-id team_1 --role read",
   ],
   execute: async (client: BusabaseTaskClient, input: NodePermissionInput) => {
     if (input.action === "list") return client.nodes.principals.list({ nodeId: input.nodeId });

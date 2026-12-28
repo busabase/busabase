@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { type AnyColumn, type SQL, sql } from "drizzle-orm";
 import { LOCAL_SPACE_ID } from "../context";
 
 export const CURRENT_USER_ID = "local-admin";
@@ -13,6 +14,13 @@ export const rootNodeIdForSpace = (spaceId: string) =>
   spaceId === LOCAL_SPACE_ID ? ROOT_NODE_ID : `${ROOT_NODE_ID}_${spaceId}`;
 
 export const now = () => new Date();
+
+/**
+ * `at`, but never the time the row already has: two writes can fall in the same
+ * millisecond, and whoever compares the times has to see that there were two.
+ */
+export const strictlyLater = (column: AnyColumn, at: Date): SQL =>
+  sql`greatest(${sql.param(at, column)}, ${column} + interval '1 millisecond')`;
 
 export const id = (prefix: string) =>
   `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 9)}`;

@@ -259,6 +259,25 @@ describe("Node-parent validation, materialized flag, and ChangeRequest safety â€
       expect(pending.materialized).toBe(false);
       expect(pending.status).toBe("in_review");
     });
+
+    it.each([true, false])(
+      "every create keeps the author's words (autoMerge %s)",
+      async (autoMerge) => {
+        const message = "Asked for by the shop manager";
+        const base = { name: "Why", message, autoMerge };
+        const suffix = autoMerge ? "now" : "later";
+        await client.docs.create({ ...base, slug: `why-doc-${suffix}`, body: "hi" });
+        await client.bases.create({ ...base, slug: `why-base-${suffix}`, fields: [] });
+        await client.fileTrees.create({ ...base, slug: `why-skill-${suffix}`, type: "skill" });
+        const db = await getDb();
+        const commits = await db.select().from(busabaseCommits);
+        const wordsFor = (slug: string) =>
+          commits.filter(({ payload }) => payload.slug === slug).map((commit) => commit.message);
+        expect(wordsFor(`why-doc-${suffix}`)).toEqual([message]);
+        expect(wordsFor(`why-base-${suffix}`)).toEqual([message]);
+        expect(wordsFor(`why-skill-${suffix}`)).toEqual([message]);
+      },
+    );
   });
 
   describe("Fix 3 â€” post-commit exception safety + idempotency key", () => {

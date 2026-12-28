@@ -147,6 +147,7 @@ import { FileVersionsButton } from "./file-versions-dialog";
 import { FolderReadme, ReadmePage } from "./folder-readme";
 import { NodeActionsMenu } from "./node-actions-menu";
 import { NodeAgentPromptsButton } from "./node-agent-prompts-button";
+import { NodeCommentsButton } from "./node-comments";
 import { NodePinButton, nodeSidePanelTabId } from "./node-pin-button";
 import { NodeShareDialog } from "./node-share-button";
 import { PreviewFullscreenButton, usePreviewFullscreen } from "./preview-fullscreen";
@@ -392,6 +393,7 @@ export function FileTreeDetailView({
             nodeType={nodeType}
           />
         )}
+        <NodeCommentsButton nodeId={fileTree.node.id} nodeName={fileTree.node.name} orpc={orpc} />
         <NodePinButton
           payload={{ nodeId: fileTree.node.id }}
           tabId={nodeSidePanelTabId(nodeType, fileTree.node.id)}
@@ -2330,6 +2332,7 @@ export function FileNodeDetailView({
           nodeName={detail.node.name}
           nodeType="file"
         />
+        <NodeCommentsButton nodeId={detail.node.id} nodeName={detail.node.name} orpc={orpc} />
         <NodePinButton
           payload={{ nodeId: detail.node.id }}
           tabId={nodeSidePanelTabId("file", detail.node.id)}
@@ -2543,6 +2546,7 @@ export function DocDetailView({
             nodeName={doc.node.name}
             nodeType="doc"
           />
+          <NodeCommentsButton nodeId={doc.node.id} nodeName={doc.node.name} orpc={orpc} />
           <NodePinButton
             payload={{ nodeId: doc.node.id }}
             tabId={nodeSidePanelTabId("doc", doc.node.id)}
@@ -2803,6 +2807,7 @@ export function FolderDetailView({
           nodeName={folder.node.name}
           nodeType="folder"
         />
+        <NodeCommentsButton nodeId={folder.node.id} nodeName={folder.node.name} orpc={orpc} />
         <NodePinButton
           payload={{ nodeId: folder.node.id }}
           tabId={nodeSidePanelTabId("folder", folder.node.id)}
@@ -3024,6 +3029,7 @@ function FormNodeDetailView({ nodes = [], onNodeLoaded, orpc, slug }: NodeDetail
   useRegisterTopbarNodeActions(
     node && !isAnonymous ? (
       <>
+        <NodeCommentsButton nodeId={node.id} nodeName={node.name} orpc={orpc} />
         <NodePinButton
           payload={{ nodeId: node.id }}
           tabId={nodeSidePanelTabId("form", node.id)}

@@ -259,7 +259,7 @@ export const createFileNode = async (
       // the merged node row carries no `assetId`, only a usage row. The rest
       // (`visibility`) it copies onto the row for `initializeNodeAcl`.
       metadata: { ...createTimeVisibilityMetadata(parsed.visibility), assetId: asset.id },
-      message: `Create file ${parsed.name}`,
+      message: parsed.message?.trim() || `Create file ${parsed.name}`,
       submittedBy: resolveActorId(CURRENT_USER_ID),
     });
     return { ...changeRequest, materialized: false as const };
@@ -321,7 +321,7 @@ export const createFileNode = async (
             description: parsed.description,
             parentNodeId: parentNode.id,
             metadata: { assetId: asset.id },
-            message: `Create file ${parsed.name}`,
+            message: parsed.message?.trim() || `Create file ${parsed.name}`,
             submittedBy: resolveActorId(CURRENT_USER_ID),
           }),
         );

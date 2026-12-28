@@ -14,6 +14,9 @@
  * confined to same-origin requests. That is the whole auth split, enforced by
  * the browser rather than by our own code.
  */
+
+import { BUSABASE_TASK_HEADER } from "busabase-contract/domains/tasks/types";
+
 export const BUSABASE_API_METHODS = "GET, POST, PUT, PATCH, DELETE, OPTIONS";
 
 export const BUSABASE_API_ALLOW_HEADERS = [
@@ -26,4 +29,6 @@ export const BUSABASE_API_ALLOW_HEADERS = [
   "x-busabase-playbook",
   // The agent client making the call (Claude Code, Codex…) — self-reported, a label only.
   "x-busabase-agent",
+  // The task a change is prepared for: it waits as a draft.
+  BUSABASE_TASK_HEADER,
 ].join(", ");

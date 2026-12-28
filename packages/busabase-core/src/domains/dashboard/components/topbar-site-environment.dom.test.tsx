@@ -45,12 +45,8 @@ const info = (nodeType: string) => ({
   description: "A website",
   orpc: {} as BusabaseQueryUtils,
 });
-const mount = (nodeType = "airapp") => {
-  window.history.replaceState(
-    null,
-    "",
-    "/dashboard/space/airapp/shop?siteEnvironment=1&keep=present",
-  );
+const mount = (nodeType = "airapp", query = "siteEnvironment=1") => {
+  window.history.replaceState(null, "", `/dashboard/space/airapp/shop?${query}&keep=present`);
   useTopbarNodeInfoStore.getState().setInfo(info(nodeType));
   return render(
     <CoreI18nProvider locale="en">
@@ -86,5 +82,24 @@ describe("Vault Site repair entry", () => {
     mount("doc");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(new URLSearchParams(window.location.search).has("siteEnvironment")).toBe(true);
+  });
+});
+
+describe("access request entry", () => {
+  it("opens any node's permissions once, from the link in the approver's email", async () => {
+    mount("doc", "nodeSettings=permissions");
+    const dialog = await screen.findByRole("dialog", { name: "Node settings" });
+    expect(dialog.getAttribute("data-initial-tab")).toBe("permissions");
+    expect(dialog.getAttribute("data-environment")).toBe("false");
+    expect(window.location.search).toBe("?keep=present");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    // The Info button still lands on Info afterwards.
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect((await screen.findByRole("dialog")).getAttribute("data-initial-tab")).toBe("info");
+  });
+
+  it("ignores a tab that no link is meant to open", () => {
+    mount("doc", "nodeSettings=general");
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

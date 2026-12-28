@@ -153,6 +153,7 @@ export const createBaseInputSchema = z.object({
     .regex(/^[a-z0-9-]+$/),
   name: z.string().min(1),
   description: z.string().optional().default(""),
+  message: z.string().optional(),
   fields: z.array(fieldSchema).default([]),
   // Mirrors the contract too: `false` skips the default Grid view (see
   // domains/base/logic/default-view.ts).

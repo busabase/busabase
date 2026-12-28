@@ -46,6 +46,7 @@ import type {
   ChangeRequestReviewBatchResultVO,
   ChangeRequestStatus,
   ChangeRequestVO,
+  CommentCountVO,
   CommentMentionInputDTO,
   CommentSubjectType,
   CommentVO,
@@ -145,7 +146,27 @@ export interface BusabaseDashboardApiClient {
     mentions?: CommentMentionInputDTO[];
     subjectType: CommentSubjectType;
     subjectId: string;
+    replyToCommentId?: string;
+    idempotencyKey?: string;
+    asTask?: { dueDate?: string | null; timeZone?: string };
   }) => Promise<CommentVO>;
+  updateComment: (payload: {
+    commentId: string;
+    body: string;
+    mentions?: CommentMentionInputDTO[];
+  }) => Promise<CommentVO>;
+  deleteComment: (commentId: string) => Promise<{ commentId: string }>;
+  resolveComment: (commentId: string) => Promise<CommentVO>;
+  reopenComment: (commentId: string) => Promise<CommentVO>;
+  countComments: (subject: {
+    subjectType: CommentSubjectType;
+    subjectId: string;
+  }) => Promise<CommentCountVO>;
+  /** Members who can open this subject, i.e. who may be `@`-mentioned on it. */
+  listMentionableMembers: (subject: {
+    subjectType: CommentSubjectType;
+    subjectId: string;
+  }) => Promise<UserRefVO[]>;
   listNodes: () => Promise<NodeVO[]>;
   /**
    * Load a single node's children (used by the sidebar's lazy per-folder
@@ -776,6 +797,12 @@ export const createBusabaseRestApiClient = (
     listAgentCatalog: () => client.agents.catalog({}),
     listSpaceMembers: () => client.spaces.members({}),
     createComment: (payload) => client.comments.create(payload),
+    updateComment: (payload) => client.comments.update(payload),
+    deleteComment: (commentId) => client.comments.delete({ commentId }),
+    resolveComment: (commentId) => client.comments.resolve({ commentId }),
+    reopenComment: (commentId) => client.comments.reopen({ commentId }),
+    countComments: (subject) => client.comments.count(subject),
+    listMentionableMembers: (subject) => client.comments.mentionable(subject),
     listNodes: () => client.nodes.list(),
     listNodeChildren: (parentId, depth) => client.nodes.list({ parentId, depth }),
     isNodeDescendant: (params) => client.nodes.isDescendant(params),

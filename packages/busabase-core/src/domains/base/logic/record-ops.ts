@@ -107,20 +107,40 @@ export interface RecordChangeRequestTag {
 const recordNotFound = (recordId: string) =>
   new ORPCError("NOT_FOUND", { message: `Record not found: ${recordId}` });
 
+/**
+ * A draft for a task can take the place of an earlier one the moment it is
+ * announced, and its answer has to be about what waits after that.
+ */
+const asAnnounced = async (changeRequest: ChangeRequestVO): Promise<ChangeRequestVO> =>
+  changeRequest.task
+    ? ((await getChangeRequest(changeRequest.id)) ?? changeRequest)
+    : changeRequest;
+
 const assertValidRecordFields = (
   fields: Record<string, unknown>,
   defs: ReadonlyArray<FieldDef>,
 ) => {
   const errors = validateRecordFields(fields, defs);
   if (errors.length > 0) {
+    const wrapped = errors.find((error) => isWrappedValue(fields[error.slug]));
+    const hint = wrapped
+      ? `. Give each value directly, as {"${wrapped.slug}": …}, not wrapped as {"${wrapped.slug}": {"type": …, "value": …}}`
+      : "";
     throw new ORPCError("BAD_REQUEST", {
       message: `Invalid field value${errors.length === 1 ? "" : "s"}: ${errors
         .map((error) => error.message)
-        .join("; ")}`,
+        .join("; ")}${hint}`,
       data: { errors },
     });
   }
 };
+
+/** `{"type": "text", "value": "a"}` or `{"value": "a"}` where a plain value belongs. */
+const isWrappedValue = (value: unknown): boolean =>
+  typeof value === "object" &&
+  value !== null &&
+  "value" in value &&
+  Object.keys(value).every((key) => key === "type" || key === "value");
 
 /**
  * Record writes' `fields` keys → field slugs (see `utils/record-field-keys.ts`
@@ -217,18 +237,23 @@ const applyReverseRelationWrites = async (
   if (writes.length === 0) return [];
   const db = await getDb();
   const groups = await buildForwardRelationUpdates(db, writes);
+  const { LINKS_FROM_OTHER_SIDE } = await import("../../tasks/logic/overlapping-drafts");
   const results: ChangeRequestVO[] = [];
   for (const group of groups) {
     results.push(
-      await createBulkUpdateChangeRequest(group.baseId, {
-        updates: group.updates,
-        submittedBy: options.submittedBy,
-        autoMerge: options.autoMerge,
-        message: `Update two-way relation from ${options.sourceBaseSlug}`,
-        idempotencyKey: options.idempotencyKey
-          ? `${options.idempotencyKey}:reverse:${group.baseId}`
-          : undefined,
-      }),
+      await createBulkUpdateChangeRequest(
+        group.baseId,
+        {
+          updates: group.updates,
+          submittedBy: options.submittedBy,
+          autoMerge: options.autoMerge,
+          message: `Update two-way relation from ${options.sourceBaseSlug}`,
+          idempotencyKey: options.idempotencyKey
+            ? `${options.idempotencyKey}:reverse:${group.baseId}`
+            : undefined,
+        },
+        { [LINKS_FROM_OTHER_SIDE]: true },
+      ),
     );
   }
   return results;
@@ -297,7 +322,12 @@ const findChangeRequestByIdempotencyKey = async (
   idempotencyKey: string,
 ): Promise<string | null> => {
   const [existing] = await db
-    .select({ id: busabaseChangeRequests.id })
+    .select({
+      id: busabaseChangeRequests.id,
+      status: busabaseChangeRequests.status,
+      taskId: busabaseChangeRequests.taskId,
+      rejectedReason: busabaseChangeRequests.rejectedReason,
+    })
     .from(busabaseChangeRequests)
     .where(
       and(
@@ -307,6 +337,11 @@ const findChangeRequestByIdempotencyKey = async (
       ),
     )
     .limit(1);
+  // A draft for a task that is not there any more must not look like one that waits.
+  if (existing?.taskId && existing.status === "abandoned") {
+    const { givenUp } = await import("../../tasks/logic/access");
+    throw givenUp(existing.rejectedReason);
+  }
   return existing?.id ?? null;
 };
 
@@ -427,7 +462,7 @@ export const createBase = async (input: z.input<typeof createBaseInputSchema>) =
       ...(parsed.defaultView === false ? { defaultView: false } : {}),
       // Same: materializeBaseNode copies it onto the row for initializeNodeAcl.
       metadata: createTimeVisibilityMetadata(parsed.visibility),
-      message: `Create base ${parsed.name}`,
+      message: parsed.message?.trim() || `Create base ${parsed.name}`,
       submittedBy: resolveActorId(CURRENT_USER_ID),
     });
     return { ...changeRequest, materialized: false as const };
@@ -535,7 +570,7 @@ export const createBase = async (input: z.input<typeof createBaseInputSchema>) =
     name: parsed.name,
     description: parsed.description,
     parentNodeId: parentNode.id,
-    message: `Create base ${parsed.name}`,
+    message: parsed.message?.trim() || `Create base ${parsed.name}`,
     submittedBy: resolveActorId(CURRENT_USER_ID),
   });
   return { ...base, materialized: true as const };
@@ -869,7 +904,7 @@ const createChangeRequestInternal = async (
     return { ...merged.record, changeRequestId, materialized: true as const };
   }
   await announceChangeRequestPendingReview({ changeRequestId, baseId: base.id, submittedBy });
-  return { ...changeRequest, materialized: false as const };
+  return { ...(await asAnnounced(changeRequest)), materialized: false as const };
 };
 
 /** Normal Base mutation entry: visibility + changeRequest permission required. */
@@ -1108,6 +1143,7 @@ export const createBulkChangeRequest = async (
 export const createBulkUpdateChangeRequest = async (
   baseId: string,
   input: z.input<typeof createBulkUpdateChangeRequestInputSchema>,
+  sourceMeta: Record<string, unknown> = {},
 ): Promise<ChangeRequestVO> => {
   await ensureReady();
   const db = await getDb();
@@ -1319,6 +1355,7 @@ export const createBulkUpdateChangeRequest = async (
         submittedBy,
         idempotencyKey: parsed.idempotencyKey ?? null,
         sourceMeta: withContextSourceMeta({
+          ...sourceMeta,
           bulk: true,
           operation: "record_update",
           recordCount: parsed.updates.length,
@@ -1752,7 +1789,7 @@ export const createUpdateChangeRequest = async (
     submittedBy,
   });
   await applyReverseRelationWrites(reverseWrites, forwardOptions);
-  return { ...changeRequest, materialized: false as const };
+  return { ...(await asAnnounced(changeRequest)), materialized: false as const };
 };
 
 export const createRestoreChangeRequest = async (

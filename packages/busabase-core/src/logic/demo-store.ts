@@ -31,6 +31,7 @@ import type {
   BaseVO,
   ChangeRequestStatus,
   ChangeRequestVO,
+  CommentCountVO,
   CommentMentionInputDTO,
   CommentMentionVO,
   CommentSubjectType,
@@ -68,7 +69,12 @@ import { resolveRequiredIntegrations } from "../domains/playbooks/utils/playbook
 import { readSkillDeclaredIntegrations } from "../domains/skill/handlers";
 import { collectAncestorIds } from "./ancestor-chain";
 import { OPEN_CHANGE_REQUEST_STATUSES } from "./change-request-status";
-import { type NormalizedCommentMention, normalizeCommentMentions } from "./comment-mentions";
+import {
+  type MentionToPlace,
+  type NormalizedCommentMention,
+  normalizeCommentMentions,
+  placeMentions,
+} from "./comment-mentions";
 import { isSearchableNodeType, NODE_CONTENT_ADAPTERS } from "./node-content";
 import { type NodeTree, nodePathOf } from "./node-tree";
 import { toPublicAuditMetadata, toPublicSourceMetadata } from "./source-attribution";
@@ -1288,6 +1294,27 @@ export const demoCreateAuditEvent = (input: {
     createdAt: nowIso(),
   });
 
+const demoFindComment = (commentId: string): CommentVO | undefined =>
+  dataset().comments.find((comment) => comment.id === commentId);
+
+/** Echo a seeded comment with `patch` applied; demo mode stores no change. */
+export const demoPatchComment = (commentId: string, patch: Partial<CommentVO>): CommentVO => {
+  const comment = demoFindComment(commentId);
+  if (!comment) throw new ORPCError("NOT_FOUND", { message: `Comment not found: ${commentId}` });
+  return { ...comment, ...patch, updatedAt: nowIso() };
+};
+
+export const demoCountComments = (input: {
+  subjectType: CommentVO["subjectType"];
+  subjectId: string;
+}): CommentCountVO => {
+  const comments = demoListComments(input);
+  return {
+    total: comments.length,
+    unresolved: comments.filter((comment) => !comment.rootCommentId && !comment.resolvedAt).length,
+  };
+};
+
 /**
  * Echo a comment back as a VO. Demo mode persists nothing, so this is a shape,
  * not a write — but the mention spans still go through the same validator the
@@ -1303,7 +1330,8 @@ export const demoCreateComment = (
     subjectId: string;
     authorId?: string;
     body: string;
-    mentions?: CommentMentionInputDTO[];
+    mentions?: Omit<MentionToPlace, "labels">[];
+    replyToCommentId?: string;
   },
   mentionOverrides?: (
     mention: NormalizedCommentMention,
@@ -1312,7 +1340,11 @@ export const demoCreateComment = (
 ): CommentVO => {
   const createdAt = nowIso();
   const commentId = demoId("qcomment");
-  const normalized = normalizeCommentMentions(input.body, input.mentions ?? []);
+  const { body, mentions } = placeMentions(
+    input.body,
+    (input.mentions ?? []).map((mention) => ({ ...mention, labels: [mention.id] })),
+  );
+  const normalized = normalizeCommentMentions(body, mentions);
   return {
     id: commentId,
     subjectType: input.subjectType,
@@ -1321,8 +1353,17 @@ export const demoCreateComment = (
     changeRequestId: input.subjectType === "change_request" ? input.subjectId : null,
     operationId: input.subjectType === "operation" ? input.subjectId : null,
     commitId: input.subjectType === "commit" ? input.subjectId : null,
+    nodeId: input.subjectType === "node" ? input.subjectId : null,
+    rootCommentId: input.replyToCommentId
+      ? (demoFindComment(input.replyToCommentId)?.rootCommentId ?? input.replyToCommentId)
+      : null,
     authorId: input.authorId ?? DEMO_ACTOR_ID,
-    body: input.body,
+    via: null,
+    resolvedAt: null,
+    resolvedBy: null,
+    editedAt: null,
+    deletedAt: null,
+    body,
     mentions: normalized.map((mention, index) => ({
       id: `${commentId}_mention_${index}`,
       type: mention.type,

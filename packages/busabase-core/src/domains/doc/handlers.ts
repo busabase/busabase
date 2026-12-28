@@ -3,7 +3,7 @@ import "server-only";
 import { ORPCError } from "@orpc/server";
 import { createDocInputSchema } from "busabase-contract/domains/doc/contract";
 import type { ChangeRequestVO, NodeVO } from "busabase-contract/types";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull, lt } from "drizzle-orm";
 import { storage } from "openlib/storage";
 import type { z } from "zod";
 import {
@@ -13,7 +13,14 @@ import {
   runWithContextCreationGuard,
 } from "../../context";
 import { getDb } from "../../db";
-import { busabaseNodes, type CommitPO, type NodePO, type OperationPO } from "../../db/schema";
+import {
+  busabaseCommits,
+  busabaseNodes,
+  busabaseOperations,
+  type CommitPO,
+  type NodePO,
+  type OperationPO,
+} from "../../db/schema";
 // Doc handlers consume the kernel substrate one-way (no cycle). Doc is storage-backed,
 // so it owns no DB tables — its body lives in object storage.
 import { parseCommitPayload } from "../../logic/commit-payload-schemas";
@@ -355,7 +362,7 @@ export const createDoc = async (
       // Rides the proposal: `materializeDocNode` copies `fields.metadata` onto
       // the row at merge time, where `initializeNodeAcl` promotes it.
       metadata: createTimeVisibilityMetadata(parsed.visibility),
-      message: `Create doc ${parsed.name}`,
+      message: parsed.message?.trim() || `Create doc ${parsed.name}`,
       submittedBy: resolveActorId(CURRENT_USER_ID),
     });
     return { ...changeRequest, materialized: false as const };
@@ -440,7 +447,7 @@ export const createDoc = async (
     name: node.name,
     description: node.description,
     parentNodeId: parentNode.id,
-    message: `Create doc ${node.name}`,
+    message: parsed.message?.trim() || `Create doc ${node.name}`,
     submittedBy: resolveActorId(CURRENT_USER_ID),
   });
   return { ...(await toDocVO(node)), materialized: true as const };
@@ -517,6 +524,55 @@ registerMaterializer("doc", materializeDocNode);
 registerNodeRuntime("doc", {
   hydrateDetail: async (node) => ({ type: "doc", ...(await getDoc(node.id)) }),
 });
+
+/** Changes whose text was not merged yet, so what they replace is what is there now. */
+const OPEN_CHANGES: ReadonlySet<string> = new Set([
+  "in_review",
+  "changes_requested",
+  "approved",
+  "conflict",
+]);
+
+/**
+ * The text each document change replaces, by operation id, so a person sees what
+ * is different and not the whole document again. Absent when it is not known: a
+ * change that never went through, or the first one after the document was made.
+ */
+export const loadReplacedDocBodies = async (
+  db: Pick<Awaited<ReturnType<typeof getDb>>, "select">,
+  items: readonly OperationPO[],
+  statusOf: (changeRequestId: string) => string | undefined,
+): Promise<Map<string, string>> => {
+  const updates = items.filter(({ operation, nodeId }) => operation === "doc_update" && nodeId);
+  const bodies = await Promise.all(
+    updates.map(async (item): Promise<[string, string] | null> => {
+      const nodeId = item.nodeId as string;
+      const status = statusOf(item.changeRequestId);
+      if (status && OPEN_CHANGES.has(status)) {
+        const body = await storage.getObject(docBodyKey(nodeId)).catch(() => null);
+        return body ? [item.id, body.toString("utf8")] : null;
+      }
+      if (status !== "merged") return null;
+      const [previous] = await db
+        .select({ payload: busabaseCommits.payload })
+        .from(busabaseOperations)
+        .innerJoin(busabaseCommits, eq(busabaseCommits.id, busabaseOperations.headCommitId))
+        .where(
+          and(
+            eq(busabaseOperations.nodeId, nodeId),
+            eq(busabaseOperations.operation, "doc_update"),
+            eq(busabaseOperations.status, "merged"),
+            lt(busabaseOperations.updatedAt, item.updatedAt),
+          ),
+        )
+        .orderBy(desc(busabaseOperations.updatedAt))
+        .limit(1);
+      const body = previous?.payload.body;
+      return typeof body === "string" ? [item.id, body] : null;
+    }),
+  );
+  return new Map(bodies.filter((entry) => entry !== null));
+};
 
 // node-targeted merge handler for doc_update: write the proposed body to storage.
 export const mergeDocUpdate = async (

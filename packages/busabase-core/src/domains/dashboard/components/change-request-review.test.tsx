@@ -150,7 +150,7 @@ describe("Change Request read-only preview", () => {
     expect(markup).toContain("After Ltd");
     expect(markup).not.toContain("Finish review");
     expect(markup).not.toContain('aria-label="Add comment"');
-    expect(markup).not.toContain("Quote reply");
+    expect(markup).not.toContain("Reply");
   });
 
   it("keeps the existing dashboard review controls by default", () => {

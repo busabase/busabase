@@ -1,5 +1,6 @@
 import { oc } from "@orpc/contract";
 import { z } from "zod";
+import { createMessageSchema } from "../../contract/create-message";
 import {
   changeRequestSchema,
   nodeSchema,
@@ -121,6 +122,7 @@ export const createFileTreeInputSchema = z.object({
     .regex(/^[a-z0-9-]+$/),
   name: z.string().min(1),
   description: z.string().optional().default(""),
+  message: createMessageSchema,
   // No default: an omitted visibility declares nothing, so the node follows the
   // space's default and its parent folder exactly like a Doc or Base does. A
   // "private" default here silently hid every new Skill/AirApp/Drive from the

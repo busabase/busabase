@@ -270,6 +270,10 @@ const isAttachmentRef = (
   );
 };
 
+/** An id alone is the usual mistake, so say what the rest of an entry is and where it comes from. */
+const REF_SHAPE_HINT =
+  'each entry must be the whole object the file upload returned, not only its id, e.g. [{"assetId":"…","attachmentId":"…","url":"…","fileName":"a.pdf","mimeType":"application/pdf","size":1234}]';
+
 // ── reusable validators ──────────────────────────────────────────────────────
 const textValidator = (value: unknown, def: FieldDef) =>
   typeof value === "string" ? null : `${fieldDisplayName(def)} must be text`;
@@ -383,7 +387,7 @@ const mimeTypeMatches = (mimeType: string, pattern: string): boolean => {
 const attachmentValidator = (value: unknown, def: FieldDef): string | null => {
   const name = fieldDisplayName(def);
   if (!Array.isArray(value)) return `${name} must be a list of attachments`;
-  if (!value.every(isAttachmentRef)) return `${name} has an invalid attachment`;
+  if (!value.every(isAttachmentRef)) return `${name} has an invalid attachment: ${REF_SHAPE_HINT}`;
 
   const opts = def.options?.attachment;
   if (opts?.maxFiles !== undefined && value.length > opts.maxFiles) {

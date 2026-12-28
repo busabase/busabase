@@ -11,11 +11,13 @@ import type {
 import { iStringParse, iStringSchema } from "openlib/i18n/i-string";
 import { fmt } from "../../../i18n/fmt";
 import type { CoreI18nMessages } from "../../../i18n/messages";
+import { writtenMessage } from "../../../logic/commit-message";
 import { isFileFieldType } from "../../base/field-types";
 import { getPrimaryField } from "../../base/utils/primary-field";
 import { isListPayloadLongTextOmitted, isListPayloadOmitted } from "../utils/list-payload-preview";
 import { fieldPreviewText } from "./field";
 import { fieldValueToString, shortIdentifier } from "./format";
+import { nodeTypeLabel } from "./node-type-label";
 
 // A commit's `name` may be a multilingual field name (iString record) — resolve
 // it to a display string instead of JSON-stringifying it into the title.
@@ -185,14 +187,21 @@ const getFieldString = (fields: Record<string, unknown>, key: string) => {
   return typeof value === "string" ? value : "";
 };
 
-export const getNodeOperationTypeLabel = (operation: OperationVO | null | undefined) => {
+export const getNodeOperationTypeLabel = (
+  operation: OperationVO | null | undefined,
+  messages?: CoreI18nMessages,
+) => {
   if (!operation?.operation.startsWith("node_")) {
     return "";
   }
 
   const fields = operation.headCommit.payload;
   const nodeType = getFieldString(fields, "nodeType");
-  return nodeType ? (getNodeType(nodeType)?.label ?? nodeType) : "";
+  if (!nodeType) return "";
+  const known = getNodeType(nodeType)?.label ?? nodeType;
+  const label = messages ? nodeTypeLabel(nodeType, messages) : known;
+  // Mid-sentence in English. Other languages have their own rules (German nouns).
+  return label === known ? label.toLowerCase() : label;
 };
 
 export const getOperationLabel = (
@@ -204,13 +213,15 @@ export const getOperationLabel = (
   }
 
   if (operation.operation.startsWith("node_")) {
-    const nodeTypeLabel = getNodeOperationTypeLabel(operation);
-    if (nodeTypeLabel) {
+    const typeLabel = getNodeOperationTypeLabel(operation, messages);
+    if (typeLabel) {
       const action = operation.operation.replace(/^node_/, "");
       const actionLabel = messages
         ? messages.operation[nodeActionLabelKeys[action] ?? "actionMove"]
         : `${action.charAt(0).toUpperCase()}${action.slice(1)}`;
-      return `${actionLabel} ${nodeTypeLabel.toLowerCase()}`;
+      // "Create doc", but 创建文档: these languages put no space between the two.
+      const space = /[\p{sc=Han}\p{sc=Kana}\p{sc=Hira}]$/u.test(actionLabel) ? "" : " ";
+      return `${actionLabel}${space}${typeLabel}`;
     }
   }
 
@@ -283,6 +294,8 @@ export const getOperationSubject = (
   operation: OperationVO,
   base?: BaseVO | null,
   messages?: CoreI18nMessages,
+  /** What the change is on, when it is on a single page. */
+  node?: Pick<NodeVO, "id" | "name"> | null,
 ) => {
   if (
     base &&
@@ -324,19 +337,21 @@ export const getOperationSubject = (
     return fieldValueToString(operation.headCommit.payload.fileName);
   }
 
-  return "";
+  // New content for a page: the page's name, never the id of the commit.
+  return node && operation.nodeId === node.id ? node.name : "";
 };
 
 export const getOperationTitle = (
   operation: OperationVO | null | undefined,
   base?: BaseVO | null,
   messages?: CoreI18nMessages,
+  node?: Pick<NodeVO, "id" | "name"> | null,
 ) => {
   if (!operation) {
     return "";
   }
 
-  const subject = getOperationSubject(operation, base, messages);
+  const subject = getOperationSubject(operation, base, messages, node);
   if (subject) {
     return subject;
   }
@@ -350,31 +365,10 @@ export const getOperationTitle = (
   )}`;
 };
 
-// Commit messages the API fills in when the author didn't write one. Pure
-// boilerplate for a reviewer, so the UI hides them (see the input schema
-// defaults in busabase-contract).
-const DEFAULT_COMMIT_MESSAGES = new Set([
-  "Initial change request",
-  "Initial changeRequest",
-  "Update node tree",
-  "Delete record",
-  "Revise operation",
-  "Update skill",
-  "Update drive",
-  "Update doc",
-  "Create view",
-  "Update view",
-  "Delete view",
-  "Restore view",
-  "Add field",
-]);
-
 // The author's own explanation of an operation (its commit message), when it
 // says more than a system default.
-export const getOperationMessage = (operation: OperationVO | null | undefined) => {
-  const message = operation?.headCommit.message.trim() ?? "";
-  return message && !DEFAULT_COMMIT_MESSAGES.has(message) ? message : "";
-};
+export const getOperationMessage = (operation: OperationVO | null | undefined) =>
+  writtenMessage(operation?.headCommit.message) ?? "";
 
 /**
  * The items a restore brought back under a new slug, because another item took
@@ -474,12 +468,12 @@ export const getChangeRequestTitle = (
       : "Untitled change request";
   }
 
-  const subject = getOperationSubject(operation, changeRequest.base, messages);
+  const subject = getOperationSubject(operation, changeRequest.base, messages, changeRequest.node);
   if (subject) {
     return `${getOperationLabel(operation, messages)} ${subject}`;
   }
 
-  return getOperationTitle(operation, changeRequest.base, messages);
+  return getOperationTitle(operation, changeRequest.base, messages, changeRequest.node);
 };
 
 export const getChangeRequestSummary = (
@@ -723,10 +717,10 @@ export const getOperationImpact = (operation: OperationVO, messages?: CoreI18nMe
       : `${label} ${file}`;
   }
   if (operation.operation === "node_create") {
-    const nodeTypeLabel = getNodeOperationTypeLabel(operation).toLowerCase() || "node";
+    const typeLabel = getNodeOperationTypeLabel(operation, messages) || "node";
     return messages
-      ? fmt(messages.operation.impactNodeCreate, { nodeType: nodeTypeLabel })
-      : `Creates ${nodeTypeLabel}`;
+      ? fmt(messages.operation.impactNodeCreate, { nodeType: typeLabel })
+      : `Creates ${typeLabel}`;
   }
   if (operation.operation.startsWith("node_")) {
     const id = shortIdentifier(operation.nodeId);

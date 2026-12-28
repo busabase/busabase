@@ -19,6 +19,7 @@ import { getDb } from "../../../db";
 import { busabaseNodes } from "../../../db/schema";
 import { hasNodePermission, hasWorkspacePermission } from "../../../logic/node-acl";
 import { busabaseAssets, busabaseAssetUsages } from "../schema/assets";
+import { unattachedAssetMessage } from "../utils/unattached-asset";
 
 const assetNotFound = (assetId: string) =>
   new ORPCError("NOT_FOUND", { message: `Asset not found: ${assetId}` });
@@ -73,18 +74,22 @@ export const assertAssetPermission = async (
     // Link-authorized visitors never stage uploads. An Embed Link runs as its
     // creator for attribution only, so "the creator's own staging upload" must
     // not become readable to whoever holds the link.
-    const creatorMayStageForChangeRequest =
+    const isUploaderWithinKeyLevel =
       !isPublicVisitor() &&
       asset.createdBy === resolveActorId("local-producer") &&
-      hasApiKeyLevel("changeRequest", required) &&
       hasApiKeyLevel(getContextCredentialPermissionCeiling(), required);
-    if (creatorMayStageForChangeRequest) return new Set();
+    if (isUploaderWithinKeyLevel && hasApiKeyLevel("changeRequest", required)) return new Set();
     // An unmounted asset has no node to derive authority from, so somebody
     // else's staging upload is manager-only. `manage`, not `write`: a `member`
     // now carries a `write` workspace baseline, and it must not double as
     // "manager" here (same reasoning as `assertCanApproveChangeRequest`).
-    if (!hasWorkspacePermission("manage")) throw assetNotFound(assetId);
-    return new Set();
+    if (hasWorkspacePermission("manage")) return new Set();
+    // The uploader knows the file exists, so they can be told what is missing. Anyone else
+    // gets the same answer as for an id that names nothing.
+    if (isUploaderWithinKeyLevel) {
+      throw new ORPCError("CONFLICT", { message: unattachedAssetMessage(assetId) });
+    }
+    throw assetNotFound(assetId);
   }
 
   const visible = new Set<string>();

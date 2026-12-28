@@ -26,6 +26,7 @@ export const DumpTableSchema = z.enum([
   "recordLayouts",
   "forms",
   "commits",
+  "tasks",
   "changeRequests",
   "operations",
   "records",

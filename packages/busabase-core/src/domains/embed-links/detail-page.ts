@@ -83,6 +83,8 @@ export interface LoadAirAppEmbedInput {
   token?: string;
   view?: string;
   cookieValue?: string;
+  /** False when this page will not run the app itself: `files` then comes back empty. */
+  withFiles?: boolean;
   withHostContext?: <R>(fn: () => Promise<R>) => Promise<R>;
 }
 
@@ -99,6 +101,7 @@ export const loadAirAppEmbedRuntime = async ({
   token,
   view,
   cookieValue,
+  withFiles = true,
   withHostContext = (fn) => fn(),
 }: LoadAirAppEmbedInput): Promise<
   { runtime: AirAppEmbedRuntimeVO; secret: string } | { expired: true } | null
@@ -114,7 +117,7 @@ export const loadAirAppEmbedRuntime = async ({
   if (!capability) return null;
 
   const runtime = await withHostContext(() =>
-    resolveAirAppEmbedRuntime(publicId, capability.secret),
+    resolveAirAppEmbedRuntime(publicId, capability.secret, undefined, withFiles),
   );
   if (!runtime) {
     const expired = await withHostContext(() =>
@@ -122,7 +125,7 @@ export const loadAirAppEmbedRuntime = async ({
     );
     return expired ? { expired: true } : null;
   }
-  if (Object.keys(runtime.files).length === 0) return null;
+  if (withFiles && Object.keys(runtime.files).length === 0) return null;
   return { runtime, secret: capability.secret };
 };
 

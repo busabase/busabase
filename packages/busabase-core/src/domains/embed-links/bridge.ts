@@ -125,6 +125,7 @@ export const createAirAppEmbedBridgeHandler = ({
             actorId: capability.createdBy,
             spaceId: capability.spaceId,
             restrictedVisibility: capability.restrictedVisibility,
+            actorTeamIds: capability.actorTeamIds,
             embedTargetNodeId: capability.nodeId,
           },
           fn,

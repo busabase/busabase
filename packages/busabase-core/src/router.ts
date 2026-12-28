@@ -6,12 +6,14 @@ import {
   ORPCError,
   os,
 } from "@orpc/server";
+import { takesEffectAtOnce } from "busabase-contract/access-control/api-key-level";
 import { busabaseContract } from "busabase-contract/contract/busabase";
 import type { NodeShareVO, SharedNodeVO } from "busabase-contract/contract/schemas";
 import { runWithAttachmentObjectLifecycle } from "open-domains/attachments/logic";
 import {
   getContextEmbedRecordScope,
   getContextSpaceId,
+  getContextTask,
   isEmbedVisitor,
   isPublicVisitor,
   resolveActorId,
@@ -42,8 +44,11 @@ import { getPlaybook, listPlaybooks, searchPlaybooks } from "./domains/playbooks
 import { updateNodeContent } from "./domains/rich-node/handlers";
 import { spaceInstructionsRouter } from "./domains/space-instructions/router";
 import { spaceWelcomeRouter } from "./domains/space-welcome/router";
+import { describeTaskOfChange } from "./domains/tasks/logic/drafts";
+import { tasksRouter } from "./domains/tasks/router";
 import { templatesRouter } from "./domains/templates/router";
 import { vaultRouter } from "./domains/vault/router";
+import { waitingRouter } from "./domains/waiting/router";
 import { webhookRouter } from "./domains/webhook/router";
 import { scheduleRouter, workflowRouter } from "./domains/workflow/router";
 import { listActivityPaged, listRecordActivityPaged } from "./logic/activity";
@@ -82,10 +87,12 @@ import {
   canCloseChangeRequest,
   closeChangeRequest,
   countChangeRequests,
+  countComments,
   countReviewChangeRequests,
   createAuditEvent,
   createComment,
   createNodeChangeRequest,
+  deleteComment,
   getAuthInfo,
   getChangeRequest,
   getInboxSnapshot,
@@ -97,15 +104,19 @@ import {
   listChangeRequestsPaged,
   listComments,
   listFavoriteNodes,
+  listMentionableMembers,
   listNodesForInput,
   mergeChangeRequests,
   moveNode,
   purgeNode,
+  reopenComment,
+  resolveComment,
   reviewChangeRequests,
   reviseOperation,
   searchBusabase,
   searchNodesByName,
   toggleNodeFavorite,
+  updateComment,
   updateNodeAgentPrompts,
   updateNodeMetadata,
   updateNodeSettings,
@@ -256,6 +267,7 @@ const busabaseRouterImpl: EnhancedRouter<
           nodeId: row.nodeId,
           principalType: row.principalType,
           principalId: row.principalId,
+          principalName: row.principalName,
           role: row.role,
           grantedBy: row.grantedBy,
           createdAt: row.createdAt.toISOString(),
@@ -341,6 +353,14 @@ const busabaseRouterImpl: EnhancedRouter<
   comments: {
     list: busabase.comments.list.handler(async ({ input }) => listComments(input)),
     create: busabase.comments.create.handler(async ({ input }) => createComment(input)),
+    update: busabase.comments.update.handler(async ({ input }) => updateComment(input)),
+    delete: busabase.comments.delete.handler(async ({ input }) => deleteComment(input)),
+    resolve: busabase.comments.resolve.handler(async ({ input }) => resolveComment(input)),
+    reopen: busabase.comments.reopen.handler(async ({ input }) => reopenComment(input)),
+    count: busabase.comments.count.handler(async ({ input }) => countComments(input)),
+    mentionable: busabase.comments.mentionable.handler(async ({ input }) =>
+      listMentionableMembers(input),
+    ),
     listMentions: busabase.comments.listMentions.handler(async ({ input }) =>
       listMentionInbox(await getDb(), input),
     ),
@@ -367,6 +387,8 @@ const busabaseRouterImpl: EnhancedRouter<
   assets: assetsRouter,
   guides: guidesRouter,
   spaceInstructions: spaceInstructionsRouter,
+  tasks: tasksRouter,
+  waiting: waitingRouter,
   spaceWelcome: spaceWelcomeRouter,
   folderFocus: folderFocusRouter,
   vault: vaultRouter,
@@ -391,6 +413,8 @@ const busabaseRouterImpl: EnhancedRouter<
     ),
     counts: busabase.changeRequests.counts.handler(async () => countChangeRequests()),
     get: busabase.changeRequests.get.handler(async ({ input }) => {
+      // First: its `draftsVersion` must not be newer than the words below.
+      const task = await describeTaskOfChange(input.changeRequestId);
       const changeRequest = await getChangeRequest(input.changeRequestId);
       if (!changeRequest) {
         throw new ORPCError("NOT_FOUND", {
@@ -403,7 +427,7 @@ const busabaseRouterImpl: EnhancedRouter<
         canApproveChangeRequest(changeRequest.id),
         canCloseChangeRequest(changeRequest.id),
       ]);
-      return { ...changeRequest, viewerCanApprove, viewerCanClose };
+      return { ...changeRequest, viewerCanApprove, viewerCanClose, task };
     }),
     review: busabase.changeRequests.review.handler(async ({ input }) => {
       const { changeRequestIds, ...rest } = input;
@@ -419,7 +443,12 @@ const busabaseRouterImpl: EnhancedRouter<
   operations: {
     revise: busabase.operations.revise.handler(async ({ input }) => {
       const { operationId, ...rest } = input;
-      return reviseOperation(operationId, rest);
+      const changeRequest = await reviseOperation(operationId, rest);
+      const task = await describeTaskOfChange(changeRequest.id);
+      if (!task) return changeRequest;
+      // The answer says whose yes it needs, also when the request did not name the
+      // task. The words come second, as in `get` above.
+      return { ...((await getChangeRequest(changeRequest.id)) ?? changeRequest), task };
     }),
   },
   records: recordRouter,
@@ -494,6 +523,19 @@ const publicSurfaceGuard = os.middleware(async ({ next, path }, input) => {
   return next();
 });
 
+/** For a host's own routes to these paths see `takesEffectAtOnce` there. */
+const taskDraftGuard = os.middleware(async ({ next, path, procedure }, input) => {
+  const isRead = procedure["~orpc"].route.method === "GET";
+  if (getContextTask()?.heldFor && !isRead && takesEffectAtOnce(path, input)) {
+    throw new ORPCError("BAD_REQUEST", {
+      message:
+        "This cannot be prepared as a draft for a task, it takes effect at once. Ask the user, then call it again without the task",
+      data: { reason: "no_drafts_here" },
+    });
+  }
+  return next();
+});
+
 const attachmentLifecycle = os.middleware(({ next }) =>
   runWithAttachmentObjectLifecycle(busabaseAttachmentObjectLifecycle, async () => next()),
 );
@@ -514,6 +556,6 @@ export const busabaseRouter: EnhancedRouter<
   Record<never, never>
 > = enhanceRouter(busabaseRouterImpl, {
   errorMap: {},
-  middlewares: [publicSurfaceGuard, attachmentLifecycle],
+  middlewares: [publicSurfaceGuard, taskDraftGuard, attachmentLifecycle],
   dedupeLeadingMiddlewares: false,
 });

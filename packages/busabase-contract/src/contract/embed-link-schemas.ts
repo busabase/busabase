@@ -5,7 +5,7 @@ import { z } from "zod";
  * both the real absolute-path OpenAPI surface the Busabase Cloud host serves at
  * `/api/v1/embed-links` and the relative-path twin registered in `cloudContract` below (the
  * CLI/SDK client's contract, `/embed-links` + the shared `/api/v1` prefix). Two independent route
- * declarations, one shared schema set — same pattern as `system`/`users`/`agentTasks` in `cloud.ts`.
+ * declarations, one shared schema set — same pattern as `system`/`users` in `cloud.ts`.
  *
  * Runtime/internal embed schemas that are NOT part of this CLI/SDK CRUD surface (node-detail
  * rendering for the embed viewer, AirApp embed runtime files, etc.) stay private to that host —

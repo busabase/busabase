@@ -86,6 +86,7 @@ const createRecordDetailOrpc = ({
           "records/listLinks": listLinks,
           "records/get": getSource,
           "records/listChangeRequests": async () => [],
+          "tasks/list": async () => ({ items: [], total: 0 }),
         };
         const read = readers[path];
         if (!read) throw new Error(`Unexpected record detail RPC: ${path}`);

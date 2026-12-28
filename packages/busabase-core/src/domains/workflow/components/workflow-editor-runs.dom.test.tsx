@@ -17,6 +17,7 @@ import {
   DashboardVisitorProvider,
 } from "../../dashboard/visitor-context";
 import { WorkflowDetailView } from "../../rich-node/components/graph-detail-view";
+import { noTasksClient } from "../../tasks/utils/task-fixture";
 
 const canvasMock = vi.hoisted(() => ({
   nodes: [] as { id: string; position: { x: number; y: number }; selected?: boolean }[],
@@ -197,6 +198,7 @@ const listBases = vi.fn(async () => [{ id: "base-leads", name: "Leads" }]);
 const saveContent = vi.fn(async (_input: unknown) => ({}));
 
 const orpc = {
+  tasks: noTasksClient,
   spaces: {
     members: {
       queryOptions: () => ({

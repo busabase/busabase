@@ -21,7 +21,9 @@ import {
 import { SPALink as Link } from "openlib/ui/dashboard";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { fmt, useCoreI18n, useCoreLocale } from "../../../i18n";
+import { taskMessages } from "../../../i18n/tasks";
 import { isPeopleFieldType } from "../../base/field-types";
+import { PreparedForTask, WaitsForTheirOk, YourOk } from "../../tasks/components/draft-review";
 import {
   changeRequestStatusLabel,
   getChangeRequestBrief,
@@ -41,7 +43,7 @@ import {
   operationMeta,
   statusTone,
 } from "../helpers/change-request";
-import { formatDetailTime } from "../helpers/format";
+import { formatDetailTime, formatUserRefLabel } from "../helpers/format";
 import { getOperationPillClass } from "../helpers/operation-tone";
 import { resolveSubmissionIdentity } from "../helpers/source-attribution";
 import { useDashboardOrpc } from "../orpc-context";
@@ -150,7 +152,7 @@ export function ConflictDiffPanel({ changeRequest }: { changeRequest: ChangeRequ
       (candidate) => candidate.targetRecordId === conflict.recordId,
     );
     const rowLabel = operation
-      ? getOperationTitle(operation, changeRequest.base, messages)
+      ? getOperationTitle(operation, changeRequest.base, messages, changeRequest.node)
       : messages.review.staleTargetUnknownRow;
     return (
       <section className="mt-5 max-w-4xl rounded-lg border border-rejected/35 bg-rejected/17 px-4 py-3 text-rejected-strong dark:text-rejected-soft">
@@ -447,7 +449,7 @@ export function OperationReviewSection({
             {operation.position + 1}. {getOperationLabel(operation, messages)}
           </span>
           <span className="min-w-0 truncate font-medium text-sm">
-            {getOperationTitle(operation, changeRequest.base, messages)}
+            {getOperationTitle(operation, changeRequest.base, messages, changeRequest.node)}
           </span>
         </button>
         {changedSinceReview ? (
@@ -515,7 +517,9 @@ export function OperationReviewSection({
               />
             </>
           )}
-          {!isAnonymous ? (
+          {/* Before their yes there is one way to say something: what should be
+              different. A comment here would reach no agent. */}
+          {!isAnonymous && !changeRequest.task?.heldFor ? (
             <div className="mt-4">
               <div className="font-medium text-foreground text-xs">
                 {messages.review.commentsOnThisChange}
@@ -766,7 +770,9 @@ export function ChangeRequestDiscussion({
         <div className="mt-3">
           <SubjectCommentThread
             client={client}
-            emptyLabel={messages.comments.noCommentsDiscussion}
+            emptyLabel={
+              readOnly ? messages.comments.noComments : messages.comments.noCommentsDiscussion
+            }
             extraMentionCandidates={mentionCandidates}
             placeholder={messages.comments.placeholderDiscussion}
             readOnly={readOnly}
@@ -1151,6 +1157,18 @@ export function ChangeRequestReviewLayout({
     [auditEvents, changeRequest.id],
   );
   const [panelOpen, setPanelOpen] = useState(true);
+  const orpc = useDashboardOrpc();
+  const { task } = changeRequest;
+  const heldForYou = orpc && task?.heldForYou && task.id ? { orpc, taskId: task.id } : null;
+  // Nobody reviews this one yet: it waits for one person's yes.
+  const waitsForOk =
+    task?.heldFor && changeRequest.status === "in_review"
+      ? task.heldForYou
+        ? taskMessages[locale].needsYourOk
+        : fmt(taskMessages[locale].needsOk, {
+            name: formatUserRefLabel(task.heldFor, task.heldFor.id, messages),
+          })
+      : null;
   const submissionIdentity = resolveSubmissionIdentity(
     changeRequest.submittedByUser,
     changeRequest.submittedBy,
@@ -1268,7 +1286,7 @@ export function ChangeRequestReviewLayout({
               <span
                 className={`rounded-full px-2 py-0.5 font-medium text-xs ${statusTone(changeRequest.status)}`}
               >
-                {changeRequestStatusLabel(changeRequest.status, messages)}
+                {waitsForOk ?? changeRequestStatusLabel(changeRequest.status, messages)}
               </span>
               {getChangeRequestRiskHints(changeRequest, messages).map((risk) => (
                 <span
@@ -1307,28 +1325,46 @@ export function ChangeRequestReviewLayout({
             auditEvents={auditEvents}
             changeRequest={changeRequest}
             client={client}
-            readOnly={readOnly}
+            readOnly={readOnly || Boolean(task?.heldFor)}
           />
         </main>
 
         <BusabaseSidePanel open={panelOpen}>
           {readOnly ? null : (
-            <SidebarPanel title={messages.review.finishReview}>
-              <FinishReviewComposer
-                changeRequest={changeRequest}
-                currentUserId={currentUserId}
-                pendingAction={pendingAction}
-                onApprove={onApprove}
-                onClose={onClose}
-                onMerge={onMerge}
-                onReject={onReject}
-              />
+            <SidebarPanel
+              title={heldForYou ? taskMessages[locale].yourOk : messages.review.finishReview}
+            >
+              {heldForYou ? (
+                <YourOk
+                  changeRequest={changeRequest}
+                  isRejecting={pendingAction === "reject"}
+                  onReject={onReject}
+                  onSettled={onRevised}
+                  orpc={heldForYou.orpc}
+                  taskId={heldForYou.taskId}
+                />
+              ) : task?.heldFor ? (
+                <WaitsForTheirOk task={task} />
+              ) : (
+                <>
+                  {task ? <PreparedForTask task={task} /> : null}
+                  <FinishReviewComposer
+                    changeRequest={changeRequest}
+                    currentUserId={currentUserId}
+                    pendingAction={pendingAction}
+                    onApprove={onApprove}
+                    onClose={onClose}
+                    onMerge={onMerge}
+                    onReject={onReject}
+                  />
+                </>
+              )}
             </SidebarPanel>
           )}
 
           <SidebarPanel quiet title={messages.common.description}>
             <div className="mb-3 text-sm">
-              {getChangeRequestReviewMessage(changeRequest, messages)}
+              {waitsForOk ?? getChangeRequestReviewMessage(changeRequest, messages)}
             </div>
             {approvedReview ? (
               <SidebarRow

@@ -123,6 +123,51 @@ describe("Doc & Folder domains — oRPC integration", () => {
     );
   });
 
+  it("shows a document change next to the text it replaces", async () => {
+    const { node } = await client.docs.create({
+      autoMerge: true,
+      slug: "prices",
+      name: "Prices",
+      body: "Cake 98\n",
+    });
+    const propose = async (body: string) => {
+      const { id } = await client.nodes.updateContent({
+        nodeId: node.id,
+        content: { kind: "doc", body },
+        autoMerge: false,
+      });
+      return id;
+    };
+    const replaced = async (changeRequestId: string) =>
+      (await client.changeRequests.get({ changeRequestId })).operations[0]?.baseFields;
+    const merge = async (changeRequestId: string) => {
+      await client.changeRequests.review({
+        changeRequestIds: [changeRequestId],
+        verdict: "approved",
+      });
+      await client.changeRequests.merge({ changeRequestIds: [changeRequestId] });
+    };
+
+    const first = await propose("Cake 108\n");
+    expect(await replaced(first)).toEqual({ body: "Cake 98\n" });
+    await merge(first);
+    // Merged: the text from before is gone, and no earlier change has it.
+    expect(await replaced(first)).toBeNull();
+
+    const second = await propose("Cake 118\n");
+    expect(await replaced(second)).toEqual({ body: "Cake 108\n" });
+    await merge(second);
+    const third = await propose("Cake 128\n");
+    await merge(third);
+    expect(await replaced(second)).toEqual({ body: "Cake 108\n" });
+    expect(await replaced(third)).toEqual({ body: "Cake 118\n" });
+    // Lists carry no whole documents.
+    const { changeRequests } = await client.changeRequests.list({});
+    expect(
+      changeRequests.find(({ id }) => id === third)?.operations[0]?.baseFields ?? null,
+    ).toBeNull();
+  });
+
   it("lists folders and resolves a folder's children, rejecting an unknown folder", async () => {
     // A doc with no explicit parent attaches to the space root folder, so at least
     // one folder always exists and the doc shows up among its children.

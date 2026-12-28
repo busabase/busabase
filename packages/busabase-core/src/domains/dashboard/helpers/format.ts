@@ -71,6 +71,18 @@ const formatListDateTime = (
   });
 };
 
+/** When somebody said or did something: to the minute, with the year only when it is another one. */
+const formatMoment = (value: string, locale: Intl.LocalesArgument, now: Date = new Date()) => {
+  const date = new Date(value);
+  return date.toLocaleString(locale, {
+    ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+};
+
 const formatDetailTime = (value: string, locale: Intl.LocalesArgument) =>
   new Date(value).toLocaleString(locale, {
     month: "short",
@@ -243,6 +255,7 @@ export {
   formatNumberField,
   shortIdentifier,
   formatListTime,
+  formatMoment,
   formatListDateTime,
   formatDetailTime,
   formatFullTime,

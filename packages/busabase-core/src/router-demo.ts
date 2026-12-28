@@ -77,6 +77,7 @@ import { readScheduleWorkflow } from "./domains/workflow/utils/schedule-graph";
 import { buildActivityItemsFromVOs } from "./logic/activity";
 import {
   demoCloseChangeRequest,
+  demoCountComments,
   demoCreateAuditEvent,
   demoCreateChangeRequest,
   demoCreateComment,
@@ -112,6 +113,7 @@ import {
   demoMergeChangeRequest,
   demoNodeAgentPrompts,
   demoNodeAncestorIds,
+  demoPatchComment,
   demoPlaybookSource,
   demoPlaybookUsage,
   demoReadFileTreeFile,
@@ -723,6 +725,18 @@ export const busabaseDemoRouter: EnhancedRouter<
         }
       }),
     ),
+    update: os.comments.update.handler(({ input }) =>
+      demoPatchComment(input.commentId, { body: input.body, editedAt: new Date().toISOString() }),
+    ),
+    delete: os.comments.delete.handler(({ input }) => ({ commentId: input.commentId })),
+    resolve: os.comments.resolve.handler(({ input }) =>
+      demoPatchComment(input.commentId, { resolvedAt: new Date().toISOString() }),
+    ),
+    reopen: os.comments.reopen.handler(({ input }) =>
+      demoPatchComment(input.commentId, { resolvedAt: null, resolvedBy: null }),
+    ),
+    count: os.comments.count.handler(({ input }) => demoCountComments(input)),
+    mentionable: os.comments.mentionable.handler(() => []),
     /**
      * Same shape as the real Mentions tab, computed from the demo dataset:
      * comments that `@`-mention the demo visitor. Read state is in-memory
@@ -736,6 +750,7 @@ export const busabaseDemoRouter: EnhancedRouter<
         items: inbox.page.map((comment) => ({
           commentId: comment.id,
           subjectType: comment.subjectType,
+          subjectId: comment.subjectId,
           body: comment.body,
           authorId: comment.authorId,
           author: comment.author ?? null,
@@ -1113,6 +1128,35 @@ export const busabaseDemoRouter: EnhancedRouter<
     update: os.spaceInstructions.update.handler(() => {
       throw demoUnsupported("Update space instructions");
     }),
+  },
+  tasks: {
+    list: os.tasks.list.handler(({ input }) => ({
+      items: [],
+      total: 0,
+      page: input.page,
+      pageSize: input.pageSize,
+    })),
+    get: os.tasks.get.handler(({ input }) => {
+      throw new ORPCError("NOT_FOUND", { message: `Task not found: ${input.taskId}` });
+    }),
+    create: os.tasks.create.handler(() => {
+      throw demoUnsupported("Ask somebody to do something");
+    }),
+    update: os.tasks.update.handler(() => {
+      throw demoUnsupported("Change a task");
+    }),
+    claim: os.tasks.claim.handler(() => {
+      throw demoUnsupported("Take a task");
+    }),
+    approve: os.tasks.approve.handler(() => {
+      throw demoUnsupported("Say yes to a draft");
+    }),
+  },
+  waiting: {
+    list: os.waiting.list.handler(() => ({
+      needsYou: { count: 0, items: [] },
+      answered: { count: 0, items: [] },
+    })),
   },
   // Like instructions: the stateless demo has no welcome page and refuses to
   // pretend it saved one, so Home falls back to its built-in getting started.

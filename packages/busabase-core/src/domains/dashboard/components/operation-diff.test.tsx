@@ -180,6 +180,44 @@ it("hides view merge bookkeeping while retaining same-named record fields", () =
   ]);
 });
 
+it("shows a new page by what is on it, not by how it is stored", () => {
+  const operation = {
+    operation: "node_create",
+    baseFields: null,
+    headCommit: {
+      payload: {
+        kind: "create",
+        nodeType: "base",
+        slug: "shifts",
+        name: "Shifts",
+        description: "",
+        metadata: {},
+        parentNodeId: "nod_root",
+        fields: [
+          { slug: "who", name: { en: "Who" }, type: "text" },
+          { slug: "day", name: "Day", type: "date" },
+        ],
+      },
+    },
+  } as unknown as OperationVO;
+  const shown = () =>
+    getOperationFieldChanges(changeRequest, operation, coreMessagesEn).map(
+      ({ afterValue, label }) => [label, afterValue],
+    );
+  expect(shown()).toEqual([
+    ["Name", "Shifts"],
+    ["All fields", "Who, Day"],
+  ]);
+  // Who may see it is a real decision, and a new address is a real change.
+  operation.headCommit.payload.metadata = { visibility: "private" };
+  expect(shown()).toContainEqual(["metadata", { visibility: "private" }]);
+  operation.operation = "node_rename";
+  expect(shown().map(([label]) => label)).toContain("slug");
+  // A record's own column may be called "kind" or "slug".
+  operation.operation = "record_create";
+  expect(shown().map(([label]) => label)).toEqual(expect.arrayContaining(["kind", "slug"]));
+});
+
 it("labels a view's tab position and shows it counted from 1", () => {
   const operation = {
     operation: "view_update",

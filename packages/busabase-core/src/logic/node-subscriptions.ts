@@ -20,17 +20,19 @@ import type {
   SetNodeSubscriptionInput,
 } from "busabase-contract/contract/node-subscription-schemas";
 import type { NodeType } from "busabase-contract/domains";
-import { and, asc, eq, inArray, or } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, lt, or } from "drizzle-orm";
 import {
   ANONYMOUS_ACTOR_ID,
   type BusabaseDatabase,
   type BusabaseNotificationEvent,
   getContextNotificationEventHook,
   getContextSpaceId,
+  getContextTask,
 } from "../context";
 import { getDb } from "../db";
 import {
   busabaseChangeRequests,
+  busabaseCommentMentions,
   busabaseComments,
   busabaseCommits,
   busabaseNodePrincipals,
@@ -38,6 +40,7 @@ import {
   busabaseNodes,
   busabaseOperations,
   busabaseReviews,
+  type CommentPO,
 } from "../db/schema";
 import { busabaseBases, busabaseRecords } from "../domains/base/schema";
 import { MAX_ANCESTOR_DEPTH } from "./ancestor-chain";
@@ -450,6 +453,31 @@ export const resolveChangeRequestTarget = async (
 };
 
 /**
+ * What a Change Request says it does, in the words its submitter wrote for the
+ * reviewers: the first change's message, and how many more changes come with it.
+ * Null when it was submitted without any.
+ */
+export const resolveChangeRequestSummary = async (
+  db: BusabaseDatabase,
+  spaceId: string,
+  changeRequestId: string,
+): Promise<{ message: string; moreCount: number } | null> => {
+  const rows = await db
+    .select({ message: busabaseCommits.message })
+    .from(busabaseOperations)
+    .innerJoin(busabaseCommits, eq(busabaseCommits.id, busabaseOperations.headCommitId))
+    .where(
+      and(
+        eq(busabaseOperations.changeRequestId, changeRequestId),
+        eq(busabaseOperations.spaceId, spaceId),
+      ),
+    )
+    .orderBy(asc(busabaseOperations.position), asc(busabaseOperations.createdAt));
+  const message = rows[0]?.message.trim();
+  return message ? { message, moreCount: rows.length - 1 } : null;
+};
+
+/**
  * The node a comment belongs to, for auto-subscribing its author: the Change
  * Request's node (only when it really is that node, not a pending create's
  * parent), else the commented record's Base node.
@@ -457,8 +485,14 @@ export const resolveChangeRequestTarget = async (
 export const resolveCommentNodeId = async (
   db: BusabaseDatabase,
   spaceId: string,
-  links: { changeRequestId: string | null; recordId: string | null; commitId: string | null },
+  links: {
+    changeRequestId: string | null;
+    recordId: string | null;
+    commitId: string | null;
+    nodeId?: string | null;
+  },
 ): Promise<string | null> => {
+  if (links.nodeId) return links.nodeId;
   if (links.changeRequestId) {
     const target = await resolveChangeRequestTarget(db, spaceId, links.changeRequestId);
     return target?.scope === "node" ? target.nodeId : null;
@@ -499,7 +533,9 @@ export const resolveCommentNodeId = async (
  * - `managerIds` (space owners/admins, resolved by the host) always pass;
  * - everyone passes a default-visible node (open mode: not `private`;
  *   restricted mode: explicitly `workspace`/`public`; the root always);
- * - otherwise a direct/inherited `user` grant, or any `space` grant, passes.
+ * - otherwise a direct/inherited `user` grant, a `team` grant for a group the
+ *   candidate is in (`teamIdsByActor`, resolved by the host), or any `space`
+ *   grant, passes.
  * A node missing from the space passes no one.
  */
 export const filterActorsWithNodeReadAccess = async (
@@ -510,6 +546,8 @@ export const filterActorsWithNodeReadAccess = async (
     actorIds: readonly string[];
     managerIds: ReadonlySet<string>;
     restrictedVisibility: boolean;
+    /** Required, so a new caller cannot forget the people who have access through a group. */
+    teamIdsByActor: ReadonlyMap<string, readonly string[]>;
   },
 ): Promise<Set<string>> => {
   const allowed = new Set<string>();
@@ -539,6 +577,7 @@ export const filterActorsWithNodeReadAccess = async (
   }
   if (others.length === 0) return allowed;
 
+  const teamIds = [...new Set(others.flatMap((id) => args.teamIdsByActor.get(id) ?? []))];
   const grants = await db
     .select({
       principalType: busabaseNodePrincipals.principalType,
@@ -553,6 +592,12 @@ export const filterActorsWithNodeReadAccess = async (
             eq(busabaseNodePrincipals.principalType, "user"),
             inArray(busabaseNodePrincipals.principalId, others),
           ),
+          teamIds.length > 0
+            ? and(
+                eq(busabaseNodePrincipals.principalType, "team"),
+                inArray(busabaseNodePrincipals.principalId, teamIds),
+              )
+            : undefined,
           eq(busabaseNodePrincipals.principalType, "space"),
         ),
       ),
@@ -561,7 +606,14 @@ export const filterActorsWithNodeReadAccess = async (
     for (const actorId of others) allowed.add(actorId);
     return allowed;
   }
-  for (const grant of grants) allowed.add(grant.principalId);
+  const grantedTeams = new Set<string>();
+  for (const grant of grants) {
+    if (grant.principalType === "team") grantedTeams.add(grant.principalId);
+    else allowed.add(grant.principalId);
+  }
+  for (const actorId of others) {
+    if (args.teamIdsByActor.get(actorId)?.some((id) => grantedTeams.has(id))) allowed.add(actorId);
+  }
   return allowed;
 };
 
@@ -597,18 +649,31 @@ const swallow = async (fn: () => Promise<void>) => {
   }
 };
 
+/** A change held for a task concerns its assignee only; true when this is one. */
+const noteDraftOfTask = async (changeRequestId: string): Promise<boolean> => {
+  const { noteDraftPrepared } = await import("../domains/tasks/logic/drafts");
+  return noteDraftPrepared(changeRequestId);
+};
+
 /** A Change Request just entered human review (never for one that auto-merges). */
-export const announceChangeRequestPendingReview = (args: {
+export const announceChangeRequestPendingReview = async (args: {
   changeRequestId: string;
   baseId: string | null;
   submittedBy: string;
-}): Promise<void> =>
-  swallow(async () => {
+}): Promise<void> => {
+  // Not best-effort: a draft that its task has no place for must fail the request.
+  if (getContextTask()?.heldFor && (await noteDraftOfTask(args.changeRequestId))) return;
+  await swallow(async () => {
+    if (await noteDraftOfTask(args.changeRequestId)) return;
     const db = await getDb();
     const spaceId = getContextSpaceId();
     const target = await resolveChangeRequestTarget(db, spaceId, args.changeRequestId);
-    if (target?.scope === "node")
-      await touchAutoNodeSubscription(target.nodeId, args.submittedBy, db);
+    const nodeId = target?.scope === "node" ? target.nodeId : null;
+    if (nodeId) {
+      await touchAutoNodeSubscription(nodeId, args.submittedBy, db);
+      const { linkChangeToTask } = await import("../domains/tasks/logic/drafts");
+      await swallow(() => linkChangeToTask({ ...args, nodeId }));
+    }
     await emitNotificationEvent({
       kind: "change_request.pending_review",
       spaceId,
@@ -618,31 +683,126 @@ export const announceChangeRequestPendingReview = (args: {
       actorId: args.submittedBy,
     });
   });
+};
+
+export interface AnnouncedComment {
+  comment: CommentPO;
+  /** Members this write mentions for the first time, without the author. */
+  mentionedIds: string[];
+  /** Dashboard-relative path to the comment, or null when it has no page. */
+  path: string | null;
+  /** The agent it was written through, if any. */
+  via: string | null;
+}
+
+const emitCommentMentioned = async (
+  spaceId: string,
+  nodeId: string | null,
+  { comment, mentionedIds, path, via }: AnnouncedComment,
+) => {
+  if (!nodeId || mentionedIds.length === 0) return;
+  await emitNotificationEvent({
+    kind: "comment.mentioned",
+    spaceId,
+    nodeId,
+    commentId: comment.id,
+    discussionId: comment.rootCommentId ?? comment.id,
+    path,
+    body: comment.body,
+    via,
+    mentionedIds,
+    actorId: comment.authorId,
+  });
+};
 
 /**
- * A comment was created. Subscribes the author to the comment's node; a comment
- * on a Change Request (or one of its operations) also notifies its participants.
+ * People this comment answers: whoever opened the discussion, and whoever
+ * mentioned its author in it before. Not the ones it mentions; they hear
+ * "mentioned you" for the same comment.
  */
-export const announceCommentCreated = (args: {
-  commentId: string;
-  authorId: string;
-  changeRequestId: string | null;
-  recordId: string | null;
-  commitId: string | null;
-}): Promise<void> =>
+const resolveAnsweredIds = async (
+  db: BusabaseDatabase,
+  { comment, mentionedIds }: AnnouncedComment,
+): Promise<string[]> => {
+  if (!comment.rootCommentId) return [];
+  const askedTheAuthor = db
+    .select({ commentId: busabaseCommentMentions.commentId })
+    .from(busabaseCommentMentions)
+    .where(
+      and(
+        eq(busabaseCommentMentions.targetType, "member"),
+        eq(busabaseCommentMentions.targetId, comment.authorId),
+      ),
+    );
+  const askers = await db
+    .selectDistinct({ authorId: busabaseComments.authorId })
+    .from(busabaseComments)
+    .where(
+      and(
+        eq(busabaseComments.spaceId, comment.spaceId),
+        lt(busabaseComments.createdAt, comment.createdAt),
+        or(
+          eq(busabaseComments.id, comment.rootCommentId),
+          and(
+            eq(busabaseComments.rootCommentId, comment.rootCommentId),
+            isNull(busabaseComments.deletedAt),
+            inArray(busabaseComments.id, askedTheAuthor),
+          ),
+        ),
+      ),
+    );
+  return askers
+    .map(({ authorId }) => authorId)
+    .filter((id) => id !== comment.authorId && !mentionedIds.includes(id));
+};
+
+/**
+ * A comment was created. Subscribes the author to the comment's node and tells
+ * the people it mentions and the ones it answers; a comment on a Change Request
+ * (or one of its operations) notifies its other participants instead of the
+ * latter, who are among them.
+ */
+export const announceCommentCreated = (args: AnnouncedComment): Promise<void> =>
   swallow(async () => {
+    const { comment, mentionedIds } = args;
     const db = await getDb();
     const spaceId = getContextSpaceId();
-    const nodeId = await resolveCommentNodeId(db, spaceId, args);
-    await touchAutoNodeSubscription(nodeId, args.authorId, db);
-    if (!args.changeRequestId) return;
+    const nodeId = await resolveCommentNodeId(db, spaceId, comment);
+    await touchAutoNodeSubscription(nodeId, comment.authorId, db);
+    await emitCommentMentioned(spaceId, nodeId, args);
+    if (!comment.changeRequestId) {
+      const answeredIds = await resolveAnsweredIds(db, args);
+      if (!nodeId || answeredIds.length === 0) return;
+      await emitNotificationEvent({
+        kind: "comment.replied",
+        spaceId,
+        nodeId,
+        commentId: comment.id,
+        discussionId: comment.rootCommentId ?? comment.id,
+        path: args.path,
+        body: comment.body,
+        via: args.via,
+        answeredIds,
+        actorId: comment.authorId,
+      });
+      return;
+    }
     await emitNotificationEvent({
       kind: "change_request.commented",
       spaceId,
-      changeRequestId: args.changeRequestId,
-      commentId: args.commentId,
-      actorId: args.authorId,
+      changeRequestId: comment.changeRequestId,
+      commentId: comment.id,
+      mentionedIds,
+      actorId: comment.authorId,
     });
+  });
+
+/** An edit named people the comment had not mentioned before. */
+export const announceCommentMentionsAdded = (args: AnnouncedComment): Promise<void> =>
+  swallow(async () => {
+    const spaceId = getContextSpaceId();
+    const nodeId = await resolveCommentNodeId(await getDb(), spaceId, args.comment);
+    await emitCommentMentioned(spaceId, nodeId, args);
   });
 
 /** A human vote (approve / request changes) — never the automatic self-approval of a direct write. */
@@ -672,6 +832,7 @@ export const announceChangeRequestRevised = (args: {
   actorId: string;
 }): Promise<void> =>
   swallow(async () => {
+    if (await noteDraftOfTask(args.changeRequestId)) return;
     const db = await getDb();
     const spaceId = getContextSpaceId();
     const target = await resolveChangeRequestTarget(db, spaceId, args.changeRequestId);
@@ -739,11 +900,13 @@ export const announceChangeRequestMerged = (args: {
       actorId: args.actorId,
     });
     if (args.automatic && primaryNodeId) {
+      const { whoAskedForChange } = await import("../domains/tasks/logic/drafts");
       await emitNotificationEvent({
         kind: "node.changed",
         spaceId,
         nodeId: primaryNodeId,
         changeRequestId: args.changeRequestId,
+        askedBy: await whoAskedForChange(db, args.changeRequestId),
         actorId: args.submittedBy,
       });
     }
