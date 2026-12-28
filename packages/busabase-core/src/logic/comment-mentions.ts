@@ -26,6 +26,9 @@ import type { CommentMentionInputDTO, CommentMentionTargetType } from "busabase-
  */
 export const MENTION_ERROR_MAX_LENGTH = 500;
 
+/** `?comment=<id>` on a node page opens its comments on that discussion. */
+export const COMMENT_QUERY_PARAM = "comment";
+
 export const truncateMentionError = (message: string): string =>
   message.length <= MENTION_ERROR_MAX_LENGTH
     ? message
@@ -146,6 +149,74 @@ export const normalizeCommentMentions = (
   return normalized;
 };
 
+/** A mention whose span may still be missing. `labels` are tried in order. */
+export interface MentionToPlace {
+  type: CommentMentionTargetType;
+  id: string;
+  start?: number;
+  end?: number;
+  labels: readonly string[];
+}
+
+/**
+ * Give every mention without a span one: the next free `@label` in the body, or
+ * a new one in front when the author did not write it. Text in front moves the
+ * spans behind it along.
+ */
+export const placeMentions = (
+  body: string,
+  mentions: readonly MentionToPlace[],
+): { body: string; mentions: CommentMentionInputDTO[] } => {
+  const placed: CommentMentionInputDTO[] = [];
+  const missing: MentionToPlace[] = [];
+  const waiting: MentionToPlace[] = [];
+  for (const mention of mentions) {
+    const { type, id, start, end } = mention;
+    if (start === undefined || end === undefined) waiting.push(mention);
+    else placed.push({ type, id, start, end });
+  }
+  const findFree = (text: string): number => {
+    // A case-insensitive RegExp, not lowercased copies: lowercasing can change a
+    // string's length ("İ"), which would shift every offset after it.
+    const pattern = new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+    for (const { index: at } of body.matchAll(pattern)) {
+      const end = at + text.length;
+      // `@Ann` must not match the start of `@Anna`; scripts without spaces
+      // (`@陈元你好`) have no such boundary to look for.
+      const runsOn = /[A-Za-z0-9_]$/.test(text) && /^[A-Za-z0-9_]/.test(body.slice(end));
+      if (!runsOn && placed.every((other) => end <= other.start || at >= other.end)) return at;
+    }
+    return -1;
+  };
+  for (const mention of waiting) {
+    const hit = mention.labels
+      .map((label) => ({ start: findFree(`@${label}`), length: label.length + 1 }))
+      .find((candidate) => candidate.start >= 0);
+    if (!hit) missing.push(mention);
+    else {
+      const { type, id } = mention;
+      placed.push({ type, id, start: hit.start, end: hit.start + hit.length });
+    }
+  }
+  let prefix = "";
+  const inFront = missing.map(({ type, id, labels }): CommentMentionInputDTO => {
+    const start = prefix.length;
+    prefix += `@${labels[0] ?? id} `;
+    return { type, id, start, end: prefix.length - 1 };
+  });
+  return {
+    body: prefix + body,
+    mentions: [
+      ...inFront,
+      ...placed.map((mention) => ({
+        ...mention,
+        start: mention.start + prefix.length,
+        end: mention.end + prefix.length,
+      })),
+    ],
+  };
+};
+
 export const hasAgentMention = (mentions: readonly { type: CommentMentionTargetType }[]): boolean =>
   mentions.some((mention) => mention.type === "agent");
 
@@ -193,10 +264,12 @@ export interface DraftCommentMention extends CommentMentionInputDTO {
 export const findMentionQuery = (
   body: string,
   caret: number,
+  /** Whoever is picked already: what follows their name is not a search. */
+  picked: readonly Pick<DraftCommentMention, "start">[] = [],
 ): { start: number; query: string } | null => {
   const upToCaret = body.slice(0, caret);
   const at = upToCaret.lastIndexOf("@");
-  if (at < 0) return null;
+  if (at < 0 || picked.some(({ start }) => start === at)) return null;
   const before = at === 0 ? "" : upToCaret[at - 1];
   if (before && !/\s/.test(before)) return null;
   const query = upToCaret.slice(at + 1);
@@ -326,6 +399,12 @@ export interface MentionPromptSubject {
   context: string;
 }
 
+/** An earlier comment of the same discussion, so "do that" has something to refer to. */
+export interface MentionPromptEarlierComment {
+  authorLabel: string;
+  body: string;
+}
+
 /**
  * The fixed template every mention dispatch uses.
  *
@@ -338,6 +417,7 @@ export const buildMentionPrompt = (input: {
   subject: MentionPromptSubject;
   authorLabel: string;
   body: string;
+  earlier?: readonly MentionPromptEarlierComment[];
 }): string => {
   const lines = [
     `You were mentioned in a comment on ${input.subject.kind} "${input.subject.title}" (${input.subject.id}).`,
@@ -345,8 +425,39 @@ export const buildMentionPrompt = (input: {
     `Comment from ${input.authorLabel}:`,
     input.body,
   ];
+  if (input.earlier && input.earlier.length > 0) {
+    lines.push("", "Earlier in this discussion, oldest first:");
+    for (const comment of input.earlier) lines.push(`${comment.authorLabel}: ${comment.body}`);
+  }
   if (input.subject.context.trim().length > 0) {
     lines.push("", `${input.subject.kind} contents:`, input.subject.context);
   }
   return lines.join("\n");
 };
+
+export interface CommentDiscussion<T> {
+  root: T;
+  replies: T[];
+}
+
+/** Group the server's flat, oldest-first comment list into discussions. */
+export const groupCommentDiscussions = <T extends { id: string; rootCommentId?: string | null }>(
+  comments: readonly T[],
+): CommentDiscussion<T>[] => {
+  const byRoot = new Map<string, CommentDiscussion<T>>();
+  for (const comment of comments) {
+    if (!comment.rootCommentId) byRoot.set(comment.id, { root: comment, replies: [] });
+  }
+  for (const comment of comments) {
+    if (comment.rootCommentId) byRoot.get(comment.rootCommentId)?.replies.push(comment);
+  }
+  return [...byRoot.values()];
+};
+
+/**
+ * Sent with a new comment, so that sending the same text again after a lost
+ * response saves it once. Not `crypto.randomUUID`: a browser only has that on
+ * HTTPS, and a self-hosted workspace is often plain HTTP.
+ */
+export const newCommentIdempotencyKey = (): string =>
+  `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;

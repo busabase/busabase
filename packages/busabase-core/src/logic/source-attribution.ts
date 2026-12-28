@@ -197,6 +197,15 @@ export const extractSourceAttribution = (
   };
 };
 
+/**
+ * What a write was made with when it was not made by hand: the agent client, or
+ * else the name its owner gave the key. Null for something done on the web page.
+ */
+export const agentBehind = (sourceMeta: Record<string, unknown> | null | undefined) => {
+  const source = extractSourceAttribution(sourceMeta ?? {});
+  return source?.agent?.name ?? source?.displayName ?? null;
+};
+
 export const sanitizePublicSourceMeta = (
   sourceMeta: Record<string, unknown>,
 ): Record<string, unknown> => {

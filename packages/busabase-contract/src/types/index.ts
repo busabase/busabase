@@ -76,7 +76,13 @@ export type BusabaseSourceChannel =
   | "import";
 export type ReviewVerdict = "approved" | "rejected";
 export type SearchResultKind = "record" | "change_request" | "base" | "file" | "node";
-export type CommentSubjectType = "record" | "change_request" | "operation" | "commit";
+export type CommentSubjectType =
+  | "record"
+  | "change_request"
+  | "operation"
+  | "commit"
+  | "node"
+  | "task";
 export type AuditAction =
   | "record.viewed"
   | "change_request.created"
@@ -101,7 +107,17 @@ export type AuditAction =
   | "node.metadata_updated"
   | "node.settings_updated"
   | "node.agent_prompts_updated"
-  | "node.purged";
+  | "node.purged"
+  // Tasks between people; see `domains/tasks`.
+  | "task.created"
+  | "task.completed"
+  | "task.reopened"
+  | "task.cancelled"
+  | "task.reassigned"
+  | "task.due_changed"
+  | "task.limited"
+  | "task.edited"
+  | "task.draft_approved";
 
 export interface UserRefVO {
   id: string;
@@ -382,6 +398,21 @@ export interface ChangeRequestVO {
   viewerCanApprove?: boolean;
   /** Whether the caller may close this request, including their own pending submission. */
   viewerCanClose?: boolean;
+  /** The task it was prepared for. Set by `changeRequests.get`, and on the answer to that change. */
+  task?: ChangeRequestTaskVO | null;
+}
+
+export interface ChangeRequestTaskVO {
+  /** Null, like the title, when the caller may not see the task. */
+  id: string | null;
+  title: string | null;
+  /** Only this person can decide about it now; null once they said yes. */
+  heldFor: UserRefVO | null;
+  heldForYou: boolean;
+  /** What a yes to this names, when it is held for you: see `ApproveTaskInput`. */
+  draftsVersion: string | null;
+  /** For the agent that prepared it: whose yes it waits for, and how to pass that on. */
+  next?: string;
 }
 
 export interface ChangeRequestBatchFailureVO {
@@ -529,12 +560,41 @@ export interface CommentVO {
   changeRequestId: string | null;
   operationId: string | null;
   commitId: string | null;
+  nodeId: string | null;
+  /** Null when this comment opens a discussion; otherwise the id of the comment that did. */
+  rootCommentId: string | null;
   authorId: string;
   author?: UserRefVO | null;
+  /** The agent client it was written through, as the client named itself. Null for a person. */
+  via: string | null;
+  /** Empty when `deletedAt` is set. */
   body: string;
   mentions: CommentMentionVO[];
+  /** Discussion state; only set on the comment that opened it. */
+  resolvedAt: string | null;
+  resolvedBy: string | null;
+  resolvedByUser?: UserRefVO | null;
+  editedAt: string | null;
+  deletedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  /** What the caller may do to this comment. Absent where a comment is only shown. */
+  permissions?: CommentPermissionsVO | null;
+}
+
+export interface CommentPermissionsVO {
+  edit: boolean;
+  delete: boolean;
+  /** Always false on a reply: resolving belongs to the comment that opened the discussion. */
+  resolve: boolean;
+  reopen: boolean;
+}
+
+export interface CommentCountVO {
+  /** Discussions not marked resolved. */
+  unresolved: number;
+  /** Every comment still readable, replies included. */
+  total: number;
 }
 
 /**
@@ -547,6 +607,7 @@ export interface CommentVO {
 export interface MentionInboxItemVO {
   commentId: string;
   subjectType: CommentSubjectType;
+  subjectId: string;
   body: string;
   authorId: string;
   author: UserRefVO | null;

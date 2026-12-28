@@ -112,6 +112,10 @@ export const createFieldProposal = async (base: BaseVO, input: Input) => {
             message: "This field request id was already used with different settings.",
           });
         }
+        if (existing.taskId && existing.status === "abandoned") {
+          const { givenUp } = await import("../../tasks/logic/access");
+          throw givenUp(existing.rejectedReason);
+        }
         return { id: existing.id, replay: true, requiredApprovals };
       }
     }
@@ -151,6 +155,17 @@ export const createFieldProposal = async (base: BaseVO, input: Input) => {
         fields.filter((field) => field.baseId === target.id).map((field) => field.slug),
       );
       if (target.id === base.id) taken.add(input.slug);
+      // Nor one that the same task already prepared, unless this is that pair again.
+      const { loadDraftedColumns } = await import("../../tasks/logic/overlapping-drafts");
+      const drafted = await loadDraftedColumns(tx);
+      const again = drafted
+        .filter((column) => column.baseId === base.id && column.slug === input.slug)
+        .map(({ changeRequestId }) => changeRequestId);
+      for (const column of drafted) {
+        if (column.baseId === target.id && !again.includes(column.changeRequestId)) {
+          taken.add(String(column.slug));
+        }
+      }
       const stem =
         base.slug
           .toLowerCase()

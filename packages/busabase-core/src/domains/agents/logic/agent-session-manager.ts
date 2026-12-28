@@ -7,6 +7,7 @@ import {
   type ApiKeyPermissionLevel,
   BUSABASE_RELAY_PERMISSION_LEVEL_HEADER,
 } from "busabase-contract/access-control/api-key-level";
+import { agentClientHeaders } from "busabase-contract/contract/agent-client";
 import type { PromptResourceContextInput } from "busabase-contract/domains/agents/prompt-context";
 import type {
   AgentContextReferenceInput,
@@ -2391,6 +2392,11 @@ async function openAgentSession({
                     value: (session.mcpPermissionCeiling ??
                       "changeRequest") satisfies ApiKeyPermissionLevel,
                   },
+                  // Says which agent is writing, so its comments and changes read
+                  // "via Claude Code" instead of looking like the owner's own.
+                  ...Object.entries(agentClientHeaders(launch.name, launch.slug)).map(
+                    ([name, value]) => ({ name, value }),
+                  ),
                 ],
               },
             ]

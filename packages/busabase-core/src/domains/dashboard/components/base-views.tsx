@@ -78,6 +78,7 @@ import { DialogContent } from "./localized-dialog-content";
 import { type LookupConfigDraft, LookupFieldConfig } from "./lookup-field-config";
 import { NodeActionsMenu } from "./node-actions-menu";
 import { NodeAgentPromptsButton } from "./node-agent-prompts-button";
+import { NodeCommentsButton } from "./node-comments";
 import { NodePinButton, nodeSidePanelTabId } from "./node-pin-button";
 import { NodeSettingsDialog } from "./node-settings-dialog";
 import { EmptyState, PropertyRow, SidebarPanel } from "./primitives";
@@ -2268,6 +2269,7 @@ function BaseTopbarSlots({ base, orpc }: { base: BaseVO | null; orpc: BusabaseQu
           nodeName={base.name}
           nodeType="base"
         />
+        <NodeCommentsButton nodeId={base.nodeId} nodeName={base.name} orpc={orpc} />
         <NodePinButton
           payload={{ nodeId: base.nodeId }}
           tabId={nodeSidePanelTabId("base", base.nodeId)}

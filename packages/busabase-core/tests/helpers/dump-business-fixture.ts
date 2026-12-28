@@ -18,6 +18,7 @@ export const createDumpBusinessFixture = (spaceId: string, prefix: string) => {
   const workflowNodeId = `${prefix}_workflow_node`;
   const baseId = `${prefix}_base`;
   const commentId = `${prefix}_comment`;
+  const taskId = `${prefix}_task`;
   const sessionId = `${prefix}_session`;
   const grantId = `${prefix}_grant`;
   return {
@@ -84,6 +85,39 @@ export const createDumpBusinessFixture = (spaceId: string, prefix: string) => {
         subjectId: `${prefix}_historical_record`,
         authorId: "fixture-user",
         body: "@Member historical mention",
+      },
+      {
+        id: `${prefix}_task_words`,
+        spaceId,
+        subjectType: "task",
+        subjectId: taskId,
+        taskId,
+        authorId: "fixture-user",
+        body: "Which price list?",
+      },
+    ],
+    tasks: [
+      {
+        id: taskId,
+        spaceId,
+        title: "Synthetic price update",
+        brief: { why: "The price goes up", materials: null, doneWhen: "The page shows it" },
+        requesterId: "fixture-user",
+        assigneeId: "fixture-member",
+        visibility: "involved",
+        status: "waiting",
+        waitingOnId: "fixture-user",
+        dueDate: "2099-12-31",
+        timeZone: "Asia/Shanghai",
+        nodeId: root,
+        groupId: `${prefix}_task_group`,
+        groupTitle: "Price change",
+        turnSince: time,
+        turnKnownAt: time,
+        sourceMeta: { agent: { id: "fixture-agent", name: "Fixture agent" } },
+        idempotencyKey: `${prefix}-task-key`,
+        createdAt: time,
+        updatedAt: time,
       },
     ],
     nodeShares: [

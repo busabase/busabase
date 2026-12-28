@@ -38,12 +38,17 @@ describe("openAirAppSource", () => {
     });
     const puts = fake.cache.put.mock.calls.length;
     const mounted = await source.readAll();
-    // The refresh is deliberately not awaited by readAll.
+    // The refresh is deliberately not awaited by readAll. A download usually ends in
+    // one, which on a busy machine takes longer than an open that has nothing to store.
     await vi
       .waitFor(() => expect(fake.cache.put.mock.calls.length).toBeGreaterThan(puts), {
-        timeout: 200,
+        timeout: downloaded.length > 0 ? 2000 : 200,
       })
       .catch(() => undefined);
+    // A write that has started is not readable yet: its entry appears when it settles.
+    await Promise.allSettled(fake.cache.put.mock.results.slice(puts).map((result) => result.value));
+    // Let what follows the write (dropping old apps) run too.
+    await new Promise((resolve) => setTimeout(resolve, 0));
     return { mounted, downloaded, source };
   };
 

@@ -1,6 +1,7 @@
 import type { liveEventSchema } from "busabase-contract/contract/busabase";
 import { publishRealtimeMessage, subscribeRealtimeMessages } from "openlib/realtime";
 import type { z } from "zod";
+import { getContextTask } from "../context";
 import { announceChangeRequestPendingReview } from "./node-subscriptions";
 
 export type BusabaseLiveEvent = z.infer<typeof liveEventSchema>;
@@ -29,6 +30,8 @@ export interface ChangeRequestPendingReviewArgs {
 export const broadcastChangeRequestPendingReview = async (
   args: ChangeRequestPendingReviewArgs,
 ): Promise<void> => {
+  // Held for the person who has the task: there is nothing to review yet.
+  if (getContextTask()?.heldFor) return;
   try {
     await publishBusabaseLiveEvent({
       kind: "change_request.pending_review",

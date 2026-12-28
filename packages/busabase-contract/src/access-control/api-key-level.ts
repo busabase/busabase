@@ -46,8 +46,11 @@ export const API_KEY_LEVEL_ORDER: Record<ApiKeyPermissionLevel, number> = {
  */
 export const DEFAULT_NEW_API_KEY_LEVEL: ApiKeyPermissionLevel = "write";
 
-/** 30 days, in seconds — matches the `days30` option both pickers already offer. */
-export const DEFAULT_NEW_API_KEY_EXPIRY_SECONDS = 30 * 24 * 60 * 60;
+/**
+ * 90 days, in seconds, for every way of getting a key; also what one "Extend"
+ * adds. Matches the `days90` option the pickers offer.
+ */
+export const DEFAULT_NEW_API_KEY_EXPIRY_SECONDS = 90 * 24 * 60 * 60;
 
 /**
  * Internal relay metadata set by Busabase Cloud after authenticating a public
@@ -186,6 +189,8 @@ export const PROCEDURE_PERMISSION_POLICY: Record<string, ProcedurePermissionPoli
   // would already return, or a SKILL.md `fileTrees.readFile` would. `search` is
   // a POST only because it carries a body, like `grep`.
   "spaceInstructions.get": workspace("read"),
+  // Scoped to the caller by the handler: what waits for the person behind the key.
+  "waiting.list": node("read"),
   "spaceInstructions.update": workspace("manage"),
   "playbooks.search": node("read"),
   "playbooks.get": node("read"),
@@ -265,7 +270,6 @@ export const PROCEDURE_PERMISSION_POLICY: Record<string, ProcedurePermissionPoli
   // sits with the other `read` entries.
   "nodes.updateAgentPrompts": node("write"),
   "nodes.toggleFavorite": node("write"),
-  "comments.create": node("write"),
   // Manage, not write: audit entries are records of what the SYSTEM did, and
   // the only external callers are administrative/agent tooling. At `write` the
   // member baseline would let any member inject enum-valid lifecycle events
@@ -331,6 +335,18 @@ export const PROCEDURE_PERMISSION_POLICY: Record<string, ProcedurePermissionPoli
   "activity.listForRecord": node("read"),
   "activity.listForRecordPaged": node("read"),
   "comments.list": node("read"),
+  "comments.count": node("read"),
+  "comments.mentionable": node("read"),
+  // Commenting takes no more than being able to READ the content: a read-only
+  // member can ask a question. This table cannot tell a read-only person from a
+  // read-only API KEY, and the key must not write anything, so the handlers
+  // check the credential themselves (`assertCanWriteComments`). Who may edit,
+  // delete or resolve is per comment and is decided there too.
+  "comments.create": node("read"),
+  "comments.update": node("read"),
+  "comments.delete": node("read"),
+  "comments.resolve": node("read"),
+  "comments.reopen": node("read"),
   // Both are scoped to the caller's own mentions by the handler, never to a
   // supplied user id, so they expose nothing a `read` key could not already
   // reach through `comments.list`. `markMentionsRead` writes only a read
@@ -338,6 +354,15 @@ export const PROCEDURE_PERMISSION_POLICY: Record<string, ProcedurePermissionPoli
   // holding it to `write` would mean a read-only member could see an unread
   // badge they are not allowed to clear.
   "comments.listMentions": node("read"),
+  // Tasks follow comments: a read-only member may ask somebody for something or
+  // finish what they were asked, a read-only KEY may not. Who may see and change
+  // which task is decided per task by the handlers.
+  "tasks.list": node("read"),
+  "tasks.get": node("read"),
+  "tasks.create": node("read"),
+  "tasks.update": node("read"),
+  "tasks.claim": node("read"),
+  "tasks.approve": node("read"),
   "comments.markMentionsRead": node("read"),
   "agent.listTasks": node("read"),
   // The SSE payload is space-wide and not yet per-event node filtered.
@@ -622,6 +647,26 @@ export function resolveEmbedLinksCreatePermissionPolicy(
   if (input?.type === "change-request") return workspace("changeRequest");
   if (input?.type === "record-detail") return node("write");
   return workspace("manage");
+}
+
+/** What one call needs: the table, and for a new embed link what it is asked to share. */
+export function resolveCallPermissionPolicy(
+  path: readonly string[],
+  input: unknown,
+): ProcedurePermissionPolicy {
+  return normalizePath(path).join(".") === "embedLinks.create"
+    ? resolveEmbedLinksCreatePermissionPolicy(input as { type?: unknown } | null | undefined)
+    : resolveProcedurePermissionPolicy(path);
+}
+
+/**
+ * Settings of the whole workspace, webhooks, imports: there is no proposing them,
+ * so a call that is meant to wait as somebody's draft has to be refused. On
+ * content the node permissions decide, which turn a write into a proposal.
+ */
+export function takesEffectAtOnce(path: readonly string[], input: unknown): boolean {
+  const { level, scope } = resolveCallPermissionPolicy(path, input);
+  return scope === "workspace" && level === "manage";
 }
 
 /**

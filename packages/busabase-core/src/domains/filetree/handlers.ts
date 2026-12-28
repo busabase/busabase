@@ -594,7 +594,7 @@ export const createFileTreeNode = async (
       initialFiles: files,
       mergeMode: parsed.mergeMode,
       sourceMeta: { skippedGitignorePaths: gitignoreResult.skipped },
-      message: `Create ${labelLower(config)} ${parsed.name}`,
+      message: parsed.message?.trim() || `Create ${labelLower(config)} ${parsed.name}`,
       submittedBy: resolveActorId(CURRENT_USER_ID),
     });
     return { ...changeRequest, materialized: false as const };
@@ -681,7 +681,7 @@ export const createFileTreeNode = async (
     name: parsed.name,
     description: parsed.description,
     parentNodeId: parentNode.id,
-    message: `Create ${labelLower(config)} ${parsed.name}`,
+    message: parsed.message?.trim() || `Create ${labelLower(config)} ${parsed.name}`,
     submittedBy: resolveActorId(CURRENT_USER_ID),
   });
   return {

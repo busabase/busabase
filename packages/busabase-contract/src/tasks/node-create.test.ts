@@ -307,6 +307,24 @@ describe("nodeCreateTask visibility", () => {
     expect(result).not.toHaveProperty("visibilityWrite");
   });
 
+  it.each([
+    ["skill", "fileTreesCreate"],
+    ["doc", "docsCreate"],
+    ["base", "basesCreate"],
+    ["file", "filesCreate"],
+  ] as const)("forwards the author's message to the %s create endpoint", async (type, spy) => {
+    const mocks = fullClient();
+    const message = "One page per shift, asked for by the shop manager";
+
+    await nodeCreateTask.execute(mocks.client, { ...inputFor(type), message });
+    expect(mocks[spy]).toHaveBeenLastCalledWith(expect.objectContaining({ message }));
+
+    await nodeCreateTask.execute(mocks.client, inputFor(type));
+    expect(mocks[spy]).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ message: expect.anything() }),
+    );
+  });
+
   it.each(["folder", "form", "whiteboard", "workflow", "html"])(
     "puts visibility in the create operation's metadata for %s",
     async (type) => {

@@ -67,7 +67,8 @@ export interface MentionComposerState {
   mentions: DraftMention[];
   query: { start: number; query: string } | null;
   setBody: (next: string, caret: number) => void;
-  reset: () => void;
+  /** Empty again, or back to what the box starts with. */
+  reset: (body?: string, mentions?: DraftMention[]) => void;
   /** Replace the in-progress `@query` with the picked candidate's chip text. */
   pick: (candidate: MentionCandidate) => { body: string; caret: number };
   dismiss: () => void;
@@ -75,16 +76,21 @@ export interface MentionComposerState {
 
 export const useMentionComposer = (
   initialBody = "",
+  initialMentions: () => DraftMention[] = () => [],
 ): MentionComposerState & { setRawBody: (next: string) => void } => {
   const [body, setBodyState] = useState(initialBody);
-  const [mentions, setMentions] = useState<DraftMention[]>([]);
+  const [mentions, setMentions] = useState<DraftMention[]>(initialMentions);
   const [query, setQuery] = useState<{ start: number; query: string } | null>(null);
 
-  const setBody = useCallback((next: string, caret: number) => {
-    setBodyState(next);
-    setMentions((current) => reanchorMentions(next, current));
-    setQuery(findMentionQuery(next, caret));
-  }, []);
+  const setBody = useCallback(
+    (next: string, caret: number) => {
+      const kept = reanchorMentions(next, mentions);
+      setBodyState(next);
+      setMentions(kept);
+      setQuery(findMentionQuery(next, caret, kept));
+    },
+    [mentions],
+  );
 
   // Programmatic writes (quote-reply prefill, post-submit clear) are not typing:
   // they must not open the picker, and they still have to re-anchor.
@@ -94,9 +100,9 @@ export const useMentionComposer = (
     setQuery(null);
   }, []);
 
-  const reset = useCallback(() => {
-    setBodyState("");
-    setMentions([]);
+  const reset = useCallback((nextBody = "", nextMentions: DraftMention[] = []) => {
+    setBodyState(nextBody);
+    setMentions(nextMentions);
     setQuery(null);
   }, []);
 

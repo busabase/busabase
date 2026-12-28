@@ -1,0 +1,337 @@
+import "server-only";
+
+/** Ending a task, and what a decided change request does to the task it was for. */
+
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  notInArray,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
+import { getContextSpaceId, resolveActorId } from "../../../context";
+import { getDb } from "../../../db";
+import { busabaseChangeRequests } from "../../../db/schema";
+import { insertAuditEvent } from "../../../logic/audit";
+import { CURRENT_USER_ID, now } from "../../../logic/kernel";
+import { agentBehind } from "../../../logic/source-attribution";
+import { busabaseTasks, type TaskPO } from "../schema/tasks";
+import { assigneeOf, conflict, type Db, lockTaskRow, type Tx } from "./access";
+import { refreshTaskPages, type TaskNoticeEvent, tellAboutTasks, toTaskNotice } from "./announce";
+import {
+  awaitReview,
+  complete,
+  isClosed,
+  returnToAssignee,
+  type TaskPatch,
+  waitsForReview,
+} from "./turn";
+import { PENDING_CHANGE_REQUESTS, unknownPerson } from "./view";
+
+type Writer = Pick<Db, "update">;
+
+export const saveTask = async (db: Writer, taskId: string, patch: TaskPatch, at: Date) => {
+  const [task] = await db
+    .update(busabaseTasks)
+    .set({ ...patch, updatedAt: at })
+    .where(eq(busabaseTasks.id, taskId))
+    .returning();
+  return task as TaskPO;
+};
+
+/**
+ * In `sourceMeta` of a change somebody proposed on their own, which only later
+ * turned out to belong to a task they have. See `linkChangeToTask`.
+ */
+export const LINKED_TO_TASK = "linkedToTask";
+
+const pendingFor = (taskId: string, which?: SQL) =>
+  and(
+    eq(busabaseChangeRequests.taskId, taskId),
+    inArray(busabaseChangeRequests.status, [...PENDING_CHANGE_REQUESTS]),
+    which,
+  );
+
+const TASK_CLOSED = "The task it was made for was closed";
+/** Prepared from content its new assignee may not open: nothing they could say yes to. */
+export const CANNOT_OPEN_IT = "Whoever has the task now cannot open this content";
+
+/** Prepared changes nobody said yes to are thrown away; they never took effect. */
+export const discardHeldDrafts = async (
+  db: Writer,
+  taskId: string,
+  at: Date,
+  { why = TASK_CLOSED, which }: { why?: string; which?: SQL } = {},
+): Promise<void> => {
+  await db
+    .update(busabaseChangeRequests)
+    .set({ status: "abandoned", heldFor: null, rejectedReason: why, updatedAt: at })
+    .where(pendingFor(taskId, and(isNotNull(busabaseChangeRequests.heldFor), which)));
+};
+
+/**
+ * Called off: nothing prepared for it may take effect any more, not even what
+ * only waited for a reviewer. What somebody proposed on their own stays with its
+ * reviewer. A yes that was faster has already done its work, and then the task
+ * ends with that.
+ */
+export const discardForCancel = async (tx: Tx, task: TaskPO, at: Date): Promise<void> => {
+  const released = await tx
+    .update(busabaseChangeRequests)
+    .set({ taskId: null, heldFor: null })
+    .where(
+      pendingFor(task.id, sql`${busabaseChangeRequests.sourceMeta} ->> ${LINKED_TO_TASK} = 'true'`),
+    )
+    .returning();
+  const discarded = await tx
+    .update(busabaseChangeRequests)
+    .set({ status: "abandoned", heldFor: null, rejectedReason: TASK_CLOSED, updatedAt: at })
+    .where(pendingFor(task.id))
+    .returning();
+  if (released.length + discarded.length > 0 || !waitsForReview(task)) return;
+  const [inEffect] = await tx
+    .select({ id: busabaseChangeRequests.id })
+    .from(busabaseChangeRequests)
+    .where(
+      and(eq(busabaseChangeRequests.taskId, task.id), eq(busabaseChangeRequests.status, "merged")),
+    )
+    .limit(1);
+  if (inEffect) {
+    throw conflict("What was prepared for it has just taken effect, which ends it", "task_closed");
+  }
+};
+
+/** Changes for this task that somebody still has to decide about, oldest first. */
+export const loadUndecidedChanges = (db: Pick<Db, "select">, taskId: string) =>
+  db
+    .select({
+      id: busabaseChangeRequests.id,
+      heldFor: busabaseChangeRequests.heldFor,
+      status: busabaseChangeRequests.status,
+      submittedBy: busabaseChangeRequests.submittedBy,
+      sourceMeta: busabaseChangeRequests.sourceMeta,
+      updatedAt: busabaseChangeRequests.updatedAt,
+    })
+    .from(busabaseChangeRequests)
+    .where(pendingFor(taskId))
+    // They take effect in this order.
+    .orderBy(asc(busabaseChangeRequests.createdAt), asc(busabaseChangeRequests.id));
+
+/**
+ * Tell the person who asked. Several tasks asked for in one go make one message,
+ * when the last of them is finished.
+ */
+export const tellFinished = async (
+  db: Db,
+  task: TaskPO,
+  by: { actorId: string; body: string | null; via: string | null },
+): Promise<void> => {
+  // The one who asked said it is done: whoever had it can stop.
+  if (by.actorId === task.requesterId) {
+    await tellAboutTasks({ what: "done", tasks: [task], to: [task.assigneeId], ...by });
+    return;
+  }
+  if (!task.groupId) {
+    await tellAboutTasks({ what: "done", tasks: [task], to: [task.requesterId], ...by });
+    return;
+  }
+  const group = await db
+    .select()
+    .from(busabaseTasks)
+    .where(
+      and(
+        eq(busabaseTasks.spaceId, task.spaceId),
+        eq(busabaseTasks.groupId, task.groupId),
+        ne(busabaseTasks.status, "cancelled"),
+      ),
+    );
+  if (group.some((other) => !isClosed(other))) return;
+  await tellAboutTasks({ what: "done", tasks: group, to: [task.requesterId], ...by });
+};
+
+/**
+ * The assignee said yes on the review page of a draft. Once that was the last
+ * one, the task only waits for the changes to go through.
+ */
+export const letTaskAwaitReview = async (taskId: string): Promise<void> => {
+  const db = await getDb();
+  const at = now();
+  await db.transaction(async (tx) => {
+    const task = await lockTaskRow(tx, taskId);
+    if (!task || isClosed(task)) return;
+    const undecided = await loadUndecidedChanges(tx, task.id);
+    if (undecided.some((change) => change.heldFor)) return;
+    await saveTask(tx, task.id, awaitReview(task, at), at);
+  });
+};
+
+/** Who has the task, and whether they could open this change: it may be from before they had it. */
+const whoWouldRedo = async (db: Db, taskId: string, changeRequestId: string) => {
+  const assigneeId = await assigneeOf(db, taskId);
+  if (!assigneeId) return null;
+  const { changesOpenTo } = await import("./drafts");
+  const open = await changesOpenTo([changeRequestId], unknownPerson(assigneeId));
+  return { assigneeId, canOpen: open.length > 0 };
+};
+
+const SENT_BACK = ["changes_requested", "conflict"] as const;
+
+/**
+ * Sent back, and whoever has the task now cannot open it: they could never finish
+ * a task that waits for this. It stays with whoever proposed it and the reviewer.
+ */
+export const letGoOfSentBack = async (db: Writer, taskId: string, which?: SQL): Promise<void> => {
+  await db
+    .update(busabaseChangeRequests)
+    .set({ taskId: null })
+    .where(
+      and(
+        eq(busabaseChangeRequests.taskId, taskId),
+        inArray(busabaseChangeRequests.status, [...SENT_BACK]),
+        isNull(busabaseChangeRequests.heldFor),
+        which,
+      ),
+    );
+};
+
+/** Decided against, or no longer possible: somebody has to do something about it. */
+const NOT_GOING_THROUGH = [...SENT_BACK, "rejected", "abandoned"] as const;
+
+/**
+ * A change request was merged, closed or sent back. When it was made for a task
+ * that only waited for this, the task ends with it, or comes back to its
+ * assignee. Called for every change request, so it leaves at once when there is
+ * no task; never throws, because the decision itself is already saved.
+ */
+export const settleTaskOf = async (changeRequestId: string): Promise<void> => {
+  try {
+    const db = await getDb();
+    const [change] = await db
+      .select({
+        taskId: busabaseChangeRequests.taskId,
+        status: busabaseChangeRequests.status,
+        sourceMeta: busabaseChangeRequests.sourceMeta,
+      })
+      .from(busabaseChangeRequests)
+      .where(
+        and(
+          eq(busabaseChangeRequests.id, changeRequestId),
+          eq(busabaseChangeRequests.spaceId, getContextSpaceId()),
+        ),
+      )
+      .limit(1);
+    if (!change?.taskId) return;
+    const merged = change.status === "merged";
+    if (!merged && !(NOT_GOING_THROUGH as readonly string[]).includes(change.status)) return;
+    const actorId = resolveActorId(CURRENT_USER_ID);
+    const at = now();
+    const redo = merged ? null : await whoWouldRedo(db, change.taskId, changeRequestId);
+    const settled = await db.transaction(async (tx) => {
+      const task = await lockTaskRow(tx, change.taskId as string);
+      if (!task || isClosed(task)) return null;
+      const which = eq(busabaseChangeRequests.id, changeRequestId);
+      const redoneByAssignee = redo?.canOpen && redo.assigneeId === task.assigneeId;
+      if (redo && !redo.canOpen && redo.assigneeId === task.assigneeId) {
+        await letGoOfSentBack(tx, task.id, which);
+      }
+      if (!waitsForReview(task)) return null;
+      if (!merged) {
+        // An agent redoes it, and the person looks at the new version first.
+        if (redoneByAssignee && agentBehind(change.sourceMeta)) {
+          await tx
+            .update(busabaseChangeRequests)
+            .set({ heldFor: task.assigneeId })
+            .where(and(which, inArray(busabaseChangeRequests.status, [...SENT_BACK])));
+        }
+        return {
+          task: await saveTask(tx, task.id, returnToAssignee(task, at, actorId), at),
+          done: false,
+        };
+      }
+      if ((await loadUndecidedChanges(tx, task.id)).length > 0) return null;
+      const finished = await saveTask(tx, task.id, complete(at), at);
+      await insertAuditEvent(tx as unknown as Db, {
+        action: "task.completed",
+        actorId,
+        taskId: task.id,
+      });
+      return { task: finished, done: true };
+    });
+    if (!settled) return;
+    if (settled.done) await tellFinished(db, settled.task, { actorId, body: null, via: null });
+    await refreshTaskPages(actorId);
+  } catch (error) {
+    console.error("[busabase] could not update the task of a change request", error);
+  }
+};
+
+/**
+ * Somebody left the space. What they were asked to do goes back to whoever
+ * asked, what they asked for is taken over by `takenOverBy`, and a task that
+ * waited for their answer returns to its assignee. What was prepared for them goes
+ * with them: whoever takes over may not even be able to open it. For the host's own
+ * transaction that ends the membership; it sends the returned notices once that is
+ * committed.
+ */
+export const handOverTasksOf = async (
+  db: Db,
+  input: { spaceId: string; userId: string; takenOverBy: string },
+): Promise<TaskNoticeEvent[]> => {
+  const { spaceId, userId, takenOverBy } = input;
+  const at = now();
+  const returned = new Map<string, [TaskPO, ...TaskPO[]]>();
+  const tasks = await db
+    .select()
+    .from(busabaseTasks)
+    .where(
+      and(
+        eq(busabaseTasks.spaceId, spaceId),
+        isNull(busabaseTasks.closedAt),
+        notInArray(busabaseTasks.status, ["done", "cancelled"]),
+        or(
+          eq(busabaseTasks.requesterId, userId),
+          eq(busabaseTasks.assigneeId, userId),
+          eq(busabaseTasks.waitingOnId, userId),
+        ),
+      ),
+    );
+  for (const task of tasks) {
+    const requesterId = task.requesterId === userId ? takenOverBy : task.requesterId;
+    const assigneeId = task.assigneeId === userId ? requesterId : task.assigneeId;
+    const moved = assigneeId !== task.assigneeId || task.waitingOnId === userId;
+    const [updated] = await db
+      .update(busabaseTasks)
+      .set({
+        ...(moved ? returnToAssignee({ ...task, assigneeId }, at, null) : {}),
+        requesterId,
+        assigneeId,
+        updatedAt: at,
+      })
+      .where(eq(busabaseTasks.id, task.id))
+      .returning();
+    if (updated && moved && assigneeId) {
+      const theirs = returned.get(assigneeId);
+      if (theirs) theirs.push(updated);
+      else returned.set(assigneeId, [updated]);
+    }
+    if (assigneeId !== task.assigneeId) {
+      await discardHeldDrafts(db, task.id, at, { why: "The person it was prepared for has left" });
+      await letGoOfSentBack(db, task.id);
+    }
+  }
+  return [...returned].map(([personId, theirs]) =>
+    toTaskNotice({
+      spaceId,
+      what: "returned",
+      tasks: theirs,
+      recipientIds: [personId],
+      actorId: userId,
+    }),
+  );
+};

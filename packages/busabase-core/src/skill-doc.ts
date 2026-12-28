@@ -890,6 +890,9 @@ The space's Members settings, over the API. The user must be an owner or admin o
   and get an explicit yes. Never send silently, never guess an address.
 - **No addresses given?** Create an invite link (web defaults: \`member\`, never expires, no
   approval) and give the user its \`url\` to share.
+- **One address to say aloud, print or reuse?** Turn on the space's fixed join address, which ends
+  in \`/join\`. It needs a \`manage\` key, and people wait for approval unless the user says
+  otherwise. Ask before turning it on.
 - Invite as \`admin\` only when the user explicitly asks. A 403 naming \`manage\` means this key
   cannot grant admin — say so, and offer \`member\` or a manage-level key instead.
 - One address per call; re-inviting a pending address re-sends its email.
@@ -897,6 +900,7 @@ The space's Members settings, over the API. The user must be an owner or admin o
 \`\`\`bash
 ${BUSABASE_CLI} members invite --email ada@example.com   # --role admin needs a manage key
 ${BUSABASE_CLI} members create-invite-link               # → { url, … }
+${BUSABASE_CLI} space-settings set-join-link --enabled   # → { joinLink: { url, … } }
 ${BUSABASE_CLI} members list-invitations
 ${BUSABASE_CLI} members review-join-request --join-request-id <id> --decision approve
 curl -X POST ${base}/api/v1/members/invitations \\
@@ -905,6 +909,11 @@ ${authLine}  -H 'content-type: application/json' \\
 curl -X POST ${base}/api/v1/members/invite-links \\
 ${authLine}  -H 'content-type: application/json' --data '{}'
 \`\`\`
+
+\`members list-groups\` works for every member with any key, and gives the id a group grant needs:
+\`nodes permission --node-id <id> --action grant --principal-type team --principal-id <groupId>
+--role read\`. Everyone in the group gets the access, and leaving the group ends it. Groups
+themselves are created and filled on the web, in Members settings.
 
 Also \`members list-invite-links\`, \`revoke-invite-link\`, \`cancel-invitation\` and
 \`list-join-requests\`. A \`404\` on \`/api/v1/members\` means an older server or the open-source /

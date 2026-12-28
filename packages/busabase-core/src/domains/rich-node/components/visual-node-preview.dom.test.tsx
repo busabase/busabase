@@ -13,6 +13,7 @@ import { TopbarNodeActionsSlot, TopbarNodeInfoButton } from "../../dashboard/com
 import { DashboardVisitorProvider } from "../../dashboard/visitor-context";
 import { WorkflowDetailView, WorkflowSidePanelPreview } from "./graph-detail-view";
 import "./register";
+import { noTasksClient } from "../../tasks/utils/task-fixture";
 import { WhiteboardDetailView, WhiteboardSidePanelPreview } from "./whiteboard-detail-view";
 
 vi.mock("@excalidraw/excalidraw", async () => {
@@ -166,6 +167,7 @@ const agents = {
 
 const orpc = {
   agents,
+  tasks: noTasksClient,
   spaces: {
     members: {
       queryOptions: () => ({ queryKey: ["spaces", "members"], queryFn: async () => [] }),

@@ -22,7 +22,7 @@ import { isRpcOnly } from "openlib/openapi";
  *   onboarding, device login) that no API-key client calls.
  *
  * `cloudContract` is the OSS workbench surface plus the three Cloud-only
- * groups (`system`, `users`, `agentTasks`), so one generated SDK works against
+ * groups (`system`, `users`, `members`), so one generated SDK works against
  * a self-hosted server and Busabase Cloud alike.
  *
  * It uses the same named `components.schemas` and the same `{ error, code, data }`

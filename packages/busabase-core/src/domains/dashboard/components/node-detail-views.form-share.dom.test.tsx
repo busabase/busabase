@@ -13,6 +13,7 @@ import { useTopbarNodeActionsStore } from "../store/topbar-node-actions-store";
 import { SubmitPermissionProvider } from "./split-submit-button";
 import { TopbarNodeActionsSlot } from "./topbar";
 import "./node-detail-views";
+import { noTasksClient } from "../../tasks/utils/task-fixture";
 
 vi.mock("wouter", () => ({
   useLocation: () => ["/form/feedback", vi.fn()],
@@ -120,6 +121,7 @@ function makeOrpc(viewerPermissionLevel: ApiKeyPermissionLevel) {
     },
   );
   const orpc = {
+    tasks: noTasksClient,
     nodes: {
       get: {
         queryOptions: () => ({

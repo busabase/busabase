@@ -253,7 +253,9 @@ describe("inbox counts", () => {
           .join(","),
       );
       expect(
-        selectionKeys.filter((keys) => keys === "id,needsScopeCheck,status,submittedBy,updatedAt"),
+        selectionKeys.filter(
+          (keys) => keys === "heldFor,id,needsScopeCheck,status,submittedBy,updatedAt",
+        ),
       ).toHaveLength(1);
       const distinctSelectionKeys = selectDistinctSpy.mock.calls.map(([selection]) =>
         Object.keys(selection ?? {})

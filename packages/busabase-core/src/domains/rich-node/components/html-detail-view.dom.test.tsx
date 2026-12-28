@@ -12,6 +12,7 @@ import { ContentNavigationProvider } from "../../dashboard/content-navigation-co
 import { DashboardVisitorProvider } from "../../dashboard/visitor-context";
 import { HtmlDetailView, HtmlPreviewSurface } from "./html-detail-view";
 import "./register";
+import { noTasksClient } from "../../tasks/utils/task-fixture";
 
 const detail: Extract<NodeDetailVO, { type: "html" }> = {
   type: "html",
@@ -48,6 +49,7 @@ const agents = {
 
 const orpc = {
   agents,
+  tasks: noTasksClient,
   nodes: {
     get: {
       queryOptions: () => ({ queryKey: ["nodes", "html-1"], queryFn: async () => detail }),
@@ -79,6 +81,7 @@ function renderMember(
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const memberOrpc = {
     agents,
+    tasks: noTasksClient,
     nodes: {
       ...orpc.nodes,
       get: {
@@ -181,6 +184,7 @@ describe("HtmlDetailView preview", () => {
     };
     const switchingOrpc = {
       agents,
+      tasks: noTasksClient,
       nodes: {
         get: {
           queryOptions: ({ input }: { input: { nodeId: string } }) => ({

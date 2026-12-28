@@ -22,8 +22,10 @@ import { guidesContract } from "../domains/guides/contract";
 import { installContract } from "../domains/install/contract";
 import { spaceInstructionsContract } from "../domains/space-instructions/contract";
 import { spaceWelcomeContract } from "../domains/space-welcome/contract";
+import { tasksContract } from "../domains/tasks/contract";
 import { templatesContract } from "../domains/templates/contract";
 import { vaultContract } from "../domains/vault/contract";
+import { waitingContract } from "../domains/waiting/contract";
 import { webhookContract } from "../domains/webhook/contract";
 import { workflowRuntimeContract, workflowSchedulesContract } from "../domains/workflow/contract";
 import {
@@ -77,6 +79,8 @@ import {
   authInfoSchema,
   changeRequestCountsSchema,
   changeRequestSchema,
+  commentCountSchema,
+  commentIdInputSchema,
   commentSchema,
   commentSubjectInputSchema,
   createAuditEventInputSchema,
@@ -115,6 +119,7 @@ import {
   searchNodesByNameInputSchema,
   searchResponseSchema,
   sharedNodeSchema,
+  updateCommentInputSchema,
   updateNodeAgentPromptsInputSchema,
   updateNodeMetadataInputSchema,
   updateNodeSettingsInputSchema,
@@ -554,12 +559,12 @@ const workspaceRoutes = {
           tags: ["Nodes", "Permissions"],
           summary: "Grant (or update) a principal's access level on a node",
           successDescription:
-            "Upserted one direct grant (same principal twice updates its level) and re-materialized inherited copies down the subtree. Requires `manage` level on the node.",
+            "Upserted one direct grant (same principal twice updates its level) and re-materialized inherited copies down the subtree. `team` grants to a group of this space: whoever is in the group has the access, and leaving the group ends it. Requires `manage` level on the node.",
         })
         .input(
           z.object({
             nodeId: z.string(),
-            principalType: z.enum(["user", "space"]),
+            principalType: z.enum(["user", "team", "space"]),
             principalId: z.string().min(1),
             role: z.enum(["read", "changeRequest", "write", "manage"]),
           }),
@@ -577,7 +582,7 @@ const workspaceRoutes = {
         .input(
           z.object({
             nodeId: z.string(),
-            principalType: z.enum(["user", "space"]),
+            principalType: z.enum(["user", "team", "space"]),
             principalId: z.string().min(1),
           }),
         )
@@ -765,10 +770,70 @@ const workspaceRoutes = {
         path: "/comments",
         tags: ["Comments"],
         summary: "Create comment",
-        successDescription: "Created comment attached to a Busabase subject.",
+        successDescription:
+          'Created comment. Anyone who can read the subject may comment on it; a read-only API key may not. Use `subjectType: "node"` with a node id to comment on a folder, doc, skill, file, app or Base itself, and `replyToCommentId` to reply. The comment is published under the caller\'s name and marked with the client it was written through.',
       })
       .input(createCommentInputSchema)
       .output(commentSchema),
+    update: oc
+      .route({
+        method: "PATCH",
+        path: "/comments/{commentId}",
+        tags: ["Comments"],
+        summary: "Edit my comment",
+        successDescription: "The edited comment. Only its author may edit it.",
+      })
+      .input(updateCommentInputSchema)
+      .output(commentSchema),
+    delete: oc
+      .route({
+        method: "DELETE",
+        path: "/comments/{commentId}",
+        tags: ["Comments"],
+        summary: "Delete comment",
+        successDescription:
+          "Clears the comment's text and mentions for good. Allowed for its author and for people who manage the content. Replies stay readable.",
+      })
+      .input(commentIdInputSchema)
+      .output(z.object({ commentId: z.string() })),
+    resolve: oc
+      .route({
+        method: "POST",
+        path: "/comments/{commentId}/resolve",
+        tags: ["Comments"],
+        summary: "Mark a discussion as resolved",
+        successDescription:
+          "The comment that opened the discussion. Allowed for the person who opened it and for people who can edit the content.",
+      })
+      .input(commentIdInputSchema)
+      .output(commentSchema),
+    reopen: oc
+      .route({
+        method: "POST",
+        path: "/comments/{commentId}/reopen",
+        tags: ["Comments"],
+        summary: "Reopen a resolved discussion",
+        successDescription: "The comment that opened the discussion, no longer resolved.",
+      })
+      .input(commentIdInputSchema)
+      .output(commentSchema),
+    count: oc
+      .route({
+        method: "GET",
+        path: "/comments/count",
+        tags: ["Comments"],
+        summary: "Count comments",
+        successDescription: "How many discussions on the subject are unresolved, and all comments.",
+      })
+      .input(commentSubjectInputSchema)
+      .output(commentCountSchema),
+    /**
+     * Who may be `@`-mentioned here: members who can open this subject.
+     * RPC-only for the same reason as `spaces.members` below: a member
+     * directory belongs in neither `/api/v1` nor an agent's tool catalog. An
+     * agent mentions a person by name or email instead, see `create`.
+     */
+    mentionable: oc.input(commentSubjectInputSchema).output(z.array(userRefSchema)),
     /**
      * The Inbox's Mentions tab: comments this caller was `@`-mentioned in.
      *
@@ -854,6 +919,8 @@ const domainRoutes = {
   forms: formContract,
   assets: assetsContract,
   spaceInstructions: spaceInstructionsContract,
+  tasks: tasksContract,
+  waiting: waitingContract,
   spaceWelcome: spaceWelcomeContract,
   folderFocus: folderFocusContract,
   vault: vaultContract,

@@ -12,10 +12,12 @@ import {
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { createAttachmentsTable } from "open-domains/attachments/schema";
+import { getContextTask } from "../context";
 import { fileIdentityText } from "../domains/assets/schema/file-identity-expression";
 // Base-domain tables are referenced by the kernel CR tables (lazy FK thunks); the
 // import cycle with ../domains/base/schema resolves at runtime via live bindings.
 import { busabaseBases, busabaseRecords, busabaseViews } from "../domains/base/schema";
+import { busabaseTasks } from "../domains/tasks/schema/tasks";
 import type { VaultValuePayload } from "../domains/vault/schema/vault-items";
 import { spaceIdColumn } from "./space-column";
 
@@ -106,6 +108,8 @@ export const busabaseCommentSubjectEnum = pgEnum("busabase_comment_subject", [
   "change_request",
   "operation",
   "commit",
+  "node",
+  "task",
 ]);
 export const busabaseCommentMentionTargetEnum = pgEnum("busabase_comment_mention_target", [
   "member",
@@ -451,8 +455,9 @@ export type NodeSharePO = typeof busabaseNodeShares.$inferSelect;
  * `principalType: "space"` = "everyone in this space") — deliberately NOT a
  * foreign key into any auth schema, preserving busabase-core's documented
  * auth-agnostic rule (same precedent as buda-core's node_principals).
- * `"team"` is accepted by the type for forward-compat but has no resolution
- * logic or UI in v1 (busabase-cloud has no team infrastructure yet).
+ * For `"team"` it is a group id. Which groups a person is in is the host's to
+ * answer (`actorTeamIds` in BusabaseContext); a grant to a group nobody resolves
+ * simply matches no one.
  *
  * A space owner/admin (`isSpaceManager` in BusabaseContext, host-injected)
  * always short-circuits to `manage` — no principal row needed.
@@ -622,10 +627,23 @@ export const busabaseChangeRequests = pgTable(
     // real failure). Scoped by (baseId, submittedBy) via the partial unique index below —
     // NULL (the common case, no idempotency key supplied) is unconstrained.
     idempotencyKey: text("idempotency_key"),
+    /**
+     * The task this change was made for, and who has to say yes before it counts
+     * as proposed. Both are stamped from the request (`x-busabase-task`) like
+     * `space_id`, so no insert site can forget them. While `held_for` is set only
+     * that person can approve the change and no reviewer is shown it.
+     */
+    taskId: text("task_id")
+      .references(() => busabaseTasks.id, { onDelete: "set null" })
+      .$defaultFn(() => getContextTask()?.id ?? sql`null`),
+    heldFor: text("held_for").$defaultFn(() => getContextTask()?.heldFor ?? sql`null`),
     createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
   },
   (base) => [
+    index("busabase_change_requests_task_idx")
+      .on(base.taskId)
+      .where(sql`${base.taskId} is not null`),
     // Covers tenant-scoped first-page, keyset, and numbered-page scans ordered
     // by createdAt/id. PostgreSQL can scan this ascending btree backwards for
     // the all-DESC order used by both list procedures.
@@ -698,6 +716,11 @@ export const busabaseOperations = pgTable(
   ],
 );
 
+export interface CommentSourceMeta {
+  agent?: { id: string; name: string } | null;
+  apiKeyName?: string | null;
+}
+
 export const busabaseComments = pgTable(
   "busabase_comments",
   {
@@ -713,8 +736,29 @@ export const busabaseComments = pgTable(
       onDelete: "cascade",
     }),
     commitId: text("commit_id").references(() => busabaseCommits.id, { onDelete: "cascade" }),
+    /** Set only for a comment on a node itself; archiving keeps it, purging removes it. */
+    nodeId: text("node_id").references(() => busabaseNodes.id, { onDelete: "cascade" }),
+    /** Set only for what people say in a task: one flat conversation, no replies. */
+    taskId: text("task_id").references(() => busabaseTasks.id, { onDelete: "cascade" }),
+    /**
+     * Null = the comment opens a discussion; otherwise the id of the comment
+     * that opened it. One level only: a reply to a reply stores the same root.
+     * No foreign key on purpose: comments are never hard-deleted on their own
+     * (see `deletedAt`), a self-reference would only constrain restore order.
+     */
+    rootCommentId: text("root_comment_id"),
     authorId: text("author_id").notNull(),
     body: text("body").notNull(),
+    /** The agent client the author wrote through. A self-reported label, never identity. */
+    sourceMeta: jsonb("source_meta").$type<CommentSourceMeta>(),
+    /** Discussion state. Only ever set on the comment that opened it. */
+    resolvedAt: timestamp("resolved_at", { mode: "date" }),
+    resolvedBy: text("resolved_by"),
+    editedAt: timestamp("edited_at", { mode: "date" }),
+    /** Deleting also clears `body` and the mentions; the row stays as a placeholder for replies. */
+    deletedAt: timestamp("deleted_at", { mode: "date" }),
+    /** Caller-chosen key that makes a retried post return the first comment. */
+    idempotencyKey: text("idempotency_key"),
     createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
   },
@@ -728,6 +772,11 @@ export const busabaseComments = pgTable(
     index("busabase_comments_change_request_created_idx").on(base.changeRequestId, base.createdAt),
     index("busabase_comments_operation_created_idx").on(base.operationId, base.createdAt),
     index("busabase_comments_commit_created_idx").on(base.commitId, base.createdAt),
+    index("busabase_comments_node_created_idx").on(base.nodeId, base.createdAt),
+    index("busabase_comments_task_created_idx").on(base.taskId, base.createdAt),
+    uniqueIndex("busabase_comments_idempotency_unique")
+      .on(base.spaceId, base.authorId, base.idempotencyKey)
+      .where(sql`${base.idempotencyKey} is not null`),
   ],
 );
 
@@ -842,6 +891,8 @@ export const busabaseAuditEvents = pgTable(
       onDelete: "set null",
     }),
     commitId: text("commit_id").references(() => busabaseCommits.id, { onDelete: "set null" }),
+    /** What happened to a task. Read under the task's own access rule, not a node's. */
+    taskId: text("task_id").references(() => busabaseTasks.id, { onDelete: "cascade" }),
     metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
     createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
   },
@@ -850,6 +901,9 @@ export const busabaseAuditEvents = pgTable(
     index("busabase_audit_events_action_created_idx").on(base.action, base.createdAt),
     index("busabase_audit_events_record_created_idx").on(base.recordId, base.createdAt),
     index("busabase_audit_events_base_created_idx").on(base.baseId, base.createdAt),
+    index("busabase_audit_events_task_created_idx")
+      .on(base.taskId, base.createdAt)
+      .where(sql`${base.taskId} is not null`),
   ],
 );
 
@@ -951,6 +1005,8 @@ export * from "../domains/settings/schema/app-branding";
 export { busabaseSpaceInstructions } from "../domains/space-instructions/schema/space-instructions";
 // Which Doc/HTML node Home shows as the space's welcome page.
 export { busabaseSpaceWelcome } from "../domains/space-welcome/schema/space-welcome";
+// One person asking another for one thing.
+export * from "../domains/tasks/schema/tasks";
 // Vault-managed secrets and variables used by agents, MCP, and API tools.
 export * from "../domains/vault/schema/vault-items";
 export * from "../domains/webhook/schema/webhook-deliveries";

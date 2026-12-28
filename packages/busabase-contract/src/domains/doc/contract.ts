@@ -1,5 +1,6 @@
 import { oc } from "@orpc/contract";
 import { z } from "zod";
+import { createMessageSchema } from "../../contract/create-message";
 import { nodeSchema, pendingChangeRequestSchema } from "../../contract/schemas";
 
 // --- Doc domain schemas (storage-backed body) ---
@@ -23,6 +24,7 @@ export const createDocInputSchema = z.object({
     .regex(/^[a-z0-9-]+$/),
   name: z.string().min(1),
   description: z.string().optional().default(""),
+  message: createMessageSchema,
   body: z.string().optional().default(""),
   visibility: z
     .enum(["private", "workspace", "public"])

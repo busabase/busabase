@@ -127,6 +127,8 @@ export interface BusabaseEmbedActorState {
   active: boolean;
   isSpaceManager: boolean;
   restrictedVisibility: boolean;
+  /** The creator's groups, for the same reason their own node grants apply. */
+  actorTeamIds?: readonly string[];
 }
 
 export interface BusabaseInboxPerformanceMetric {
@@ -206,7 +208,89 @@ export interface FilePreviewRuntimeConfig {
  * subscription purposes; for a pending node_create it is the PARENT the node
  * would be created under (the node does not exist yet).
  */
+export type BusabaseTaskNotice =
+  /** It is their turn. */
+  | "assigned"
+  | "asked"
+  | "answered"
+  | "reopened"
+  | "draft_ready"
+  /** Something moved; nothing to do. */
+  | "message"
+  | "mentioned"
+  | "due_changed"
+  | "edited"
+  | "handed_over"
+  /** Whoever had it left the space (`actorId`), so it is theirs again. */
+  | "returned"
+  | "cancelled"
+  | "done"
+  /** Reminders. */
+  | "due"
+  | "overdue";
+
+/** What a notice about a task needs to say it all, so that the email is enough. */
+export interface BusabaseTaskNoticeItem {
+  id: string;
+  title: string;
+  dueDate: string | null;
+  requesterId: string;
+  assigneeId: string | null;
+  /** Only the two people in it and space managers can see it. */
+  involved: boolean;
+  brief: { why?: string | null; materials?: string | null; doneWhen?: string | null };
+}
+
 export type BusabaseNotificationEvent =
+  | {
+      /**
+       * Something about one task, or about several asked for in one go. Whoever
+       * is named may see all of them; the host only checks they are still members.
+       */
+      kind: "task.notice";
+      spaceId: string;
+      what: BusabaseTaskNotice;
+      tasks: BusabaseTaskNoticeItem[];
+      groupTitle: string | null;
+      recipientIds: string[];
+      /** What somebody wrote along with it, in their own words. */
+      body: string | null;
+      /** The agent it was done through, if any. */
+      via: string | null;
+      /** Dashboard-relative path to the task, or to the list for several. */
+      path: string;
+      /** Null for a reminder. */
+      actorId: string | null;
+    }
+  | {
+      kind: "comment.replied";
+      spaceId: string;
+      nodeId: string;
+      commentId: string;
+      discussionId: string;
+      path: string | null;
+      body: string;
+      via: string | null;
+      /** Who gets their answer: the person who opened the discussion, or asked the author in it. */
+      answeredIds: string[];
+      actorId: string;
+    }
+  | {
+      kind: "comment.mentioned";
+      spaceId: string;
+      /** The node the comment is about; a record's Base, a change request's target. */
+      nodeId: string;
+      commentId: string;
+      /** The comment that opened the discussion: one notice per discussion at a time. */
+      discussionId: string;
+      /** Dashboard-relative path to the comment, or null when it has no page. */
+      path: string | null;
+      body: string;
+      /** The agent the author wrote through, if any. */
+      via: string | null;
+      mentionedIds: string[];
+      actorId: string;
+    }
   | {
       kind: "change_request.pending_review";
       spaceId: string;
@@ -220,6 +304,8 @@ export type BusabaseNotificationEvent =
       spaceId: string;
       changeRequestId: string;
       commentId: string;
+      /** People this comment mentions. They hear about it as `comment.mentioned` instead. */
+      mentionedIds: string[];
       actorId: string;
     }
   | {
@@ -254,6 +340,8 @@ export type BusabaseNotificationEvent =
       spaceId: string;
       nodeId: string;
       changeRequestId: string | null;
+      /** Who asked for it in a task: that task tells them, so this does not. */
+      askedBy: string | null;
       actorId: string;
     }
   | {
@@ -303,8 +391,20 @@ export interface BusabaseIntegrationsHost {
   list: () => Promise<PlaybookIntegrationsSnapshot>;
 }
 
+/** The task a write is made for (`x-busabase-task`), validated by the server. */
+export interface BusabaseTaskContext {
+  id: string;
+  /**
+   * Whose yes the write needs before it counts: set when an agent made it, null
+   * when the person did it with their own hands.
+   */
+  heldFor: string | null;
+}
+
 export interface BusabaseContext {
   db?: BusabaseDatabase;
+  /** See {@link BusabaseTaskContext}. Set by `withDeclaredTask` only. */
+  task?: BusabaseTaskContext;
   actorId?: string;
   spaceId?: string;
   /**
@@ -313,6 +413,12 @@ export interface BusabaseContext {
    * the owner user, API key name, and write channel.
    */
   sourceProvenance?: BusabaseSourceProvenance;
+  /**
+   * The credential is bound to one space, which today means it belongs to a
+   * published site and acts for that site's visitors. What is the person's own,
+   * such as what waits for them, must stay out of its reach.
+   */
+  spaceBoundCredential?: boolean;
   /**
    * User-scoped Vault values exposed to the current request/runtime.
    *
@@ -355,6 +461,14 @@ export interface BusabaseContext {
    * membership question the data cannot answer.
    */
   listMembers?: () => Promise<UserRefVO[]>;
+  /**
+   * The groups each of these people is in, for checks about someone OTHER than
+   * the caller ("can Ben open this?"). `actorTeamIds` answers it for the caller.
+   * A host that has groups must set it wherever it sets `listMembers`.
+   */
+  listTeamIdsByActor?: (
+    actorIds: readonly string[],
+  ) => Promise<ReadonlyMap<string, readonly string[]>>;
   /**
    * Host hook: the integrations (Linear, Notion, a mailbox, any remote MCP
    * server) this request's caller can see, the ready-made providers, and where
@@ -512,6 +626,21 @@ export interface BusabaseContext {
    * Unset = open (the open-source and legacy default).
    */
   restrictedVisibility?: boolean;
+  /**
+   * Host-computed ids of the groups the actor is CURRENTLY in, in this space.
+   * A node grant with `principalType: "team"` applies to the actor only when its
+   * `principalId` is in this list, so a host that leaves it unset grants nothing
+   * through groups. Like the two signals above, membership is the host's to
+   * resolve: busabase-core reads no group table.
+   */
+  actorTeamIds?: readonly string[];
+  /**
+   * Host hook: names of the given groups, limited to the ones that exist in this
+   * space. An id missing from the result is not a group here, which is how a
+   * grant to an unknown or foreign group is refused. Unset (open source, Desktop)
+   * means the host has no groups at all.
+   */
+  resolveTeams?: (teamIds: string[]) => Promise<Map<string, string>>;
   /**
    * Who is making this request, as a *kind* rather than a set of booleans.
    *
@@ -890,6 +1019,23 @@ export function runWithContextAgent<T>(
   return storage.run({ ...store, sourceProvenance }, fn);
 }
 
+/**
+ * Re-enter the CURRENT context as work on a task. Every change request created
+ * inside is stamped with it (`busabase_change_requests.task_id` / `held_for`).
+ */
+export function runWithContextTask<T>(
+  task: BusabaseTaskContext | undefined,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const store = storage.getStore();
+  return storage.run({ ...store, task }, fn);
+}
+
+/** The task this request works on, if it named one. */
+export function getContextTask(): BusabaseTaskContext | undefined {
+  return storage.getStore()?.task;
+}
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -1098,6 +1244,18 @@ export async function resolveMemberRoster(): Promise<UserRefVO[]> {
   });
 }
 
+/** The groups each of these people is in; empty on a host without groups. */
+export async function resolveTeamIdsByActor(
+  actorIds: readonly string[],
+): Promise<ReadonlyMap<string, readonly string[]>> {
+  return (await storage.getStore()?.listTeamIdsByActor?.(actorIds)) ?? new Map();
+}
+
+/** Whether the host has a membership to check a person against (Cloud does, local does not). */
+export function hasContextMemberRoster(): boolean {
+  return storage.getStore()?.listMembers !== undefined;
+}
+
 export async function resolveEmbedActorState(input: {
   actorId: string;
   spaceId: string;
@@ -1126,6 +1284,11 @@ export function getContextEmbedOrigin(): string | undefined {
 export function getContextNodeWebOrigin(): string | undefined {
   const store = storage.getStore();
   return store?.nodeWebOrigin ?? store?.embedOrigin;
+}
+
+/** See `BusabaseContext.spaceBoundCredential`. */
+export function isSpaceBoundCredential(): boolean {
+  return storage.getStore()?.spaceBoundCredential ?? false;
 }
 
 /** Exact node authorized by the current Embed Link, if this is an embed request. */
@@ -1303,12 +1466,36 @@ export function getContextAgentCaller(): {
     apiKeyId: provenance?.apiKey?.id ?? null,
     apiKeyName: provenance?.apiKey?.name ?? null,
     channel: typeof provenance?.channel === "string" ? provenance.channel : null,
-    ceiling: store?.credentialPermissionCeiling ?? null,
+    ceiling: getContextCredentialPermissionCeiling() ?? null,
   };
 }
 
+/**
+ * The most this request may do, whatever its person's role. A draft held for a
+ * task is a proposal by definition, so such a request is capped there: what can
+ * be proposed becomes a change request, what takes effect at once is refused.
+ */
 export function getContextCredentialPermissionCeiling(): ApiKeyPermissionLevel | undefined {
-  return storage.getStore()?.credentialPermissionCeiling;
+  const store = storage.getStore();
+  const ceiling = store?.credentialPermissionCeiling;
+  if (!store?.task?.heldFor) return ceiling;
+  return ceiling === "read" ? "read" : "changeRequest";
+}
+
+/**
+ * Groups whose node grants apply to the current actor. Empty for an anonymous
+ * visitor, whatever else the context says: they are nobody's group member.
+ */
+export function getContextActorTeamIds(): readonly string[] {
+  if (isAnonymousVisitor()) return [];
+  return storage.getStore()?.actorTeamIds ?? [];
+}
+
+/** Names of the given groups that exist in this space; empty on a host without groups. */
+export async function resolveContextTeams(teamIds: string[]): Promise<Map<string, string>> {
+  const resolver = storage.getStore()?.resolveTeams;
+  if (!resolver || teamIds.length === 0) return new Map();
+  return resolver(teamIds);
 }
 
 /**

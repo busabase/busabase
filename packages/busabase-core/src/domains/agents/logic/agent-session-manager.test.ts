@@ -381,6 +381,7 @@ function serveFakeAgent(
     loadAvailableCommands?: acp.AvailableCommand[];
     loadReplayText?: string;
     loadSessionSupported?: boolean;
+    httpMcpSupported?: boolean;
     promptChunkText?: string;
     promptGate?: Promise<void>;
     requestPermission?: boolean;
@@ -406,6 +407,7 @@ function serveFakeAgent(
   let configOptions = initialConfigOptions;
   let initializeCalls = 0;
   let newSessionCalls = 0;
+  let newSessionMcpServers: acp.McpServer[] = [];
   let setConfigCalls = 0;
   const setModeIds: string[] = [];
   let modes = options?.modes;
@@ -430,6 +432,7 @@ function serveFakeAgent(
           protocolVersion: acp.PROTOCOL_VERSION,
           agentCapabilities: {
             loadSession: options?.loadSessionSupported !== false,
+            ...(options?.httpMcpSupported ? { mcpCapabilities: { http: true } } : {}),
             promptCapabilities: {
               image: options?.imageSupported === true,
               ...(options?.embeddedContextSupported !== undefined
@@ -440,8 +443,9 @@ function serveFakeAgent(
           },
         };
       })
-      .onRequest(acp.methods.agent.session.new, async () => {
+      .onRequest(acp.methods.agent.session.new, async (ctx) => {
         newSessionCalls += 1;
+        newSessionMcpServers = ctx.params.mcpServers;
         return { sessionId: "acp-sess-1", configOptions, modes };
       })
       .onRequest(acp.methods.agent.session.load, async (ctx) => {
@@ -575,6 +579,7 @@ function serveFakeAgent(
     initializeCallCount: () => initializeCalls,
     loadedSessionIds: () => loadedSessionIds,
     newSessionCallCount: () => newSessionCalls,
+    newSessionMcpServers: () => newSessionMcpServers,
     promptSessionIds: () => promptSessionIds,
     setConfigCallCount: () => setConfigCalls,
     setModeIds: () => setModeIds,
@@ -655,6 +660,17 @@ describe("agent session manager — Buda confirmed model cache", () => {
     const session = await createAgentSession({ slug: launch.slug, spaceId });
     return { session, agent };
   }
+
+  it("tells Busabase's own MCP endpoint which agent is writing", async () => {
+    const { session, agent } = await open(null, { httpMcpSupported: true });
+    await waitUntilSettled(session.id);
+    expect(agent.newSessionMcpServers()).toMatchObject([
+      {
+        name: "busabase",
+        headers: expect.arrayContaining([{ name: "x-busabase-agent", value: "buda-agent" }]),
+      },
+    ]);
+  });
 
   it.each([1, 3])(
     "serializes %s Buda notifications behind a pending user-message insert",

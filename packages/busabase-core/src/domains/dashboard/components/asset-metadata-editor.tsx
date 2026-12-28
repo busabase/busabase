@@ -17,6 +17,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { fmt, useCoreI18n } from "../../../i18n";
 import { localizeCoreErrorMessage } from "../../../i18n/localize-error";
+import { unattachedAssetMessage } from "../../assets/utils/unattached-asset";
 import { ConfirmActionDialog } from "./primitives";
 
 export type AssetMetadata = Record<string, unknown> | null | undefined;
@@ -305,7 +306,9 @@ export function AssetMetadataEditorDialog({
     // existence-oracle-safe "Asset not found" it uses for a real miss. On a page
     // that is currently rendering this very asset that reads as nonsense, so
     // say what actually happened.
-    if (raw === `Asset not found: ${assetId}`) return messages.assets.metadataNoPermission;
+    if (raw === `Asset not found: ${assetId}` || raw === unattachedAssetMessage(assetId)) {
+      return messages.assets.metadataNoPermission;
+    }
     return localizeCoreErrorMessage(messages, raw);
   };
 

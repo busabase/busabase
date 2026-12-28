@@ -1,6 +1,7 @@
 import { iStringRecordSchema } from "openlib/i18n/i-string";
 import { z } from "zod";
 import { destructiveAutoMerge } from "../../../contract/auto-merge";
+import { createMessageSchema } from "../../../contract/create-message";
 import { customAgentPromptsSchema } from "../../../contract/node-agent-prompt-schemas";
 
 // Base-owned field + base Zod schemas. Pure leaf: imports nothing from the kernel
@@ -247,6 +248,7 @@ export const createBaseInputSchema = z.object({
     .regex(/^[a-z0-9-]+$/),
   name: z.string().min(1),
   description: z.string().optional().default(""),
+  message: createMessageSchema,
   fields: z
     .array(
       z.object({

@@ -117,7 +117,7 @@ describe("Busabase OpenAPI record get route", () => {
     }
   });
 
-  it("keeps the compressed public API at 168 operations", async () => {
+  it("keeps the compressed public API at 184 operations", async () => {
     const spec = await getBusabaseOpenApiSpec();
     const operationCount = Object.values(spec.paths ?? {}).reduce(
       (count, pathItem) =>
@@ -293,6 +293,24 @@ describe("Busabase OpenAPI record get route", () => {
     const fieldPrompts = spec.paths?.["/api/v1/bases/{baseId}/fields/{fieldId}/agent-prompts"];
     expect(fieldPrompts?.get).toBeDefined();
     expect(fieldPrompts?.put).toBeDefined();
-    expect(operationCount).toBe(172);
+    // +5 -> 173: a comment can be edited, deleted, resolved and reopened, and a
+    // caller can ask how many discussions on some content are still open.
+    expect(spec.paths?.["/api/v1/comments/count"]?.get).toBeDefined();
+    expect(spec.paths?.["/api/v1/comments/{commentId}"]?.patch).toBeDefined();
+    expect(spec.paths?.["/api/v1/comments/{commentId}"]?.delete).toBeDefined();
+    for (const action of ["resolve", "reopen"]) {
+      expect(spec.paths?.[`/api/v1/comments/{commentId}/${action}`]?.post).toBeDefined();
+    }
+    // +1 -> 174: which discussions wait for the caller.
+    expect(spec.paths?.["/api/v1/waiting"]?.get).toBeDefined();
+    // +6 -> 184: tasks, what one person asks of another.
+    expect(spec.paths?.["/api/v1/tasks"]?.get).toBeDefined();
+    expect(spec.paths?.["/api/v1/tasks"]?.post).toBeDefined();
+    expect(spec.paths?.["/api/v1/tasks/{taskId}"]?.get).toBeDefined();
+    expect(spec.paths?.["/api/v1/tasks/{taskId}"]?.patch).toBeDefined();
+    for (const action of ["claim", "approve"]) {
+      expect(spec.paths?.[`/api/v1/tasks/{taskId}/${action}`]?.post).toBeDefined();
+    }
+    expect(operationCount).toBe(184);
   });
 });

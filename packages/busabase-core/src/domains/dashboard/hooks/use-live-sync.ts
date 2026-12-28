@@ -286,6 +286,7 @@ export function useBusabaseLiveSync({
         ...Object.values(stableListKeys),
         ...(memberAccessQueryKey ? [memberAccessQueryKey] : []),
         orpc.records.listChangeRequests.key(),
+        orpc.tasks.key(),
         RECORD_HISTORY_FALLBACK_KEY,
         orpc.bases.listViews.key(),
         orpc.bases.listRecordLayouts.key(),
@@ -301,6 +302,13 @@ export function useBusabaseLiveSync({
     }
 
     const handleEvent = (event: BusabaseLiveEvent) => {
+      if (event.kind === "task.changed") {
+        invalidateQuery(orpc.tasks.key());
+        // The page of a draft that was just reworked: a yes there is to what it shows.
+        invalidateQuery(orpc.changeRequests.get.key());
+        invalidateQuery(stableListKeys.auditEvents);
+        return;
+      }
       // Ephemeral, not persisted: a page refresh loses this signal entirely —
       // that's intentional (see live-events.ts's `publishChangeRequestPendingReview`).
       // Skip the submitter's own tab so nobody gets notified of their own work.

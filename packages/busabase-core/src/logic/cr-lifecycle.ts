@@ -39,6 +39,7 @@ import {
   emitContextPerformanceMetric,
   getContextIsSpaceManager,
   getContextSpaceId,
+  getContextTask,
   hasContextCreationLimit,
   isAnonymousVisitor,
   resolveActorId,
@@ -135,7 +136,7 @@ import {
   LIST_OMITTED_FIELD_VALUE,
   LIST_OMITTED_LONG_TEXT_VALUE,
 } from "../domains/dashboard/utils/list-payload-preview";
-import { mergeDocUpdate } from "../domains/doc/handlers";
+import { loadReplacedDocBodies, mergeDocUpdate } from "../domains/doc/handlers";
 import { mergeFileVersionUpdate } from "../domains/file-node/handlers";
 import { mergeFileTreeFile, mergeFileTreeMetadata } from "../domains/filetree/handlers";
 import { mergeFolderUpdate } from "../domains/folder/handlers";
@@ -175,10 +176,12 @@ const refreshNodeContentSearch = async (
 };
 
 import { applyPlaybookAttributionVisibility } from "../domains/playbooks/logic/playbook-attribution";
+import { letTaskAwaitReview, settleTaskOf } from "../domains/tasks/logic/finish";
 import { dispatchWebhookEvent, hasWebhookRuleFor } from "../domains/webhook/logic/dispatch";
 import { enqueueWorkflowRunsForRecordEvent } from "../domains/workflow/logic/triggers";
 import { type AclPlan, buildChangeRequestAclSql } from "./acl-list-sql";
 import { insertAuditEvent } from "./audit";
+import { isAgentRequest } from "./authorship";
 import {
   type ChangeRequestScope,
   changeRequestScopeCacheKey,
@@ -194,7 +197,14 @@ import {
 import { parseCommitPayload } from "./commit-payload-schemas";
 import { insertCommit } from "./commits";
 import { projectCommitFields, refreshRecordQueryStatistics } from "./field-values";
-import { CURRENT_USER_ID, id, listInputSchema, now, rootNodeIdForSpace } from "./kernel";
+import {
+  CURRENT_USER_ID,
+  id,
+  listInputSchema,
+  now,
+  rootNodeIdForSpace,
+  strictlyLater,
+} from "./kernel";
 import { publishBusabaseLiveEvent, publishChangeRequestPendingReview } from "./live-events";
 import { getMaterializer, type MaterializeArgs, type NodeCreateFields } from "./materialize";
 import {
@@ -1431,7 +1441,18 @@ export const hydrateChangeRequests = async (
       : [];
   const viewsById = new Map(viewRows.map((view) => [view.id, view]));
 
+  // Whole texts, so only for the page that shows one change.
+  const statusById = new Map(changeRequests.map(({ id, status }) => [id, status]));
+  const replacedDocBodies =
+    maxOps === undefined
+      ? await loadReplacedDocBodies(db, hydratedItemRows, (crId) => statusById.get(crId))
+      : new Map<string, string>();
+
   const resolveBaseFields = (item: OperationPO): Record<string, unknown> | null => {
+    if (item.operation === "doc_update") {
+      const body = replacedDocBodies.get(item.id);
+      return body === undefined ? null : { body };
+    }
     if (item.operation.startsWith("record_layout_")) {
       const before = commitsById.get(item.headCommitId)?.payload.before;
       return before && typeof before === "object" ? (before as Record<string, unknown>) : null;
@@ -1577,7 +1598,10 @@ export const hydrateChangeRequest = async (
   if (!vo) {
     throw new Error(`Invalid changeRequest graph for ${changeRequest.id}`);
   }
-  return vo;
+  // Prepared for a task in this very request: the answer says whose yes it needs.
+  if (!getContextTask()?.heldFor) return vo;
+  const { describeTaskOfChange } = await import("../domains/tasks/logic/drafts");
+  return { ...vo, task: await describeTaskOfChange(vo.id) };
 };
 
 /**
@@ -1963,7 +1987,12 @@ const buildChangeRequestListFilters = (
   if (input.status && input.status.length > 0) {
     filters.push(inArray(busabaseChangeRequests.status, input.status));
   }
-  if (input.mine) filters.push(eq(busabaseChangeRequests.submittedBy, mineActorId()));
+  // A draft held for a task is only its own person's business until they say yes.
+  filters.push(
+    input.mine
+      ? eq(busabaseChangeRequests.submittedBy, mineActorId())
+      : isNull(busabaseChangeRequests.heldFor),
+  );
   if (!input.affectsNodeId) return filters;
 
   const nodeId = input.affectsNodeId;
@@ -2181,6 +2210,7 @@ type InboxCandidateRow = {
   id: string;
   status: ChangeRequestPO["status"];
   submittedBy: string;
+  heldFor: string | null;
   /** Lets settled terminal rows reuse a cached node scope. */
   updatedAt: Date;
 };
@@ -2189,6 +2219,7 @@ const inboxCandidateSelection = {
   id: busabaseChangeRequests.id,
   status: busabaseChangeRequests.status,
   submittedBy: busabaseChangeRequests.submittedBy,
+  heldFor: busabaseChangeRequests.heldFor,
   updatedAt: busabaseChangeRequests.updatedAt,
 };
 
@@ -2199,7 +2230,7 @@ const matchesInboxFilter = (
   input: z.output<typeof inboxSnapshotInputSchema>,
 ) => {
   if (input.status && input.status.length > 0 && !input.status.includes(row.status)) return false;
-  return !input.mine || row.submittedBy === mineActorId();
+  return input.mine ? row.submittedBy === mineActorId() : row.heldFor === null;
 };
 
 const countInboxCandidateRows = (rows: InboxCandidateRow[]) => {
@@ -2207,7 +2238,9 @@ const countInboxCandidateRows = (rows: InboxCandidateRow[]) => {
   let created = 0;
   const actorId = mineActorId();
   for (const row of rows) {
-    statusCount.set(row.status, (statusCount.get(row.status) ?? 0) + 1);
+    if (row.heldFor === null) {
+      statusCount.set(row.status, (statusCount.get(row.status) ?? 0) + 1);
+    }
     if (row.submittedBy === actorId) created += 1;
   }
   return toInboxCounts(statusCount, created);
@@ -2238,7 +2271,9 @@ export const getInboxSnapshot = async (input?: z.input<typeof inboxSnapshotInput
         count: sql<number>`count(*)::int`,
       })
       .from(busabaseChangeRequests)
-      .where(eq(busabaseChangeRequests.spaceId, spaceId))
+      .where(
+        and(eq(busabaseChangeRequests.spaceId, spaceId), isNull(busabaseChangeRequests.heldFor)),
+      )
       .groupBy(busabaseChangeRequests.status);
     const [mineRow] = await db
       .select({ count: sql<number>`count(*)::int` })
@@ -2337,6 +2372,7 @@ export const countReviewChangeRequests = async () => {
   const filters = and(
     eq(busabaseChangeRequests.spaceId, getContextSpaceId()),
     eq(busabaseChangeRequests.status, "in_review"),
+    isNull(busabaseChangeRequests.heldFor),
   );
 
   if (getContextIsSpaceManager()) {
@@ -2388,7 +2424,9 @@ export const countChangeRequests = async () => {
         count: sql<number>`count(*)::int`,
       })
       .from(busabaseChangeRequests)
-      .where(eq(busabaseChangeRequests.spaceId, spaceId))
+      .where(
+        and(eq(busabaseChangeRequests.spaceId, spaceId), isNull(busabaseChangeRequests.heldFor)),
+      )
       .groupBy(busabaseChangeRequests.status);
     const [mineRow] = await db
       .select({ count: sql<number>`count(*)::int` })
@@ -2586,6 +2624,13 @@ export const reviseOperation = async (
     throw changeRequestNotFound(operation.changeRequestId);
   }
   await assertChangeRequestPermission(changeRequest.id, "changeRequest");
+  // Whoever has the task decides about it by what they saw; others cannot swap that.
+  if (changeRequest.heldFor && changeRequest.heldFor !== mineActorId()) {
+    throw new ORPCError("FORBIDDEN", {
+      message: "This is a draft for somebody's task. Only their own agent, or they, can rework it",
+      data: { reason: "held_for_task" },
+    });
+  }
   // The layout target and its version are part of the reviewed snapshot.
   // A generic record revision must never be able to replace either.
   if (operation.operation.startsWith("record_layout_")) {
@@ -2667,29 +2712,12 @@ export const reviseOperation = async (
   }
 
   const commitId = id("cmt");
-  const timestamp = now();
   const isRecordWrite =
     operation.operation === "record_create" || operation.operation === "record_update";
   const revisedFields =
     isRecordWrite && operation.baseId
       ? coerceNumberFieldValues(parsed.fields, await loadBaseFieldDefs(db, operation.baseId))
       : await rebaselineFormulaOperation(db, operation, parsed.fields);
-  await insertCommit(db, {
-    id: commitId,
-    baseId: operation.baseId,
-    targetType: operation.targetType,
-    nodeId: operation.nodeId,
-    operationId: operation.id,
-    parentCommitId: operation.headCommitId,
-    payload: revisedFields,
-    operation: operation.operation,
-    message: parsed.message,
-    // The commit's author is stamped from the host-authenticated actor, exactly
-    // like the change request's `submittedBy` — a caller-supplied string is only
-    // the open-source single-user default (see `resolveActorId`).
-    author: resolveActorId(parsed.author),
-    createdAt: timestamp,
-  });
 
   // Re-baseline a record_update op to the target record's CURRENT head so that
   // revising a conflicted CR makes the next merge see no stale divergence
@@ -2710,19 +2738,71 @@ export const reviseOperation = async (
     rebaselineCommitId = targetRecord?.headCommitId;
   }
 
-  await db
-    .update(busabaseOperations)
-    .set({
-      headCommitId: commitId,
-      ...(rebaselineCommitId ? { baseCommitId: rebaselineCommitId } : {}),
-      updatedAt: timestamp,
-    })
-    .where(eq(busabaseOperations.id, operation.id));
-  await db
-    .update(busabaseChangeRequests)
-    // Reset to in_review and clear any stale conflict summary from a prior merge.
-    .set({ status: "in_review", mergeSummary: {}, updatedAt: timestamp })
-    .where(eq(busabaseChangeRequests.id, operation.changeRequestId));
+  // All of it or nothing, and the change request first: a yes at the same moment
+  // then either sees the new version or was faster and has it to itself.
+  await db.transaction(async (tx) => {
+    if (changeRequest.heldFor && changeRequest.taskId) {
+      const { assertNoOtherDraftSaysIt } = await import(
+        "../domains/tasks/logic/overlapping-drafts"
+      );
+      await assertNoOtherDraftSaysIt(
+        tx,
+        { taskId: changeRequest.taskId, changeRequestId: changeRequest.id },
+        { ...operation, baseCommitId: rebaselineCommitId ?? operation.baseCommitId },
+        revisedFields,
+      );
+    }
+    // Read after the wait for the lock.
+    const timestamp = now();
+    const [revised] = await tx
+      .update(busabaseChangeRequests)
+      // Reset to in_review and clear any stale conflict summary from a prior merge.
+      .set({
+        status: "in_review",
+        mergeSummary: {},
+        updatedAt: strictlyLater(busabaseChangeRequests.updatedAt, timestamp),
+      })
+      .where(
+        and(
+          eq(busabaseChangeRequests.id, changeRequest.id),
+          inArray(busabaseChangeRequests.status, ["in_review", "changes_requested", "conflict"]),
+          // Somebody said yes to it meanwhile, to the words they were shown.
+          changeRequest.heldFor
+            ? eq(busabaseChangeRequests.heldFor, changeRequest.heldFor)
+            : undefined,
+        ),
+      )
+      .returning();
+    if (!revised) {
+      throw changeRequestConflict(
+        "Somebody decided about this ChangeRequest at the same moment. Nothing was changed; read it again",
+      );
+    }
+    await insertCommit(tx as unknown as typeof db, {
+      id: commitId,
+      baseId: operation.baseId,
+      targetType: operation.targetType,
+      nodeId: operation.nodeId,
+      operationId: operation.id,
+      parentCommitId: operation.headCommitId,
+      payload: revisedFields,
+      operation: operation.operation,
+      message: parsed.message,
+      // The commit's author is stamped from the host-authenticated actor, exactly
+      // like the change request's `submittedBy` — a caller-supplied string is only
+      // the open-source single-user default (see `resolveActorId`).
+      author: resolveActorId(parsed.author),
+      createdAt: timestamp,
+    });
+    await tx
+      .update(busabaseOperations)
+      .set({
+        headCommitId: commitId,
+        ...(rebaselineCommitId ? { baseCommitId: rebaselineCommitId } : {}),
+        updatedAt: timestamp,
+      })
+      .where(eq(busabaseOperations.id, operation.id));
+  });
 
   // Field-value projection only applies to Base-scoped operations (record
   // create/update, base field changes) — a file-tree/structural operation
@@ -2777,7 +2857,7 @@ export const reviseOperation = async (
  *    scope is the PARENT it would be created under, which is only in the
  *    commit's `fields.parentNodeId`.
  */
-const resolveChangeRequestScopeNodeIds = async (
+export const resolveChangeRequestScopeNodeIds = async (
   changeRequestId: string,
 ): Promise<string[] | null> => {
   const db = await getDb();
@@ -3154,8 +3234,42 @@ export const assertChangeRequestPermission = async (
  */
 const assertCanApproveChangeRequest = async (changeRequestId: string): Promise<void> => {
   if (hasFormSubmissionMergeAuthorization(changeRequestId)) return;
+  await assertNotHeldForSomebodyElse(changeRequestId);
   if (hasWorkspacePermission("manage")) return;
   await assertChangeRequestPermission(changeRequestId, "write");
+};
+
+/**
+ * A draft prepared for a task waits for the person who has the task. Until they
+ * say yes nobody else decides about it, whatever their role, nor does their agent.
+ */
+const assertNotHeldForSomebodyElse = async (changeRequestId: string): Promise<void> => {
+  const db = await getDb();
+  const [change] = await db
+    .select({ heldFor: busabaseChangeRequests.heldFor })
+    .from(busabaseChangeRequests)
+    .where(
+      and(
+        eq(busabaseChangeRequests.id, changeRequestId),
+        eq(busabaseChangeRequests.spaceId, getContextSpaceId()),
+      ),
+    )
+    .limit(1);
+  if (!change?.heldFor) return;
+  if (change.heldFor === mineActorId()) {
+    if (!isAgentRequest()) return;
+    // The way with a yes in it is on the task; this one would go around it.
+    throw new ORPCError("FORBIDDEN", {
+      message:
+        "This draft waits for the yes of the person you work for. Tell them what it changes, then say yes on the task (tasks approve). To rework it, revise the draft",
+      data: { reason: "held_for_task" },
+    });
+  }
+  throw new ORPCError("FORBIDDEN", {
+    message:
+      "This is a draft for somebody's task. It can be reviewed once the person who has the task says yes to it",
+    data: { reason: "held_for_task" },
+  });
 };
 
 /**
@@ -3227,8 +3341,10 @@ export const reviewChangeRequest = async (
    * right before merging its own Change Request (record/view/content
    * auto-merge). It is bookkeeping, not a vote — so it neither subscribes the
    * "reviewer" nor tells participants someone reviewed.
+   *
+   * `unchangedSince`: only if nobody has reworked it since then.
    */
-  options: { automatic?: boolean } = {},
+  options: { automatic?: boolean; unchangedSince?: Date } = {},
 ) => {
   await assertCanApproveChangeRequest(changeRequestId);
   await ensureReady();
@@ -3270,69 +3386,96 @@ export const reviewChangeRequest = async (
     throw changeRequestConflict(`ChangeRequest is not reviewable: ${changeRequest.status}`);
   }
 
-  const operationKinds = await db
-    .select()
-    .from(busabaseOperations)
-    .where(eq(busabaseOperations.changeRequestId, changeRequest.id));
-  if (operationKinds.length === 0) {
-    throw changeRequestBadRequest(`ChangeRequest has no operations: ${changeRequest.id}`);
-  }
-  const visibleOperationHeads = Object.fromEntries(
-    operationKinds.map((item) => [item.id, item.headCommitId]),
-  );
-  const timestamp = now();
-  await db
-    .insert(busabaseReviews)
-    .values({
-      id: id("rev"),
-      changeRequestId: changeRequest.id,
-      reviewerId: hasFormSubmissionMergeAuthorization(changeRequest.id)
-        ? "system:form-submission"
-        : resolveActorId(CURRENT_USER_ID),
-      verdict: parsed.verdict,
-      reason: parsed.reason ?? null,
-      visibleOperationHeads,
-      createdAt: timestamp,
-    })
-    .onConflictDoUpdate({
-      target: [busabaseReviews.changeRequestId, busabaseReviews.reviewerId],
-      set: {
+  // Locked while the vote is counted, so that it is never cast on a ChangeRequest
+  // that was closed, called off or reworked in the meantime.
+  await db.transaction(async (tx) => {
+    const [current] = await tx
+      .select()
+      .from(busabaseChangeRequests)
+      .where(eq(busabaseChangeRequests.id, changeRequest.id))
+      .for("no key update");
+    if (current?.status !== "in_review" && current?.status !== "changes_requested") {
+      throw changeRequestConflict(`ChangeRequest is not reviewable: ${current?.status}`);
+    }
+    if (
+      options.unchangedSince &&
+      current.updatedAt.getTime() !== options.unchangedSince.getTime()
+    ) {
+      throw changeRequestConflict("It was reworked at the same moment");
+    }
+    const operationKinds = await tx
+      .select()
+      .from(busabaseOperations)
+      .where(eq(busabaseOperations.changeRequestId, changeRequest.id));
+    if (operationKinds.length === 0) {
+      throw changeRequestBadRequest(`ChangeRequest has no operations: ${changeRequest.id}`);
+    }
+    const visibleOperationHeads = Object.fromEntries(
+      operationKinds.map((item) => [item.id, item.headCommitId]),
+    );
+    const timestamp = now();
+    await tx
+      .insert(busabaseReviews)
+      .values({
+        id: id("rev"),
+        changeRequestId: changeRequest.id,
+        reviewerId: hasFormSubmissionMergeAuthorization(changeRequest.id)
+          ? "system:form-submission"
+          : resolveActorId(CURRENT_USER_ID),
         verdict: parsed.verdict,
         reason: parsed.reason ?? null,
         visibleOperationHeads,
         createdAt: timestamp,
-      },
-    });
+      })
+      .onConflictDoUpdate({
+        target: [busabaseReviews.changeRequestId, busabaseReviews.reviewerId],
+        set: {
+          verdict: parsed.verdict,
+          reason: parsed.reason ?? null,
+          visibleOperationHeads,
+          createdAt: timestamp,
+        },
+      });
 
-  await db
-    .update(busabaseChangeRequests)
-    .set({
-      status:
-        parsed.verdict === "approved"
-          ? (await relatedFieldApprovalsSatisfied(db, changeRequest))
-            ? "approved"
-            : "in_review"
-          : "changes_requested",
-      rejectedReason: null,
-      reviewedAt: timestamp,
-      ...(options.automatic &&
-      changeRequest.idempotencyKey &&
-      changeRequest.sourceMeta.operation === "record_update" &&
-      changeRequest.sourceMeta.bulk === true
-        ? { sourceMeta: { ...changeRequest.sourceMeta, autoApproved: true } }
-        : {}),
-      updatedAt: timestamp,
-    })
-    .where(eq(busabaseChangeRequests.id, changeRequest.id));
+    await tx
+      .update(busabaseChangeRequests)
+      .set({
+        status:
+          parsed.verdict === "approved"
+            ? (await relatedFieldApprovalsSatisfied(tx as unknown as typeof db, current))
+              ? "approved"
+              : "in_review"
+            : "changes_requested",
+        rejectedReason: null,
+        reviewedAt: timestamp,
+        ...(parsed.verdict === "approved" ? { heldFor: null } : {}),
+        ...(options.automatic &&
+        current.idempotencyKey &&
+        current.sourceMeta.operation === "record_update" &&
+        current.sourceMeta.bulk === true
+          ? { sourceMeta: { ...current.sourceMeta, autoApproved: true } }
+          : {}),
+        updatedAt: timestamp,
+      })
+      .where(eq(busabaseChangeRequests.id, changeRequest.id));
+  });
   await insertAuditEvent(db, {
     action: "change_request.reviewed",
     actorId: CURRENT_USER_ID,
     baseId: changeRequest.baseId,
     changeRequestId: changeRequest.id,
-    metadata: { verdict: parsed.verdict },
+    metadata: {
+      verdict: parsed.verdict,
+      // A later vote replaces this one in the reviews; what was asked for stays here.
+      ...(parsed.verdict !== "approved" && parsed.reason ? { reason: parsed.reason } : {}),
+    },
   });
   if (parsed.verdict !== "approved") {
     notifyAgentOfChangeRequest(changeRequest.id, "changes_requested");
+    await settleTaskOf(changeRequest.id);
+  } else if (changeRequest.heldFor && changeRequest.taskId) {
+    // Saying yes on the review page is the same yes as on the task.
+    await letTaskAwaitReview(changeRequest.taskId);
   }
   if (!options.automatic) {
     await announceChangeRequestReviewed({
@@ -3869,16 +4012,29 @@ export const closeChangeRequest = async (changeRequestId: string, reason?: strin
     throw changeRequestConflict(`ChangeRequest is not closable: ${changeRequest.status}`);
   }
   const timestamp = now();
-  await db
+  const [closed] = await db
     .update(busabaseChangeRequests)
     .set({
       status: "rejected",
       rejectedReason:
         reason ?? (withdrawnBySubmitter ? "Withdrawn by submitter" : "Closed by reviewer"),
+      heldFor: null,
       reviewedAt: timestamp,
       updatedAt: timestamp,
     })
-    .where(eq(busabaseChangeRequests.id, changeRequest.id));
+    .where(
+      and(
+        eq(busabaseChangeRequests.id, changeRequest.id),
+        // Merged a moment ago, it is in effect and cannot be closed any more.
+        eq(busabaseChangeRequests.status, changeRequest.status),
+      ),
+    )
+    .returning();
+  if (!closed) {
+    throw changeRequestConflict(
+      "Somebody decided about this ChangeRequest at the same moment. Read it again",
+    );
+  }
   await insertAuditEvent(db, {
     action: "change_request.reviewed",
     actorId: CURRENT_USER_ID,
@@ -3891,6 +4047,7 @@ export const closeChangeRequest = async (changeRequestId: string, reason?: strin
     submittedBy: changeRequest.submittedBy,
     actorId: resolveActorId(CURRENT_USER_ID),
   });
+  await settleTaskOf(changeRequest.id);
 
   const updated = await getChangeRequest(changeRequest.id);
   if (!updated) {
@@ -4147,17 +4304,23 @@ export const mergeChangeRequest = async (
    * human (structural auto-merge, permission-aware `autoMerge`). Decides whether
    * the merge is announced to the node's subscribers as a direct change, or to
    * the Change Request's participants as a reviewed outcome.
+   *
+   * `isDraft`: somebody said yes to it on a task, and it waits there for another
+   * try when it does not go through.
    */
-  options: { automatic?: boolean } = {},
+  options: { automatic?: boolean; isDraft?: boolean } = {},
 ) => {
   await assertCanApproveChangeRequest(changeRequestId);
   try {
     // Every node and record a Change Request creates lands here, whoever asked: the
     // dashboard, an agent, a form, a template. A proposal consumes nothing until now.
     // Under the host's guard, so concurrent merges each count the ones before them.
-    return await runWithContextCreationGuard(await countCreatedByMerge(changeRequestId), () =>
-      _mergeChangeRequest(changeRequestId, options),
+    const merged = await runWithContextCreationGuard(
+      await countCreatedByMerge(changeRequestId),
+      () => _mergeChangeRequest(changeRequestId, options),
     );
+    await settleTaskOf(changeRequestId);
+    return merged;
   } catch (err) {
     const staleLayout =
       err instanceof ORPCError &&
@@ -4300,7 +4463,7 @@ export const mergeChangeRequest = async (
       } catch {
         // Ignore status update failure — re-throw the original CONFLICT error below.
       }
-    } else if (options.automatic && isUsageLimitError(err)) {
+    } else if (options.automatic && !options.isDraft && isUsageLimitError(err)) {
       // A direct write the plan refused. Nobody is waiting on this Change Request, and
       // leaving it approved would have it land later, after the caller has moved on.
       try {
@@ -4318,8 +4481,101 @@ export const mergeChangeRequest = async (
         // Best-effort, same as the branches around it — re-throw the original.
       }
     }
+    await settleTaskOf(changeRequestId);
     throw err;
   }
+};
+
+type Writer = Pick<Awaited<ReturnType<typeof getDb>>, "update">;
+type ReleasedDraft = Pick<
+  ChangeRequestPO,
+  "id" | "status" | "baseId" | "submittedBy" | "updatedAt"
+>;
+
+/**
+ * `me` said yes to these: they are not held any more, in the order given. In the
+ * caller's transaction, so that the same yes sent twice finds nothing.
+ */
+export const releaseDrafts = async (
+  tx: Writer,
+  changeRequestIds: readonly string[],
+  me: string,
+): Promise<ReleasedDraft[]> => {
+  const released = await tx
+    .update(busabaseChangeRequests)
+    // One that was sent back is submitted again by this yes.
+    .set({
+      heldFor: null,
+      status: sql`case when ${busabaseChangeRequests.status} = 'changes_requested' then 'in_review' else ${busabaseChangeRequests.status} end`,
+      updatedAt: strictlyLater(busabaseChangeRequests.updatedAt, now()),
+    })
+    .where(
+      and(
+        inArray(busabaseChangeRequests.id, [...changeRequestIds]),
+        eq(busabaseChangeRequests.spaceId, getContextSpaceId()),
+        eq(busabaseChangeRequests.heldFor, me),
+      ),
+    )
+    .returning();
+  return changeRequestIds.flatMap((id) => released.find((change) => change.id === id) ?? []);
+};
+
+/** They could not take effect: held for whoever has the task, to be reworked or tried again. */
+export const holdDraftsAgain = async (
+  tx: Writer,
+  changeRequestIds: readonly string[],
+  assigneeId: string,
+): Promise<void> => {
+  await tx
+    .update(busabaseChangeRequests)
+    // An approval that did not lead to a merge would leave it neither reviewable nor revisable.
+    .set({
+      heldFor: assigneeId,
+      status: sql`case when ${busabaseChangeRequests.status} = 'approved' then 'in_review' else ${busabaseChangeRequests.status} end`,
+    })
+    .where(
+      and(
+        inArray(busabaseChangeRequests.id, [...changeRequestIds]),
+        eq(busabaseChangeRequests.spaceId, getContextSpaceId()),
+        isNull(busabaseChangeRequests.heldFor),
+        inArray(busabaseChangeRequests.status, [
+          "in_review",
+          "changes_requested",
+          "approved",
+          "conflict",
+        ]),
+      ),
+    );
+};
+
+/**
+ * A released draft takes effect if the person who said yes may change that
+ * content themselves; otherwise it becomes an ordinary change request for
+ * whoever may. When this throws, the caller holds it again.
+ */
+export const applyApprovedDraft = async (change: ReleasedDraft): Promise<void> => {
+  if (change.status === "conflict") {
+    throw changeRequestConflict("The content was changed after this was prepared");
+  }
+  if (await canApproveChangeRequest(change.id)) {
+    const reviewed = await reviewChangeRequest(
+      change.id,
+      { verdict: "approved" },
+      // The yes was to what it said when it was given.
+      { automatic: true, unchangedSince: change.updatedAt },
+    );
+    // More people have to approve it: theirs was one of the votes.
+    if (reviewed.status === "approved") {
+      await mergeChangeRequest(change.id, { automatic: true, isDraft: true });
+      return;
+    }
+  }
+  await publishChangeRequestPendingReview({
+    spaceId: getContextSpaceId(),
+    baseId: change.baseId,
+    changeRequestId: change.id,
+    submittedBy: change.submittedBy,
+  });
 };
 
 const _mergeChangeRequest = async (

@@ -346,6 +346,7 @@ const createNode = async (
     parentNodeId: input.parentNodeId,
     // All four dedicated create endpoints take it as a top-level field.
     ...(visibility ? { visibility } : {}),
+    ...(input.message ? { message: input.message } : {}),
     ...mergeIntent(input),
   };
 

@@ -627,6 +627,7 @@ describe("runtime doc — inviting teammates", () => {
     expect(cloud).toContain("Never send silently, never guess an address.");
     expect(cloud).toContain("give the user its `url` to share");
     expect(cloud).toContain("Invite as `admin` only when the user explicitly asks.");
+    expect(cloud).toContain("space-settings set-join-link --enabled");
     expect(cloud).toContain("npx --yes busabase-cli@latest members invite --email ada@example.com");
     expect(cloud).toContain("curl -X POST https://busabase.com/api/v1/members/invitations");
     expect(cloud).toContain(

@@ -4,13 +4,13 @@ import { useQueries } from "@tanstack/react-query";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import type { NodeVO } from "busabase-contract/types";
 import { useCallback, useMemo, useState } from "react";
+import { NODE_TREE_PREFETCH_DEPTH } from "../utils/node-tree-depth";
 
-// Matches the server's own default (`DEFAULT_NODE_LIST_DEPTH` in
-// packages/busabase-core/src/logic/nodes.ts) — a lazy-expanded folder eagerly
-// carries 2 levels beneath it too, same as the root prefetch, so expanding a
-// folder two levels deep in a row is still just one fetch per click rather
-// than one per level.
-const LAZY_CHILDREN_DEPTH = 2;
+// The root prefetch's depth on purpose: a lazy-expanded folder eagerly carries
+// 2 levels beneath it too, so expanding a folder two levels deep in a row is
+// still just one fetch per click rather than one per level.
+// `unloadedPathFolders` counts on the two being the same.
+const LAZY_CHILDREN_DEPTH = NODE_TREE_PREFETCH_DEPTH;
 
 /**
  * Recursively merge lazily-fetched children into every node in `tree` whose

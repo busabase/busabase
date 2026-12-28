@@ -84,6 +84,7 @@ import {
 import { invalidateRecordHistory } from "./helpers/record-history-query";
 // Side-effect import: registers the skill/doc/folder node-detail renderers.
 import "./components/agent-chat-side-panel";
+import "./components/node-comments";
 import "./components/node-detail-views";
 // Side-effect import: registers Whiteboard, Workflow, and HTML renderers.
 import "../rich-node/components/register";
@@ -220,6 +221,12 @@ const BaseGraphView = lazy(() =>
 const SchedulesPage = lazy(async () => ({
   default: (await import("../workflow/components/schedules-page")).SchedulesPage,
 }));
+
+// Tasks: the list, one task and the form to ask somebody.
+const TasksView = lazy(async () => ({
+  default: (await import("../tasks/components/tasks-page")).TasksView,
+}));
+const TASKS_PATH = /^\/tasks(?:\/([^/]+))?$/;
 
 export type { AirAppEnginePlanGate } from "../airapp/utils/engine-plan-gate";
 export { BusabaseTopbar, TopbarNodeActionsSlot } from "./components/topbar";
@@ -1438,7 +1445,12 @@ function BusabaseDashboardContent({
           </span>
         ) : null,
         title: selectedOperation
-          ? getOperationTitle(selectedOperation, selectedChangeRequest?.base, messages)
+          ? getOperationTitle(
+              selectedOperation,
+              selectedChangeRequest?.base,
+              messages,
+              selectedChangeRequest?.node,
+            )
           : messages.activity.operation,
       };
     }
@@ -1489,6 +1501,10 @@ function BusabaseDashboardContent({
 
     if (locationPath === "/activity") {
       return { badge: null, title: messages.nav.activity };
+    }
+
+    if (TASKS_PATH.test(locationPath)) {
+      return { badge: null, title: messages.nav.tasks };
     }
 
     if (locationPath === "/schedules") {
@@ -1614,7 +1630,12 @@ function BusabaseDashboardContent({
         },
         {
           label: selectedOperation
-            ? getOperationTitle(selectedOperation, selectedChangeRequest?.base, messages)
+            ? getOperationTitle(
+                selectedOperation,
+                selectedChangeRequest?.base,
+                messages,
+                selectedChangeRequest?.node,
+              )
             : messages.activity.operation,
         },
       ];
@@ -1643,6 +1664,10 @@ function BusabaseDashboardContent({
 
     if (locationPath === "/activity") {
       return [{ label: messages.nav.activity }];
+    }
+
+    if (TASKS_PATH.test(locationPath)) {
+      return [{ label: messages.nav.tasks }];
     }
 
     if (locationPath === "/schedules") {
@@ -3412,6 +3437,15 @@ function BusabaseDashboardContent({
 
     if (locationPath === "/activity") {
       return <ActivityView orpc={orpc} emptyGuide={emptyGuide} />;
+    }
+
+    const tasksPath = TASKS_PATH.exec(locationPath);
+    if (tasksPath) {
+      return (
+        <Suspense fallback={<NodeDetailSkeleton variant="doc" />}>
+          <TasksView id={tasksPath[1] ?? null} orpc={orpc} />
+        </Suspense>
+      );
     }
 
     if (locationPath === "/schedules") {

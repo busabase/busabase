@@ -77,7 +77,23 @@ import {
   WorkflowDocumentSchema,
   WorkflowNodeSchema,
 } from "../domains/rich-node/types";
+import {
+  TaskBriefSchema,
+  TaskDraftVOSchema,
+  TaskEventVOSchema,
+  TaskGroupVOSchema,
+  TaskPermissionsVOSchema,
+  TaskPlaceVOSchema,
+  TaskVOSchema,
+  TaskWordsVOSchema,
+  TaskWorkerVOSchema,
+} from "../domains/tasks/types";
 import { VaultItemVOSchema, VaultSettingsVOSchema } from "../domains/vault/types";
+import {
+  WaitingCommentTargetSchema,
+  WaitingItemVOSchema,
+  WaitingTaskTargetSchema,
+} from "../domains/waiting/types";
 import {
   WebhookDeliveryVOSchema,
   WebhookFunctionConfigVOSchema,
@@ -99,7 +115,7 @@ import {
   ScheduleVOSchema,
 } from "../domains/workflow/schedules";
 import { NodeIconSchema } from "../types/node-icon";
-import { activityItemSchema } from "./activity-schemas";
+import { activityItemSchema, activityTaskSchema } from "./activity-schemas";
 import { AgentClientVOSchema } from "./agent-client";
 import {
   changeRequestMergeBatchResultSchema,
@@ -136,7 +152,9 @@ import {
   auditEventSchema,
   authInfoSchema,
   changeRequestSchema,
+  changeRequestTaskSchema,
   commentMentionSchema,
+  commentPermissionsSchema,
   commentSchema,
   commitSchema,
   nodeAgentPromptsSchema,
@@ -658,6 +676,7 @@ export const busabaseOpenApiCommonSchemas = {
   MaterializedFileTree: { strategy: "output", schema: materializedFileTreeNodeSchema },
   // Change requests and history
   ChangeRequest: { strategy: "output", schema: changeRequestSchema },
+  ChangeRequestTask: { strategy: "output", schema: changeRequestTaskSchema },
   PendingChangeRequest: { strategy: "output", schema: pendingChangeRequestSchema },
   Operation: { strategy: "output", schema: operationSchema },
   Commit: { strategy: "output", schema: commitSchema },
@@ -688,6 +707,19 @@ export const busabaseOpenApiCommonSchemas = {
   SourceAttribution: { strategy: "output", schema: sourceAttributionSchema },
   PlaybookAttribution: { strategy: "output", schema: PlaybookAttributionVOSchema },
   AgentClient: { strategy: "output", schema: AgentClientVOSchema },
+  Task: { strategy: "output", schema: TaskVOSchema },
+  TaskBrief: { strategy: "output", schema: TaskBriefSchema },
+  TaskPlace: { strategy: "output", schema: TaskPlaceVOSchema },
+  TaskDraft: { strategy: "output", schema: TaskDraftVOSchema },
+  TaskWords: { strategy: "output", schema: TaskWordsVOSchema },
+  TaskPermissions: { strategy: "output", schema: TaskPermissionsVOSchema },
+  TaskEvent: { strategy: "output", schema: TaskEventVOSchema },
+  TaskGroup: { strategy: "output", schema: TaskGroupVOSchema },
+  TaskWorker: { strategy: "output", schema: TaskWorkerVOSchema },
+  // `waiting.list`: the same item whatever its kind, and where a comment is answered.
+  WaitingItem: { strategy: "output", schema: WaitingItemVOSchema },
+  WaitingCommentTarget: { strategy: "output", schema: WaitingCommentTargetSchema },
+  WaitingTaskTarget: { strategy: "output", schema: WaitingTaskTargetSchema },
   ActivityItem: { strategy: "output", schema: activityItemSchema },
   ChangeRequestActivity: {
     strategy: "output",
@@ -698,10 +730,12 @@ export const busabaseOpenApiCommonSchemas = {
     schema: variantOf(activityItemSchema, "kind", "operation"),
   },
   RecordActivity: { strategy: "output", schema: variantOf(activityItemSchema, "kind", "record") },
+  ActivityTask: { strategy: "output", schema: activityTaskSchema },
   AuditActivity: { strategy: "output", schema: variantOf(activityItemSchema, "kind", "audit") },
   AuditEvent: { strategy: "output", schema: auditEventSchema },
   Comment: { strategy: "output", schema: commentSchema },
   CommentMention: { strategy: "output", schema: commentMentionSchema },
+  CommentPermissions: { strategy: "output", schema: commentPermissionsSchema },
   // Search, grep, playbooks
   SearchResult: { strategy: "output", schema: searchResultSchema },
   GrepResult: { strategy: "output", schema: UnifiedGrepResultVOSchema },

@@ -741,6 +741,7 @@ export interface EmbedRequestContext {
   actorId: string;
   spaceId: string;
   restrictedVisibility: boolean;
+  actorTeamIds?: readonly string[];
   embedTargetNodeId?: string;
   embedRecordScope?: BusabaseEmbedRecordScope;
 }
@@ -796,6 +797,7 @@ export const resolveEmbedStatus = async (
         actorId: row.createdBy,
         spaceId: row.spaceId,
         restrictedVisibility: actor.restrictedVisibility,
+        actorTeamIds: actor.actorTeamIds,
         ...(row.type === "node" ? { embedTargetNodeId: row.typeId } : {}),
       },
       async () => {
@@ -844,6 +846,7 @@ export const resolveEmbedRequestContext = async (
     actorId: active.row.createdBy,
     spaceId: active.row.spaceId,
     restrictedVisibility: active.actorState.restrictedVisibility,
+    actorTeamIds: active.actorState.actorTeamIds,
     ...(active.row.type === "node" ? { embedTargetNodeId: active.row.typeId } : {}),
   };
   if (active.row.type === "record-detail") {
@@ -900,6 +903,7 @@ export const resolveEmbedLink = async (
         actorId: row.createdBy,
         spaceId: row.spaceId,
         restrictedVisibility: actorState.restrictedVisibility,
+        actorTeamIds: actorState.actorTeamIds,
         ...(row.type === "node" ? { embedTargetNodeId: row.typeId } : {}),
       },
       async () => {
@@ -942,6 +946,7 @@ export interface AirAppEmbedCapability {
   framePolicy: EmbedFramePolicyVO;
   isSpaceManager: boolean;
   restrictedVisibility: boolean;
+  actorTeamIds?: readonly string[];
 }
 
 export const resolveAirAppEmbedCapability = async (
@@ -983,6 +988,7 @@ export const resolveAirAppEmbedCapability = async (
     framePolicy: row.framePolicy,
     isSpaceManager: actorState.isSpaceManager,
     restrictedVisibility: actorState.restrictedVisibility,
+    actorTeamIds: actorState.actorTeamIds,
   };
 };
 
@@ -990,6 +996,8 @@ export const resolveAirAppEmbedRuntime = async (
   id: string,
   secret: string,
   at = new Date(),
+  /** False for a host page that only needs to know what the link names, not run it. */
+  withFiles = true,
 ): Promise<AirAppEmbedRuntimeVO | null> => {
   const capability = await resolveAirAppEmbedCapability(id, secret, undefined, at);
   if (!capability) return null;
@@ -1000,12 +1008,13 @@ export const resolveAirAppEmbedRuntime = async (
         actorId: capability.createdBy,
         spaceId: capability.spaceId,
         restrictedVisibility: capability.restrictedVisibility,
+        actorTeamIds: capability.actorTeamIds,
         embedTargetNodeId: capability.nodeId,
       },
       async () => {
         const airapp = await getAirApp(capability.nodeId);
         const entries = await Promise.all(
-          airapp.files.map(async (file) => {
+          (withFiles ? airapp.files : []).map(async (file) => {
             const detail = await readAirAppFile(capability.nodeId, file.path);
             return detail.encoding === "utf8" ? ([file.path, detail.content] as const) : null;
           }),

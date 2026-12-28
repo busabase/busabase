@@ -297,10 +297,24 @@ describe("Base field types — OpenAPI (/api/v1) route round-trip", () => {
     });
   });
 
+  it("says nothing about wrapping when the value is only wrong", async () => {
+    const res = await call("POST", `/bases/${baseId}/change-requests`, {
+      fields: { f_text: { title: "a", value: "b" }, f_number: "abc" },
+      submittedBy: "agent",
+    });
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body)).not.toContain("not wrapped");
+  });
+
   describe("rejects invalid values with HTTP 400 at the REST boundary", () => {
     const cases: Array<[string, Record<string, unknown>, RegExp]> = [
       ["number", { f_number: "abc" }, /must be a number/],
       ["email", { f_email: "not-an-email" }, /valid email/],
+      [
+        "value wrapped with its type",
+        { f_text: { type: "text", value: "a" } },
+        /must be text\. Give each value directly, as .*f_text.*not wrapped/,
+      ],
       ["embed", { f_embed: "not a url" }, /embeddable/],
       ["checkbox", { f_checkbox: "yes" }, /true or false/],
       ["json", { f_json: "{bad json" }, /valid JSON/],
@@ -309,6 +323,11 @@ describe("Base field types — OpenAPI (/api/v1) route round-trip", () => {
       ["relation as number", { f_relation: 42 }, /record id/],
       ["attachment not an array", { f_attachment: attachmentRef() }, /list of attachments/],
       ["attachment malformed ref", { f_attachment: [{ url: "x" }] }, /invalid attachment/],
+      [
+        "attachment given as an id alone",
+        { f_attachment: [{ attachmentId: "att_1" }] },
+        /invalid attachment: each entry must be the whole object .*fileName.*mimeType.*size/,
+      ],
       [
         "attachment too many files",
         {

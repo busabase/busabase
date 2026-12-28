@@ -26,7 +26,7 @@ import { useTopbarNodeActionsStore } from "../store/topbar-node-actions-store";
 import { useTopbarNodeInfoStore } from "../store/topbar-node-info-store";
 import { useIsAnonymousVisitor } from "../visitor-context";
 import { CopyLocatorIconButton } from "./copy-locator-button";
-import { NodeSettingsDialog } from "./node-settings-dialog";
+import { NodeSettingsDialog, type NodeSettingsTab } from "./node-settings-dialog";
 
 /**
  * The workbench topbar row: sidebar toggle, breadcrumb, then whatever the
@@ -204,18 +204,27 @@ export function TopbarNodeInfoButton() {
   const info = useTopbarNodeInfoStore((state) => state.info);
   const [open, setOpen] = useState(false);
   const search = useSearch();
-  const [siteEnvironment, setSiteEnvironment] = useState(false);
-  const openedEnvironmentFor = useRef<string | null>(null);
+  const [initialTab, setInitialTab] = useState<NodeSettingsTab>("info");
+  const openedByLinkFor = useRef<string | null>(null);
 
+  // Links that land on one tab of this node's settings: `?siteEnvironment=1` (repair a
+  // Site's Vault items) and `?nodeSettings=permissions` (an access request's email).
   useEffect(() => {
-    if (info?.nodeType !== "airapp" || !new URLSearchParams(search).has("siteEnvironment")) return;
-    if (openedEnvironmentFor.current === info.nodeId) return;
-    openedEnvironmentFor.current = info.nodeId;
-    setSiteEnvironment(true);
+    if (!info?.nodeId) return;
+    const params = new URLSearchParams(search);
+    const entry =
+      info.nodeType === "airapp" && params.has("siteEnvironment")
+        ? ({ param: "siteEnvironment", tab: "environment" } as const)
+        : params.get("nodeSettings") === "permissions"
+          ? ({ param: "nodeSettings", tab: "permissions" } as const)
+          : null;
+    if (!entry || openedByLinkFor.current === info.nodeId) return;
+    openedByLinkFor.current = info.nodeId;
+    setInitialTab(entry.tab);
     setOpen(true);
     // The new tab has consumed its entry point. Closing Settings must not reopen it.
     const url = new URL(window.location.href);
-    url.searchParams.delete("siteEnvironment");
+    url.searchParams.delete(entry.param);
     window.history.replaceState(window.history.state, "", url);
   }, [info?.nodeId, info?.nodeType, search]);
 
@@ -234,7 +243,7 @@ export function TopbarNodeInfoButton() {
               aria-label={messages.nodeDetail.details}
               className="inline-flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:hidden"
               onClick={() => {
-                setSiteEnvironment(false);
+                setInitialTab("info");
                 setOpen(true);
               }}
               type="button"
@@ -261,8 +270,8 @@ export function TopbarNodeInfoButton() {
         nodeType={info.nodeType}
       />
       <NodeSettingsDialog
-        initialSiteEnvironment={siteEnvironment}
-        initialTab={siteEnvironment ? "environment" : "info"}
+        initialSiteEnvironment={initialTab === "environment"}
+        initialTab={initialTab}
         nodeId={info.nodeId}
         nodeName={info.nodeName}
         nodeSlug={info.nodeSlug}

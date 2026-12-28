@@ -34,8 +34,8 @@ export const ATTACHMENT_TEXT_RULE_MARKDOWN = `- ${ATTACHMENT_TEXT_RULE_HEADING} 
   hands its text back. After you upload one that someone may need to find later, do this in the
   same task, without being asked. "Uploaded" alone is not done.
   1. Attach it to its record or node first (create the record when the document *is* the entity).
-     A file attached to nothing yet is refused with \`Asset not found\` unless your key can manage
-     the space.
+     A file attached to nothing yet is refused unless your key can manage the space; an older
+     server words that as \`Asset not found\`.
   2. Extract the text from your local copy with the best tool you have: a PDF or Office parser,
      OCR, speech-to-text, or your own file reader.
   3. Hand the text back to that asset. Record fields get structured values and a short summary,
