@@ -25,26 +25,14 @@ export function ActivityEventRow({ event, last }: { event: ActivityEvent; last: 
   const router = useRouter();
   const tokens = useTokens();
   const Icon = toneIcons[event.tone] ?? CircleDot;
-
-  const open = () => {
-    if (event.target.kind === "change-request") {
-      router.push({ pathname: "/change-requests/[id]", params: { id: event.target.id } });
-    } else if (event.target.kind === "operation") {
-      router.push({
-        pathname: "/change-requests/[id]/operations/[operationId]",
-        params: { id: event.target.changeRequestId, operationId: event.target.operationId },
-      });
-    } else if (event.target.kind === "record") {
-      router.push({ pathname: "/records/[id]", params: { id: event.target.id } });
-    }
-  };
+  const { href } = event;
 
   return (
     <NativeRow
       title={event.title}
-      subtitle={formatListDateTime(event.timestamp)}
+      subtitle={`${event.byline} · ${formatListDateTime(event.timestamp)}`}
       leading={<Icon size={18} color={tokens.mutedForeground} />}
-      onPress={event.target.kind === "none" ? undefined : open}
+      onPress={href ? () => router.push(href) : undefined}
       last={last}
     />
   );

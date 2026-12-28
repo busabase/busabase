@@ -35,10 +35,6 @@ export const findInheritedPrivateNode = (
   return undefined;
 };
 
-export const toMutablePrincipalType = (
-  principalType: "user" | "team" | "space",
-): "user" | "space" => (principalType === "team" ? "user" : principalType);
-
 interface ResolveNodePermissionAccessOptions {
   node: NodeVO;
   nodes: NodeVO[];

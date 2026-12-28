@@ -3,19 +3,26 @@
  *
  * `MentionInboxItemVO.href` is a DASHBOARD path — the web app's routes, not
  * this app's — so it cannot be handed to the router as-is. The server builds
- * exactly three shapes (`logic/mention-inbox.ts`'s `hrefFor`):
+ * exactly five shapes (`logic/mention-inbox.ts`'s `hrefFor`):
  *
  *   /inbox/{changeRequestId}/{operationId}  → an operation-scoped comment
  *   /inbox/{changeRequestId}                → a change-request comment
  *   /base/{baseSlug}/{recordId}             → a record comment
+ *   /{nodeType}/{slug}?comment={commentId}  → a comment on a node itself
+ *   /tasks/{taskId}                         → words in a task
  *
  * plus `null` for a `commit`-scoped comment, which the dashboard has no page
  * for either.
+ *
+ * The node shape carries a slug, and the comments screen needs the node's id,
+ * so that one is read from the mention's own subject instead of the path.
  */
 export type MentionDestination =
   | { kind: "change-request"; changeRequestId: string }
   | { kind: "operation"; changeRequestId: string; operationId: string }
   | { kind: "record"; recordId: string }
+  | { kind: "node"; nodeId: string }
+  | { kind: "task"; taskId: string }
   /**
    * Nothing to open. The row is still rendered — see the contract's own note:
    * dropping it would be the one case where being mentioned silently never
@@ -27,12 +34,17 @@ export type MentionDestination =
  * Translate a dashboard href into a mobile destination.
  *
  * An unrecognised shape resolves to `none` rather than to a guess. The server
- * may grow a fourth shape before this app ships an update for it, and a row
+ * may grow another shape before this app ships an update for it, and a row
  * that quietly opens the wrong screen is worse than one that opens nothing:
  * the reader would have no way to tell they were sent somewhere else.
  */
-export const mentionDestination = (href: string | null | undefined): MentionDestination => {
+export const mentionDestination = (
+  href: string | null | undefined,
+  subject: { subjectType: string; subjectId: string },
+): MentionDestination => {
   if (!href) return { kind: "none" };
+  if (subject.subjectType === "node") return { kind: "node", nodeId: subject.subjectId };
+  if (subject.subjectType === "task") return { kind: "task", taskId: subject.subjectId };
   const segments = href.split("/").filter(Boolean);
 
   if (segments[0] === "inbox" && segments[1]) {

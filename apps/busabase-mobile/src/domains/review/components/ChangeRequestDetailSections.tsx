@@ -69,7 +69,7 @@ export function ChangeRequestSummarySection({ changeRequest }: { changeRequest: 
     <NativeSection title="Summary">
       <NativeRow
         title={getChangeRequestReviewCue(changeRequest)}
-        subtitle={`${getChangeRequestSummary(changeRequest)} · submitted by ${changeRequest.submittedBy}`}
+        subtitle={`${getChangeRequestSummary(changeRequest)} · submitted by ${changeRequest.submittedByUser?.name || changeRequest.submittedBy}`}
         trailing={<StatusBadge status={changeRequest.status} />}
         last={!changeRequest.rejectedReason}
       />

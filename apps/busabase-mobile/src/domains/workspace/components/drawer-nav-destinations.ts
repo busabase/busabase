@@ -7,6 +7,7 @@ import {
   Images,
   Inbox,
   LayoutGrid,
+  ListTodo,
   Network,
   Shapes,
   Table2,
@@ -61,6 +62,7 @@ export const isDrawerAction = (entry: DrawerEntry): entry is DrawerActionDestina
  */
 export const DRAWER_DESTINATIONS = [
   { key: "inbox", href: "/drawer/inbox", icon: Inbox, activePaths: ["/change-requests"] },
+  { key: "tasks", href: "/drawer/tasks", icon: ListTodo, activePaths: ["/tasks"] },
   { key: "activity", href: "/drawer/activity", icon: Activity },
   { key: "archived", href: "/drawer/archived", icon: Archive },
   { key: "assets", href: "/drawer/assets", icon: Images, activePaths: ["/asset"] },

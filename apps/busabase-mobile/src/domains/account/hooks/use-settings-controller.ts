@@ -8,7 +8,7 @@ import { useConnection } from "~/connection/connection-store";
 import { useI18n } from "~/i18n";
 import { useNotifications } from "~/notifications/notification-provider";
 import { useMobileUpdate } from "~/updates/mobile-update-provider";
-import { buildLanguageOptions, sortCloudAccounts } from "../utils/settings";
+import { buildLanguageOptions } from "../utils/settings";
 
 const getDisplayVersion = () => {
   const version = Constants.expoConfig?.version ?? Constants.nativeAppVersion ?? "—";
@@ -51,7 +51,6 @@ export const useSettingsController = () => {
   const selectedLanguageLabel =
     languageOptions.find((option) => option.value === preference)?.label ?? t.settings.auto;
   const selectedCloudAccount = cloudAccounts.find(({ id }) => id === selectedAccount) ?? null;
-  const sortedCloudAccounts = sortCloudAccounts(cloudAccounts);
   const cloudAccountLimitReached = cloudAccounts.length >= MAX_CLOUD_ACCOUNTS;
   const connectionLabel = connection
     ? connection.mode === "cloud"
@@ -151,7 +150,10 @@ export const useSettingsController = () => {
     connectionLabel,
     disconnectHint,
     displayVersion: getDisplayVersion(),
-    cloudAccounts: sortedCloudAccounts,
+    // Saved order, never active-first. Switching accounts leaves this screen, and
+    // moving a row while Android animates the screen out crashes the app: the
+    // exit transition keeps every view attached to its old parent.
+    cloudAccounts,
     cloudAccountLimitReached,
     selectedCloudAccount,
     selectedAccount,

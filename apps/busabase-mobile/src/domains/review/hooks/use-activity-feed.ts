@@ -1,9 +1,9 @@
 import { skipToken, useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import type { ActivityItemVO } from "busabase-contract/types";
 import { isMissingRouteError } from "~/api/mobile-api-compat";
 import { useBusabaseOrpc } from "~/api/use-busabase-orpc";
 import { useMobileQueryRecovery } from "~/domains/workspace/hooks/use-mobile-query-recovery";
-import { type ActivityEvent, buildActivityEventFromItem } from "../types/activity-events";
+import { useI18n } from "~/i18n";
+import { type ActivityEvent, buildActivityEvents } from "../types/activity-events";
 
 /**
  * The Activity timeline, shared by the Activity screen and Home's "Recent
@@ -12,7 +12,8 @@ import { type ActivityEvent, buildActivityEventFromItem } from "../types/activit
  */
 export function useActivityFeed(limit: number) {
   const buda = useBusabaseOrpc();
-  const queryKey = [buda?.scopeKey ?? "no-connection", "activity", "preview", limit];
+  const { locale } = useI18n();
+  const queryKey = [buda?.scopeKey ?? "no-connection", "activity", "preview", limit, locale];
   useMobileQueryRecovery(buda ? [queryKey] : []);
 
   return useQuery<ActivityEvent[]>({
@@ -20,9 +21,7 @@ export function useActivityFeed(limit: number) {
     queryFn: buda
       ? async () => {
           const page = await buda.client.activity.listPaged({ limit });
-          return page.items
-            .map(buildActivityEventFromItem)
-            .filter((event): event is ActivityEvent => event !== null);
+          return buildActivityEvents(page.items, locale);
         }
       : skipToken,
   });
@@ -30,7 +29,8 @@ export function useActivityFeed(limit: number) {
 
 export function useInfiniteActivityFeed(pageSize: number) {
   const buda = useBusabaseOrpc();
-  const queryKey = [buda?.scopeKey ?? "no-connection", "activity", "paged", pageSize];
+  const { locale } = useI18n();
+  const queryKey = [buda?.scopeKey ?? "no-connection", "activity", "paged", pageSize, locale];
   useMobileQueryRecovery(buda ? [queryKey] : []);
 
   return useInfiniteQuery({
@@ -42,9 +42,7 @@ export function useInfiniteActivityFeed(pageSize: number) {
             limit: pageSize,
           });
           return {
-            events: page.items
-              .map(buildActivityEventFromItem)
-              .filter((event): event is ActivityEvent => event !== null),
+            events: buildActivityEvents(page.items, locale),
             nextCursor: page.nextCursor,
           };
         }
@@ -65,7 +63,15 @@ export function useInfiniteActivityFeed(pageSize: number) {
  */
 export function useInfiniteRecordActivity(recordId: string, pageSize: number) {
   const buda = useBusabaseOrpc();
-  const queryKey = [buda?.scopeKey ?? "no-connection", "activity", "record", recordId, pageSize];
+  const { locale } = useI18n();
+  const queryKey = [
+    buda?.scopeKey ?? "no-connection",
+    "activity",
+    "record",
+    recordId,
+    pageSize,
+    locale,
+  ];
   useMobileQueryRecovery(buda && recordId ? [queryKey] : []);
 
   return useInfiniteQuery({
@@ -73,21 +79,20 @@ export function useInfiniteRecordActivity(recordId: string, pageSize: number) {
     queryFn:
       buda && recordId
         ? async ({ pageParam }) => {
-            const toEvents = (items: ActivityItemVO[]) =>
-              items
-                .map(buildActivityEventFromItem)
-                .filter((event): event is ActivityEvent => event !== null);
             try {
               const page = await buda.client.activity.listForRecordPaged({
                 recordId,
                 limit: pageSize,
                 cursor: pageParam,
               });
-              return { events: toEvents(page.items), nextCursor: page.nextCursor };
+              return {
+                events: buildActivityEvents(page.items, locale),
+                nextCursor: page.nextCursor,
+              };
             } catch (caught) {
               if (pageParam !== undefined || !isMissingRouteError(caught)) throw caught;
               const items = await buda.client.activity.listForRecord({ recordId, limit: 100 });
-              return { events: toEvents(items), nextCursor: null };
+              return { events: buildActivityEvents(items, locale), nextCursor: null };
             }
           }
         : skipToken,
