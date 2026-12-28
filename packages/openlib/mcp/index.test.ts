@@ -449,6 +449,61 @@ describe("registerOpenApiMcpTools", () => {
     expect([...prioritized].sort()).toEqual([...defaultNames].sort());
   });
 
+  it("maps an input alias onto the contract argument instead of dropping it", async () => {
+    const { server, listTools, callTool } = createTestServer();
+    const write = vi.fn(async (input: unknown) => ({ input }));
+    const procedure = (path: string, schema: z.ZodType) => ({
+      "~orpc": { route: { method: "POST", path }, inputSchema: schema },
+    });
+    registerOpenApiMcpTools({
+      server,
+      contract: {
+        things: {
+          write: procedure("/write", z.object({ id: z.string(), publish: z.boolean().optional() })),
+          native: procedure(
+            "/native",
+            z.object({ publish: z.boolean().optional(), hold: z.string().optional() }),
+          ),
+          touch: procedure("/touch", z.object({ id: z.string() })),
+        },
+      },
+      createClient: () => ({ things: { write, native: write, touch: write } }),
+      inputAliases: {
+        hold: {
+          key: "publish",
+          schema: z.boolean().optional().describe("Wait for a person"),
+          toValue: (value) => (value === true ? false : undefined),
+        },
+      },
+    });
+
+    const properties = Object.fromEntries(
+      (await listTools()).map((tool) => [tool.name, tool.inputSchema.properties ?? {}]),
+    );
+    expect(properties.things_write?.hold).toEqual({
+      type: "boolean",
+      description: "Wait for a person",
+    });
+    // Not where there is nothing to map to, and never over a field of the same name.
+    expect(properties.things_touch).not.toHaveProperty("hold");
+    expect(properties.things_native?.hold).toEqual({ type: "string" });
+
+    await callTool("things_write", { id: "1", hold: true });
+    expect(write).toHaveBeenLastCalledWith({ id: "1", publish: false });
+    await callTool("things_write", { id: "2", hold: true, publish: true });
+    expect(write).toHaveBeenLastCalledWith({ id: "2", publish: false });
+    await callTool("things_write", { id: "3", hold: false });
+    expect(write).toHaveBeenLastCalledWith({ id: "3" });
+    await callTool("things_write", { id: "4" });
+    expect(write).toHaveBeenLastCalledWith({ id: "4" });
+
+    // A malformed request to wait must not turn into a write that did not wait.
+    write.mockClear();
+    const malformed = await callTool("things_write", { id: "5", hold: "yes" });
+    expect(malformed?.isError).toBe(true);
+    expect(write).not.toHaveBeenCalled();
+  });
+
   it("supports naming, descriptions, typed additional input, and client context", async () => {
     const { server, listTools, callTool } = createTestServer();
     const operation = vi.fn(async (input: unknown) => ({ input }));
