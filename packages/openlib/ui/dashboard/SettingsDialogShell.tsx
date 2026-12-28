@@ -59,6 +59,12 @@ export interface SettingsDialogShellProps<T extends string = string> {
    * at mobile width don't have to supply it.
    */
   backLabel?: string;
+  /**
+   * Mobile only: open straight on `activeTab` instead of the section list — for a
+   * link that names a tab. Read when the dialog opens; "back" still leads to the
+   * list. Defaults to false.
+   */
+  openOnActiveTab?: boolean;
   /** Optional trigger element rendered inside the Dialog */
   trigger?: React.ReactNode;
   /** Target height on desktop in px, capped by the live viewport. Defaults to 640. */
@@ -116,6 +122,11 @@ export interface SettingsDialogShellProps<T extends string = string> {
 interface SettingsDialogActionsContextValue {
   setActions: (actions: React.ReactNode) => void;
   closeDialog: () => void;
+  /**
+   * Phones open on the tab list. A tab with something to say right away (the outcome of an
+   * OAuth return, say) calls this so that its content is what the user sees.
+   */
+  showContent: () => void;
 }
 
 const SettingsDialogActionsContext = createContext<SettingsDialogActionsContextValue | null>(null);
@@ -189,6 +200,7 @@ export function SettingsDialogShell<T extends string = string>({
   title,
   closeLabel,
   backLabel = "Back",
+  openOnActiveTab = false,
   trigger,
   desktopHeight = 640,
   sections,
@@ -210,11 +222,15 @@ export function SettingsDialogShell<T extends string = string>({
   // Mobile-only: whether the user has drilled into a tab's content (vs. still
   // browsing the section/tab list). Irrelevant on sm: and up, where sidebar +
   // content always show side by side.
-  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(open && openOnActiveTab);
 
-  useEffect(() => {
-    if (open) setMobileDetailOpen(false);
-  }, [open]);
+  // Reset while rendering, not in an effect: a child's `showContent()` on mount runs before
+  // this component's effects and would be undone.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setMobileDetailOpen(openOnActiveTab);
+  }
 
   const sectionKeyOf = (s: SettingsShellSection<T>) => s.key ?? s.title;
   // Resolve which section owns the current view for the breadcrumb.
@@ -311,7 +327,11 @@ export function SettingsDialogShell<T extends string = string>({
       </nav>
     ) : null;
   const actionsContextValue = useMemo(
-    () => ({ setActions, closeDialog: () => onOpenChange(false) }),
+    () => ({
+      setActions,
+      closeDialog: () => onOpenChange(false),
+      showContent: () => setMobileDetailOpen(true),
+    }),
     [onOpenChange],
   );
 

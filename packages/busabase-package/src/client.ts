@@ -9,7 +9,7 @@
  *
  * Typing this against `BusabaseClient` directly would not work: that type is
  * built from the *cloud* contract, so it carries `system` / `users` /
- * `agentTasks`, which an in-process OSS router client does not have. Deriving it
+ * `members`, which an in-process OSS router client does not have. Deriving it
  * from the OSS contract instead — and narrowing to exactly the slices the
  * package format touches — makes **both** callers structurally assignable with
  * no cast in either direction (verified: `tsc` accepts both assignments).

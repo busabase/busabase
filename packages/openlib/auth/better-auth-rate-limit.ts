@@ -367,6 +367,10 @@ export function getBetterAuthRateLimitConfig(
     ...(customStorage ? { customStorage } : {}),
     customRules: {
       "/sign-in/email": rule("BETTER_AUTH_RATE_LIMIT_SIGN_IN", 60, 5),
+      // Only sends the browser to the company's own page, so there is nothing to guess, and
+      // a whole office shares one address on Monday morning. Better Auth's default for
+      // `/sign-in/*` is 3 per 10 seconds.
+      "/sign-in/sso": rule("BETTER_AUTH_RATE_LIMIT_SSO", 60, 100),
       "/sign-up/email": rule("BETTER_AUTH_RATE_LIMIT_SIGN_UP", 300, 5),
       "/request-password-reset": rule("BETTER_AUTH_RATE_LIMIT_PASSWORD_RESET", 300, 3),
       "/send-verification-email": rule("BETTER_AUTH_RATE_LIMIT_VERIFICATION", 60, 1),

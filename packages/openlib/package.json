@@ -37,6 +37,10 @@
       "types": "./i18n/unknown-lang-entries.ts",
       "default": "./i18n/unknown-lang-entries.ts"
     },
+    "./i18n/detect-server-locale": {
+      "types": "./i18n/detect-server-locale.ts",
+      "default": "./i18n/detect-server-locale.ts"
+    },
     "./i18n/i18n": {
       "types": "./i18n/i18n.ts",
       "default": "./i18n/i18n.ts"

@@ -31,6 +31,13 @@ describe("ImageViewer container fitting", () => {
     expect(image).toHaveClass("opacity-100");
   });
 
+  it("loads the image in CORS mode only when asked", () => {
+    const { rerender } = render(<ImageViewer fileName="photo.png" fileUrl="/photo.png" />);
+    expect(screen.getByRole("img")).not.toHaveAttribute("crossorigin");
+    rerender(<ImageViewer fileName="photo.png" fileUrl="/photo.png" crossOrigin="anonymous" />);
+    expect(screen.getByRole("img")).toHaveAttribute("crossorigin", "anonymous");
+  });
+
   it("preserves the watermark and disabled context menu", () => {
     render(
       <ImageViewer

@@ -311,10 +311,31 @@ export const registerMcpDocuments = (options: {
   }
 };
 
+/**
+ * A second spelling of one contract argument.
+ *
+ * Contract schemas strip keys they do not know, so an agent that sends the
+ * spelling a sibling tool uses gets no error, just the default behaviour. When
+ * that default is "publish now", the mistake is silent and cannot be taken back.
+ */
+export interface McpInputAlias {
+  /** The contract argument this spelling stands for. */
+  readonly key: string;
+  readonly schema: McpInputSchema;
+  /** Value for `key`, or undefined to leave the arguments as they were sent. */
+  readonly toValue: (value: unknown) => unknown;
+}
+
 interface OpenApiMcpToolCustomizationOptions {
   additionalInputSchema?: (tool: DiscoveredOpenApiTool) => McpInputSchema | undefined;
   annotations?: (tool: DiscoveredOpenApiTool) => ToolAnnotations | undefined;
   description?: (tool: DiscoveredOpenApiTool, defaultDescription: string) => string;
+  /**
+   * Extra spellings, keyed by the name an agent sends. Each one is published
+   * only on contract tools that accept its `key` and do not already define the
+   * alias themselves. A mapped value replaces the argument it stands for.
+   */
+  inputAliases?: Readonly<Record<string, McpInputAlias>>;
   securitySchemes?: (tool: DiscoveredOpenApiTool) => McpSecurityScheme[] | undefined;
 }
 
@@ -510,9 +531,17 @@ export const registerOpenApiMcpTools = <TClient>(
       const additionalJsonSchema = additionalInputSchema
         ? convertMcpInputSchema(schemaConverter, additionalInputSchema, tool.name)
         : undefined;
-      const inputSchema = additionalJsonSchema
-        ? mergeAdditionalInputSchema(contractJsonSchema, additionalJsonSchema, tool.name)
+      const aliases = resolveInputAliases(options.inputAliases, contractJsonSchema);
+      const aliasedJsonSchema = aliases.length
+        ? mergeAdditionalInputSchema(
+            contractJsonSchema,
+            inputAliasJsonSchema(schemaConverter, aliases),
+            tool.name,
+          )
         : contractJsonSchema;
+      const inputSchema = additionalJsonSchema
+        ? mergeAdditionalInputSchema(aliasedJsonSchema, additionalJsonSchema, tool.name)
+        : aliasedJsonSchema;
       const defaultDescription = [
         route?.successDescription ?? route?.summary ?? `Call ${tool.name}`,
         route?.method && route?.path ? `${route.method} ${route.path}` : null,
@@ -527,6 +556,7 @@ export const registerOpenApiMcpTools = <TClient>(
         {
           additionalInputKeys: new Set(Object.keys(additionalJsonSchema?.properties ?? {})),
           additionalInputSchema,
+          aliases,
           contractInputSchema,
           definition: {
             name: tool.name,
@@ -644,7 +674,11 @@ export const registerOpenApiMcpTools = <TClient>(
           )
         : undefined;
       const contextArgs = isRecord(additionalInput) ? { ...rawArgs, ...additionalInput } : rawArgs;
-      const operationArgs = omitKeys(rawArgs, registered.additionalInputKeys);
+      const operationArgs = await applyInputAliases(
+        omitKeys(rawArgs, registered.additionalInputKeys),
+        registered.aliases,
+        registered.tool.name,
+      );
       const input = registered.contractInputSchema
         ? await validateMcpInput(
             registered.contractInputSchema,
@@ -691,6 +725,49 @@ const convertMcpInputSchema = (
   }
 
   return { type: "object", ...jsonSchema } as Tool["inputSchema"];
+};
+
+type ResolvedInputAlias = McpInputAlias & { readonly name: string };
+
+const resolveInputAliases = (
+  aliases: Readonly<Record<string, McpInputAlias>> | undefined,
+  contractSchema: Tool["inputSchema"],
+): ResolvedInputAlias[] => {
+  if (!aliases) return [];
+  const contractKeys = collectJsonSchemaPropertyNames(contractSchema);
+  return Object.entries(aliases)
+    .filter(([name, alias]) => contractKeys.has(alias.key) && !contractKeys.has(name))
+    .map(([name, alias]) => ({ ...alias, name }));
+};
+
+const inputAliasJsonSchema = (
+  converter: ZodToJsonSchemaConverter,
+  aliases: readonly ResolvedInputAlias[],
+): Tool["inputSchema"] =>
+  ({
+    type: "object",
+    properties: Object.fromEntries(
+      aliases.map(({ name, schema }) => [
+        name,
+        converter.convert(schema, { strategy: "input" })[1],
+      ]),
+    ),
+  }) as Tool["inputSchema"];
+
+/** Rewrites each alias the caller sent to the argument it stands for. */
+const applyInputAliases = async (
+  args: Record<string, unknown>,
+  aliases: readonly ResolvedInputAlias[],
+  toolName: string,
+): Promise<Record<string, unknown>> => {
+  const next = { ...args };
+  for (const { key, name, schema, toValue } of aliases) {
+    if (!(name in next)) continue;
+    const value = toValue(await validateMcpInput(schema, next[name], toolName, "contract"));
+    delete next[name];
+    if (value !== undefined) next[key] = value;
+  }
+  return next;
 };
 
 const mergeAdditionalInputSchema = (
@@ -836,6 +913,7 @@ export const createOpenApiMcpHandler = <TClient>(
       description: options.description,
       exclude: options.exclude,
       include: options.include,
+      inputAliases: options.inputAliases,
       name: options.name,
       priorityToolNames: options.priorityToolNames,
       securitySchemes: options.securitySchemes,

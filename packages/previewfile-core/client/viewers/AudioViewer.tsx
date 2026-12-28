@@ -12,6 +12,7 @@ interface AudioViewerProps {
   noDownload?: boolean;
   /** Shown above the file name; WeChat voice notes play here too, with their own. */
   icon?: string;
+  crossOrigin?: "anonymous";
 }
 
 export default function AudioViewer({
@@ -20,6 +21,7 @@ export default function AudioViewer({
   watermark,
   noDownload,
   icon = "🎵",
+  crossOrigin,
 }: AudioViewerProps) {
   const heightClass = useViewerHeightClass();
   const layout = useViewerLayout();
@@ -112,6 +114,7 @@ export default function AudioViewer({
         <audio
           ref={audioRef}
           src={fileUrl}
+          crossOrigin={crossOrigin}
           controls
           controlsList={noDownload ? "nodownload" : undefined}
           className="w-full max-w-md"

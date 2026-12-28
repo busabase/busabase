@@ -104,6 +104,27 @@ describe("buildOrganizationJsonLd", () => {
   });
 });
 
+describe("buildOrganizationJsonLd registered company", () => {
+  it("carries the legal name and a typed postal address only when given", () => {
+    const plain = buildOrganizationJsonLd(BASE);
+    expect(plain).not.toHaveProperty("legalName");
+    expect(plain).not.toHaveProperty("address");
+
+    const node = buildOrganizationJsonLd({
+      ...BASE,
+      legalName: "Example Inc.",
+      address: { streetAddress: "1 Main St", addressLocality: "Dover", addressCountry: "US" },
+    });
+    expect(node.legalName).toBe("Example Inc.");
+    expect(node.address).toEqual({
+      "@type": "PostalAddress",
+      streetAddress: "1 Main St",
+      addressLocality: "Dover",
+      addressCountry: "US",
+    });
+  });
+});
+
 describe("xProfileUrl", () => {
   it("builds an x.com URL from a handle with or without the @", () => {
     expect(xProfileUrl("@buda_agent")).toBe("https://x.com/buda_agent");

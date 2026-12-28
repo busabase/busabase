@@ -326,3 +326,37 @@ describe("SpaceSelector real Radix focus handoff", () => {
     expect(onAction).not.toHaveBeenCalled();
   });
 });
+
+describe("SpaceSelector avatar size", () => {
+  const triggerAvatar = () =>
+    screen.getByRole("button", { name: /Workspace/ }).querySelector(".rounded-full");
+
+  // 32px like every other sidebar header (branding, folder mode, agent selector) and
+  // the loading placeholder it replaces, so the header does not jump once spaces load.
+  it.each([false, true])("is 32px while the sidebar is open (readonly: %s)", (readonly) => {
+    render(
+      <SidebarProvider>
+        <SpaceSelector spaces={spaces} activeSpace={spaces[0]} readonly={readonly} />
+      </SidebarProvider>,
+    );
+    expect(triggerAvatar()?.classList.contains("h-8")).toBe(true);
+    expect(triggerAvatar()?.classList.contains("w-8")).toBe(true);
+  });
+
+  it("stays 24px in the collapsed rail and in compact headers", () => {
+    const { unmount } = render(
+      <SidebarProvider defaultOpen={false}>
+        <SpaceSelector spaces={spaces} activeSpace={spaces[0]} />
+      </SidebarProvider>,
+    );
+    expect(triggerAvatar()?.classList.contains("h-6")).toBe(true);
+    unmount();
+
+    render(
+      <SidebarProvider>
+        <SpaceSelector spaces={spaces} activeSpace={spaces[0]} compact />
+      </SidebarProvider>,
+    );
+    expect(triggerAvatar()?.classList.contains("h-6")).toBe(true);
+  });
+});

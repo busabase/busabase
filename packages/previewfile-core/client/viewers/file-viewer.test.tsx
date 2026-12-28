@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { FileViewer, type FileViewerProps } from "./file-viewer";
 
@@ -45,6 +45,17 @@ describe("FileViewer", () => {
       (await show({ fileName: "report.pdf", pdfScrollMode: "continuous" })).props.pdfScrollMode,
     ).toBe("continuous");
   });
+
+  it.each(["photo.png", "memo.mp3", "clip.mp4"])(
+    "loads %s in CORS mode only when the host asks for it",
+    async (fileName) => {
+      expect((await show({ fileName, crossOrigin: "anonymous" })).props.crossOrigin).toBe(
+        "anonymous",
+      );
+      cleanup();
+      expect((await show({ fileName })).props).not.toHaveProperty("crossOrigin");
+    },
+  );
 
   it("does not pass the PDF reading mode to other file kinds", async () => {
     expect(

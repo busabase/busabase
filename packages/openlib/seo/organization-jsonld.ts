@@ -49,10 +49,23 @@ export interface OrganizationContactPoint {
   availableLanguage?: readonly string[];
 }
 
+export interface OrganizationPostalAddress {
+  streetAddress: string;
+  addressLocality: string;
+  addressRegion?: string;
+  postalCode?: string;
+  /** ISO 3166-1 alpha-2, e.g. "US". */
+  addressCountry: string;
+}
+
 export interface OrganizationJsonLdInput {
   /** Absolute site origin, e.g. "https://buda.im". A trailing slash is tolerated. */
   baseUrl: string;
   name: string;
+  /** The registered company behind `name`, when it differs from the product name. */
+  legalName?: string;
+  /** Registered address of `legalName`. */
+  address?: OrganizationPostalAddress;
   /** Absolute logo URL. */
   logoUrl: string;
   description?: string;
@@ -75,9 +88,11 @@ export const buildOrganizationJsonLd = (input: OrganizationJsonLdInput) => {
     "@type": "Organization",
     "@id": organizationIdFor(baseUrl),
     name: input.name,
+    ...(input.legalName ? { legalName: input.legalName } : {}),
     url: baseUrl,
     logo: { "@type": "ImageObject", url: input.logoUrl },
     ...(input.description ? { description: input.description } : {}),
+    ...(input.address ? { address: { "@type": "PostalAddress", ...input.address } } : {}),
     ...(input.email ? { email: input.email } : {}),
     // An empty `sameAs` is omitted rather than emitted as `[]`: it asserts nothing, and
     // an empty list reads to a validator like a field someone forgot to fill.
