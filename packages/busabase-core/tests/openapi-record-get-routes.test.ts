@@ -293,6 +293,16 @@ describe("Busabase OpenAPI record get route", () => {
     const fieldPrompts = spec.paths?.["/api/v1/bases/{baseId}/fields/{fieldId}/agent-prompts"];
     expect(fieldPrompts?.get).toBeDefined();
     expect(fieldPrompts?.put).toBeDefined();
-    expect(operationCount).toBe(172);
+    // +5 -> 173: a comment can be edited, deleted, resolved and reopened, and a
+    // caller can ask how many discussions on some content are still open.
+    expect(spec.paths?.["/api/v1/comments/count"]?.get).toBeDefined();
+    expect(spec.paths?.["/api/v1/comments/{commentId}"]?.patch).toBeDefined();
+    expect(spec.paths?.["/api/v1/comments/{commentId}"]?.delete).toBeDefined();
+    for (const action of ["resolve", "reopen"]) {
+      expect(spec.paths?.[`/api/v1/comments/{commentId}/${action}`]?.post).toBeDefined();
+    }
+    // +1 -> 174: which discussions wait for the caller.
+    expect(spec.paths?.["/api/v1/comments/waiting"]?.get).toBeDefined();
+    expect(operationCount).toBe(178);
   });
 });

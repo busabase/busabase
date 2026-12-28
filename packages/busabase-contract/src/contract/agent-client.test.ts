@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeAgentClient } from "./agent-client";
+import { agentClientHeaders, normalizeAgentClient } from "./agent-client";
 import { sourceAttributionSchema } from "./schemas";
 
 describe("normalizeAgentClient", () => {
@@ -47,6 +47,22 @@ describe("normalizeAgentClient", () => {
     expect(normalizeAgentClient("!!!___///")).toBeNull();
     expect(normalizeAgentClient("代理")).toBeNull();
     expect(normalizeAgentClient("a".repeat(300))).toBeNull();
+  });
+});
+
+describe("agentClientHeaders", () => {
+  it("names the agent by its display name, falling back when that has no usable id", () => {
+    expect(agentClientHeaders("Claude Code", "claude-acp")).toEqual({
+      "x-busabase-agent": "claude-code",
+    });
+    // A header value must be ASCII, so a Chinese name falls back to the slug.
+    expect(agentClientHeaders("销售助理", "buda:agent-1")).toEqual({
+      "x-busabase-agent": "buda-agent-1",
+    });
+  });
+
+  it("sends nothing when nobody named an agent", () => {
+    expect(agentClientHeaders(undefined, null, "销售助理")).toEqual({});
   });
 });
 

@@ -75,9 +75,10 @@ export interface MentionComposerState {
 
 export const useMentionComposer = (
   initialBody = "",
+  initialMentions: () => DraftMention[] = () => [],
 ): MentionComposerState & { setRawBody: (next: string) => void } => {
   const [body, setBodyState] = useState(initialBody);
-  const [mentions, setMentions] = useState<DraftMention[]>([]);
+  const [mentions, setMentions] = useState<DraftMention[]>(initialMentions);
   const [query, setQuery] = useState<{ start: number; query: string } | null>(null);
 
   const setBody = useCallback((next: string, caret: number) => {

@@ -138,6 +138,13 @@ export type MemberInviteLink = z.infer<typeof MemberInviteLinkSchema>;
 
 export const MemberInviteLinkIdRequestSchema = z.object({ inviteLinkId: z.string() });
 
+export const MemberGroupSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  memberCount: z.number(),
+});
+export type MemberGroup = z.infer<typeof MemberGroupSchema>;
+
 export const MemberJoinRequestSchema = z.object({
   id: z.string(),
   userId: z.string(),
@@ -200,6 +207,20 @@ const MEMBERS_PERMISSION_NOTE =
  * routes the CLI calls and the routes Cloud serves cannot drift apart.
  */
 export const cloudMembersRoutes = {
+  listGroups: oc
+    .route({
+      method: "GET",
+      path: "/members/groups",
+      tags: ["Members"],
+      summary: "List the space's groups",
+      description:
+        "Every member of the space may read this, with any key level. It names groups and how many people are in each, never the people.",
+      successDescription:
+        "The space's groups, each with its `id`. Grant a node to a group with `principalType: team` and that id.",
+      spec: securedOperation,
+    })
+    .errors({ ...authenticatedErrors, ...forbiddenErrors })
+    .output(z.array(MemberGroupSchema)),
   invite: oc
     .route({
       method: "POST",

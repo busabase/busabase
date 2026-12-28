@@ -154,6 +154,8 @@ const nodePrincipalSchema = z.object({
   nodeId: z.string(),
   principalType: z.enum(["user", "team", "space"]),
   principalId: z.string(),
+  /** The person's or group's name; null for `space`, or when it no longer exists. */
+  principalName: z.string().nullable().optional(),
   role: z.enum(["read", "changeRequest", "write", "manage"]),
   grantedBy: z.string(),
   createdAt: z.string(),
@@ -558,7 +560,13 @@ const reviewSchema = z.object({
   createdAt: z.string(),
 });
 
-const commentSubjectTypeSchema = z.enum(["record", "change_request", "operation", "commit"]);
+const commentSubjectTypeSchema = z.enum([
+  "record",
+  "change_request",
+  "operation",
+  "commit",
+  "node",
+]);
 
 /**
  * Who a mention points at. `member` tags a person; `agent` names a launchable
@@ -586,14 +594,28 @@ const commentMentionDispatchStatusSchema = z.enum(["not_applicable", "queued", "
  *
  * No `label` here on purpose: the client never supplies identity. The server
  * resolves the display name from the member/catalog it already trusts.
+ *
+ * A caller that is not a text editor (an agent, a script) has neither offsets
+ * nor member ids. It may name the person and leave the span to the server.
  */
-const commentMentionInputSchema = z.object({
-  type: commentMentionTargetTypeSchema,
-  /** Member/actor id, or launchable agent slug (`claude-acp`, `buda:<agentId>`). */
-  id: z.string().min(1),
-  start: z.number().int().min(0),
-  end: z.number().int().min(0),
-});
+const commentMentionInputSchema = z
+  .object({
+    type: commentMentionTargetTypeSchema,
+    id: z
+      .string()
+      .min(1)
+      .describe(
+        "Who to mention. A member: their id, email or exact display name, among the people who can open this content. An agent: its slug, e.g. `claude-acp`.",
+      ),
+    start: z.number().int().min(0).optional(),
+    end: z.number().int().min(0).optional(),
+  })
+  .refine((mention) => (mention.start === undefined) === (mention.end === undefined), {
+    message: "Give both start and end, or neither",
+  })
+  .describe(
+    "Leave out `start` and `end` to let the server find `@Name` in the body, or put it in front when it is not there. If given, they are UTF-16 offsets of the mention's text.",
+  );
 
 const commentMentionSchema = z.object({
   id: z.string(),
@@ -608,6 +630,13 @@ const commentMentionSchema = z.object({
   error: z.string().nullable(),
 });
 
+const commentPermissionsSchema = z.object({
+  edit: z.boolean(),
+  delete: z.boolean(),
+  resolve: z.boolean(),
+  reopen: z.boolean(),
+});
+
 const commentSchema = z.object({
   id: z.string(),
   subjectType: commentSubjectTypeSchema,
@@ -616,12 +645,35 @@ const commentSchema = z.object({
   changeRequestId: z.string().nullable(),
   operationId: z.string().nullable(),
   commitId: z.string().nullable(),
+  nodeId: z.string().nullable().optional().default(null),
+  /** Null when this comment opens a discussion; otherwise the id of the comment that did. */
+  rootCommentId: z.string().nullable().optional().default(null),
   authorId: z.string(),
   author: userRefSchema.nullable().optional().default(null),
+  /** The agent client it was written through, as the client named itself. Null for a person. */
+  via: z.string().nullable().optional().default(null),
+  /** Empty when `deletedAt` is set. */
   body: z.string(),
   mentions: z.array(commentMentionSchema).default([]),
+  /** Discussion state; only set on the comment that opened it. */
+  resolvedAt: z.string().nullable().optional().default(null),
+  resolvedBy: z.string().nullable().optional().default(null),
+  resolvedByUser: userRefSchema.nullable().optional(),
+  editedAt: z.string().nullable().optional().default(null),
+  deletedAt: z.string().nullable().optional().default(null),
   createdAt: z.string(),
   updatedAt: z.string(),
+  /** What the caller may do to this comment. Absent where a comment is only shown. */
+  permissions: commentPermissionsSchema.nullable().optional().default(null),
+});
+
+const commentIdInputSchema = z.object({ commentId: z.string().min(1) });
+
+const commentCountSchema = z.object({
+  /** Discussions not marked resolved. */
+  unresolved: z.number().int(),
+  /** Every comment still readable, replies included. */
+  total: z.number().int(),
 });
 
 /**
@@ -635,6 +687,7 @@ const commentSchema = z.object({
 const mentionInboxItemSchema = z.object({
   commentId: z.string(),
   subjectType: commentSubjectTypeSchema,
+  subjectId: z.string(),
   /** Comment body, for the row's preview line. */
   body: z.string(),
   authorId: z.string(),
@@ -669,6 +722,36 @@ const listMentionInboxInputSchema = z.object({
     .optional()
     .default(50)
     .describe("Mentions per page. Capped at 100."),
+});
+
+const listCommentsWaitingInputSchema = z.object({
+  limit: z.number().int().min(1).max(50).optional().default(20).describe("Capped at 50."),
+});
+
+const waitingCommentSchema = z.object({
+  commentId: z.string(),
+  /** The comment that opened the discussion. Reply to it, or resolve it. */
+  discussionId: z.string(),
+  reason: z
+    .enum(["mentioned", "answered"])
+    .describe("`mentioned`: it names you. `answered`: a reply in a discussion you opened."),
+  subjectType: commentSubjectTypeSchema,
+  subjectId: z.string(),
+  /** Name of the content it is on, when it has one. */
+  place: z.string().nullable(),
+  body: z.string(),
+  authorId: z.string(),
+  author: userRefSchema.nullable().optional().default(null),
+  via: z.string().nullable(),
+  createdAt: z.string(),
+  /** Dashboard-relative path, or null when the content has no page. */
+  href: z.string().nullable(),
+});
+
+const commentsWaitingSchema = z.object({
+  /** Discussions waiting for you; `items` may hold fewer. */
+  count: z.number().int(),
+  items: z.array(waitingCommentSchema),
 });
 
 const markMentionsReadInputSchema = z.object({
@@ -1153,6 +1236,28 @@ const createCommentInputSchema = commentSubjectInputSchema.extend({
    * "ask codex about this" must not invoke Codex.
    */
   mentions: z.array(commentMentionInputSchema).optional().default([]),
+  replyToCommentId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      "Reply to this comment instead of opening a new discussion. Must be on the same subject. Replying to a resolved discussion reopens it.",
+    ),
+  idempotencyKey: z
+    .string()
+    .min(8)
+    .max(200)
+    .optional()
+    .describe(
+      "Send the same key when retrying a post whose response was lost: the first comment is returned instead of posting twice.",
+    ),
+});
+
+const updateCommentInputSchema = z.object({
+  commentId: z.string().min(1),
+  body: z.string().trim().min(1),
+  /** The complete mention list of the new body. An edit cannot add an agent mention. */
+  mentions: z.array(commentMentionInputSchema).optional().default([]),
 });
 
 const listInputSchema = z
@@ -1514,6 +1619,16 @@ const authInfoSchema = z.object({
   credentialPermissionLevel: z.enum(["read", "changeRequest", "write", "manage"]).optional(),
   /** Cloud only: credential ceiling capped by the selected Space membership role. */
   effectivePermissionLevel: z.enum(["read", "changeRequest", "write", "manage"]).optional(),
+  /** Cloud only: the Agent key this request signed in with, and until when. */
+  agentKey: z
+    .object({
+      name: z.string().nullable(),
+      /** ISO time; null = never expires. */
+      expiresAt: z.string().nullable(),
+      /** Present in the last days: what to tell the user, and the page to extend it. */
+      expiryNotice: z.string().optional(),
+    })
+    .optional(),
 });
 
 export type AuthInfo = z.infer<typeof authInfoSchema>;
@@ -1549,9 +1664,15 @@ export {
   commentMentionInputSchema,
   commentMentionSchema,
   commentSchema,
+  commentCountSchema,
+  commentPermissionsSchema,
+  commentIdInputSchema,
+  updateCommentInputSchema,
   mentionInboxItemSchema,
   mentionInboxPageSchema,
   listMentionInboxInputSchema,
+  listCommentsWaitingInputSchema,
+  commentsWaitingSchema,
   markMentionsReadInputSchema,
   markMentionsReadOutputSchema,
   changeRequestStatusSchema,

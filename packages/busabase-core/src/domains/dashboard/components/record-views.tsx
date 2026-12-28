@@ -121,7 +121,7 @@ import { AppUserFieldEditor } from "./app-user-field";
 import { AttachmentFieldEditor } from "./attachment-field-editor";
 import { AttachmentValuePreview } from "./attachment-value-preview";
 import { ChoiceFieldEditor } from "./choice-field";
-import { renderMentionedText } from "./comments";
+import { SubjectCommentThread } from "./comments";
 import { CopyLocatorText } from "./copy-locator-button";
 import { DateFieldInput } from "./date-field";
 import { DriveFieldEditor } from "./drive-field-editor";
@@ -2646,125 +2646,10 @@ function RecordCommentsPanel({
   record: RecordVO;
 }) {
   const messages = useCoreI18n();
-  const locale = useCoreLocale();
-  const queryClient = useQueryClient();
-  // Shares the canonical comments key (subjectType, subjectId) with
-  // `SubjectCommentThread`, so the two readers stay in sync.
-  const queryKey = ["busabase", "comments", "record", record.id];
-  const commentsQuery = useQuery({
-    queryFn: () => client.listComments({ subjectId: record.id, subjectType: "record" }),
-    queryKey,
-  });
-  const [body, setBody] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const createMutation = useMutation({
-    mutationFn: (text: string) =>
-      client.createComment({
-        // No mention picker on this surface yet (record comments are the next
-        // phase) — but the duplicated `@ai` regex is gone regardless: it wrote a
-        // boolean the server no longer has, and guessing a target from prose is
-        // exactly what structured mentions exist to stop.
-        authorId: "local-admin",
-        body: text,
-        subjectId: record.id,
-        subjectType: "record",
-      }),
-    onError: (mutationError) =>
-      setError(presentCoreError(messages, locale, mutationError, messages.comments.failed)),
-    onSuccess: () => {
-      setBody("");
-      setError(null);
-      queryClient.invalidateQueries({ queryKey });
-    },
-  });
-  const comments = commentsQuery.data ?? [];
-  const isLoading = commentsQuery.isLoading;
-
-  const submit = () => {
-    const trimmed = body.trim();
-    if (!trimmed) {
-      return;
-    }
-    createMutation.mutate(trimmed);
-  };
-
   return (
     <section className="mt-6">
-      <div className="flex items-center justify-between gap-3">
-        <div className="font-semibold text-sm">{messages.comments.comments}</div>
-        {isLoading ? (
-          <Skeleton className="h-6 w-9" aria-hidden />
-        ) : (
-          <span className="rounded-md bg-muted/55 px-2.5 py-1 text-muted-foreground text-xs">
-            {comments.length}
-          </span>
-        )}
-      </div>
-
-      {error ? (
-        <div className="mt-3 rounded-lg border border-rejected/35 bg-rejected/17 px-3 py-2 text-rejected-strong text-sm">
-          {error}
-        </div>
-      ) : null}
-
-      <div className="mt-3 border-border/50 border-t">
-        {comments.length > 0 ? (
-          comments.map((comment) => (
-            <div
-              className="rounded-md border-border/40 border-b px-2 py-2.5 transition-colors hover:bg-muted/25"
-              key={comment.id}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <UserRefButton
-                  fallbackId={comment.authorId}
-                  labelClassName="font-medium text-sm"
-                  title={messages.identity.commentAuthor}
-                  user={comment.author}
-                />
-                <div className="text-muted-foreground text-xs">
-                  {formatFullTime(comment.createdAt, locale)}
-                </div>
-              </div>
-              <div className="mt-2 whitespace-pre-wrap break-words text-sm leading-6">
-                {/* Read-only chips: this surface cannot yet CREATE a mention,
-                    but one made from mobile or the API must still render as a
-                    mention here rather than as raw text. */}
-                {renderMentionedText(comment.body, 0, comment.mentions)}
-              </div>
-            </div>
-          ))
-        ) : isLoading ? (
-          <div className="space-y-3 px-2 py-5" aria-hidden>
-            <Skeleton className="h-3 w-1/4" />
-            <Skeleton className="h-4 w-5/6" />
-            <Skeleton className="h-4 w-2/3" />
-          </div>
-        ) : (
-          <div className="px-2 py-5 text-muted-foreground text-sm">
-            {messages.comments.noComments}
-          </div>
-        )}
-      </div>
-
-      <div className="mt-3 rounded-md border border-border/70 bg-background/55 p-3">
-        <textarea
-          aria-label={messages.comments.addComment}
-          className="min-h-20 w-full resize-y rounded-md border border-border/70 bg-card px-2.5 py-2 text-sm leading-6 outline-none transition-colors focus:border-primary"
-          onChange={(event) => setBody(event.target.value)}
-          placeholder={messages.comments.addComment}
-          value={body}
-        />
-        <div className="mt-2 flex justify-end">
-          <button
-            className="rounded-md bg-foreground px-3 py-1.5 font-medium text-background text-xs transition-colors hover:bg-foreground/85 disabled:cursor-not-allowed disabled:opacity-60"
-            disabled={createMutation.isPending || body.trim().length === 0}
-            onClick={submit}
-            type="button"
-          >
-            {createMutation.isPending ? messages.comments.adding : messages.comments.addComment}
-          </button>
-        </div>
-      </div>
+      <div className="mb-3 font-semibold text-sm">{messages.comments.comments}</div>
+      <SubjectCommentThread client={client} subjectId={record.id} subjectType="record" />
     </section>
   );
 }

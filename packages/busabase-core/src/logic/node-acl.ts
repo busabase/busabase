@@ -10,6 +10,7 @@ import type { AnyColumn } from "drizzle-orm";
 import { and, eq, exists, inArray, isNotNull, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import {
   getContextActorId,
+  getContextActorTeamIds,
   getContextCredentialPermissionCeiling,
   getContextEmbedTargetNodeId,
   getContextIsSpaceManager,
@@ -21,6 +22,8 @@ import {
   isAnonymousVisitor,
   isEmbedVisitor,
   resolveActorId,
+  resolveContextTeams,
+  resolveUserRefs,
 } from "../context";
 import { getDb } from "../db";
 import { busabaseNodePrincipals, busabaseNodes } from "../db/schema";
@@ -188,6 +191,29 @@ const explicitVisibilityOf = (node: {
 // ── Read-side: SQL fragment + per-node checks ────────────────────────────────
 
 /**
+ * Which grant rows count for this actor: their own, everyone's, and those of the
+ * groups they are in right now (`actorTeamIds`, resolved by the host per request,
+ * so leaving a group takes effect on the next one). With no groups the condition
+ * is exactly the two-way test it was before groups could hold grants.
+ */
+const grantAppliesToActor = (actorId: string): SQL | undefined => {
+  const teamIds = getContextActorTeamIds();
+  return or(
+    and(
+      eq(busabaseNodePrincipals.principalType, "user"),
+      eq(busabaseNodePrincipals.principalId, actorId),
+    ),
+    eq(busabaseNodePrincipals.principalType, "space"),
+    teamIds.length > 0
+      ? and(
+          eq(busabaseNodePrincipals.principalType, "team"),
+          inArray(busabaseNodePrincipals.principalId, [...teamIds]),
+        )
+      : undefined,
+  );
+};
+
+/**
  * Visibility condition for list/search/grep queries, correlated on
  * `busabaseNodes.id` — the outer query must select FROM (or JOIN) the
  * `busabaseNodes` table. Returns `undefined` for managers (no restriction),
@@ -217,16 +243,7 @@ export const buildNodeVisibilityCondition = (
       .select({ one: sql`1` })
       .from(busabaseNodePrincipals)
       .where(
-        and(
-          eq(busabaseNodePrincipals.nodeId, busabaseNodes.id),
-          or(
-            and(
-              eq(busabaseNodePrincipals.principalType, "user"),
-              eq(busabaseNodePrincipals.principalId, actorId),
-            ),
-            eq(busabaseNodePrincipals.principalType, "space"),
-          ),
-        ),
+        and(eq(busabaseNodePrincipals.nodeId, busabaseNodes.id), grantAppliesToActor(actorId)),
       ),
   );
 
@@ -329,18 +346,7 @@ export async function getEffectiveNodeLevel(
   const grants = await db
     .select({ role: busabaseNodePrincipals.role })
     .from(busabaseNodePrincipals)
-    .where(
-      and(
-        eq(busabaseNodePrincipals.nodeId, nodeId),
-        or(
-          and(
-            eq(busabaseNodePrincipals.principalType, "user"),
-            eq(busabaseNodePrincipals.principalId, actorId),
-          ),
-          eq(busabaseNodePrincipals.principalType, "space"),
-        ),
-      ),
-    );
+    .where(and(eq(busabaseNodePrincipals.nodeId, nodeId), grantAppliesToActor(actorId)));
 
   // The workspace root is always visible to a member. It has no explicit
   // visibility of its own, so Restricted mode would otherwise treat it as
@@ -630,7 +636,7 @@ export async function recomputeSpaceNodeAcl(
 // ── Grant / visibility management (called from the router) ───────────────────
 
 export interface NodePrincipalInput {
-  principalType: "user" | "space";
+  principalType: "user" | "team" | "space";
   principalId: string;
   role: ApiKeyPermissionLevel;
 }
@@ -642,6 +648,14 @@ export async function grantNodePrincipal(
   grantedBy: string,
 ): Promise<void> {
   await assertNodePermission(nodeId, "manage", grantedBy);
+  if (
+    input.principalType === "team" &&
+    !(await resolveContextTeams([input.principalId])).has(input.principalId)
+  ) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: `No group with id ${input.principalId} in this space`,
+    });
+  }
   const db = await getDb();
   const spaceId = getContextSpaceId();
   const timestamp = now();
@@ -682,10 +696,17 @@ export async function grantNodePrincipal(
   await publishNodeAclUpdated({ spaceId, nodeId, actorId: grantedBy, baseId: null });
 }
 
-/** Remove one direct grant (and its materialized descendants via recompute). */
+/**
+ * Remove one direct grant (and its materialized descendants via recompute).
+ *
+ * `user` also matches a group's grant with the same id: app versions from before
+ * groups could hold grants send a group row as `user`, and a revoke that reports
+ * success while the access stays is the one outcome to avoid. Group ids and user
+ * ids are both random, so this never removes a second person's grant.
+ */
 export async function revokeNodePrincipal(
   nodeId: string,
-  principalType: "user" | "space",
+  principalType: "user" | "team" | "space",
   principalId: string,
   actorId: string,
 ): Promise<void> {
@@ -697,7 +718,9 @@ export async function revokeNodePrincipal(
       and(
         eq(busabaseNodePrincipals.nodeId, nodeId),
         eq(busabaseNodePrincipals.sourceNodeId, nodeId),
-        eq(busabaseNodePrincipals.principalType, principalType),
+        principalType === "user"
+          ? inArray(busabaseNodePrincipals.principalType, ["user", "team"])
+          : eq(busabaseNodePrincipals.principalType, principalType),
         eq(busabaseNodePrincipals.principalId, principalId),
       ),
     );
@@ -710,11 +733,15 @@ export async function revokeNodePrincipal(
   });
 }
 
-/** Direct grants defined on this node (inherited copies are not listed). */
+/**
+ * Direct grants defined on this node (inherited copies are not listed), with the
+ * person's or group's name. The name is null for "everyone" and for a person or
+ * group that no longer exists.
+ */
 export async function listNodePrincipals(nodeId: string, actorId: string) {
   await assertNodeVisible(nodeId, actorId);
   const db = await getDb();
-  return db
+  const rows = await db
     .select()
     .from(busabaseNodePrincipals)
     .where(
@@ -723,6 +750,21 @@ export async function listNodePrincipals(nodeId: string, actorId: string) {
         eq(busabaseNodePrincipals.sourceNodeId, nodeId),
       ),
     );
+  const idsOf = (type: "user" | "team") =>
+    rows.filter((row) => row.principalType === type).map((row) => row.principalId);
+  const [userRefs, teamNames] = await Promise.all([
+    resolveUserRefs(idsOf("user")),
+    resolveContextTeams(idsOf("team")),
+  ]);
+  return rows.map((row) => ({
+    ...row,
+    principalName:
+      row.principalType === "team"
+        ? (teamNames.get(row.principalId) ?? null)
+        : row.principalType === "user"
+          ? (userRefs.get(row.principalId)?.name ?? null)
+          : null,
+  }));
 }
 
 /**

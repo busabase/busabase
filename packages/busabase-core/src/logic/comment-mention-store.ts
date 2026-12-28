@@ -10,12 +10,18 @@ import "server-only";
  */
 
 import type { CommentMentionVO, CommentSubjectType, UserRefVO } from "busabase-contract/types";
-import { asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, or } from "drizzle-orm";
 import { resolveUserRefs } from "../context";
 import type { getDb } from "../db";
-import { busabaseCommentMentions, type CommentMentionPO } from "../db/schema";
+import {
+  busabaseCommentMentions,
+  busabaseComments,
+  busabaseNodes,
+  type CommentMentionPO,
+} from "../db/schema";
 import {
   buildMentionPrompt,
+  type MentionPromptEarlierComment,
   type MentionPromptSubject,
   type NormalizedCommentMention,
   truncateMentionError,
@@ -49,7 +55,7 @@ const memberLabel = (user: UserRefVO | undefined, targetId: string): string =>
  * special-case in every future read.
  */
 export const insertCommentMentions = async (
-  db: Db,
+  db: Pick<Db, "insert">,
   input: {
     commentId: string;
     authorId: string;
@@ -144,6 +150,7 @@ const clampContext = (text: string): string =>
  * snapshot is P1's job.
  */
 const describeMentionSubject = async (
+  db: Db,
   subjectType: CommentSubjectType,
   subjectId: string,
   changeRequestId: string | null,
@@ -175,12 +182,54 @@ const describeMentionSubject = async (
       };
     }
   }
+  if (subjectType === "node") {
+    const [node] = await db
+      .select({ name: busabaseNodes.name, type: busabaseNodes.type, slug: busabaseNodes.slug })
+      .from(busabaseNodes)
+      .where(eq(busabaseNodes.id, subjectId))
+      .limit(1);
+    // Identity only: the agent has workspace tools and reads the current
+    // content itself, which a snapshot taken here could not keep up with.
+    if (node) {
+      return { kind: `${node.type} node`, id: subjectId, title: node.name, context: "" };
+    }
+  }
   return {
     kind: subjectType === "record" ? "Record" : subjectType === "commit" ? "Commit" : "Subject",
     id: subjectId,
     title: subjectId,
     context: "",
   };
+};
+
+/** How much of a long discussion an agent is handed. The newest comments win. */
+const EARLIER_COMMENTS_LIMIT = 20;
+
+const loadEarlierComments = async (
+  db: Db,
+  rootCommentId: string,
+  commentId: string,
+): Promise<MentionPromptEarlierComment[]> => {
+  const comments = await db
+    .select({ authorId: busabaseComments.authorId, body: busabaseComments.body })
+    .from(busabaseComments)
+    .where(
+      and(
+        or(
+          eq(busabaseComments.id, rootCommentId),
+          eq(busabaseComments.rootCommentId, rootCommentId),
+        ),
+        ne(busabaseComments.id, commentId),
+        isNull(busabaseComments.deletedAt),
+      ),
+    )
+    .orderBy(asc(busabaseComments.createdAt), asc(busabaseComments.id));
+  const recent = comments.slice(-EARLIER_COMMENTS_LIMIT);
+  const users = await resolveUserRefs(recent.map((comment) => comment.authorId));
+  return recent.map((comment) => ({
+    authorLabel: memberLabel(users.get(comment.authorId), comment.authorId),
+    body: clampContext(comment.body),
+  }));
 };
 
 /**
@@ -209,6 +258,8 @@ export const dispatchAgentMentions = async (
   db: Db,
   input: {
     commentId: string;
+    /** The discussion this comment replies to, or null when it opens one. */
+    rootCommentId: string | null;
     body: string;
     authorId: string;
     spaceId: string;
@@ -226,6 +277,7 @@ export const dispatchAgentMentions = async (
   );
 
   const subject = await describeMentionSubject(
+    db,
     input.subjectType,
     input.subjectId,
     input.changeRequestId,
@@ -235,6 +287,9 @@ export const dispatchAgentMentions = async (
     subject,
     authorLabel: memberLabel(users.get(input.authorId), input.authorId),
     body: input.body,
+    earlier: input.rootCommentId
+      ? await loadEarlierComments(db, input.rootCommentId, input.commentId)
+      : [],
   });
 
   const updated = new Map<string, CommentMentionPO>();

@@ -9,6 +9,7 @@ import {
   isEmbedVisitor,
 } from "../../context";
 import { getDb } from "../../db";
+import { summarizeCommentsWaiting } from "../../logic/comment-waiting";
 import {
   getSpaceInstructions,
   type SpaceInstructionsActor,
@@ -26,7 +27,13 @@ const actor = (): SpaceInstructionsActor => ({
 });
 
 export const spaceInstructionsRouter = {
-  get: os.spaceInstructions.get.handler(async () => getSpaceInstructions(await getDb(), actor())),
+  get: os.spaceInstructions.get.handler(async () => {
+    const db = await getDb();
+    const instructions = await getSpaceInstructions(db, actor());
+    // Best-effort: the reminder must never cost an agent its instructions.
+    const waitingComments = await summarizeCommentsWaiting(db).catch(() => undefined);
+    return waitingComments ? { ...instructions, waitingComments } : instructions;
+  }),
   update: os.spaceInstructions.update.handler(async ({ input }) =>
     updateSpaceInstructions(await getDb(), actor(), input),
   ),

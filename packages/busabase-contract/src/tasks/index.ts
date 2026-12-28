@@ -252,6 +252,9 @@ export const AGENT_EXCLUDED_MCP_TOOLS: readonly string[] = [
   // this feature exists to end, arriving through the tool catalog instead. A
   // script that wants to forward its own mentions elsewhere still has both over
   // `/api/v1` with the owner's key, where the person chose to point it.
+  //
+  // What an agent may ask on its owner's behalf is `comments.waiting`: it stamps
+  // nothing, and says only which discussions still need the person.
   "comments_list_mentions",
   "comments_mark_mentions_read",
   // The node `[...]` menu's Subscribe / Unsubscribe. Same reasoning as the two

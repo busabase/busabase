@@ -9,6 +9,7 @@ import {
   MENTION_ERROR_MAX_LENGTH,
   mentionSpansFromLabels,
   normalizeCommentMentions,
+  placeMentions,
   reanchorMentions,
   splitsSurrogatePair,
   trimmedSubmission,
@@ -353,5 +354,55 @@ describe("buildMentionPrompt", () => {
       body: "have a look",
     });
     expect(prompt).not.toContain("contents:");
+  });
+});
+
+describe("placeMentions", () => {
+  it("ignores case without losing its place after characters that lowercase longer", () => {
+    expect(
+      placeMentions("İ @BEN (a.b) hi", [{ type: "member", id: "m1", labels: ["Ben"] }]).mentions,
+    ).toEqual([{ type: "member", id: "m1", start: 2, end: 6 }]);
+    expect(
+      placeMentions("@axb @a.b", [{ type: "member", id: "m1", labels: ["a.b"] }]).mentions,
+    ).toEqual([{ type: "member", id: "m1", start: 5, end: 9 }]);
+  });
+
+  const member = (id: string, ...labels: string[]) => ({ type: "member" as const, id, labels });
+  const texts = (placed: ReturnType<typeof placeMentions>) =>
+    placed.mentions.map(({ id, start, end }) => [id, placed.body.slice(start, end)]);
+
+  it("marks names already in the text without taking part of a longer name", () => {
+    const placed = placeMentions("@Anna and @Ann, see this", [
+      member("ann", "Ann"),
+      member("anna", "Anna"),
+    ]);
+    expect(placed.body).toBe("@Anna and @Ann, see this");
+    expect(texts(placed)).toEqual([
+      ["ann", "@Ann"],
+      ["anna", "@Anna"],
+    ]);
+  });
+
+  it("needs no space after a name in Chinese", () => {
+    expect(texts(placeMentions("请@小明看一下", [member("m", "小明")]))).toEqual([["m", "@小明"]]);
+  });
+
+  it("puts a missing name in front and moves given spans along", () => {
+    const placed = placeMentions("hi @Bob", [
+      { type: "member", id: "b", start: 3, end: 7, labels: ["Bob"] },
+      member("c", "Cat 🐈"),
+      member("d", "Dee"),
+    ]);
+    expect(placed.body).toBe("@Cat 🐈 @Dee hi @Bob");
+    expect(texts(placed)).toEqual([
+      ["c", "@Cat 🐈"],
+      ["d", "@Dee"],
+      ["b", "@Bob"],
+    ]);
+  });
+
+  it("gives the same person two places when named twice", () => {
+    const placed = placeMentions("@Bob and @Bob", [member("b", "Bob"), member("b", "Bob")]);
+    expect(placed.mentions.map((mention) => mention.start)).toEqual([0, 9]);
   });
 });

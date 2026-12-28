@@ -137,6 +137,7 @@ import {
   authInfoSchema,
   changeRequestSchema,
   commentMentionSchema,
+  commentPermissionsSchema,
   commentSchema,
   commitSchema,
   nodeAgentPromptsSchema,
@@ -702,6 +703,7 @@ export const busabaseOpenApiCommonSchemas = {
   AuditEvent: { strategy: "output", schema: auditEventSchema },
   Comment: { strategy: "output", schema: commentSchema },
   CommentMention: { strategy: "output", schema: commentMentionSchema },
+  CommentPermissions: { strategy: "output", schema: commentPermissionsSchema },
   // Search, grep, playbooks
   SearchResult: { strategy: "output", schema: searchResultSchema },
   GrepResult: { strategy: "output", schema: UnifiedGrepResultVOSchema },

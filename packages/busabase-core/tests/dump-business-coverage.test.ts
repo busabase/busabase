@@ -8,7 +8,7 @@ import { resetStorage, storage } from "openlib/storage";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { runWithBusabaseContext } from "../src/context";
 import { getDb } from "../src/db";
-import { busabaseNodes } from "../src/db/schema";
+import { busabaseComments, busabaseNodes } from "../src/db/schema";
 import { isRestoreAutomationBlocked } from "../src/domains/dump/logic/restore-activity";
 import { RestoreBlobParts } from "../src/domains/dump/logic/restore-blob-parts";
 import { prepareWebhookBackupRow } from "../src/domains/dump/logic/row-policy";
@@ -125,6 +125,25 @@ describe("business-table completeness with real PGLite", () => {
         description: "Original root description",
       })
       .where(eq(busabaseNodes.id, rootNodeIdForSpace(source)));
+    // A discussion on the workspace root: the one node whose id changes when an
+    // archive is restored into another space.
+    const rootSubject = {
+      spaceId: source,
+      subjectType: "node" as const,
+      subjectId: rootNodeIdForSpace(source),
+      nodeId: rootNodeIdForSpace(source),
+      authorId: "root-commenter",
+    };
+    await (await getDb()).insert(busabaseComments).values([
+      {
+        ...rootSubject,
+        id: "root35-comment",
+        body: "Kept with the workspace",
+        resolvedAt: new Date("2026-01-02T03:04:05.000Z"),
+        resolvedBy: "root-commenter",
+      },
+      { ...rootSubject, id: "root35-reply", body: "Agreed", rootCommentId: "root35-comment" },
+    ]);
     for (const table of DumpTableSchema.options)
       sourceRows.set(table, await exportRows(source, table));
     sourceArchive = createExactDumpReplayFixture({
@@ -190,6 +209,16 @@ describe("business-table completeness with real PGLite", () => {
     expect(targetRows.get("agentSessionEvents")?.[0]).not.toHaveProperty("spaceId");
     expect(targetRows.get("commentMentions")?.[0]).not.toHaveProperty("spaceId");
     expect(targetRows.get("routerConnections")?.[0]).not.toHaveProperty("spaceId");
+  });
+
+  it("keeps a discussion on the workspace root readable in the target space", async () => {
+    const comments = await inSpace(target, () =>
+      client.comments.list({ subjectType: "node", subjectId: rootNodeIdForSpace(target) }),
+    );
+    expect(comments).toMatchObject([
+      { id: "root35-comment", resolvedAt: "2026-01-02T03:04:05.000Z" },
+      { id: "root35-reply", rootCommentId: "root35-comment" },
+    ]);
   });
 
   it("preserves a working password gate after restoration", async () => {

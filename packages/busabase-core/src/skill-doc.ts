@@ -906,6 +906,11 @@ curl -X POST ${base}/api/v1/members/invite-links \\
 ${authLine}  -H 'content-type: application/json' --data '{}'
 \`\`\`
 
+\`members list-groups\` works for every member with any key, and gives the id a group grant needs:
+\`nodes permission --node-id <id> --action grant --principal-type team --principal-id <groupId>
+--role read\`. Everyone in the group gets the access, and leaving the group ends it. Groups
+themselves are created and filled on the web, in Members settings.
+
 Also \`members list-invite-links\`, \`revoke-invite-link\`, \`cancel-invitation\` and
 \`list-join-requests\`. A \`404\` on \`/api/v1/members\` means an older server or the open-source /
 Desktop edition (no members): send the user to the web instead —

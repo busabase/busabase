@@ -18,7 +18,7 @@ import { createRouterClient } from "@orpc/server";
 import type { ApiKeyPermissionLevel } from "busabase-contract/access-control/api-key-level";
 import { subscribeRealtimeMessages } from "openlib/realtime";
 import { describe, expect, it } from "vitest";
-import { LOCAL_SPACE_ID, runWithBusabaseContext } from "../src/context";
+import { LOCAL_SPACE_ID, runWithAnonymousContext, runWithBusabaseContext } from "../src/context";
 import { getBase, getBaseWithViewerPermission } from "../src/domains/base/handlers";
 import type { BusabaseLiveEvent } from "../src/logic/live-events";
 import { getEffectiveNodeLevel } from "../src/logic/node-acl";
@@ -38,6 +38,7 @@ const asMember = <T>(
     permissionLevel?: ApiKeyPermissionLevel;
     permissionLevelIsCeiling?: boolean;
     credentialPermissionCeiling?: ApiKeyPermissionLevel;
+    actorTeamIds?: string[];
   } = {},
 ) =>
   runWithBusabaseContext(
@@ -49,6 +50,7 @@ const asMember = <T>(
       permissionLevelIsCeiling: opts.permissionLevelIsCeiling,
       credentialPermissionCeiling: opts.credentialPermissionCeiling,
       restrictedVisibility: opts.restricted ?? false,
+      actorTeamIds: opts.actorTeamIds,
     },
     fn,
   );
@@ -110,6 +112,142 @@ describe("node ACL", () => {
     } finally {
       unsubscribe();
     }
+  });
+
+  describe("grants to a group", () => {
+    const groups = new Map([
+      ["team_eng", "Engineering"],
+      ["team_ops", "Operations"],
+    ]);
+    const asManagerWithGroups = <T>(fn: () => Promise<T>) =>
+      runWithBusabaseContext(
+        {
+          spaceId: LOCAL_SPACE_ID,
+          actorId: "alice",
+          isSpaceManager: true,
+          resolveTeams: async (ids) =>
+            new Map([...groups].filter(([groupId]) => ids.includes(groupId))),
+        },
+        fn,
+      );
+
+    const seedPrivateFolder = async (scenario: string) => {
+      await seedScenario(scenario);
+      const raw: RawClient = createRouterClient(busabaseRouter);
+      const ids = await asManagerWithGroups(async () => {
+        const folder = await raw.nodes.createChangeRequest({
+          operations: [{ kind: "create", nodeType: "folder", slug: "plans", name: "Plans" }],
+          autoMerge: true,
+        });
+        const folderId = folder.mergeSummary.mergedNodeIds?.[0];
+        if (!folderId) throw new Error("Expected a materialized folder");
+        await raw.nodes.updateVisibility({ nodeId: folderId, visibility: "private" });
+        const base = await raw.bases.create({
+          name: "Budget",
+          slug: "budget",
+          parentNodeId: folderId,
+          autoMerge: true,
+        });
+        if ("status" in base) throw new Error("expected materialized base");
+        return { folderId, baseNodeId: base.nodeId, baseId: base.id };
+      });
+      return { raw, ...ids };
+    };
+
+    it("reaches people in the group, through the folder, at the granted level, and nobody else", async () => {
+      const { raw, folderId, baseNodeId, baseId } = await seedPrivateFolder("acl-group-grant");
+      await asManagerWithGroups(() =>
+        raw.nodes.principals.add({
+          nodeId: folderId,
+          principalType: "team",
+          principalId: "team_eng",
+          role: "write",
+        }),
+      );
+
+      const inGroup = { actorTeamIds: ["team_ops", "team_eng"] };
+      for (const nodeId of [folderId, baseNodeId]) {
+        expect(await asMember("bob", () => getEffectiveNodeLevel(nodeId), inGroup)).toBe("write");
+        // No groups, another group, or a user id that merely equals the group's id.
+        expect(await asMember("bob", () => getEffectiveNodeLevel(nodeId))).toBeNull();
+        expect(
+          await asMember("bob", () => getEffectiveNodeLevel(nodeId), {
+            actorTeamIds: ["team_ops"],
+          }),
+        ).toBeNull();
+        expect(await asMember("team_eng", () => getEffectiveNodeLevel(nodeId))).toBeNull();
+      }
+      // The list query and the single-node check are separate SQL; both must agree.
+      expect(await asMember("bob", () => raw.bases.get({ baseId }), inGroup)).toBeTruthy();
+      const listed = async (opts?: { actorTeamIds: string[] }) =>
+        JSON.stringify(await asMember("bob", () => raw.nodes.list({}), opts));
+      expect(await listed(inGroup)).toContain(baseNodeId);
+      expect(await listed()).not.toContain(baseNodeId);
+      // A read-only key stays read-only whatever the group may do.
+      expect(
+        await asMember("bob", () => getEffectiveNodeLevel(baseNodeId), {
+          ...inGroup,
+          credentialPermissionCeiling: "read",
+        }),
+      ).toBe("read");
+    });
+
+    it("never applies to an anonymous visitor", async () => {
+      const { raw, folderId } = await seedPrivateFolder("acl-group-anonymous");
+      await asManagerWithGroups(() =>
+        raw.nodes.principals.add({
+          nodeId: folderId,
+          principalType: "team",
+          principalId: "team_eng",
+          role: "read",
+        }),
+      );
+      const level = await runWithAnonymousContext(
+        { spaceId: LOCAL_SPACE_ID, actorTeamIds: ["team_eng"] },
+        () => getEffectiveNodeLevel(folderId),
+      );
+      expect(level).toBeNull();
+    });
+
+    it("refuses a group that is not in this space, and any group on a host without groups", async () => {
+      const { raw, folderId } = await seedPrivateFolder("acl-group-unknown");
+      const grant = () =>
+        raw.nodes.principals.add({
+          nodeId: folderId,
+          principalType: "team",
+          principalId: "team_elsewhere",
+          role: "read",
+        });
+      await expect(asManagerWithGroups(grant)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      await expect(asManager("alice", grant)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    });
+
+    it("lists the group's name, and revokes it even when an older app sends it as a user", async () => {
+      const { raw, folderId, baseNodeId } = await seedPrivateFolder("acl-group-revoke");
+      const inGroup = { actorTeamIds: ["team_eng"] };
+      const grantee = { nodeId: folderId, principalId: "team_eng" };
+      const add = () =>
+        asManagerWithGroups(() =>
+          raw.nodes.principals.add({ ...grantee, principalType: "team", role: "read" }),
+        );
+      const teamRows = async () =>
+        (await asManagerWithGroups(() => raw.nodes.principals.list({ nodeId: folderId }))).filter(
+          (row) => row.principalType === "team",
+        );
+
+      for (const principalType of ["team", "user"] as const) {
+        await add();
+        expect(await teamRows()).toMatchObject([
+          { principalId: "team_eng", principalName: "Engineering", role: "read" },
+        ]);
+        expect(await asMember("bob", () => getEffectiveNodeLevel(baseNodeId), inGroup)).toBe(
+          "read",
+        );
+        await asManagerWithGroups(() => raw.nodes.principals.remove({ ...grantee, principalType }));
+        expect(await teamRows()).toEqual([]);
+        expect(await asMember("bob", () => getEffectiveNodeLevel(baseNodeId), inGroup)).toBeNull();
+      }
+    });
   });
 
   it("separates manager visibility from an API-key action ceiling and rejects cross-space ids", async () => {

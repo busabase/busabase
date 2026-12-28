@@ -52,6 +52,7 @@ import {
   denyPublicProcedure,
   isEmbedProcedureAllowed,
 } from "./logic/anonymous-allowlist";
+import { listCommentsWaiting } from "./logic/comment-waiting";
 import { grepUnified } from "./logic/grep";
 import type { ImplementedContractRouter } from "./logic/implemented-router-type";
 import { subscribeBusabaseLiveEvents } from "./logic/live-events";
@@ -82,10 +83,12 @@ import {
   canCloseChangeRequest,
   closeChangeRequest,
   countChangeRequests,
+  countComments,
   countReviewChangeRequests,
   createAuditEvent,
   createComment,
   createNodeChangeRequest,
+  deleteComment,
   getAuthInfo,
   getChangeRequest,
   getInboxSnapshot,
@@ -97,15 +100,19 @@ import {
   listChangeRequestsPaged,
   listComments,
   listFavoriteNodes,
+  listMentionableMembers,
   listNodesForInput,
   mergeChangeRequests,
   moveNode,
   purgeNode,
+  reopenComment,
+  resolveComment,
   reviewChangeRequests,
   reviseOperation,
   searchBusabase,
   searchNodesByName,
   toggleNodeFavorite,
+  updateComment,
   updateNodeAgentPrompts,
   updateNodeMetadata,
   updateNodeSettings,
@@ -256,6 +263,7 @@ const busabaseRouterImpl: EnhancedRouter<
           nodeId: row.nodeId,
           principalType: row.principalType,
           principalId: row.principalId,
+          principalName: row.principalName,
           role: row.role,
           grantedBy: row.grantedBy,
           createdAt: row.createdAt.toISOString(),
@@ -341,8 +349,19 @@ const busabaseRouterImpl: EnhancedRouter<
   comments: {
     list: busabase.comments.list.handler(async ({ input }) => listComments(input)),
     create: busabase.comments.create.handler(async ({ input }) => createComment(input)),
+    update: busabase.comments.update.handler(async ({ input }) => updateComment(input)),
+    delete: busabase.comments.delete.handler(async ({ input }) => deleteComment(input)),
+    resolve: busabase.comments.resolve.handler(async ({ input }) => resolveComment(input)),
+    reopen: busabase.comments.reopen.handler(async ({ input }) => reopenComment(input)),
+    count: busabase.comments.count.handler(async ({ input }) => countComments(input)),
+    mentionable: busabase.comments.mentionable.handler(async ({ input }) =>
+      listMentionableMembers(input),
+    ),
     listMentions: busabase.comments.listMentions.handler(async ({ input }) =>
       listMentionInbox(await getDb(), input),
+    ),
+    waiting: busabase.comments.waiting.handler(async ({ input }) =>
+      listCommentsWaiting(await getDb(), input),
     ),
     markMentionsRead: busabase.comments.markMentionsRead.handler(async ({ input }) =>
       markMentionsRead(await getDb(), input),

@@ -387,6 +387,10 @@ export const toReviewVO = (review: ReviewPO, users?: UserRefMap): ReviewVO => ({
   createdAt: review.createdAt.toISOString(),
 });
 
+/** The agent or key a comment was written through; null when typed by the person. */
+export const commentVia = (comment: Pick<CommentPO, "sourceMeta">): string | null =>
+  comment.sourceMeta?.agent?.name ?? comment.sourceMeta?.apiKeyName ?? null;
+
 /**
  * `mentions` are passed in rather than read here: they live in their own table,
  * and every caller already batches one `loadCommentMentions` query for the
@@ -404,10 +408,18 @@ export const toCommentVO = (
   changeRequestId: comment.changeRequestId,
   operationId: comment.operationId,
   commitId: comment.commitId,
+  nodeId: comment.nodeId,
+  rootCommentId: comment.rootCommentId,
   authorId: comment.authorId,
   author: userRef(users, comment.authorId),
+  via: commentVia(comment),
   body: comment.body,
   mentions,
+  resolvedAt: comment.resolvedAt?.toISOString() ?? null,
+  resolvedBy: comment.resolvedBy,
+  resolvedByUser: comment.resolvedBy ? (users?.get(comment.resolvedBy) ?? null) : null,
+  editedAt: comment.editedAt?.toISOString() ?? null,
+  deletedAt: comment.deletedAt?.toISOString() ?? null,
   createdAt: comment.createdAt.toISOString(),
   updatedAt: comment.updatedAt.toISOString(),
 });

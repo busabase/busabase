@@ -80,3 +80,18 @@ export const normalizeAgentClient = (raw: string | null | undefined): AgentClien
   if (!id) return null;
   return KNOWN_AGENTS[id] ?? { id, name: toDisplayName(id) };
 };
+
+/**
+ * The attribution header for the first of `candidates` that names a usable
+ * agent, or no header. The value is always a normalized ASCII id, so a display
+ * name in any language is safe to pass.
+ */
+export const agentClientHeaders = (
+  ...candidates: (string | string[] | null | undefined)[]
+): Record<string, string> => {
+  for (const candidate of candidates) {
+    const agent = normalizeAgentClient(Array.isArray(candidate) ? candidate[0] : candidate);
+    if (agent) return { [BUSABASE_AGENT_HEADER]: agent.id };
+  }
+  return {};
+};

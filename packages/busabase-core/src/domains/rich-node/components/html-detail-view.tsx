@@ -11,6 +11,7 @@ import { useEffect, useState } from "react";
 import { fmt, useCoreI18n } from "../../../i18n";
 import { NodeActionsMenu } from "../../dashboard/components/node-actions-menu";
 import { NodeAgentPromptsButton } from "../../dashboard/components/node-agent-prompts-button";
+import { NodeCommentsButton } from "../../dashboard/components/node-comments";
 import { NodePinButton, nodeSidePanelTabId } from "../../dashboard/components/node-pin-button";
 import {
   FullscreenPreviewSurface,
@@ -202,6 +203,7 @@ function HtmlEditor({ document: htmlDocument, node, orpc }: HtmlEditorProps) {
             nodeName={node.name}
             nodeType="html"
           />
+          <NodeCommentsButton nodeId={node.id} nodeName={node.name} orpc={orpc} />
           <NodePinButton
             payload={{ nodeId: node.id }}
             tabId={nodeSidePanelTabId("html", node.id)}

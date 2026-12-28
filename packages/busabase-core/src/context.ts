@@ -127,6 +127,8 @@ export interface BusabaseEmbedActorState {
   active: boolean;
   isSpaceManager: boolean;
   restrictedVisibility: boolean;
+  /** The creator's groups, for the same reason their own node grants apply. */
+  actorTeamIds?: readonly string[];
 }
 
 export interface BusabaseInboxPerformanceMetric {
@@ -208,6 +210,22 @@ export interface FilePreviewRuntimeConfig {
  */
 export type BusabaseNotificationEvent =
   | {
+      kind: "comment.mentioned";
+      spaceId: string;
+      /** The node the comment is about; a record's Base, a change request's target. */
+      nodeId: string;
+      commentId: string;
+      /** The comment that opened the discussion: one notice per discussion at a time. */
+      discussionId: string;
+      /** Dashboard-relative path to the comment, or null when it has no page. */
+      path: string | null;
+      body: string;
+      /** The agent the author wrote through, if any. */
+      via: string | null;
+      mentionedIds: string[];
+      actorId: string;
+    }
+  | {
       kind: "change_request.pending_review";
       spaceId: string;
       changeRequestId: string;
@@ -220,6 +238,8 @@ export type BusabaseNotificationEvent =
       spaceId: string;
       changeRequestId: string;
       commentId: string;
+      /** People this comment mentions. They hear about it as `comment.mentioned` instead. */
+      mentionedIds: string[];
       actorId: string;
     }
   | {
@@ -355,6 +375,14 @@ export interface BusabaseContext {
    * membership question the data cannot answer.
    */
   listMembers?: () => Promise<UserRefVO[]>;
+  /**
+   * The groups each of these people is in, for checks about someone OTHER than
+   * the caller ("can Ben open this?"). `actorTeamIds` answers it for the caller.
+   * A host that has groups must set it wherever it sets `listMembers`.
+   */
+  listTeamIdsByActor?: (
+    actorIds: readonly string[],
+  ) => Promise<ReadonlyMap<string, readonly string[]>>;
   /**
    * Host hook: the integrations (Linear, Notion, a mailbox, any remote MCP
    * server) this request's caller can see, the ready-made providers, and where
@@ -512,6 +540,21 @@ export interface BusabaseContext {
    * Unset = open (the open-source and legacy default).
    */
   restrictedVisibility?: boolean;
+  /**
+   * Host-computed ids of the groups the actor is CURRENTLY in, in this space.
+   * A node grant with `principalType: "team"` applies to the actor only when its
+   * `principalId` is in this list, so a host that leaves it unset grants nothing
+   * through groups. Like the two signals above, membership is the host's to
+   * resolve: busabase-core reads no group table.
+   */
+  actorTeamIds?: readonly string[];
+  /**
+   * Host hook: names of the given groups, limited to the ones that exist in this
+   * space. An id missing from the result is not a group here, which is how a
+   * grant to an unknown or foreign group is refused. Unset (open source, Desktop)
+   * means the host has no groups at all.
+   */
+  resolveTeams?: (teamIds: string[]) => Promise<Map<string, string>>;
   /**
    * Who is making this request, as a *kind* rather than a set of booleans.
    *
@@ -1098,6 +1141,18 @@ export async function resolveMemberRoster(): Promise<UserRefVO[]> {
   });
 }
 
+/** The groups each of these people is in; empty on a host without groups. */
+export async function resolveTeamIdsByActor(
+  actorIds: readonly string[],
+): Promise<ReadonlyMap<string, readonly string[]>> {
+  return (await storage.getStore()?.listTeamIdsByActor?.(actorIds)) ?? new Map();
+}
+
+/** Whether the host has a membership to check a person against (Cloud does, local does not). */
+export function hasContextMemberRoster(): boolean {
+  return storage.getStore()?.listMembers !== undefined;
+}
+
 export async function resolveEmbedActorState(input: {
   actorId: string;
   spaceId: string;
@@ -1309,6 +1364,22 @@ export function getContextAgentCaller(): {
 
 export function getContextCredentialPermissionCeiling(): ApiKeyPermissionLevel | undefined {
   return storage.getStore()?.credentialPermissionCeiling;
+}
+
+/**
+ * Groups whose node grants apply to the current actor. Empty for an anonymous
+ * visitor, whatever else the context says: they are nobody's group member.
+ */
+export function getContextActorTeamIds(): readonly string[] {
+  if (isAnonymousVisitor()) return [];
+  return storage.getStore()?.actorTeamIds ?? [];
+}
+
+/** Names of the given groups that exist in this space; empty on a host without groups. */
+export async function resolveContextTeams(teamIds: string[]): Promise<Map<string, string>> {
+  const resolver = storage.getStore()?.resolveTeams;
+  if (!resolver || teamIds.length === 0) return new Map();
+  return resolver(teamIds);
 }
 
 /**

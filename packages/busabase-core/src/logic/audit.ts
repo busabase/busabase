@@ -1,8 +1,7 @@
 import "server-only";
 
 import { ORPCError } from "@orpc/server";
-import type { CommentSubjectType } from "busabase-contract/types";
-import { and, asc, desc, eq, getTableColumns, inArray, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, inArray, lt, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   getContextIsSpaceManager,
@@ -17,29 +16,15 @@ import {
   busabaseAuditEvents,
   busabaseBases,
   busabaseChangeRequests,
-  busabaseComments,
   busabaseCommits,
   busabaseOperations,
   busabaseRecords,
 } from "../db/schema";
 import { applyPlaybookAttributionVisibility } from "../domains/playbooks/logic/playbook-attribution";
 import { buildAuditSubjectAclSql } from "./acl-list-sql";
-import {
-  dispatchAgentMentions,
-  insertCommentMentions,
-  loadCommentMentions,
-  mentionMemberIds,
-  toCommentMentionVOs,
-} from "./comment-mention-store";
-import {
-  CommentMentionValidationError,
-  hasAgentMention,
-  normalizeCommentMentions,
-} from "./comment-mentions";
-import { CURRENT_USER_ID, id, listInputSchema, now } from "./kernel";
+import { id, listInputSchema, now } from "./kernel";
 import { assertNodePermission, assertWorkspacePermission } from "./node-acl";
-import { announceCommentCreated } from "./node-subscriptions";
-import { toAuditEventVO, toCommentVO } from "./vo";
+import { toAuditEventVO } from "./vo";
 
 // ── Schemas ───────────────────────────────────────────────────────────────────
 // These are also exported from ./store for backward compat; re-defined here to
@@ -80,29 +65,6 @@ export const auditEventInputSchema = z.object({
   operationId: z.string().optional().nullable(),
   commitId: z.string().optional().nullable(),
   metadata: z.record(z.string(), z.unknown()).optional().default({}),
-});
-
-export const commentSubjectInputSchema = z.object({
-  subjectType: z.enum(["record", "change_request", "operation", "commit"]),
-  subjectId: z.string().min(1),
-});
-
-/**
- * One `@` mention as the composer submits it. `start`/`end` are UTF-16 code
- * unit offsets into `body`; see `./comment-mentions` for why and for the
- * surrogate-pair rule the server enforces on them.
- */
-export const commentMentionInputSchema = z.object({
-  type: z.enum(["member", "agent"]),
-  id: z.string().min(1),
-  start: z.number().int().min(0),
-  end: z.number().int().min(0),
-});
-
-export const createCommentInputSchema = commentSubjectInputSchema.extend({
-  authorId: z.string().optional().default(CURRENT_USER_ID),
-  body: z.string().trim().min(1),
-  mentions: z.array(commentMentionInputSchema).optional().default([]),
 });
 
 export { listInputSchema };
@@ -185,81 +147,6 @@ export const insertAuditEvent = async (
  *  doesn't exist or they can't see). */
 const commentSubjectNotFound = (kind: string, subjectId: string) =>
   new ORPCError("NOT_FOUND", { message: `${kind} not found: ${subjectId}` });
-
-const resolveCommentSubject = async (
-  db: Awaited<ReturnType<typeof getDb>>,
-  subjectType: CommentSubjectType,
-  subjectId: string,
-  spaceId: string,
-) => {
-  if (subjectType === "record") {
-    const [record] = await db
-      .select()
-      .from(busabaseRecords)
-      .where(and(eq(busabaseRecords.id, subjectId), eq(busabaseRecords.spaceId, spaceId)))
-      .limit(1);
-    if (!record) {
-      throw commentSubjectNotFound("Record", subjectId);
-    }
-    return {
-      commitId: record.headCommitId,
-      changeRequestId: null,
-      operationId: null,
-      recordId: record.id,
-    };
-  }
-
-  if (subjectType === "change_request") {
-    const [changeRequest] = await db
-      .select()
-      .from(busabaseChangeRequests)
-      .where(
-        and(eq(busabaseChangeRequests.id, subjectId), eq(busabaseChangeRequests.spaceId, spaceId)),
-      )
-      .limit(1);
-    if (!changeRequest) {
-      throw commentSubjectNotFound("ChangeRequest", subjectId);
-    }
-    return {
-      commitId: null,
-      changeRequestId: changeRequest.id,
-      operationId: null,
-      recordId: null,
-    };
-  }
-
-  if (subjectType === "operation") {
-    const [operation] = await db
-      .select()
-      .from(busabaseOperations)
-      .where(and(eq(busabaseOperations.id, subjectId), eq(busabaseOperations.spaceId, spaceId)))
-      .limit(1);
-    if (!operation) {
-      throw commentSubjectNotFound("Operation", subjectId);
-    }
-    return {
-      commitId: operation.headCommitId,
-      changeRequestId: operation.changeRequestId,
-      operationId: operation.id,
-      recordId: operation.targetRecordId ?? operation.mergedRecordId,
-    };
-  }
-
-  const [commit] = await db
-    .select()
-    .from(busabaseCommits)
-    .where(and(eq(busabaseCommits.id, subjectId), eq(busabaseCommits.spaceId, spaceId)))
-    .limit(1);
-  if (!commit) {
-    throw commentSubjectNotFound("Commit", subjectId);
-  }
-  return {
-    commitId: commit.id,
-    changeRequestId: null,
-    operationId: commit.operationId,
-    recordId: null,
-  };
-};
 
 export interface AuditSubjectRef {
   baseId?: string | null;
@@ -481,155 +368,4 @@ export const listAuditEvents = async (input?: z.input<typeof listInputSchema>) =
   events.splice(parsed.limit);
   const users = await resolveUserRefs(events.map((event) => event.actorId));
   return applyPlaybookAttributionVisibility(events.map((event) => toAuditEventVO(event, users)));
-};
-
-export const listComments = async (input: z.infer<typeof commentSubjectInputSchema>) => {
-  const { ensureReady } = await import("./seed");
-  await ensureReady();
-  const db = await getDb();
-  const parsed = commentSubjectInputSchema.parse(input);
-  const subjectLinks = await resolveCommentSubject(
-    db,
-    parsed.subjectType,
-    parsed.subjectId,
-    getContextSpaceId(),
-  );
-  await assertAuditSubjectPermission(subjectLinks, "read");
-  const comments = await db
-    .select()
-    .from(busabaseComments)
-    .where(
-      and(
-        eq(busabaseComments.spaceId, getContextSpaceId()),
-        eq(busabaseComments.subjectType, parsed.subjectType),
-        eq(busabaseComments.subjectId, parsed.subjectId),
-      ),
-    )
-    .orderBy(asc(busabaseComments.createdAt));
-  const mentionsByComment = await loadCommentMentions(
-    db,
-    comments.map((comment) => comment.id),
-  );
-  const mentionRows = [...mentionsByComment.values()].flat();
-  const users = await resolveUserRefs([
-    ...comments.map((comment) => comment.authorId),
-    ...mentionMemberIds(mentionRows),
-  ]);
-  return comments.map((comment) =>
-    toCommentVO(
-      comment,
-      users,
-      toCommentMentionVOs(mentionsByComment.get(comment.id) ?? [], users),
-    ),
-  );
-};
-
-// `z.input`, not `z.infer`: `mentions` has `.optional().default([])`, so the
-// inferred OUTPUT type makes it required while callers legitimately omit it.
-// `.parse()` below fills the default in. Matches `createDoc`/`createBase`.
-export const createComment = async (input: z.input<typeof createCommentInputSchema>) => {
-  const { ensureReady } = await import("./seed");
-  await ensureReady();
-  const db = await getDb();
-  const parsed = createCommentInputSchema.parse(input);
-  const subjectLinks = await resolveCommentSubject(
-    db,
-    parsed.subjectType,
-    parsed.subjectId,
-    getContextSpaceId(),
-  );
-  await assertAuditSubjectPermission(subjectLinks, "write");
-
-  // Spans are validated against the body BEFORE anything is written, and a bad
-  // span rejects the whole comment rather than being quietly dropped — a
-  // mention the user deliberately made and we silently discarded is the exact
-  // "looks like it worked, did nothing" failure this feature exists to end.
-  let mentions: ReturnType<typeof normalizeCommentMentions>;
-  try {
-    mentions = normalizeCommentMentions(parsed.body, parsed.mentions);
-  } catch (error) {
-    if (error instanceof CommentMentionValidationError) {
-      throw new ORPCError("BAD_REQUEST", {
-        message: error.message,
-        data: { reason: error.reason },
-      });
-    }
-    throw error;
-  }
-
-  // `comments.create` is classified `node("write")`, but an agent mention
-  // reaches a capability the agents router guards at workspace `write`. The
-  // endpoint's own classification must NOT be raised — that would break
-  // ordinary commenting for everyone below it — so the agent branch asserts the
-  // agents floor independently and REJECTS, never silently drops. This is the
-  // load-bearing control: the picker hiding agent rows is UI, not authorization.
-  if (hasAgentMention(mentions)) {
-    assertWorkspacePermission("write");
-  }
-
-  const authorId = resolveActorId(parsed.authorId);
-  const timestamp = now();
-  const [comment] = await db
-    .insert(busabaseComments)
-    .values({
-      id: id("com"),
-      subjectType: parsed.subjectType,
-      subjectId: parsed.subjectId,
-      recordId: subjectLinks.recordId,
-      changeRequestId: subjectLinks.changeRequestId,
-      operationId: subjectLinks.operationId,
-      commitId: subjectLinks.commitId,
-      authorId,
-      body: parsed.body,
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    })
-    .returning();
-
-  const mentionRows = await insertCommentMentions(db, {
-    commentId: comment.id,
-    authorId,
-    mentions,
-  });
-
-  // Dispatch happens after the comment is committed. It can only move a mention
-  // row to `linked`/`failed`; it never rolls back or errors the comment.
-  const dispatchedRows = await dispatchAgentMentions(db, {
-    commentId: comment.id,
-    body: parsed.body,
-    authorId,
-    spaceId: getContextSpaceId(),
-    subjectType: parsed.subjectType,
-    subjectId: parsed.subjectId,
-    changeRequestId: subjectLinks.changeRequestId,
-    rows: mentionRows,
-  });
-
-  // The webhook stays as a PARALLEL, opt-in channel for external subscribers —
-  // the internal agent call does not replace it. Its payload now names the
-  // agents that were mentioned instead of carrying a bare boolean.
-  const agentSlugs = dispatchedRows
-    .filter((row) => row.targetType === "agent")
-    .map((row) => row.targetId);
-  if (agentSlugs.length > 0 && subjectLinks.changeRequestId) {
-    const { notifyAgentOfChangeRequest } = await import("./cr-lifecycle");
-    notifyAgentOfChangeRequest(subjectLinks.changeRequestId, "ai_mention", {
-      commentId: comment.id,
-      agentSlugs,
-    });
-  }
-
-  // Subscribes the author to the commented node and, for a comment on a Change
-  // Request, notifies its participants. After the comment is committed;
-  // best-effort, never fails the comment.
-  await announceCommentCreated({
-    commentId: comment.id,
-    authorId,
-    changeRequestId: subjectLinks.changeRequestId,
-    recordId: subjectLinks.recordId,
-    commitId: subjectLinks.commitId,
-  });
-
-  const users = await resolveUserRefs([authorId, ...mentionMemberIds(dispatchedRows)]);
-  return toCommentVO(comment, users, toCommentMentionVOs(dispatchedRows, users));
 };

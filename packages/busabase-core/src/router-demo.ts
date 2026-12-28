@@ -77,6 +77,7 @@ import { readScheduleWorkflow } from "./domains/workflow/utils/schedule-graph";
 import { buildActivityItemsFromVOs } from "./logic/activity";
 import {
   demoCloseChangeRequest,
+  demoCountComments,
   demoCreateAuditEvent,
   demoCreateChangeRequest,
   demoCreateComment,
@@ -112,6 +113,7 @@ import {
   demoMergeChangeRequest,
   demoNodeAgentPrompts,
   demoNodeAncestorIds,
+  demoPatchComment,
   demoPlaybookSource,
   demoPlaybookUsage,
   demoReadFileTreeFile,
@@ -723,6 +725,18 @@ export const busabaseDemoRouter: EnhancedRouter<
         }
       }),
     ),
+    update: os.comments.update.handler(({ input }) =>
+      demoPatchComment(input.commentId, { body: input.body, editedAt: new Date().toISOString() }),
+    ),
+    delete: os.comments.delete.handler(({ input }) => ({ commentId: input.commentId })),
+    resolve: os.comments.resolve.handler(({ input }) =>
+      demoPatchComment(input.commentId, { resolvedAt: new Date().toISOString() }),
+    ),
+    reopen: os.comments.reopen.handler(({ input }) =>
+      demoPatchComment(input.commentId, { resolvedAt: null, resolvedBy: null }),
+    ),
+    count: os.comments.count.handler(({ input }) => demoCountComments(input)),
+    mentionable: os.comments.mentionable.handler(() => []),
     /**
      * Same shape as the real Mentions tab, computed from the demo dataset:
      * comments that `@`-mention the demo visitor. Read state is in-memory
@@ -730,12 +744,14 @@ export const busabaseDemoRouter: EnhancedRouter<
      * the rest of the browsing session — the tab behaves, rather than being
      * a dead surface in the demo.
      */
+    waiting: os.comments.waiting.handler(() => ({ count: 0, items: [] })),
     listMentions: os.comments.listMentions.handler(({ input }) => {
       const inbox = demoListMentionInbox(input);
       return {
         items: inbox.page.map((comment) => ({
           commentId: comment.id,
           subjectType: comment.subjectType,
+          subjectId: comment.subjectId,
           body: comment.body,
           authorId: comment.authorId,
           author: comment.author ?? null,

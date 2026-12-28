@@ -18,6 +18,7 @@ import type { getDb } from "../db";
 import {
   busabaseBases,
   busabaseChangeRequests,
+  busabaseComments,
   busabaseCommits,
   busabaseNodes,
   busabaseOperations,
@@ -382,6 +383,60 @@ export const buildAuditSubjectAclSql = (
         [present(subject.commitId), commitRow(commitNeedsCheck)],
       ],
       bool(false),
+    ),
+  };
+};
+
+/**
+ * Whether the caller may read a comment, for an outer query over
+ * `busabase_comments`. A comment is exactly as readable as what it is on:
+ *
+ * - a node: that node, and only while it is not archived (an archived node has
+ *   no page to read the comment on; restoring it brings the comment back);
+ * - a record: the record's Base node. Not the change request of whatever commit
+ *   was the head when the comment was written, which may span other nodes;
+ * - a change request / operation / commit: as `buildAuditSubjectAclSql`.
+ */
+export const buildCommentAclSql = (db: Db, plan: AclPlan = "probe"): AuditSubjectAclSql => {
+  const absent = sql`null::text`;
+  const byChange = buildAuditSubjectAclSql(
+    db,
+    {
+      baseId: absent,
+      recordId: absent,
+      changeRequestId: busabaseComments.changeRequestId,
+      operationId: busabaseComments.operationId,
+      commitId: busabaseComments.commitId,
+    },
+    "permission",
+    plan,
+  );
+  const node = alias(busabaseNodes, "acl_comment_node");
+  const nodeOpen = existsFor(
+    plan,
+    db
+      .select({ one })
+      .from(node)
+      .where(
+        and(eq(node.id, busabaseComments.nodeId), isNull(node.archivedAt), isNull(node.deletedAt)),
+      ),
+  );
+  const isNode = eq(busabaseComments.subjectType, "node");
+  const isRecord = eq(busabaseComments.subjectType, "record");
+  return {
+    visible: caseWhen(
+      [
+        [isNode, and(nodeOpen, nodeReachable(db, busabaseComments.nodeId, "permission")) as SQL],
+        [isRecord, recordReachable(db, busabaseComments.recordId, plan)],
+      ],
+      byChange.visible,
+    ),
+    needsScopeCheck: caseWhen(
+      [
+        [isNode, bool(false)],
+        [isRecord, bool(false)],
+      ],
+      byChange.needsScopeCheck,
     ),
   };
 };

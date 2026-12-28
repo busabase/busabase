@@ -84,6 +84,7 @@ import {
 import { invalidateRecordHistory } from "./helpers/record-history-query";
 // Side-effect import: registers the skill/doc/folder node-detail renderers.
 import "./components/agent-chat-side-panel";
+import "./components/node-comments";
 import "./components/node-detail-views";
 // Side-effect import: registers Whiteboard, Workflow, and HTML renderers.
 import "../rich-node/components/register";

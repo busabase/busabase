@@ -106,6 +106,7 @@ export const busabaseCommentSubjectEnum = pgEnum("busabase_comment_subject", [
   "change_request",
   "operation",
   "commit",
+  "node",
 ]);
 export const busabaseCommentMentionTargetEnum = pgEnum("busabase_comment_mention_target", [
   "member",
@@ -451,8 +452,9 @@ export type NodeSharePO = typeof busabaseNodeShares.$inferSelect;
  * `principalType: "space"` = "everyone in this space") — deliberately NOT a
  * foreign key into any auth schema, preserving busabase-core's documented
  * auth-agnostic rule (same precedent as buda-core's node_principals).
- * `"team"` is accepted by the type for forward-compat but has no resolution
- * logic or UI in v1 (busabase-cloud has no team infrastructure yet).
+ * For `"team"` it is a group id. Which groups a person is in is the host's to
+ * answer (`actorTeamIds` in BusabaseContext); a grant to a group nobody resolves
+ * simply matches no one.
  *
  * A space owner/admin (`isSpaceManager` in BusabaseContext, host-injected)
  * always short-circuits to `manage` — no principal row needed.
@@ -698,6 +700,11 @@ export const busabaseOperations = pgTable(
   ],
 );
 
+export interface CommentSourceMeta {
+  agent?: { id: string; name: string } | null;
+  apiKeyName?: string | null;
+}
+
 export const busabaseComments = pgTable(
   "busabase_comments",
   {
@@ -713,8 +720,27 @@ export const busabaseComments = pgTable(
       onDelete: "cascade",
     }),
     commitId: text("commit_id").references(() => busabaseCommits.id, { onDelete: "cascade" }),
+    /** Set only for a comment on a node itself; archiving keeps it, purging removes it. */
+    nodeId: text("node_id").references(() => busabaseNodes.id, { onDelete: "cascade" }),
+    /**
+     * Null = the comment opens a discussion; otherwise the id of the comment
+     * that opened it. One level only: a reply to a reply stores the same root.
+     * No foreign key on purpose: comments are never hard-deleted on their own
+     * (see `deletedAt`), a self-reference would only constrain restore order.
+     */
+    rootCommentId: text("root_comment_id"),
     authorId: text("author_id").notNull(),
     body: text("body").notNull(),
+    /** The agent client the author wrote through. A self-reported label, never identity. */
+    sourceMeta: jsonb("source_meta").$type<CommentSourceMeta>(),
+    /** Discussion state. Only ever set on the comment that opened it. */
+    resolvedAt: timestamp("resolved_at", { mode: "date" }),
+    resolvedBy: text("resolved_by"),
+    editedAt: timestamp("edited_at", { mode: "date" }),
+    /** Deleting also clears `body` and the mentions; the row stays as a placeholder for replies. */
+    deletedAt: timestamp("deleted_at", { mode: "date" }),
+    /** Caller-chosen key that makes a retried post return the first comment. */
+    idempotencyKey: text("idempotency_key"),
     createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
   },
@@ -728,6 +754,10 @@ export const busabaseComments = pgTable(
     index("busabase_comments_change_request_created_idx").on(base.changeRequestId, base.createdAt),
     index("busabase_comments_operation_created_idx").on(base.operationId, base.createdAt),
     index("busabase_comments_commit_created_idx").on(base.commitId, base.createdAt),
+    index("busabase_comments_node_created_idx").on(base.nodeId, base.createdAt),
+    uniqueIndex("busabase_comments_idempotency_unique")
+      .on(base.spaceId, base.authorId, base.idempotencyKey)
+      .where(sql`${base.idempotencyKey} is not null`),
   ],
 );
 

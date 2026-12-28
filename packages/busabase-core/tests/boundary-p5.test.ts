@@ -10,7 +10,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { LOCAL_SPACE_ID, runWithBusabaseContext } from "../src/context";
-import { createComment } from "../src/logic/audit";
+import { createComment } from "../src/logic/comments";
 import { seedScenario } from "./helpers/seed-scenario";
 
 describe("Boundary P5 — oRPC", () => {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useSearch } from "wouter";
+import { COMMENT_QUERY_PARAM } from "../../../logic/comment-mentions";
 import { RECORD_PREVIEW_PARAM } from "./record-preview-url";
 import { SOURCE_VIEW_PARAM } from "./source-view-url";
 
@@ -30,6 +31,7 @@ export function mergeSearchIntoHref(href: string, currentSearch: string): string
   merged.delete(RECORD_PREVIEW_PARAM);
   merged.delete(SOURCE_VIEW_PARAM);
   merged.delete("layout");
+  merged.delete(COMMENT_QUERY_PARAM);
   if (hrefQuery) {
     for (const [key, value] of new URLSearchParams(hrefQuery)) {
       merged.set(key, value);

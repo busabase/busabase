@@ -1,29 +1,31 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { BusabaseDashboardApiClient } from "busabase-contract/api-client";
 import type {
   CommentMentionVO,
   CommentSubjectType,
   CommentVO,
   UserRefVO,
 } from "busabase-contract/types";
-import { AlertTriangle, Bot, Reply, Sparkles } from "lucide-react";
-import { Fragment, useMemo, useRef, useState } from "react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "kui/dropdown-menu";
+import { AlertTriangle, Bot, CheckCircle2, MoreHorizontal, Reply, Sparkles } from "lucide-react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { fmt, useCoreI18n, useCoreLocale } from "../../../i18n";
 import { presentCoreError } from "../../../i18n/localize-error";
-import { trimmedSubmission } from "../../../logic/comment-mentions";
-import { normalizeAgentTargets } from "../../agents/utils/agent-targets";
-import { formatFullTime, formatUserRefLabel } from "../helpers/format";
-import { UserAvatar, UserRefButton } from "./identity";
 import {
-  type MentionCandidate,
-  MentionPicker,
-  mentionCandidatesFromAgents,
-  mentionCandidatesFromUsers,
-  useMentionComposer,
-} from "./mention-picker";
+  type CommentDiscussion,
+  groupCommentDiscussions,
+  newCommentIdempotencyKey,
+} from "../../../logic/comment-mentions";
+import type { CommentsClient } from "../helpers/comments-client";
+import { formatFullTime, formatUserRefLabel } from "../helpers/format";
+import { CommentComposer, type CommentSubmission } from "./comment-composer";
+import { UserAvatar, UserRefButton } from "./identity";
 import { ShimmerSkeleton as Skeleton } from "./shimmer-skeleton";
 import { openAgentChatTab } from "./side-panel-sources";
-import { PRIMARY_ACTION_BUTTON_CLASS_NAME } from "./view-control-styles";
 
 export const getAuthorInitials = (authorId: string) => {
   const clean = authorId.replace(/[^a-zA-Z0-9]+/g, " ").trim();
@@ -240,43 +242,142 @@ export function AgentMentionStatus({ mentions }: { mentions: readonly CommentMen
   );
 }
 
-export function CommentItem({
+type ThreadAction = "resolve" | "reopen" | "delete";
+
+const TEXT_ACTION_CLASS_NAME =
+  "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground disabled:opacity-40";
+
+function CommentItem({
+  actions,
+  children,
   comment,
-  onQuoteReply,
+  highlighted,
+  isBusy,
+  onAction,
+  onEdit,
+  onReply,
 }: {
+  /** Beside "Reply": resolve or reopen, on the comment that opened the discussion. */
+  actions?: React.ReactNode;
+  /** The edit box, in place of the text while this comment is being edited. */
+  children?: React.ReactNode;
   comment: CommentVO;
-  onQuoteReply?: (comment: CommentVO) => void;
+  highlighted: boolean;
+  isBusy: boolean;
+  onAction?: (action: ThreadAction, comment: CommentVO) => void;
+  onEdit?: (comment: CommentVO) => void;
+  onReply?: (comment: CommentVO) => void;
 }) {
   const messages = useCoreI18n();
   const locale = useCoreLocale();
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const itemRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (highlighted) itemRef.current?.scrollIntoView({ block: "center" });
+  }, [highlighted]);
 
+  if (comment.deletedAt) {
+    return (
+      <div className="py-3 text-muted-foreground text-sm italic" ref={itemRef}>
+        {messages.comments.deleted}
+        {onReply ? <div className="-ml-1.5 mt-1 not-italic">{actions}</div> : null}
+      </div>
+    );
+  }
+
+  const canEdit = Boolean(onEdit && comment.permissions?.edit);
+  const canDelete = Boolean(onAction && comment.permissions?.delete);
   return (
-    <div className="group flex gap-2.5 border-border/40 border-b py-3 last:border-b-0">
+    <div
+      className={`flex gap-2.5 rounded-md py-3 ${highlighted ? "bg-muted/60 px-2" : ""}`}
+      data-comment-id={comment.id}
+      ref={itemRef}
+    >
       <UserAvatar fallbackId={comment.authorId} user={comment.author} />
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-x-2">
           <UserRefButton
             fallbackId={comment.authorId}
             labelClassName="font-medium text-sm"
             title={messages.identity.commentAuthor}
             user={comment.author}
           />
+          {comment.via ? (
+            <span className="text-muted-foreground text-xs">
+              {fmt(messages.comments.via, { client: comment.via })}
+            </span>
+          ) : null}
           <span className="text-muted-foreground text-xs">
             {formatFullTime(comment.createdAt, locale)}
+            {comment.editedAt ? ` · ${messages.comments.edited}` : null}
           </span>
-          {onQuoteReply ? (
+          {canEdit || canDelete ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  aria-label={messages.comments.moreActions}
+                  className="ml-auto rounded p-1 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+                  type="button"
+                >
+                  <MoreHorizontal size={14} />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {canEdit ? (
+                  <DropdownMenuItem onSelect={() => onEdit?.(comment)}>
+                    {messages.common.edit}
+                  </DropdownMenuItem>
+                ) : null}
+                {canDelete ? (
+                  <DropdownMenuItem
+                    onSelect={() => setConfirmingDelete(true)}
+                    variant="destructive"
+                  >
+                    {messages.comments.delete}
+                  </DropdownMenuItem>
+                ) : null}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
+        </div>
+        {children ?? (
+          <>
+            <CommentBody body={comment.body} mentions={comment.mentions} />
+            <AgentMentionStatus mentions={comment.mentions} />
+          </>
+        )}
+        {confirmingDelete ? (
+          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+            <span>{messages.comments.deleteConfirm}</span>
             <button
-              className="ml-auto inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground opacity-0 transition-opacity hover:bg-muted/60 hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
-              onClick={() => onQuoteReply(comment)}
+              className={`${TEXT_ACTION_CLASS_NAME} text-rejected-strong`}
+              disabled={isBusy}
+              onClick={() => onAction?.("delete", comment)}
+              type="button"
+            >
+              {messages.comments.delete}
+            </button>
+            <button
+              className={TEXT_ACTION_CLASS_NAME}
+              onClick={() => setConfirmingDelete(false)}
+              type="button"
+            >
+              {messages.common.cancel}
+            </button>
+          </div>
+        ) : onReply && !children ? (
+          <div className="-ml-1.5 mt-1 flex flex-wrap items-center gap-1">
+            <button
+              className={TEXT_ACTION_CLASS_NAME}
+              onClick={() => onReply(comment)}
               type="button"
             >
               <Reply size={12} />
-              {messages.comments.quoteReply}
+              {messages.comments.reply}
             </button>
-          ) : null}
-        </div>
-        <CommentBody body={comment.body} mentions={comment.mentions} />
-        <AgentMentionStatus mentions={comment.mentions} />
+            {actions}
+          </div>
+        ) : null}
       </div>
     </div>
   );
@@ -286,20 +387,22 @@ export function SubjectCommentThread({
   client,
   emptyLabel,
   extraMentionCandidates,
+  highlightCommentId,
   placeholder,
   readOnly = false,
   subjectId,
   subjectType,
 }: {
-  client: BusabaseDashboardApiClient;
+  client: CommentsClient;
   emptyLabel?: string;
   /**
-   * People this surface knows about beyond the thread's own authors — a Change
-   * Request's submitter and reviewers, for example. Kept as a prop rather than
-   * a query because `busabase-core` deliberately has no space-member endpoint;
-   * the identities it can mention are the ones its VOs already carry.
+   * People this surface knows about beyond the thread's own authors, such as a
+   * Change Request's submitter and reviewers. Offered while the list of people
+   * who can open this content has not loaded.
    */
   extraMentionCandidates?: readonly { id: string; user?: UserRefVO | null }[];
+  /** Scroll to this comment, opening its discussion if it is resolved. */
+  highlightCommentId?: string;
   placeholder?: string;
   readOnly?: boolean;
   subjectId: string;
@@ -313,181 +416,222 @@ export function SubjectCommentThread({
     queryFn: () => client.listComments({ subjectId, subjectType }),
     queryKey,
   });
-  const composer = useMentionComposer();
+  const [replyingTo, setReplyingTo] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  // Collapsed unless a mention leads into it; the person's own choice wins.
+  const [showResolvedChoice, setShowResolved] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const createMutation = useMutation({
-    mutationFn: (payload: Parameters<BusabaseDashboardApiClient["createComment"]>[0]) =>
-      client.createComment(payload),
-    onError: (mutationError) =>
+  // One key per text and place: the same text sent again is a retry, changed
+  // text is a new comment.
+  const attempt = useRef<{ content: string; key: string } | null>(null);
+
+  const mutationOptions = {
+    onError: (mutationError: Error) =>
       setError(presentCoreError(messages, locale, mutationError, messages.comments.failed)),
     onSuccess: () => {
-      composer.reset();
       setError(null);
-      queryClient.invalidateQueries({ queryKey });
+      return queryClient.invalidateQueries({ queryKey });
+    },
+  };
+  const createMutation = useMutation({
+    ...mutationOptions,
+    mutationFn: async (input: CommentSubmission & { replyToCommentId?: string }) => {
+      const content = JSON.stringify([input.replyToCommentId ?? null, input.body, input.mentions]);
+      if (attempt.current?.content !== content) {
+        attempt.current = { content, key: newCommentIdempotencyKey() };
+      }
+      const created = await client.createComment({
+        authorId: "local-admin",
+        ...input,
+        idempotencyKey: attempt.current.key,
+        subjectId,
+        subjectType,
+      });
+      attempt.current = null;
+      return created;
     },
   });
-  const comments = commentsQuery.data ?? [];
-  const composerRef = useRef<HTMLTextAreaElement>(null);
-
-  /**
-   * The agent catalog is only fetched once the user actually types `@`. Probing
-   * the machine for agent binaries every time a comment thread renders would be
-   * a cost nobody asked for.
-   */
-  const pickerOpen = !readOnly && composer.query !== null;
-  const catalogQuery = useQuery({
-    enabled: pickerOpen,
-    queryFn: () => client.listAgentCatalog(),
-    queryKey: ["busabase", "agents", "catalog"],
-    // A member without the agents floor gets a FORBIDDEN here; that is not an
-    // error worth showing in a mention picker, it just means no agent rows.
-    retry: false,
+  const updateMutation = useMutation({
+    ...mutationOptions,
+    mutationFn: (input: CommentSubmission & { commentId: string }) => client.updateComment(input),
+  });
+  const actionMutation = useMutation({
+    ...mutationOptions,
+    mutationFn: async ({ action, commentId }: { action: ThreadAction; commentId: string }) => {
+      if (action === "resolve") await client.resolveComment(commentId);
+      else if (action === "reopen") await client.reopenComment(commentId);
+      else await client.deleteComment(commentId);
+    },
   });
 
-  const candidates = useMemo<MentionCandidate[]>(() => {
-    const people = mentionCandidatesFromUsers([
+  const comments = useMemo(() => commentsQuery.data ?? [], [commentsQuery.data]);
+  const discussions = useMemo(() => groupCommentDiscussions(comments), [comments]);
+  const knownPeople = useMemo(
+    () => [
       ...comments.map((comment) => ({ id: comment.authorId, user: comment.author })),
       ...(extraMentionCandidates ?? []),
-    ]);
-    const agents = catalogQuery.data
-      ? mentionCandidatesFromAgents(normalizeAgentTargets(catalogQuery.data))
-      : [];
-    return [...agents, ...people];
-  }, [catalogQuery.data, comments, extraMentionCandidates]);
+    ],
+    [comments, extraMentionCandidates],
+  );
+  const open = discussions.filter(({ root }) => !root.resolvedAt);
+  const resolved = discussions.filter(({ root }) => root.resolvedAt);
+  const highlightIsResolved = resolved.some(({ replies, root }) =>
+    [root, ...replies].some((comment) => comment.id === highlightCommentId),
+  );
+  const showResolved = showResolvedChoice ?? highlightIsResolved;
+  const composerProps = { client, knownPeople, subjectId, subjectType };
+  const act = (action: ThreadAction, comment: CommentVO) =>
+    actionMutation.mutate({ action, commentId: comment.id });
 
-  const usedAgentIds = composer.mentions
-    .filter((mention) => mention.type === "agent")
-    .map((mention) => mention.id);
-
-  const focusCaret = (caret: number) => {
-    requestAnimationFrame(() => {
-      const element = composerRef.current;
-      if (element) {
-        element.focus();
-        element.setSelectionRange(caret, caret);
-      }
-    });
+  const renderResolveAction = (root: CommentVO) => {
+    const action: ThreadAction = root.resolvedAt ? "reopen" : "resolve";
+    return (
+      <>
+        {root.permissions?.[action] ? (
+          <button
+            className={TEXT_ACTION_CLASS_NAME}
+            disabled={actionMutation.isPending}
+            onClick={() => act(action, root)}
+            type="button"
+          >
+            <CheckCircle2 size={12} />
+            {root.resolvedAt ? messages.comments.reopen : messages.comments.resolve}
+          </button>
+        ) : null}
+        {root.resolvedAt ? (
+          <span className="ml-1 text-[11px] text-muted-foreground">
+            {fmt(messages.comments.resolvedBy, {
+              name: formatUserRefLabel(root.resolvedByUser, root.resolvedBy ?? "", messages),
+            })}
+          </span>
+        ) : null}
+      </>
+    );
   };
 
-  // Quote reply: prefill the composer with the comment as a markdown blockquote
-  // (flat, GitHub-style — no nested threads), then focus it.
-  const quoteReply = (comment: CommentVO) => {
-    const quoted = comment.body
-      .split("\n")
-      .map((line) => `> ${line}`)
-      .join("\n");
-    const prefix =
-      composer.body.trim().length > 0 ? `${composer.body.replace(/\s+$/, "")}\n\n` : "";
-    const next = `${prefix}> ${fmt(messages.comments.quotedAttribution, {
-      author: formatUserRefLabel(comment.author, comment.authorId, messages),
-    })}\n${quoted}\n\n`;
-    composer.setRawBody(next);
-    focusCaret(next.length);
-  };
+  const renderComment = (comment: CommentVO, rootId: string) => (
+    <CommentItem
+      actions={comment.id === rootId ? renderResolveAction(comment) : undefined}
+      comment={comment}
+      highlighted={comment.id === highlightCommentId}
+      isBusy={actionMutation.isPending}
+      key={comment.id}
+      onAction={readOnly ? undefined : act}
+      onEdit={readOnly ? undefined : (target) => setEditing(target.id)}
+      onReply={readOnly ? undefined : () => setReplyingTo(rootId)}
+    >
+      {editing === comment.id ? (
+        <CommentComposer
+          label={messages.common.edit}
+          {...composerProps}
+          autoFocus
+          initial={{ body: comment.body, mentions: comment.mentions }}
+          isPending={updateMutation.isPending}
+          onCancel={() => setEditing(null)}
+          onSubmit={async (submission) => {
+            await updateMutation.mutateAsync({ ...submission, commentId: comment.id });
+            setEditing(null);
+          }}
+          submitLabel={messages.comments.save}
+        />
+      ) : undefined}
+    </CommentItem>
+  );
 
-  const submit = () => {
-    if (composer.body.trim().length === 0) return;
-    // The server stores the TRIMMED body (`z.string().trim()`), so the spans
-    // have to be shifted to match it — `trimmedSubmission` owns that arithmetic
-    // and is shared with mobile.
-    const submission = trimmedSubmission(composer.body, composer.mentions);
-    createMutation.mutate({
-      authorId: "local-admin",
-      body: submission.body,
-      mentions: submission.mentions,
-      subjectId,
-      subjectType,
-    });
+  const renderDiscussion = ({ replies, root }: CommentDiscussion<CommentVO>) => {
+    return (
+      <div
+        className="border-border/40 border-b last:border-b-0"
+        data-comment-discussion={root.id}
+        key={root.id}
+      >
+        {renderComment(root, root.id)}
+        {replies.length > 0 ? (
+          <div className="ml-3.5 border-border/60 border-l pl-3.5">
+            {replies.map((reply) => renderComment(reply, root.id))}
+          </div>
+        ) : null}
+        {replyingTo === root.id ? (
+          <div className="mb-3 ml-3.5 pl-3.5">
+            <CommentComposer
+              {...composerProps}
+              autoFocus
+              isPending={createMutation.isPending}
+              onCancel={() => setReplyingTo(null)}
+              onSubmit={async (submission) => {
+                await createMutation.mutateAsync({ ...submission, replyToCommentId: root.id });
+                setReplyingTo(null);
+              }}
+              label={messages.comments.reply}
+              placeholder={messages.comments.replyPlaceholder}
+              submitLabel={messages.comments.reply}
+            />
+          </div>
+        ) : null}
+      </div>
+    );
   };
 
   return (
     <div>
-      {comments.length > 0 ? (
-        <div>
-          {comments.map((comment) => (
-            <CommentItem
-              comment={comment}
-              key={comment.id}
-              onQuoteReply={readOnly ? undefined : quoteReply}
-            />
-          ))}
-        </div>
-      ) : commentsQuery.isLoading ? (
+      {commentsQuery.isLoading ? (
         <div className="space-y-2 rounded-md bg-muted/25 px-3 py-3" aria-hidden>
           <Skeleton className="h-3 w-1/3" />
           <Skeleton className="h-4 w-5/6" />
           <Skeleton className="h-4 w-2/3" />
         </div>
-      ) : (
+      ) : commentsQuery.isError && comments.length === 0 ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-md bg-muted/25 px-3 py-3 text-muted-foreground text-sm">
+          {messages.comments.loadFailed}
+          <button
+            className="underline underline-offset-2 hover:no-underline"
+            onClick={() => void commentsQuery.refetch()}
+            type="button"
+          >
+            {messages.common.retry}
+          </button>
+        </div>
+      ) : discussions.length === 0 ? (
         <div className="rounded-md bg-muted/25 px-3 py-3 text-muted-foreground text-sm">
           {emptyLabel ?? messages.comments.noComments}
         </div>
+      ) : (
+        <>
+          {open.map(renderDiscussion)}
+          {resolved.length > 0 ? (
+            <div className="border-border/40 border-t py-2">
+              <button
+                aria-expanded={showResolved}
+                className={TEXT_ACTION_CLASS_NAME}
+                onClick={() => setShowResolved(!showResolved)}
+                type="button"
+              >
+                <CheckCircle2 size={12} />
+                {fmt(messages.comments.resolvedCount, { count: String(resolved.length) })}
+              </button>
+              {showResolved ? resolved.map(renderDiscussion) : null}
+            </div>
+          ) : null}
+        </>
       )}
 
       {!readOnly && error ? (
-        <div className="mt-2 rounded-md border border-rejected/35 bg-rejected/17 px-3 py-2 text-rejected-strong text-sm">
+        <div
+          className="mt-2 rounded-md border border-rejected/35 bg-rejected/17 px-3 py-2 text-rejected-strong text-sm"
+          role="alert"
+        >
           {error}
         </div>
       ) : null}
 
       {readOnly ? null : (
-        <div className="relative mt-2">
-          <textarea
-            aria-label={messages.comments.addComment}
-            className="max-h-64 min-h-16 w-full resize-none field-sizing-content rounded-md border border-border/70 bg-card px-2.5 py-2 text-sm leading-6 outline-none transition-colors focus:border-primary"
-            onBlur={composer.dismiss}
-            onChange={(event) =>
-              composer.setBody(event.target.value, event.target.selectionStart ?? 0)
-            }
-            onKeyDown={(event) => {
-              if (event.key === "Escape" && composer.query) {
-                event.preventDefault();
-                composer.dismiss();
-              }
-            }}
-            placeholder={placeholder ?? messages.comments.placeholder}
-            ref={composerRef}
-            value={composer.body}
-          />
-          {composer.query ? (
-            <MentionPicker
-              candidates={candidates}
-              emptyLabel={messages.comments.mentionPickerEmpty}
-              errorLabel={messages.comments.mentionPickerError}
-              isError={catalogQuery.isError}
-              isLoading={catalogQuery.isPending}
-              loadingLabel={messages.comments.mentionPickerLoading}
-              onPick={(candidate) => {
-                const { caret } = composer.pick(candidate);
-                focusCaret(caret);
-              }}
-              onRetry={() => void catalogQuery.refetch()}
-              query={composer.query.query}
-              retryLabel={messages.comments.mentionPickerRetry}
-              usedAgentIds={usedAgentIds}
-            />
-          ) : null}
-          <div className="mt-2 flex items-center justify-between gap-2">
-            {usedAgentIds.length > 0 ? (
-              <span className="inline-flex items-center gap-1 text-[11px] text-ai-strong dark:text-ai-soft">
-                <Sparkles size={11} />
-                {messages.comments.agentWillRevise}
-              </span>
-            ) : (
-              <span className="text-[11px] text-muted-foreground">
-                {messages.comments.mentionHint}
-              </span>
-            )}
-            <button
-              className={PRIMARY_ACTION_BUTTON_CLASS_NAME}
-              disabled={createMutation.isPending || composer.body.trim().length === 0}
-              onClick={submit}
-              type="button"
-            >
-              {createMutation.isPending ? messages.comments.posting : messages.comments.comment}
-            </button>
-          </div>
-        </div>
+        <CommentComposer
+          {...composerProps}
+          isPending={createMutation.isPending && !createMutation.variables?.replyToCommentId}
+          onSubmit={(submission) => createMutation.mutateAsync(submission)}
+          placeholder={placeholder}
+          submitLabel={messages.comments.comment}
+        />
       )}
     </div>
   );

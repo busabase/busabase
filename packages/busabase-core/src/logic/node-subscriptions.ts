@@ -38,6 +38,7 @@ import {
   busabaseNodes,
   busabaseOperations,
   busabaseReviews,
+  type CommentPO,
 } from "../db/schema";
 import { busabaseBases, busabaseRecords } from "../domains/base/schema";
 import { MAX_ANCESTOR_DEPTH } from "./ancestor-chain";
@@ -457,8 +458,14 @@ export const resolveChangeRequestTarget = async (
 export const resolveCommentNodeId = async (
   db: BusabaseDatabase,
   spaceId: string,
-  links: { changeRequestId: string | null; recordId: string | null; commitId: string | null },
+  links: {
+    changeRequestId: string | null;
+    recordId: string | null;
+    commitId: string | null;
+    nodeId?: string | null;
+  },
 ): Promise<string | null> => {
+  if (links.nodeId) return links.nodeId;
   if (links.changeRequestId) {
     const target = await resolveChangeRequestTarget(db, spaceId, links.changeRequestId);
     return target?.scope === "node" ? target.nodeId : null;
@@ -499,7 +506,9 @@ export const resolveCommentNodeId = async (
  * - `managerIds` (space owners/admins, resolved by the host) always pass;
  * - everyone passes a default-visible node (open mode: not `private`;
  *   restricted mode: explicitly `workspace`/`public`; the root always);
- * - otherwise a direct/inherited `user` grant, or any `space` grant, passes.
+ * - otherwise a direct/inherited `user` grant, a `team` grant for a group the
+ *   candidate is in (`teamIdsByActor`, resolved by the host), or any `space`
+ *   grant, passes.
  * A node missing from the space passes no one.
  */
 export const filterActorsWithNodeReadAccess = async (
@@ -510,6 +519,8 @@ export const filterActorsWithNodeReadAccess = async (
     actorIds: readonly string[];
     managerIds: ReadonlySet<string>;
     restrictedVisibility: boolean;
+    /** Required, so a new caller cannot forget the people who have access through a group. */
+    teamIdsByActor: ReadonlyMap<string, readonly string[]>;
   },
 ): Promise<Set<string>> => {
   const allowed = new Set<string>();
@@ -539,6 +550,7 @@ export const filterActorsWithNodeReadAccess = async (
   }
   if (others.length === 0) return allowed;
 
+  const teamIds = [...new Set(others.flatMap((id) => args.teamIdsByActor.get(id) ?? []))];
   const grants = await db
     .select({
       principalType: busabaseNodePrincipals.principalType,
@@ -553,6 +565,12 @@ export const filterActorsWithNodeReadAccess = async (
             eq(busabaseNodePrincipals.principalType, "user"),
             inArray(busabaseNodePrincipals.principalId, others),
           ),
+          teamIds.length > 0
+            ? and(
+                eq(busabaseNodePrincipals.principalType, "team"),
+                inArray(busabaseNodePrincipals.principalId, teamIds),
+              )
+            : undefined,
           eq(busabaseNodePrincipals.principalType, "space"),
         ),
       ),
@@ -561,7 +579,14 @@ export const filterActorsWithNodeReadAccess = async (
     for (const actorId of others) allowed.add(actorId);
     return allowed;
   }
-  for (const grant of grants) allowed.add(grant.principalId);
+  const grantedTeams = new Set<string>();
+  for (const grant of grants) {
+    if (grant.principalType === "team") grantedTeams.add(grant.principalId);
+    else allowed.add(grant.principalId);
+  }
+  for (const actorId of others) {
+    if (args.teamIdsByActor.get(actorId)?.some((id) => grantedTeams.has(id))) allowed.add(actorId);
+  }
   return allowed;
 };
 
@@ -619,30 +644,66 @@ export const announceChangeRequestPendingReview = (args: {
     });
   });
 
+export interface AnnouncedComment {
+  comment: CommentPO;
+  /** Members this write mentions for the first time, without the author. */
+  mentionedIds: string[];
+  /** Dashboard-relative path to the comment, or null when it has no page. */
+  path: string | null;
+  /** The agent it was written through, if any. */
+  via: string | null;
+}
+
+const emitCommentMentioned = async (
+  spaceId: string,
+  nodeId: string | null,
+  { comment, mentionedIds, path, via }: AnnouncedComment,
+) => {
+  if (!nodeId || mentionedIds.length === 0) return;
+  await emitNotificationEvent({
+    kind: "comment.mentioned",
+    spaceId,
+    nodeId,
+    commentId: comment.id,
+    discussionId: comment.rootCommentId ?? comment.id,
+    path,
+    body: comment.body,
+    via,
+    mentionedIds,
+    actorId: comment.authorId,
+  });
+};
+
 /**
- * A comment was created. Subscribes the author to the comment's node; a comment
- * on a Change Request (or one of its operations) also notifies its participants.
+ * A comment was created. Subscribes the author to the comment's node and tells
+ * the people it mentions; a comment on a Change Request (or one of its
+ * operations) also notifies its other participants.
  */
-export const announceCommentCreated = (args: {
-  commentId: string;
-  authorId: string;
-  changeRequestId: string | null;
-  recordId: string | null;
-  commitId: string | null;
-}): Promise<void> =>
+export const announceCommentCreated = (args: AnnouncedComment): Promise<void> =>
   swallow(async () => {
+    const { comment, mentionedIds } = args;
     const db = await getDb();
     const spaceId = getContextSpaceId();
-    const nodeId = await resolveCommentNodeId(db, spaceId, args);
-    await touchAutoNodeSubscription(nodeId, args.authorId, db);
-    if (!args.changeRequestId) return;
+    const nodeId = await resolveCommentNodeId(db, spaceId, comment);
+    await touchAutoNodeSubscription(nodeId, comment.authorId, db);
+    await emitCommentMentioned(spaceId, nodeId, args);
+    if (!comment.changeRequestId) return;
     await emitNotificationEvent({
       kind: "change_request.commented",
       spaceId,
-      changeRequestId: args.changeRequestId,
-      commentId: args.commentId,
-      actorId: args.authorId,
+      changeRequestId: comment.changeRequestId,
+      commentId: comment.id,
+      mentionedIds,
+      actorId: comment.authorId,
     });
+  });
+
+/** An edit named people the comment had not mentioned before. */
+export const announceCommentMentionsAdded = (args: AnnouncedComment): Promise<void> =>
+  swallow(async () => {
+    const spaceId = getContextSpaceId();
+    const nodeId = await resolveCommentNodeId(await getDb(), spaceId, args.comment);
+    await emitCommentMentioned(spaceId, nodeId, args);
   });
 
 /** A human vote (approve / request changes) — never the automatic self-approval of a direct write. */

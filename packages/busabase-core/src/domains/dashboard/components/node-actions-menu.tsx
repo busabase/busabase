@@ -85,6 +85,7 @@ import {
   History,
   Info,
   MapPin,
+  MessageSquare,
   MoreHorizontal,
   Pencil,
   Settings,
@@ -99,6 +100,7 @@ import { useCopyLocator, useNodeLocator } from "../hooks/use-copy-locator";
 import { useIsAnonymousVisitor } from "../visitor-context";
 import { useCanManageEmbedLinks } from "./embed-link-section";
 import { NodeDeleteDialog } from "./file-tree-browser";
+import { openNodeCommentsTab } from "./node-comments";
 import { NodeSettingsDialog, type NodeSettingsTab } from "./node-settings-dialog";
 import { NodeSettingsPermissionsSlotContext } from "./node-settings-permissions-slot";
 import { NodeShareDialog } from "./node-share-button";
@@ -274,6 +276,15 @@ export function NodeActionsMenu({
           <DropdownMenuItem className="sm:hidden" onSelect={() => void copyLocator(locator)}>
             <MapPin className="mr-2 size-3.5" />
             {messages.agentPrompts.copyLocator}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            className="sm:hidden"
+            onSelect={() =>
+              openNodeCommentsTab(nodeId, `${messages.comments.comments} · ${nodeName}`)
+            }
+          >
+            <MessageSquare className="mr-2 size-3.5" />
+            {messages.comments.comments}
           </DropdownMenuItem>
           {nodeType === "skill" && (
             <DropdownMenuItem onSelect={() => void copySkillInstall(locator, nodeId)}>
