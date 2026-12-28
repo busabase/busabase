@@ -16,7 +16,13 @@ describe("creating a space and setting it up", () => {
   it("offers plain flags, none of them raw JSON", () => {
     expect(flags(command("spaces", "create"))).toContain("--name");
     expect(flags(command("space-settings", "update"))).toEqual(
-      expect.arrayContaining(["--name", "--description", "--skill-name", "--skill-display-name"]),
+      expect.arrayContaining([
+        "--name",
+        "--slug",
+        "--description",
+        "--skill-name",
+        "--skill-display-name",
+      ]),
     );
     expect(flags(command("space-settings", "set-join-link"))).toEqual(
       expect.arrayContaining([
@@ -26,6 +32,19 @@ describe("creating a space and setting it up", () => {
         "--no-requires-approval",
       ]),
     );
+  });
+
+  it("points each way of letting people in at the other", () => {
+    const help = (group: string, name: string) => {
+      const chunks: string[] = [];
+      command(group, name)
+        .configureOutput({ writeOut: (chunk) => void chunks.push(chunk) })
+        .outputHelp();
+      return chunks.join("");
+    };
+    expect(help("members", "create-invite-link")).toContain("space-settings set-join-link");
+    expect(help("space-settings", "set-join-link")).toContain("members create-invite-link");
+    expect(help("spaces", "create")).toContain("space-settings set-join-link");
   });
 
   it("says which key level each needs", () => {

@@ -3,7 +3,9 @@ import type { ContractRouterClient } from "@orpc/contract";
 import { OpenAPILink } from "@orpc/openapi-client/fetch";
 import { type CloudContract, cloudContract } from "busabase-contract/contract/cloud";
 import { BUSABASE_PLAYBOOK_HEADER } from "busabase-contract/contract/playbook-schemas";
+import { BUSABASE_TASK_HEADER } from "busabase-contract/domains/tasks/types";
 import type { BusabaseSourceChannel } from "busabase-contract/types";
+import { readConnectionEnv, sameBaseUrl } from "./env.js";
 import { normalizeBaseUrl } from "./url.js";
 
 export { normalizeBaseUrl };
@@ -11,7 +13,7 @@ export { normalizeBaseUrl };
 /**
  * The fully-typed Busabase client. Built over the *cloud* contract, which is a
  * strict superset of the OSS workbench contract (it adds the cloud-only `/api/v1`
- * endpoints: `system`, `users`, `agentTasks`). This keeps every OSS workbench
+ * endpoints: `system`, `users`, `members`). This keeps every OSS workbench
  * command working against a local server while unlocking the cloud endpoints when
  * pointed at busabase.com with an API key.
  *
@@ -61,6 +63,13 @@ export interface BusabaseConfig {
    */
   playbook?: string;
   /**
+   * The task you are working on for its owner, from `tasks.list` (`tsk…`). Sent
+   * as the `x-busabase-task` header with every write: what you change waits as a
+   * draft until that person says yes, whatever your key may do. The server
+   * refuses the write when the task is closed or somebody else's.
+   */
+  task?: string;
+  /**
    * Origin the *web app* is served from, for building human-openable links (see
    * {@link Busabase.nodeUrl}). Falls back to `BUSABASE_WEB_URL`, then to
    * `baseUrl`.
@@ -92,31 +101,38 @@ export interface ResolvedConfig {
   spaceId?: string;
   sourceChannel?: BusabaseSourceChannel;
   playbook?: string;
+  task?: string;
   headers?: BusabaseConfig["headers"];
   fetch?: typeof fetch;
 }
 
-const env = (key: string): string | undefined => {
+const connectionEnv = (config: BusabaseConfig) => {
   // Guard `process` so the SDK stays importable in a browser / edge runtime.
-  if (typeof process === "undefined" || !process.env) {
-    return undefined;
-  }
-  const value = process.env[key];
-  return value && value.length > 0 ? value : undefined;
+  if (typeof process === "undefined" || !process.env) return {};
+  const { values, fallback } = readConnectionEnv(process.env);
+  if (!fallback) return values;
+  // The other product's variables describe one account on one server. A caller that passes
+  // its own key or a different server must not get the rest of that account mixed in.
+  const applies =
+    config.apiKey === undefined &&
+    (config.baseUrl === undefined || sameBaseUrl(config.baseUrl, values.BASE_URL ?? ""));
+  return applies ? values : {};
 };
 
 /** Fill in missing config fields from environment variables and defaults. */
 export function resolveConfig(config: BusabaseConfig = {}): ResolvedConfig {
-  const baseUrl = normalizeBaseUrl(config.baseUrl ?? env("BUSABASE_BASE_URL") ?? DEFAULT_BASE_URL);
+  const env = connectionEnv(config);
+  const baseUrl = normalizeBaseUrl(config.baseUrl ?? env.BASE_URL ?? DEFAULT_BASE_URL);
   return {
     baseUrl,
     // Same-origin is the overwhelmingly common case (Cloud, and a local OSS
     // server), so default to it rather than forcing every caller to repeat it.
-    webUrl: normalizeBaseUrl(config.webUrl ?? env("BUSABASE_WEB_URL") ?? baseUrl),
-    apiKey: config.apiKey ?? env("BUSABASE_API_KEY"),
-    spaceId: config.spaceId ?? env("BUSABASE_SPACE_ID"),
+    webUrl: normalizeBaseUrl(config.webUrl ?? env.WEB_URL ?? baseUrl),
+    apiKey: config.apiKey ?? env.API_KEY,
+    spaceId: config.spaceId ?? env.SPACE_ID,
     sourceChannel: config.sourceChannel ?? "sdk",
     playbook: config.playbook?.trim() || undefined,
+    task: config.task?.trim() || undefined,
     headers: config.headers,
     fetch: config.fetch,
   };
@@ -210,6 +226,7 @@ export function createBusabaseClient(config: BusabaseConfig = {}): BusabaseClien
         ...(resolved.spaceId ? { "x-busabase-space": resolved.spaceId } : {}),
         "x-busabase-channel": resolved.sourceChannel ?? "sdk",
         ...(resolved.playbook ? { [BUSABASE_PLAYBOOK_HEADER]: resolved.playbook } : {}),
+        ...(resolved.task ? { [BUSABASE_TASK_HEADER]: resolved.task } : {}),
         ...extra,
       };
     },

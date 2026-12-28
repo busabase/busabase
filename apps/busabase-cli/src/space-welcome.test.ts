@@ -76,7 +76,7 @@ describe("space welcome CLI", () => {
         expect(stored).toEqual({ nodeId: "nod_guide", version: 1 });
         // A stale version is refused without overwriting the other manager's choice.
         expect(
-          await runCli([...args, "set", "--node", "nod_other", "--expected-version", "0"]),
+          await runCli([...args, "set", "--node-id", "nod_other", "--expected-version", "0"]),
         ).toBe(6);
         expect(stored).toEqual({ nodeId: "nod_guide", version: 1 });
         // A dry run sends nothing.

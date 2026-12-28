@@ -192,6 +192,23 @@ describe("createBusabaseClient request assembly", () => {
     }
   });
 
+  it("names the task on every request, and none when unset or blank", async () => {
+    for (const [task, sent] of [
+      [" tsk_1 ", "tsk_1"],
+      ["  ", null],
+      [undefined, null],
+    ] as const) {
+      const { fetchImpl, requests } = captureFetch();
+      const client = createBusabaseClient({
+        baseUrl: "https://busabase.com",
+        fetch: fetchImpl,
+        task,
+      });
+      await client.bases.list({});
+      expect(requests[0]?.headers.get("x-busabase-task")).toBe(sent);
+    }
+  });
+
   it("sends no auth header for an open local server", async () => {
     const { fetchImpl, requests } = captureFetch();
     const client = createBusabaseClient({ baseUrl: "http://localhost:15419", fetch: fetchImpl });

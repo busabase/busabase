@@ -253,6 +253,15 @@ export async function agentUpdateNoticeDue(): Promise<boolean> {
 export const markAgentUpdateNoticeShown = (): Promise<void> =>
   writeCacheEntry(AGENT_NOTICE_KEY, { lastCheckedAt: Date.now(), latestVersion: "" });
 
+/** True the first time in a day for `key`, and remembers that it was shown. */
+export async function takeDailyNotice(key: string): Promise<boolean> {
+  const cacheKey = `notice:${key}`;
+  const shownAt = (await readCache())[cacheKey]?.lastCheckedAt ?? 0;
+  if (Date.now() - shownAt < CHECK_INTERVAL_MS) return false;
+  await writeCacheEntry(cacheKey, { lastCheckedAt: Date.now(), latestVersion: "" });
+  return true;
+}
+
 /** Whether `key`'s cache entry is old enough (or missing) that a network check is due. */
 async function cacheEntryDue(key: string): Promise<boolean> {
   return isStale((await readCache())[key], Date.now());

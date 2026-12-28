@@ -1,6 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
 import {
-  chmod,
   lstat,
   mkdir,
   open,
@@ -561,7 +560,6 @@ async function recordInLock(
 
 interface TreeBlob {
   path: string;
-  mode: string;
   sha: string;
 }
 
@@ -661,7 +659,7 @@ async function fetchTree(env: SkillUpdateEnv, treeSha: string): Promise<TreeBlob
       throw new Error(`tree ${treeSha} has ${e.path} with mode ${e.mode}`);
     }
     if (isExcludedPath(e.path)) continue;
-    blobs.push({ path: e.path, mode: e.mode, sha: e.sha });
+    blobs.push({ path: e.path, sha: e.sha });
   }
   if (!blobs.some((b) => b.path === "SKILL.md")) throw new Error(`tree ${treeSha} has no SKILL.md`);
   return blobs;
@@ -680,7 +678,6 @@ export const gitBlobSha = (content: Buffer): string =>
 
 interface DownloadedFile {
   path: string;
-  mode: string;
   content: Buffer;
 }
 
@@ -712,7 +709,7 @@ function verified(blob: TreeBlob, content: Buffer): DownloadedFile {
   if (gitBlobSha(content) !== blob.sha) {
     throw new Error(`downloaded ${blob.path} does not match the published version`);
   }
-  return { path: blob.path, mode: blob.mode, content };
+  return { path: blob.path, content };
 }
 
 async function downloadFiles(
@@ -901,8 +898,9 @@ async function replaceDirectory(target: string, files: DownloadedFile[]): Promis
       const dest = join(staged, ...file.path.split("/"));
       if (!dest.startsWith(staged + sep)) throw new Error(`refusing to write ${file.path}`);
       await mkdir(dirname(dest), { recursive: true });
-      await writeFile(dest, file.content);
-      await chmod(dest, file.mode === "100755" ? 0o755 : 0o644);
+      // Never executable, whatever the repository says: a skill is text an agent reads, and
+      // an update must not leave a downloaded program on the machine.
+      await writeFile(dest, file.content, { mode: 0o644 });
     }
     await renameWithRetry(target, retired);
     try {

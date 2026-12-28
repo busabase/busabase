@@ -38,6 +38,8 @@ Every constructor field is optional and falls back to an environment variable:
 | `apiKey`  | `BUSABASE_API_KEY`   | — (none; local is open)    |
 | `spaceId` | `BUSABASE_SPACE_ID`  | no header; multi-space Cloud calls require one |
 
+The same variables with a `VIKABASE_` prefix also work. The `BUSABASE_*` set is used first. When none of it is set, a `VIKABASE_*` set is used as a whole, provided it includes `VIKABASE_BASE_URL`. The two sets are never mixed, so a key only goes to its own server.
+
 `baseUrl` accepts either the server root (`http://host`) or the full API path (`http://host/api/v1`) — the `/api/v1` suffix is normalized away.
 
 ## Local AirApp OAuth
@@ -209,7 +211,7 @@ Import `busabase-sdk/airapp-gate.css` for the default look; every colour, radius
 
 ## Data client entry points
 
-**`Busabase` class** — an ergonomic wrapper with namespaced methods (`bb.bases`, `bb.records`, `bb.changeRequests`, `bb.nodes`, `bb.views`, `bb.assets`, `bb.fileTrees`, `bb.files`, `bb.docs`, `bb.comments`, `bb.auditEvents`, `bb.agent`, `bb.agentTasks`, `bb.embedLinks`, `bb.appUsers`, `bb.search()`, `bb.grep()`, `bb.health()`, `bb.me()`). Drop to `bb.client` for the raw oRPC client (e.g. `bb.client.system.meta()`).
+**`Busabase` class** — an ergonomic wrapper with namespaced methods (`bb.bases`, `bb.records`, `bb.changeRequests`, `bb.nodes`, `bb.views`, `bb.assets`, `bb.fileTrees`, `bb.files`, `bb.docs`, `bb.comments`, `bb.auditEvents`, `bb.agent`, `bb.embedLinks`, `bb.appUsers`, `bb.search()`, `bb.grep()`, `bb.health()`, `bb.me()`). Drop to `bb.client` for the raw oRPC client (e.g. `bb.client.system.meta()`).
 
 Reading or listing nodes goes through `bb.nodes`, whatever the node's type:
 

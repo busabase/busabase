@@ -32,9 +32,16 @@ try {
     for (const stream of [process.stdout, process.stderr]) {
       if (stream.writableLength > 0) await new Promise((done) => stream.write("", done));
     }
-    process.exit(delegatedExit);
+    // Same Windows exception as src/cli.ts: exiting mid-fetch can abort Node there.
+    if (process.platform === "win32") {
+      process.exitCode = delegatedExit;
+      setTimeout(() => process.exit(delegatedExit), 1000).unref();
+    } else {
+      process.exit(delegatedExit);
+    }
+  } else {
+    await import(builtCli.href);
   }
-  await import(builtCli.href);
 } catch (error) {
   const message = error instanceof Error ? error.message : String(error);
   if (message.includes("busabase-sdk") && message.includes("dist/index.js")) {

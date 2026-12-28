@@ -69,6 +69,30 @@ describe("SQL snapshot capture protocol", () => {
     expect(seen).toEqual([{ id: "node-a" }]);
     expect(options.tableEnd).toHaveBeenCalledTimes(tables.length);
   });
+  it("backs up a server from before some tables existed, and counts them as empty", async () => {
+    const old = events().filter(
+      (event) => event.table !== "tasks" && event.table !== "recordLayouts",
+    );
+    const without = (value: unknown) => {
+      const { tasks: _tasks, recordLayouts: _layouts, ...rest } = value as Record<string, unknown>;
+      return rest;
+    };
+    const known = tables.filter((table) => table !== "tasks" && table !== "recordLayouts");
+    old[0] = { ...old[0], tables: known, columns: without(old[0].columns) };
+    old[old.length - 1] = { ...old.at(-1), tables: without(old.at(-1)?.tables) };
+    const { options } = setup(async () => iterator(old));
+    expect(await captureSqlSnapshot(options)).toMatchObject({
+      mode: "repeatable-read",
+      tables: { nodes: 1, tasks: 0, recordLayouts: 0 },
+    });
+    expect(options.tableEnd).toHaveBeenCalledTimes(tables.length);
+  });
+  it("still refuses a server that leaves out a table it has always had", async () => {
+    const all = events();
+    all[0] = { ...all[0], tables: tables.filter((table) => table !== "records") };
+    const { options } = setup(async () => iterator(all));
+    await expect(captureSqlSnapshot(options)).rejects.toThrow("table registry or order differs");
+  });
   it.each([
     ["duplicate tableEnd", (all) => all.splice(3, 0, all[2])],
     ["missing complete", (all) => all.pop()],

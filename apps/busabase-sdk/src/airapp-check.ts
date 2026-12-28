@@ -447,13 +447,17 @@ export const checkAirApp = (sources: AirAppSources): AirAppFinding[] => {
         ...((manifest.dependencies ?? {}) as Record<string, unknown>),
         ...((manifest.devDependencies ?? {}) as Record<string, unknown>),
       };
-      const sdk = (manifest.dependencies as Record<string, unknown> | undefined)?.["busabase-sdk"];
+      const declared = (manifest.dependencies ?? {}) as Record<string, unknown>;
+      // One SDK, published under each product's name.
+      const sdkNames = ["busabase-sdk", "vikabase-sdk"];
+      const sdkName = sdkNames.find((name) => declared[name] !== undefined) ?? sdkNames[0];
+      const sdk = declared[sdkName];
       if (sdk === undefined) {
         warn("airapp/sdk", "No `busabase-sdk` dependency — the app cannot reach the workspace.");
       } else if (!EXACT_VERSION.test(String(sdk))) {
         error(
           "airapp/sdk-pin",
-          `busabase-sdk is "${String(sdk)}". Pin the exact version — a range means the installed app is not the one that was reviewed.`,
+          `${sdkName} is "${String(sdk)}". Pin the exact version — a range means the installed app is not the one that was reviewed.`,
         );
       }
       for (const forbidden of FORBIDDEN_DEPENDENCIES) {
@@ -630,7 +634,7 @@ export const checkAirApp = (sources: AirAppSources): AirAppFinding[] => {
   // a leak is a literal secret, never the word for it.
   if (sources.browserDownloads !== undefined) {
     const downloads = sources.browserDownloads;
-    if (/BUSABASE_API_KEY/i.test(downloads)) {
+    if (/(?:BUSA|VIKA)BASE_API_KEY/i.test(downloads)) {
       error("airapp/credential", "An Agent key reference in browser source.");
     }
     if (/Bearer\s+(?!\$\{)[A-Za-z0-9_.-]{8,}/.test(downloads)) {

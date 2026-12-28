@@ -12,6 +12,7 @@
  * and a distinct process exit code per class.
  */
 
+import { AGENT_KEY_EXPIRED_REASON } from "busabase-contract/access-control/agent-key-expiry";
 import { shouldRetry } from "./retry.js";
 
 /** Stable, machine-readable class for a failure. Never localized, never reworded. */
@@ -396,6 +397,16 @@ export function isRouteMissing(error: unknown): boolean {
     body &&
     typeof body === "object" &&
     typeof (body as { code?: unknown }).code === "string"
+  );
+}
+
+/** A 401 because the Agent key ran out, not because it is wrong. */
+export function isExpiredAgentKey(error: unknown): boolean {
+  const { data, message } = (error ?? {}) as { data?: { reason?: unknown }; message?: unknown };
+  // `api` and `health` calls keep only the message.
+  return (
+    data?.reason === AGENT_KEY_EXPIRED_REASON ||
+    (typeof message === "string" && message.includes("This Agent key expired on"))
   );
 }
 

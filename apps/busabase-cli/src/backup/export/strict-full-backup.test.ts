@@ -88,6 +88,35 @@ describe("full backup publishes only complete snapshots", () => {
     },
   );
 
+  const refusing = (table: string, code: string) =>
+    clientFor(
+      { nodes: [{ id: "root", type: "folder", parentId: null }] },
+      {
+        exportTables: async (input: { table: string }) => {
+          if (input.table === table)
+            throw Object.assign(new Error("Input validation failed"), { code });
+          return {
+            rows: input.table === "nodes" ? [{ id: "root", type: "folder", parentId: null }] : [],
+            nextCursor: null,
+          };
+        },
+      },
+    );
+
+  it("backs up an older server that has never heard of tasks", async () => {
+    const manifest = await exportFull(options(refusing("tasks", "BAD_REQUEST")));
+    expect(manifest.tables).toMatchObject({ nodes: 1, tasks: 0 });
+    await verifyArchive(outPath);
+  });
+
+  it.each([
+    ["tasks", "INTERNAL_SERVER_ERROR"],
+    ["records", "BAD_REQUEST"],
+  ])("publishes nothing when %s cannot be read (%s)", async (table, code) => {
+    await expect(exportFull(options(refusing(table, code)))).rejects.toThrow(/no new archive/);
+    await noPublication();
+  });
+
   const attachment = {
     id: "att_body",
     storageKey: "attachments/original.bin",

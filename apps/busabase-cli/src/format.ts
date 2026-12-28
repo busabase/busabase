@@ -1,7 +1,8 @@
 export type OutputFormat = "text" | "table" | "json";
 
 /** Render a command result as JSON, a compact text view, or an aligned table. */
-export function render(value: unknown, output: OutputFormat): string {
+export function render(result: unknown, output: OutputFormat): string {
+  const value = leadWithOutcome(result);
   if (output === "json") {
     return JSON.stringify(value, null, 2);
   }
@@ -17,6 +18,18 @@ export function render(value: unknown, output: OutputFormat): string {
     return renderRecord(value as Record<string, unknown>);
   }
   return String(value);
+}
+
+/**
+ * A write's receipt answers "did it land?" in `materialized`, which the server adds last, after a
+ * full copy of the Base and its operations. Print the outcome first; nothing is added or dropped.
+ */
+function leadWithOutcome(value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const receipt = value as Record<string, unknown>;
+  if (typeof receipt.materialized !== "boolean") return value;
+  const lead = ["id", "status", "materialized", "changeRequestId"].filter((key) => key in receipt);
+  return { ...Object.fromEntries(lead.map((key) => [key, receipt[key]])), ...receipt };
 }
 
 /**
@@ -195,6 +208,9 @@ function presentRecordRow(row: Record<string, unknown>): Record<string, unknown>
   if (!fields) return row;
   const presented: Record<string, unknown> = {};
   if ("id" in row && !Object.hasOwn(fields, "id")) presented.id = row.id;
+  if (typeof row.materialized === "boolean" && !Object.hasOwn(fields, "materialized")) {
+    presented.materialized = row.materialized;
+  }
   for (const [key, value] of Object.entries(fields)) presented[key] = value;
   return presented;
 }

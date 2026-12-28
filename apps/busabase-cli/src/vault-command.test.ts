@@ -86,9 +86,15 @@ describe("parseVaultNames", () => {
 });
 
 describe("childEnvironment", () => {
-  it("adds the values and drops the Busabase API key", () => {
+  it("adds the values and drops both products' credentials", () => {
     const env = childEnvironment(
-      { PATH: "/bin", BUSABASE_API_KEY: "sk_parent" },
+      {
+        PATH: "/bin",
+        BUSABASE_API_KEY: "sk_parent",
+        BUSABASE_REFRESH_TOKEN: "rt_parent",
+        VIKABASE_API_KEY: "sk_other",
+        VIKABASE_REFRESH_TOKEN: "rt_other",
+      },
       [{ name: "DB_URL", env: "DATABASE_URL" }],
       { DB_URL: "postgres://x" },
     );

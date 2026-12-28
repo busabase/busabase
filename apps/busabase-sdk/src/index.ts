@@ -91,6 +91,12 @@ export {
   resolveConfig,
 } from "./client.js";
 export {
+  CONNECTION_ENV_PREFIXES,
+  type ConnectionEnv,
+  readConnectionEnv,
+  sameBaseUrl,
+} from "./env.js";
+export {
   type BusabaseRecordsClient,
   getRecordByField,
   type RecordByFieldInput,
@@ -113,7 +119,8 @@ export {
  * ```
  *
  * All fields default from `BUSABASE_BASE_URL` / `BUSABASE_API_KEY` /
- * `BUSABASE_SPACE_ID` when omitted.
+ * `BUSABASE_SPACE_ID` when omitted. With none of those set, a `VIKABASE_*` set that
+ * includes `VIKABASE_BASE_URL` is used instead.
  */
 export class Busabase {
   /** The underlying fully-typed oRPC client. Use it for anything not surfaced here. */
@@ -251,9 +258,6 @@ export class Busabase {
    */
   get docs(): BusabaseClient["docs"] {
     return this.client.docs;
-  }
-  get agentTasks(): BusabaseClient["agentTasks"] {
-    return this.client.agentTasks;
   }
   get webhooks(): BusabaseClient["webhooks"] {
     return this.client.webhooks;

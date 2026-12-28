@@ -24,6 +24,22 @@ export class SnapshotProtocolError extends Error {
 }
 class SnapshotInterruptedError extends Error {}
 const TABLES = [...DumpTableSchema.options];
+/**
+ * Tables a server from before they existed does not have. Such a server has
+ * nothing to back up there, so its backup is still complete. Every other
+ * missing table stays an error: that would be data left behind.
+ */
+const ADDED_LATER: ReadonlySet<DumpTable> = new Set(["recordLayouts", "tasks"]);
+const tablesOf = (value: unknown): DumpTable[] | null => {
+  if (!Array.isArray(value)) return null;
+  const known = TABLES.filter((table) => value.includes(table) || !ADDED_LATER.has(table));
+  return value.length === known.length && known.every((table, i) => table === value[i])
+    ? known
+    : null;
+};
+/** An older server refuses the name of a table it does not know. */
+export const isTableUnknownToServer = (table: DumpTable, error: unknown): boolean =>
+  ADDED_LATER.has(table) && (error as { code?: unknown } | undefined)?.code === "BAD_REQUEST";
 const identity = (table: DumpTable) =>
   table === "spaceInstructions" || table === "spaceWelcome" ? "spaceId" : "id";
 const object = (value: unknown): value is SnapshotRow =>
@@ -129,6 +145,7 @@ export async function captureSqlSnapshot(options: CaptureOptions): Promise<SqlCa
         startedAt = "";
       const counts: Record<string, number> = {};
       const columns: Record<string, string[]> = {};
+      let tables = TABLES;
       for await (const input of stream) {
         observed = true;
         if (!object(input) || typeof input.type !== "string") fail("event is not a typed object");
@@ -147,15 +164,12 @@ export async function captureSqlSnapshot(options: CaptureOptions): Promise<SqlCa
             !Number.isFinite(Date.parse(input.startedAt))
           )
             fail("unsupported version, source space or start timestamp");
-          if (
-            !Array.isArray(input.tables) ||
-            input.tables.length !== TABLES.length ||
-            input.tables.some((table, i) => table !== TABLES[i])
-          )
-            fail("table registry or order differs; update the CLI");
+          const offered = tablesOf(input.tables);
+          if (!offered) fail("table registry or order differs; update the CLI");
+          tables = offered;
           if (!object(input.columns)) fail("missing table column inventory");
-          exactKeys(input.columns, TABLES, "column inventory");
-          for (const table of TABLES) {
+          exactKeys(input.columns, tables, "column inventory");
+          for (const table of tables) {
             const names = input.columns[table];
             if (
               !Array.isArray(names) ||
@@ -174,7 +188,7 @@ export async function captureSqlSnapshot(options: CaptureOptions): Promise<SqlCa
         if (!started) fail("event preceded start");
         if (input.type === "rows") {
           exactKeys(input, ["type", "table", "rowsJson", "count"], "rows");
-          const table = TABLES[tableIndex];
+          const table = tables[tableIndex];
           if (
             !table ||
             input.table !== table ||
@@ -212,7 +226,7 @@ export async function captureSqlSnapshot(options: CaptureOptions): Promise<SqlCa
         }
         if (input.type === "tableEnd") {
           exactKeys(input, ["type", "table", "count"], "tableEnd");
-          const table = TABLES[tableIndex];
+          const table = tables[tableIndex];
           if (!table || input.table !== table || !count(input.count) || input.count !== tableCount)
             fail("table end sequence or row count differs");
           counts[table] = tableCount;
@@ -224,7 +238,7 @@ export async function captureSqlSnapshot(options: CaptureOptions): Promise<SqlCa
         }
         if (input.type === "attachmentDependency") {
           exactKeys(input, ["type", "dependency"], "attachmentDependency");
-          if (tableIndex !== TABLES.length || !object(input.dependency))
+          if (tableIndex !== tables.length || !object(input.dependency))
             fail("attachment dependency preceded table completion");
           const value = input.dependency;
           exactKeys(
@@ -255,16 +269,21 @@ export async function captureSqlSnapshot(options: CaptureOptions): Promise<SqlCa
         if (input.type === "complete") {
           exactKeys(input, ["type", "tables", "attachmentDependencies"], "complete");
           if (
-            tableIndex !== TABLES.length ||
+            tableIndex !== tables.length ||
             !object(input.tables) ||
             !count(input.attachmentDependencies) ||
             input.attachmentDependencies !== dependencyCount
           )
             fail("capture completed before all tables/dependencies");
-          exactKeys(input.tables, TABLES, "complete table counts");
-          for (const table of TABLES)
+          exactKeys(input.tables, tables, "complete table counts");
+          for (const table of tables)
             if (!count(input.tables[table]) || input.tables[table] !== counts[table])
               fail(`complete count differs for ${table}`);
+          for (const table of TABLES)
+            if (!tables.includes(table)) {
+              counts[table] = 0;
+              await options.tableEnd(table, 0);
+            }
           completed = true;
           continue;
         }

@@ -116,7 +116,7 @@ describe("exportFull -> verifyArchive -> importFull round trip", () => {
     const tables: Record<string, Array<Record<string, unknown>>> = {
       nodes: [{ id: "root", parentId: null, type: "folder" }],
       bases: [{ id: "base", nodeId: "root" }],
-      comments: [{ id: "comment", body: "Mention" }],
+      comments: [{ id: "comment", body: "Mention", taskId: "task" }],
       nodeShares: [
         {
           id: "share",
@@ -139,6 +139,7 @@ describe("exportFull -> verifyArchive -> importFull round trip", () => {
       embedLinks: [{ id: "embed", typeId: "root", secretHash: "preserved-link-verifier" }],
       forms: [{ id: "form", nodeId: "root", targetBaseId: "base", bindings: [payload] }],
       commentMentions: [{ id: "mention", commentId: "comment", startOffset: 0, endOffset: 7 }],
+      tasks: [{ id: "task", nodeId: "root", title: "Update the price", brief: payload }],
       workflowRuns: [{ id: "run", payload, outputs: payload }],
       workflowTriggers: [{ id: "trigger", config: payload }],
       webhookRules: [{ id: "rule", enabled: false, config: payload }],
