@@ -4,6 +4,21 @@ import { useMutation } from "@tanstack/react-query";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import type { TaskDetailVO } from "busabase-contract/domains/tasks/types";
 import type { CommentVO } from "busabase-contract/types";
+import {
+  CalendarDays,
+  Check,
+  Circle,
+  CornerUpRight,
+  Lock,
+  type LucideIcon,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Undo2,
+  UserMinus,
+  UserPlus,
+  X,
+} from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { useCoreI18n } from "../../../i18n";
 import { CommentComposer } from "../../dashboard/components/comment-composer";
@@ -14,6 +29,33 @@ import { useRefreshTasks } from "../hooks/use-task-actions";
 import { useTaskCopy } from "../hooks/use-task-copy";
 import { describeTaskEvent, fill, taskEventWords } from "../utils/task-view";
 import { TaskProblem } from "./task-parts";
+
+const EVENT_ICONS: Record<string, LucideIcon> = {
+  "task.created": Plus,
+  "task.completed": Check,
+  "task.reopened": RotateCcw,
+  "task.cancelled": X,
+  "task.joined": UserPlus,
+  "task.left": UserMinus,
+  "task.limited": Lock,
+  "task.edited": Pencil,
+  "task.reassigned": CornerUpRight,
+  "task.due_changed": CalendarDays,
+  "task.draft_approved": Check,
+  "task.draft_prepared": Pencil,
+  "task.draft_sent_back": Undo2,
+  "task.draft_reworked": Pencil,
+};
+
+function EventIcon({ action }: { action: string }) {
+  const Icon = EVENT_ICONS[action];
+  return (
+    // As wide as the face beside a comment, so the words of both start on one line.
+    <span aria-hidden className="flex h-5 w-7 shrink-0 items-center justify-center">
+      {Icon ? <Icon size={14} /> : <Circle size={8} />}
+    </span>
+  );
+}
 
 interface Props {
   orpc: BusabaseQueryUtils;
@@ -66,23 +108,29 @@ export function TaskTimeline({ orpc, task }: Props) {
       const via = event.via ? ` ${fill(messages.comments.via, { client: event.via })} ` : "";
       const who = `${nameOf(event.actor)}${via}`;
       const text = describeTaskEvent(event, copy, nameOf, who, locale, now);
-      const words = taskEventWords(event);
+      const words = taskEventWords(event, copy);
       if (!text) return [];
       return {
         at: event.createdAt,
         id: event.id,
         node: (
-          <div className="py-1.5 pl-9 text-muted-foreground text-xs leading-5" data-task-event="">
-            <p>
-              {text}
-              {" · "}
-              <time dateTime={event.createdAt} title={formatFullTime(event.createdAt, locale)}>
-                {formatMoment(event.createdAt, locale)}
-              </time>
-            </p>
-            {words ? (
-              <p className="whitespace-pre-wrap break-words text-foreground">{words}</p>
-            ) : null}
+          <div
+            className="flex gap-2.5 py-1 text-muted-foreground text-xs leading-5"
+            data-task-event=""
+          >
+            <EventIcon action={event.action} />
+            <div className="min-w-0 flex-1">
+              <p>
+                {text}
+                {" · "}
+                <time dateTime={event.createdAt} title={formatFullTime(event.createdAt, locale)}>
+                  {formatMoment(event.createdAt, locale)}
+                </time>
+              </p>
+              {words ? (
+                <p className="whitespace-pre-wrap break-words text-foreground">{words}</p>
+              ) : null}
+            </div>
           </div>
         ),
       };

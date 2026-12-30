@@ -128,7 +128,14 @@ const getAuditActionLabel = (event: AuditEventVO, messages?: CoreI18nMessages) =
 };
 
 /** "task.created" is about a task; its words are kept apart from content's. */
-const taskActionOf = (action: string): keyof CoreI18nMessages["activity"]["taskActions"] | null => {
+const taskActionOf = ({
+  action,
+  metadata,
+}: Pick<AuditEventVO, "action" | "metadata">):
+  | keyof CoreI18nMessages["activity"]["taskActions"]
+  | null => {
+  if (action === "task.reassigned" && metadata.left) return "left";
+  if (action === "task.left") return metadata.person ? "took_out" : "stepped_out";
   const [subject, name] = action.split(".");
   return subject === "task" && name && name in coreMessagesEn.activity.taskActions
     ? (name as keyof CoreI18nMessages["activity"]["taskActions"])
@@ -304,7 +311,7 @@ export const buildActivityEventFromItem = (
   }
 
   const event = item.auditEvent;
-  const taskAction = taskActionOf(event.action);
+  const taskAction = taskActionOf(event);
   const actor = buildActivityIdentity(
     event.actor,
     event.actorId,

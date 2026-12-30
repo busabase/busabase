@@ -6,6 +6,7 @@
  * unit-tested without spawning anything.
  */
 
+import { AGENT_BRAND } from "../../../agent-brand";
 import { PLAYBOOK_RULE_MARKDOWN, PLAYBOOK_RULE_SECTION_TITLE } from "../../../playbook-rule";
 
 /**
@@ -59,7 +60,7 @@ lives in Busabase and is reachable through the **\`busabase\` MCP server**, whic
 is already connected to this session. Use those tools for anything about the
 user's workspace: listing nodes, reading records, searching, and proposing
 changes. That server also sends its own instructions and a full reference guide
-(the \`busabase://skill\` resource) — read them before your first write.
+(the \`${AGENT_BRAND.mcpResourceScheme}://skill\` resource) — read them before your first write.
 
 ## ${PLAYBOOK_RULE_SECTION_TITLE}
 

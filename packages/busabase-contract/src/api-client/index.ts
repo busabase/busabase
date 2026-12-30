@@ -36,6 +36,7 @@ import type {
   InstallResultVO,
 } from "../domains/install/types";
 import type { CreatableNodeType } from "../domains/registry";
+import type { CreatedTasksVO, CreateTasksInput } from "../domains/tasks/types";
 import type { ListTemplatesDTO, TemplateCatalogVO } from "../domains/templates/types";
 import type {
   AgentTaskVO,
@@ -162,6 +163,8 @@ export interface BusabaseDashboardApiClient {
     subjectType: CommentSubjectType;
     subjectId: string;
   }) => Promise<CommentCountVO>;
+  /** Ask people for things, or take one on. */
+  createTasks: (payload: CreateTasksInput) => Promise<CreatedTasksVO>;
   /** Members who can open this subject, i.e. who may be `@`-mentioned on it. */
   listMentionableMembers: (subject: {
     subjectType: CommentSubjectType;
@@ -802,6 +805,7 @@ export const createBusabaseRestApiClient = (
     resolveComment: (commentId) => client.comments.resolve({ commentId }),
     reopenComment: (commentId) => client.comments.reopen({ commentId }),
     countComments: (subject) => client.comments.count(subject),
+    createTasks: (payload) => client.tasks.create(payload),
     listMentionableMembers: (subject) => client.comments.mentionable(subject),
     listNodes: () => client.nodes.list(),
     listNodeChildren: (parentId, depth) => client.nodes.list({ parentId, depth }),

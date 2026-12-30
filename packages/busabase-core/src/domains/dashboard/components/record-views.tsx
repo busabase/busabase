@@ -1,6 +1,6 @@
 import type { NonDeletedExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { AppState, ExcalidrawInitialDataState } from "@excalidraw/excalidraw/types";
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import {
   type ApiKeyPermissionLevel,
   hasApiKeyLevel,
@@ -13,21 +13,16 @@ import type {
   BaseVO,
   ChangeRequestVO,
   LookupComputedVO,
-  NodeVO,
   RecordLayoutVO,
   RecordVO,
   UserRefVO,
   ViewVO,
 } from "busabase-contract/types";
 import { Button } from "kui/button";
-import { Dialog, DialogDescription, DialogHeader, DialogTitle } from "kui/dialog";
-import { Input } from "kui/input";
 import { cn } from "kui/utils";
 import {
   Box,
-  Check,
   ChevronRight,
-  Copy,
   Eye,
   EyeOff,
   Filter,
@@ -84,9 +79,7 @@ import {
 } from "../helpers/change-request";
 import {
   defaultNewFieldValue,
-  fieldPreviewText,
   getEditorFieldValue,
-  getFieldChipEntries,
   getRelationRecordIds,
   isRecordLongField,
   normalizeEditorFieldValue,
@@ -116,7 +109,6 @@ import type { AttachmentUploadOptions } from "../hooks/use-attachment-upload";
 import { useNodeLocator } from "../hooks/use-copy-locator";
 import { useDashboardOrpc } from "../orpc-context";
 import { registerSidePanelTab, type SidePanelTabProps } from "../side-panel-registry";
-import { recordShareUrl } from "../utils/share-url";
 import { useIsAnonymousVisitor } from "../visitor-context";
 import { AppUserFieldEditor } from "./app-user-field";
 import { AttachmentFieldEditor } from "./attachment-field-editor";
@@ -128,9 +120,8 @@ import { DateFieldInput } from "./date-field";
 import { DriveFieldEditor } from "./drive-field-editor";
 import { DriveFieldTree } from "./drive-field-tree";
 import { FieldHelp, hasFieldHelp } from "./field-help";
-import { FieldBadgeList, FieldValuePreview, LookupFieldValue } from "./field-preview";
+import { FieldValuePreview, LookupFieldValue } from "./field-preview";
 import { UserRefButton } from "./identity";
-import { DialogContent } from "./localized-dialog-content";
 import { MemberChips, MemberFieldEditor } from "./member-field";
 import { NodeAgentPromptsButton } from "./node-agent-prompts-button";
 import { NodeAgentPromptsDialog } from "./node-agent-prompts-dialog";
@@ -144,6 +135,11 @@ import {
   SidebarRow,
   StatusBadge,
 } from "./primitives";
+import {
+  canEditRecordChoice,
+  RecordChoiceField,
+  type RecordChoiceUpdate,
+} from "./record-choice-field";
 import { RecordCollectionValue } from "./record-collection-value";
 import { RecordCopyLinkButton } from "./record-copy-link-button";
 import { RecordLayoutPicker, useRecordLayout } from "./record-layout";
@@ -152,9 +148,9 @@ import {
   isRevertChangeRequest,
   RecordRevertDialog,
 } from "./record-revert-dialog";
+import { RecordShareDialog } from "./record-share-dialog";
 import { RelationFieldEditor } from "./relation-field";
 import { RichTextareaFieldEditor } from "./rich-textarea-field-editor";
-import { ShareLinkActions } from "./share-link-actions";
 import { ShimmerSkeleton as Skeleton } from "./shimmer-skeleton";
 import { WhiteboardContentSkeleton } from "./skeletons";
 import { SkillCellDetail } from "./skill-cell";
@@ -367,16 +363,10 @@ const isRecordOutsideViewFilters = (
   filterRecordsByViewFilters([record], view.config.filters, view.config.filterConjunction)
     .length === 0;
 
-function findNodeById(nodes: NodeVO[], nodeId: string): NodeVO | undefined {
-  for (const node of nodes) {
-    if (node.id === nodeId) return node;
-    const child = findNodeById(node.children, nodeId);
-    if (child) return child;
-  }
-  return undefined;
-}
-
 export function RecordDetailView({
+  presentation = "page",
+  dialogPanelOpen,
+  isNavigating,
   basePermissionLevel,
   baseSlug,
   client,
@@ -387,6 +377,9 @@ export function RecordDetailView({
   record,
   sourceView,
 }: {
+  presentation?: "page" | "dialog";
+  dialogPanelOpen?: boolean;
+  isNavigating?: boolean;
   /**
    * The viewer's effective level on the owning Base (`bases.get` →
    * `viewerPermissionLevel`). A record's embedded Base does not carry it, and
@@ -399,12 +392,7 @@ export function RecordDetailView({
   baseSlug: string;
   client: BusabaseDashboardApiClient;
   onDeleteChangeRequest: (record: RecordVO, options?: RecordSubmitOptions) => Promise<void>;
-  onUpdateRecordCell?: (
-    record: RecordVO,
-    fieldSlug: string,
-    value: unknown,
-    options: { baseCommitId: string; mergeImmediately: boolean },
-  ) => Promise<{ materialized: boolean }>;
+  onUpdateRecordCell?: RecordChoiceUpdate;
   /** Refreshes the record after a revert from its History landed or was queued. */
   onReverted?: () => Promise<void>;
   records: RecordVO[];
@@ -429,22 +417,10 @@ export function RecordDetailView({
   const reading = useRecordLayout();
   const [panelOpen, setPanelOpen] = useState(true);
   const [shareOpen, setShareOpen] = useState(false);
-  const [shareCopied, setShareCopied] = useState(false);
   const [deleteAction, setDeleteAction] = useState<"change_request" | "merge" | null>(null);
   const [confirmDeleteAction, setConfirmDeleteAction] = useState<"change_request" | "merge" | null>(
     null,
   );
-  const nodesOptions = orpc?.nodes.list.queryOptions({});
-  const nodesQuery = useQuery<NodeVO[]>({
-    ...(nodesOptions ?? {
-      queryKey: ["record-share", "unavailable", record?.base.nodeId],
-      queryFn: async () => [],
-    }),
-    enabled: Boolean(orpc && shareOpen && record && !isAnon),
-  });
-  const baseNode = findNodeById(nodesQuery.data ?? [], record?.base.nodeId ?? "");
-  const hasPublicLink = Boolean(baseNode?.shared || baseNode?.sharedViaAncestor);
-
   // Record lineage (the change requests that produced this record), via React
   // Query instead of a useEffect + setState fetch — it caches and refetches on
   // its own and exposes data/error/loading directly.
@@ -499,38 +475,14 @@ export function RecordDetailView({
   // just moved this record out of the view it was opened from.
   const missingFromSourceView =
     sourceView && isRecordOutsideViewFilters(record, sourceView) ? sourceView : null;
-  const recordUrl =
-    typeof window === "undefined"
-      ? null
-      : recordShareUrl(
-          window.location.href,
-          record.base.nodeId,
-          record.id,
-          reading.layout?.id ?? "default",
-        );
-
-  const copyRecordUrl = async () => {
-    if (!recordUrl) return;
-    try {
-      await navigator.clipboard.writeText(recordUrl);
-      setShareCopied(true);
-      toast.success(messages.share.linkCopied, {
-        id: "record-link-copied",
-        position: "bottom-center",
-      });
-    } catch {
-      setShareCopied(false);
-      toast.error(messages.share.failed);
-    }
-  };
-
   return (
     <div
       className="h-full min-h-0 w-full min-w-0 flex-1 overflow-auto overflow-x-hidden"
       ref={reading.scrollRef}
+      inert={isNavigating}
       data-record-detail-scroll
     >
-      {!isAnon ? (
+      {!isAnon && presentation === "page" ? (
         <div className="flex items-center justify-end gap-2 px-6 pt-4">
           <Button
             disabled={reading.pending}
@@ -600,44 +552,9 @@ export function RecordDetailView({
           <RailToggleButton onToggle={() => setPanelOpen((current) => !current)} open={panelOpen} />
         </div>
       ) : null}
-      <Dialog onOpenChange={setShareOpen} open={shareOpen}>
-        <DialogContent className="max-w-md" data-testid="record-share-dialog">
-          <DialogHeader>
-            <DialogTitle>{messages.share.recordLinkTitle}</DialogTitle>
-            <DialogDescription>{getRecordTitle(record, messages)}</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="space-y-2 rounded-md border border-border/70 p-3 text-sm">
-              <p className="font-medium">{messages.share.recordPrivateTitle}</p>
-              <p className="text-muted-foreground">{messages.share.recordPrivateHint}</p>
-              <p className="text-muted-foreground">{messages.share.recordPublicHint}</p>
-            </div>
-            {recordUrl && (
-              <div className="space-y-3">
-                <div className="flex gap-2">
-                  <Input
-                    aria-label={messages.share.recordLinkTitle}
-                    className="min-w-0 flex-1"
-                    readOnly
-                    value={recordUrl}
-                  />
-                  <Button onClick={() => void copyRecordUrl()} type="button">
-                    {shareCopied ? (
-                      <Check aria-hidden="true" className="size-4" />
-                    ) : (
-                      <Copy aria-hidden="true" className="size-4" />
-                    )}
-                    {messages.share.copyLink}
-                  </Button>
-                </div>
-                {hasPublicLink && (
-                  <ShareLinkActions title={getRecordTitle(record, messages)} url={recordUrl} />
-                )}
-              </div>
-            )}
-          </div>
-        </DialogContent>
-      </Dialog>
+      {presentation === "page" && shareOpen ? (
+        <RecordShareDialog record={record} onClose={() => setShareOpen(false)} />
+      ) : null}
       <section
         className={`grid w-full min-w-0 grid-cols-1 gap-6 px-6 pt-2 pb-4 ${
           isAnon ? "" : "lg:grid-cols-[minmax(0,1fr)_auto]"
@@ -691,7 +608,7 @@ export function RecordDetailView({
           {!isAnon ? <RecordCommentsPanel client={client} record={record} /> : null}
         </main>
         {!isAnon ? (
-          <BusabaseSidePanel open={panelOpen}>
+          <BusabaseSidePanel open={dialogPanelOpen ?? panelOpen}>
             <SidebarPanel
               quiet
               title={messages.recordView.lineage}
@@ -2166,7 +2083,7 @@ function RecordFieldPanel({
   layout?: RecordLayoutVO | null;
   record: RecordVO;
   records: RecordVO[];
-  onUpdateRecordCell?: SingleChoiceUpdate;
+  onUpdateRecordCell?: RecordChoiceUpdate;
 }) {
   const messages = useCoreI18n();
   const { setGroupActions } = useRecordLayout();
@@ -2346,7 +2263,7 @@ function RecordPropertyItem({
   record: RecordVO;
   records: RecordVO[];
   pinned: boolean;
-  onUpdateRecordCell?: SingleChoiceUpdate;
+  onUpdateRecordCell?: RecordChoiceUpdate;
 }) {
   const resolveIString = useIString();
   const value = record.headCommit.payload[field.slug];
@@ -2392,19 +2309,15 @@ function RecordPropertyItem({
     if (kind === "checkbox" && value == null) {
       return <span className="text-muted-foreground">-</span>;
     }
-    const chips = getFieldChipEntries(field, value);
-    if (chips.length) {
+    if (onUpdateRecordCell && canEditRecordChoice(record, field)) {
       return (
-        <div className="flex min-w-0 items-center gap-1">
-          <FieldBadgeList chips={chips} />
-          <SingleChoiceRemoveButton
-            canMerge={canMerge}
-            field={field}
-            record={record}
-            value={value}
-            onUpdateRecordCell={onUpdateRecordCell}
-          />
-        </div>
+        <RecordChoiceField
+          key={record.id}
+          canMerge={canMerge}
+          field={field}
+          record={record}
+          onUpdateRecordCell={onUpdateRecordCell}
+        />
       );
     }
     return (
@@ -2437,72 +2350,6 @@ function RecordPropertyItem({
   );
 }
 
-type SingleChoiceUpdate = (
-  record: RecordVO,
-  fieldSlug: string,
-  value: unknown,
-  options: { baseCommitId: string; mergeImmediately: boolean },
-) => Promise<{ materialized: boolean }>;
-
-function SingleChoiceRemoveButton({
-  canMerge,
-  field,
-  record,
-  value,
-  onUpdateRecordCell,
-}: {
-  canMerge: boolean;
-  field: BaseFieldVO | undefined;
-  record: RecordVO;
-  value: unknown;
-  onUpdateRecordCell?: SingleChoiceUpdate;
-}) {
-  const messages = useCoreI18n();
-  const [clearing, setClearing] = useState(false);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a refreshed record starts a new submission opportunity.
-  useEffect(() => setClearing(false), [record.id, record.headCommitId]);
-  if (
-    record.status !== "active" ||
-    !field ||
-    field.type !== "select" ||
-    field.required ||
-    !onUpdateRecordCell
-  )
-    return null;
-  const chip = getFieldChipEntries(field, value)[0];
-  if (!chip) return null;
-  return (
-    <button
-      type="button"
-      disabled={clearing}
-      aria-label={fmt(messages.base.removeChoice, { name: chip.label })}
-      className="grid size-6 shrink-0 place-items-center rounded text-muted-foreground hover:bg-accent focus-visible:outline-primary"
-      onClick={() => {
-        setClearing(true);
-        void onUpdateRecordCell(record, field.slug, "", {
-          baseCommitId: record.headCommitId,
-          mergeImmediately: canMerge,
-        })
-          .then((result) => {
-            toast.success(
-              result.materialized
-                ? messages.nodeSettings.saved
-                : messages.nodeSettings.changeRequestSubmitted,
-            );
-          })
-          .catch((error) => {
-            setClearing(false);
-            toast.error(
-              error instanceof Error ? error.message : messages.recordView.failedSaveChangeRequest,
-            );
-          });
-      }}
-    >
-      <X aria-hidden className="size-3.5" />
-    </button>
-  );
-}
-
 function RecordHero({
   canMerge,
   record,
@@ -2510,19 +2357,20 @@ function RecordHero({
 }: {
   canMerge: boolean;
   record: RecordVO;
-  onUpdateRecordCell?: SingleChoiceUpdate;
+  onUpdateRecordCell?: RecordChoiceUpdate;
 }) {
   const messages = useCoreI18n();
   const resolveIString = useIString();
   const labelId = useId();
   const primary = getPrimaryField(record.base);
   const value = primary ? record.headCommit.payload[primary.slug] : undefined;
+  const editableChoice = primary && onUpdateRecordCell && canEditRecordChoice(record, primary);
+  const primaryValueId = `${labelId}-value`;
   // A record ID under the field label could be mistaken for the field's value.
-  const fieldText =
-    primary && !isEmptyFieldValue(value) && !isListPayloadOmitted(value)
-      ? fieldPreviewText(value, primary.type, messages).trim()
-      : "";
-  const title = primary ? fieldText : shortIdentifier(record.id);
+  const title =
+    primary && (isEmptyFieldValue(value) || isListPayloadOmitted(value))
+      ? ""
+      : getRecordTitle(record, messages).trim();
 
   return (
     <div className="mt-2 flex flex-col gap-1">
@@ -2536,21 +2384,26 @@ function RecordHero({
       ) : null}
       <div className="flex items-center gap-2">
         <h1
+          aria-labelledby={editableChoice ? primaryValueId : undefined}
           aria-describedby={primary ? labelId : undefined}
           className={cn(
             "min-w-0 max-w-4xl wrap-anywhere text-2xl leading-tight tracking-tight sm:text-4xl",
             title ? "font-semibold" : "font-normal text-muted-foreground",
           )}
         >
-          {title || "-"}
+          {editableChoice ? (
+            <RecordChoiceField
+              key={`${record.id}:${primary.id}`}
+              primaryValueId={primaryValueId}
+              canMerge={canMerge}
+              field={primary}
+              record={record}
+              onUpdateRecordCell={onUpdateRecordCell}
+            />
+          ) : (
+            title || "-"
+          )}
         </h1>
-        <SingleChoiceRemoveButton
-          canMerge={canMerge}
-          field={primary ?? undefined}
-          record={record}
-          value={value}
-          onUpdateRecordCell={onUpdateRecordCell}
-        />
       </div>
     </div>
   );

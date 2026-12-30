@@ -13,26 +13,20 @@ import { Bot, Check, Copy } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { fmt, useCoreI18n } from "../../../i18n";
 import type { AgentIntegrationTarget } from "../../dashboard/components/agent-install-panel";
-import { createSetupSkillUrl } from "../../dashboard/components/agent-skill-button";
-import {
-  buildTemplateCatalogAgentPrompt,
-  type TemplateCatalogSource,
-} from "../utils/catalog-agent-prompt";
+import { buildTemplatePickerUrl } from "../utils/template-picker-skill";
 
 /**
  * "Let my agent pick one" — the Template Center home's agent hand-off.
  *
  * A template's own page already has a copyable install prompt. Someone on the
  * gallery has not chosen yet, so this prompt hands the choosing to the agent
- * too: it reads the catalog, asks what the user wants done, recommends a few,
- * and installs the one they pick. Shared by the Dashboard Template Center and
+ * too. It is one sentence and an address; the steps are behind the address
+ * (`utils/template-picker-skill.ts`). Shared by the Dashboard Template Center and
  * the public gallery.
  */
 export function TemplateCatalogAgentPrompt({
-  catalog,
   agentIntegration,
 }: {
-  catalog: TemplateCatalogSource;
   agentIntegration?: AgentIntegrationTarget;
 }) {
   const messages = useCoreI18n();
@@ -49,14 +43,7 @@ export function TemplateCatalogAgentPrompt({
   const targetSpaceId = edition === "cloud" ? agentIntegration?.targetSpaceId : undefined;
   const promptOrigin = agentIntegration?.promptOrigin;
   const buildPrompt = (from: string) =>
-    buildTemplateCatalogAgentPrompt({
-      ...catalog,
-      template: messages.templates.agentPromptBody,
-      connectionCheck: messages.agentPrompts.connectionCheck,
-      setupUrl: createSetupSkillUrl(from, edition, true, targetSpaceId),
-      targetSpaceId,
-      fmt,
-    });
+    fmt(messages.templates.agentPromptBody, { url: buildTemplatePickerUrl(from, targetSpaceId) });
 
   // `null` means the host has no prompt hand-off at all (see AgentIntegrationTarget).
   if (promptOrigin === null) return null;
@@ -89,7 +76,7 @@ export function TemplateCatalogAgentPrompt({
         <textarea
           ref={promptRef}
           aria-label={messages.templates.agentPromptTitle}
-          className="min-h-64 resize-none rounded-md border border-border bg-muted/30 p-3 font-mono text-foreground text-xs leading-relaxed outline-none"
+          className="min-h-20 resize-none rounded-md border border-border bg-muted/30 p-3 font-mono text-foreground text-xs leading-relaxed outline-none"
           readOnly
           value={prompt}
         />

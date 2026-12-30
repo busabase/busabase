@@ -3,7 +3,6 @@
 import { useMutation } from "@tanstack/react-query";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import type { TaskVO } from "busabase-contract/domains/tasks/types";
-import type { UserRefVO } from "busabase-contract/types";
 import { Button } from "kui/button";
 import { type RefObject, useMemo, useRef, useState } from "react";
 import { useCoreI18n } from "../../../i18n";
@@ -16,7 +15,14 @@ import type { DraftMention } from "../../dashboard/components/mention-picker";
 import { commentsClientFromOrpc } from "../../dashboard/helpers/comments-client";
 import { useRefreshTasks, type useTaskActions } from "../hooks/use-task-actions";
 import { useTaskCopy } from "../hooks/use-task-copy";
-import { draftsToDecide, fill, taskReplyMode } from "../utils/task-view";
+import {
+  draftsToDecide,
+  fill,
+  listenersOf,
+  listNames,
+  passesTurnTo,
+  taskReplyMode,
+} from "../utils/task-view";
 import { TaskProblem } from "./task-parts";
 
 const firstPerson = (mentions: readonly DraftMention[]) =>
@@ -36,12 +42,12 @@ interface Props {
  * go to that person. Otherwise it is a conversation.
  */
 export function TaskComposer({ inputRef, isPage = false, orpc, task }: Props) {
-  const { copy, nameOf, whyFailed } = useTaskCopy();
+  const { copy, locale, nameOf, whyFailed } = useTaskCopy();
   const refresh = useRefreshTasks(orpc);
   const client = useMemo(() => commentsClientFromOrpc(orpc), [orpc]);
   const attempt = useRef<{ content: string; key: string } | null>(null);
   const mode = taskReplyMode(task);
-  const { assignee, requester, you } = task;
+  const { assignee, requester } = task;
 
   const send = useMutation({
     mutationFn: async ({ body, mentions }: CommentSubmission) => {
@@ -71,27 +77,28 @@ export function TaskComposer({ inputRef, isPage = false, orpc, task }: Props) {
     onSettled: refresh,
   });
 
-  const listeners = [you.requester ? null : requester, you.assignee ? null : assignee].filter(
-    (person): person is UserRefVO => person !== null,
-  );
-  const names = [...new Set(listeners.map(nameOf))].join(", ");
+  const listeners = listenersOf(task);
+  const names = listNames([...new Set(listeners.map(nameOf))], locale);
 
-  const describeTarget = (mentions: readonly DraftMention[], isBlank: boolean) => {
-    const asked = firstPerson(mentions);
-    // Their name is filled in with the first click; until then there is nothing to say.
-    if (mode === "ask" && isBlank && !asked) return null;
-    if (mode === "agent" && !asked) return copy.goesToAgent;
-    if (you.assignee && asked && task.turn) {
-      return fill(copy.goesToAsked, { names: asked.label.replace(/^@/, "") });
-    }
-    return names ? fill(copy.goesToEverybody, { names }) : null;
-  };
   const placeholder = {
     agent: copy.toAgentPlaceholder,
     answer: fill(copy.answerPlaceholder, { name: nameOf(assignee) }),
     ask: fill(copy.askPlaceholder, { name: nameOf(requester) }),
     say: names ? fill(copy.sayTo, { name: names }) : copy.say,
   }[mode];
+
+  const describeTarget = (mentions: readonly DraftMention[], isBlank: boolean) => {
+    const asked = firstPerson(mentions);
+    // Their name is filled in with the first click; until then there is nothing to say.
+    if (mode === "ask" && isBlank && !asked) return null;
+    if (mode === "agent" && !asked) return copy.goesToAgent;
+    if (asked && passesTurnTo(task, asked.id)) {
+      return fill(copy.goesToAsked, { names: asked.label.replace(/^@/, "") });
+    }
+    // "No answer needed" would deny what an answer does.
+    if (mode === "answer") return isBlank ? null : placeholder;
+    return names ? fill(copy.goesToEverybody, { names }) : null;
+  };
 
   return (
     <div className="grid gap-2">

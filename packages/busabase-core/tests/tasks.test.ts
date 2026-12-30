@@ -1,9 +1,10 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createRouterClient, ORPCError } from "@orpc/server";
 import { and, eq, isNull, sql } from "drizzle-orm";
+import { storage } from "openlib/storage";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   type BusabaseContext,
@@ -19,6 +20,7 @@ import {
   busabaseOperations,
   busabaseReviews,
 } from "../src/db/schema";
+import { resolveAssetContent } from "../src/domains/assets/logic/asset-content-logic";
 import { noteDraftPrepared } from "../src/domains/tasks/logic/drafts";
 import { handOverTasksOf, loadUndecidedChanges } from "../src/domains/tasks/logic/finish";
 import { collectTaskReminders } from "../src/domains/tasks/logic/reminders";
@@ -309,7 +311,7 @@ describe("tasks", () => {
       ]) {
         const input = { tasks: [other], confirmation };
         await expect(agent(LIN, () => client.tasks.create(input))).rejects.toThrow(
-          "it is for another person, title or day",
+          "it is for another person or group, title or day",
         );
         // Not a dead end: the new code comes along, for when the user asked for just this.
         const next = await codeFor(input);
@@ -380,9 +382,20 @@ describe("tasks", () => {
       ).rejects.toMatchObject({ data: { reason: "ask_first" } });
       expect(told()).toEqual([]);
       expect(await get(ZHE, task.id)).toMatchObject({ assignee: { id: ZHE } });
-      await agent(ZHE, () =>
-        client.tasks.update({ taskId: task.id, assignee: ZHOU, confirmedByUser: true }),
-      );
+      // "They agreed" is ticked too easily: like for a new task, it takes the code that comes
+      // with what they have to be shown, and that code stands for this person only.
+      const handTo = (assignee: string, confirmation?: string) =>
+        agent(ZHE, () =>
+          client.tasks.update({ taskId: task.id, assignee, confirmation, confirmedByUser: true }),
+        );
+      const refused = await handTo(ZHOU).catch((error) => error);
+      expect(refused.data).toMatchObject({ reason: "ask_first" });
+      const { confirmation } = refused.data;
+      await expect(handTo(LIN, confirmation)).rejects.toMatchObject({
+        data: { reason: "ask_first" },
+      });
+      expect(told()).toEqual([]);
+      expect(await handTo(ZHOU, confirmation)).toMatchObject({ assignee: { id: ZHOU } });
       expect(told()).toEqual([`assigned ${ZHOU}`]);
     });
 
@@ -676,6 +689,100 @@ describe("tasks", () => {
     expect(await waiting(ZHE)).toEqual([]);
   });
 
+  describe("something that takes several days", () => {
+    const DAYS = { startDate: "2099-01-01", dueDate: "2099-01-03" };
+    const move = (taskId: string, input: object) =>
+      as(ZHOU, () => client.tasks.update({ taskId, ...input }));
+    const falling = async (input: object) =>
+      (await as(LIN, () => client.tasks.list(input))).items.map(({ title }) => title).toSorted();
+
+    it("needs a last day, not before the first", async () => {
+      await expect(ask(LIN, ZHOU, { startDate: "2099-01-01" })).rejects.toThrow("needs a last one");
+      await expect(ask(LIN, ZHOU, { ...DAYS, startDate: "2099-01-04" })).rejects.toThrow(
+        "is after the last one",
+      );
+      const task = await ask(LIN, ZHOU, DAYS);
+      expect(task).toMatchObject(DAYS);
+      await expect(move(task.id, { startDate: "2099-01-04" })).rejects.toThrow("is after");
+      await expect(move(task.id, { dueDate: null, startDate: "2099-01-01" })).rejects.toThrow(
+        "needs a last one",
+      );
+      expect((await get(LIN, task.id)).startDate).toBe(DAYS.startDate);
+      // One day is one day, however it was written.
+      expect(await ask(LIN, ZHOU, { ...DAYS, startDate: DAYS.dueDate })).toMatchObject({
+        startDate: null,
+        dueDate: DAYS.dueDate,
+      });
+    });
+
+    it("moves as a whole when the last day goes before the first, and keeps what it was", async () => {
+      const task = await ask(LIN, ZHOU, DAYS);
+      expect(await move(task.id, { dueDate: "2098-12-20" })).toMatchObject({
+        startDate: "2098-12-18",
+        dueDate: "2098-12-20",
+      });
+      expect(await move(task.id, { startDate: null })).toMatchObject({ startDate: null });
+      expect(await move(task.id, { dueDate: "2098-12-21" })).toMatchObject({ startDate: null });
+      expect(told("due_changed")).toEqual(Array(3).fill(`due_changed ${LIN}`));
+      const { history } = await get(LIN, task.id);
+      expect(history.slice(1).map(({ detail }) => detail)).toEqual([
+        {
+          from: "2099-01-03",
+          to: "2098-12-20",
+          fromStart: "2099-01-01",
+          toStart: "2098-12-18",
+        },
+        { from: "2098-12-20", to: "2098-12-20", fromStart: "2098-12-18", toStart: null },
+        { from: "2098-12-20", to: "2098-12-21" },
+      ]);
+      // The same days again are no change: nobody hears of it.
+      await move(task.id, { dueDate: "2098-12-21", startDate: "2098-12-21" });
+      expect(told("due_changed")).toHaveLength(3);
+    });
+
+    it("is found on each of its days, and what has no day apart from them", async () => {
+      await ask(LIN, ZHOU, { ...DAYS, title: "Window" });
+      await ask(LIN, ZHOU, { dueDate: "2099-01-05", title: "Menu" });
+      await ask(LIN, ZHOU, { title: "Some day" });
+      const on = (day: string) => falling({ person: "me", from: day, to: day });
+      expect(await on("2098-12-31")).toEqual([]);
+      for (const day of ["2099-01-01", "2099-01-02", "2099-01-03"]) {
+        expect(await on(day), day).toEqual(["Window"]);
+      }
+      expect(await on("2099-01-04")).toEqual([]);
+      expect(await falling({ from: "2099-01-03", to: "2099-01-05" })).toEqual(["Menu", "Window"]);
+      expect(await falling({ from: "2099-01-04" })).toEqual(["Menu"]);
+      expect(await falling({ undated: true })).toEqual(["Some day"]);
+      expect(await falling({ undated: false })).toEqual(["Menu", "Window"]);
+    });
+
+    it("waits for its last day, not for its first", async () => {
+      const task = await ask(LIN, ZHOU, { startDate: "2020-01-01", dueDate: "2099-01-03" });
+      await move(task.id, { seen: true });
+      await say(ZHOU, task.id, "On it");
+      expect(task.overdue).toBe(false);
+      expect(await waiting(ZHOU)).toEqual([]);
+    });
+
+    it("shows both days to whoever has to say yes, and takes the yes for these only", async () => {
+      const wanted = { title: "Window", assignee: "zhou@example.com", ...DAYS };
+      const refusal = async (task: object, confirmation?: string) =>
+        (await agent(LIN, () =>
+          client.tasks.create({ tasks: [task as typeof wanted], confirmation }),
+        ).catch((error: unknown) => error)) as Error & { data: { confirmation: string } };
+      const first = await refusal(wanted);
+      expect(first.message).toContain("Window, from Thursday, 2099-01-01, by Saturday, 2099-01-03");
+      const { confirmation } = first.data;
+      expect(
+        (await refusal({ ...wanted, startDate: "2099-01-02" }, confirmation)).message,
+      ).toContain("title or day");
+      const { tasks } = await agent(LIN, () =>
+        client.tasks.create({ tasks: [wanted], confirmation }),
+      );
+      expect(tasks).toMatchObject([DAYS]);
+    });
+  });
+
   describe("changing", () => {
     it("lets either side finish or reopen it, and only the one who asked call it off", async () => {
       const task = await ask(LIN, ZHOU);
@@ -710,6 +817,24 @@ describe("tasks", () => {
         materials: null,
         doneWhen: "It says 39",
       });
+    });
+
+    it("keeps what was edited as it was and as it is, and nothing when it reads the same", async () => {
+      const task = await ask(LIN, ZHOU, { title: "Poster", brief: { doneWhen: "It says 36" } });
+      const edit = (change: Record<string, unknown>) =>
+        as(LIN, () => client.tasks.update({ taskId: task.id, ...change }));
+      await edit({ title: "Poster", brief: { doneWhen: "It says 36" } });
+      await edit({ title: "Two posters", brief: { why: "Costs went up", doneWhen: "It says 36" } });
+      const { history } = await get(ZHOU, task.id);
+      expect(history.filter(({ action }) => action === "task.edited")).toMatchObject([
+        {
+          actor: { id: LIN },
+          detail: {
+            from: { title: "Poster", why: null },
+            to: { title: "Two posters", why: "Costs went up" },
+          },
+        },
+      ]);
     });
 
     it("hands it over with a word, and tells the one who asked", async () => {
@@ -1874,7 +1999,7 @@ describe("tasks", () => {
       expect((await get(OWNER, task.id)).drafts).toMatchObject([{ place: "Menu / Bob" }]);
       const theirs = await get(ZHE, task.id);
       expect(theirs.drafts).toMatchObject([{ place: null, message: null, href: null }]);
-      expect(JSON.stringify(theirs)).not.toMatch(/Menu|Bob/);
+      expect(JSON.stringify(theirs)).not.toMatch(/\b(?:Menu|Bob)\b/);
     });
 
     it("keeps two drafts that change different things, and applies them in order", async () => {
@@ -2365,7 +2490,12 @@ describe("tasks", () => {
     await decide(OWNER, own.id, "rejected");
     await say(ZHOU, stuck.id, "@Zhe do you know?", ZHE);
     const notices = await as(OWNER, async () =>
-      handOverTasksOf(await getDb(), { spaceId: SPACE, userId: ZHE, takenOverBy: OWNER }),
+      handOverTasksOf(await getDb(), {
+        spaceId: SPACE,
+        userId: ZHE,
+        takenOverBy: OWNER,
+        endedBy: OWNER,
+      }),
     );
     // Whoever has something to do again is told once; the one who took over is not asked anything.
     expect(notices.map(({ what, recipientIds, actorId }) => [what, recipientIds, actorId])).toEqual(
@@ -2383,6 +2513,18 @@ describe("tasks", () => {
     ).toMatchObject({ status: "done" });
     expect(await get(OWNER, asked.id)).toMatchObject({ requester: { id: OWNER } });
     expect(await get(OWNER, stuck.id)).toMatchObject({ turn: { id: ZHOU }, status: "open" });
+    // Who has it now, and why, stays with the task.
+    const handedOver = async (taskId: string) =>
+      (await get(OWNER, taskId)).history
+        .filter(({ action }) => action === "task.reassigned")
+        .map(({ actor, detail }) => ({ by: actor?.id, ...detail }));
+    expect(await handedOver(theirs.id)).toMatchObject([
+      { by: OWNER, from: { id: ZHE }, to: { id: LIN }, left: "assignee" },
+    ]);
+    expect(await handedOver(asked.id)).toMatchObject([
+      { by: OWNER, from: { id: ZHE }, to: { id: OWNER }, left: "requester" },
+    ]);
+    expect(await handedOver(stuck.id)).toEqual([]);
   });
 
   it("reopens for the one who asked when the other has left", async () => {
@@ -2405,6 +2547,319 @@ describe("tasks", () => {
       await as(LIN, () => client.tasks.update({ taskId: other.id, status: "open" }), without),
     ).toMatchObject({ assignee: { id: ZHOU }, turn: { id: ZHOU } });
     expect(told("reopened")).toEqual([`reopened ${ZHOU}`]);
+  });
+
+  describe("several people doing one task", () => {
+    type Change = Omit<Parameters<Client["tasks"]["update"]>[0], "taskId">;
+    const change = (actorId: string, taskId: string, input: Change) =>
+      as(actorId, () => client.tasks.update({ taskId, ...input }));
+    const joinedIn = async (taskId: string) =>
+      (await get(OWNER, taskId)).participants.map(({ id }) => id);
+    const waitsFor = async (actorId: string, taskId: string) =>
+      (await waiting(actorId)).filter(({ id }) => id === taskId);
+    const wentThrough = async (taskId: string) =>
+      (await get(OWNER, taskId)).history.map(({ action, actor }) => `${action} ${actor?.id}`);
+
+    it("goes from one to the next until the last one finishes it", async () => {
+      const { tasks } = await as(LIN, () => client.tasks.create({ tasks: [{ title: "Relay" }] }));
+      const taskId = tasks[0]?.id as string;
+      await change(ZHE, taskId, { take: true });
+      events = [];
+      // Joining takes it from nobody and bothers nobody.
+      expect((await get(ZHOU, taskId)).permissions).toMatchObject({ join: true, take: false });
+      expect(await change(ZHOU, taskId, { join: true })).toMatchObject({
+        assignee: { id: ZHE },
+        turn: { id: ZHE },
+        participants: [{ id: ZHOU }],
+        you: { assignee: false, joined: true, turn: false, needed: false },
+        permissions: { join: false, leave: true, complete: true, reassign: false, edit: false },
+      });
+      expect(told()).toEqual([]);
+      expect(await waitsFor(ZHOU, taskId)).toEqual([]);
+
+      await change(ZHE, taskId, { assignee: ZHOU, note: "My part is done" });
+      expect(told()).toEqual([`assigned ${ZHOU}`, `handed_over ${LIN}`]);
+      expect(await waitsFor(ZHE, taskId)).toEqual([]);
+      expect(await waitsFor(ZHOU, taskId)).toMatchObject([{ kind: "task", id: taskId }]);
+      expect(await joinedIn(taskId)).toEqual([ZHOU, ZHE].filter((id) => id !== ZHOU));
+
+      // The next one need not have joined, and can be handed it all the same.
+      await change(ZHOU, taskId, { assignee: READER });
+      events = [];
+      await change(READER, taskId, { status: "done", note: "All of it" });
+      expect(await get(LIN, taskId)).toMatchObject({
+        status: "done",
+        closedBy: { id: READER },
+        participants: [{ id: ZHOU }, { id: ZHE }],
+      });
+      // Everybody in it hears once that there is nothing left to do.
+      expect(told()).toEqual([`done ${LIN} ${ZHOU} ${ZHE}`]);
+      expect(await wentThrough(taskId)).toEqual([
+        `task.created ${LIN}`,
+        `task.reassigned ${ZHE}`,
+        `task.joined ${ZHOU}`,
+        `task.reassigned ${ZHE}`,
+        `task.reassigned ${ZHOU}`,
+        `task.completed ${READER}`,
+      ]);
+    });
+
+    it("counts somebody once, however often they join and at whatever moment", async () => {
+      const task = await ask(LIN, ZHE);
+      await Promise.all([ZHOU, ZHOU, READER].map((id) => change(id, task.id, { join: true })));
+      await change(ZHOU, task.id, { join: true });
+      // The two people are in it already.
+      await change(LIN, task.id, { join: true });
+      await change(ZHE, task.id, { join: true });
+      expect((await joinedIn(task.id)).sort()).toEqual([READER, ZHOU].sort());
+      const joins = (await wentThrough(task.id)).filter((line) => line.startsWith("task.joined"));
+      expect(joins).toHaveLength(2);
+    });
+
+    it("lets whoever joined finish and reopen it, and leaves the rest to the two people", async () => {
+      const task = await ask(LIN, ZHE, { dueDate: "2099-01-01" });
+      await expect(change(ZHOU, task.id, { status: "done" })).rejects.toThrow("Join it first");
+      await change(ZHOU, task.id, { join: true });
+      for (const input of [
+        { dueDate: "2099-02-02" },
+        { title: "Something else" },
+        { visibility: "involved" },
+        { status: "cancelled" },
+        // It is Zhe's turn: nobody takes it away from them.
+        { assignee: ZHOU },
+        { assignee: READER },
+        { assignee: null },
+      ] satisfies Change[]) {
+        await expect(change(ZHOU, task.id, input), JSON.stringify(input)).rejects.toMatchObject({
+          code: "FORBIDDEN",
+        });
+      }
+      events = [];
+      await change(ZHOU, task.id, { status: "done" });
+      expect(told()).toEqual([`done ${LIN} ${ZHE}`]);
+      expect((await get(ZHOU, task.id)).permissions).toMatchObject({ reopen: true });
+      expect(await change(ZHOU, task.id, { status: "open" })).toMatchObject({
+        assignee: { id: ZHE },
+        turn: { id: ZHE },
+        closedBy: null,
+      });
+    });
+
+    it("tells somebody who asked and had it themselves who finished it", async () => {
+      const own = await ask(LIN, LIN);
+      await change(ZHOU, own.id, { join: true });
+      await change(ZHOU, own.id, { status: "done", note: "Done for you" });
+      const { answered } = await as(LIN, () => client.waiting.list({ limit: 50 }));
+      expect(answered.items).toMatchObject([{ id: own.id, from: { id: ZHOU } }]);
+      expect(answered.items[0]?.text).toContain("Done for you");
+      await change(LIN, own.id, { seen: true });
+      expect((await as(LIN, () => client.waiting.list({ limit: 50 }))).answered.items).toEqual([]);
+    });
+
+    it("is passed on by naming the next one, and back when somebody names nobody", async () => {
+      const task = await ask(LIN, ZHE);
+      await say(ZHE, task.id, "@Zhou your part", ZHOU);
+      expect(await get(ZHOU, task.id)).toMatchObject({
+        turn: { id: ZHOU },
+        you: { joined: true, turn: true },
+        permissions: { complete: true, reassign: true, leave: false },
+      });
+      events = [];
+      await say(ZHOU, task.id, "Mine is done. @Rae now you", READER);
+      expect(await get(LIN, task.id)).toMatchObject({
+        assignee: { id: ZHE },
+        turn: { id: READER },
+      });
+      expect(told()).toEqual([`asked ${READER}`, `message ${LIN} ${ZHE}`]);
+      expect(await waitsFor(ZHOU, task.id)).toEqual([]);
+      expect(await waitsFor(READER, task.id)).toMatchObject([
+        { kind: "task_question", id: task.id },
+      ]);
+      await say(READER, task.id, "That was the last part");
+      expect(await get(LIN, task.id)).toMatchObject({ turn: { id: ZHE } });
+      expect(await joinedIn(task.id)).toEqual([ZHOU, READER]);
+    });
+
+    it("lets whoever was named and has it now hear what the others say and change", async () => {
+      const task = await ask(LIN, ZHE);
+      await say(ZHE, task.id, "@Zhou your part", ZHOU);
+      events = [];
+      await say(LIN, task.id, "Please use the large poster");
+      expect(told()).toEqual([`message ${ZHE} ${ZHOU}`]);
+      events = [];
+      await change(LIN, task.id, { dueDate: "2027-01-08" });
+      await change(LIN, task.id, { brief: { why: "We open on Saturday" } });
+      expect(told()).toEqual([`due_changed ${ZHE} ${ZHOU}`, `edited ${ZHE} ${ZHOU}`]);
+      // Once it is somebody else's turn, those who are only in it are left alone.
+      await say(ZHOU, task.id, "My part is done");
+      events = [];
+      await say(LIN, task.id, "Thank you");
+      expect(told()).toEqual([`message ${ZHE}`]);
+    });
+
+    it("goes back to whoever passed it on when their words are deleted", async () => {
+      const task = await ask(LIN, ZHE);
+      await say(ZHE, task.id, "@Zhou your part", ZHOU);
+      const words = await say(ZHOU, task.id, "@Rae now you", READER);
+      await as(ZHOU, () => client.comments.delete({ commentId: words.id }));
+      expect(await get(LIN, task.id)).toMatchObject({ turn: { id: ZHOU }, status: "waiting" });
+      expect(await waitsFor(READER, task.id)).toEqual([]);
+    });
+
+    it("lets whoever's turn it is hand it on, also when they were only named", async () => {
+      const task = await ask(LIN, ZHE);
+      await say(ZHE, task.id, "@Zhou your part", ZHOU);
+      events = [];
+      expect(await change(ZHOU, task.id, { assignee: READER })).toMatchObject({
+        assignee: { id: READER },
+        status: "open",
+      });
+      expect(told()).toEqual([`assigned ${READER}`, `handed_over ${ZHE} ${LIN}`]);
+      expect(await joinedIn(task.id)).toEqual([ZHOU, ZHE]);
+    });
+
+    it("can be left, but not by whoever's turn it is, or by the two people", async () => {
+      const task = await ask(LIN, ZHE);
+      await change(ZHOU, task.id, { join: true });
+      await say(ZHE, task.id, "@Zhou your part", ZHOU);
+      for (const actorId of [LIN, ZHE, ZHOU]) {
+        await expect(change(actorId, task.id, { leave: true })).rejects.toMatchObject({
+          data: { reason: "cannot_leave" },
+        });
+      }
+      await say(ZHOU, task.id, "Here you are");
+      expect(await change(ZHOU, task.id, { leave: true })).toMatchObject({
+        participants: [],
+        permissions: { join: true, leave: false, complete: false },
+      });
+      expect((await wentThrough(task.id)).at(-1)).toBe(`task.left ${ZHOU}`);
+      await expect(change(ZHOU, task.id, { leave: true, status: "done" })).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+      });
+    });
+
+    it("cannot be joined when it is limited to two, closed, or out of sight", async () => {
+      const limited = await ask(LIN, ZHE, { visibility: "involved" });
+      await expect(change(ZHOU, limited.id, { join: true })).rejects.toMatchObject({
+        code: "NOT_FOUND",
+      });
+      // An admin can look at it, and is still not one of the two.
+      expect((await get(OWNER, limited.id)).permissions).toMatchObject({ join: false });
+      await expect(change(OWNER, limited.id, { join: true })).rejects.toMatchObject({
+        data: { reason: "involved_only" },
+      });
+      const closed = await ask(LIN, ZHE);
+      await change(ZHE, closed.id, { status: "done" });
+      expect((await get(ZHOU, closed.id)).permissions).toMatchObject({ join: false });
+      await expect(change(ZHOU, closed.id, { join: true })).rejects.toMatchObject({
+        data: { reason: "task_closed" },
+      });
+    });
+
+    it("shuts out whoever joined once it is limited to two, and says who that was", async () => {
+      const task = await ask(LIN, ZHE);
+      await change(ZHOU, task.id, { join: true });
+      await say(ZHE, task.id, "@Zhou your part", ZHOU);
+      await change(LIN, task.id, { visibility: "involved" });
+      expect(await get(LIN, task.id)).toMatchObject({ participants: [], turn: { id: ZHE } });
+      await expect(get(ZHOU, task.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
+      const listed = await as(ZHOU, () => client.tasks.list({ person: "me", status: "all" }));
+      expect(listed.items).toEqual([]);
+      expect((await get(LIN, task.id)).history.at(-1)).toMatchObject({
+        action: "task.limited",
+        detail: { removed: [ZHOU] },
+      });
+    });
+
+    it("is among the tasks of whoever joined, and found by their name", async () => {
+      const joined = await ask(LIN, ZHE, { title: "Joined" });
+      const other = await ask(LIN, ZHE, { title: "Other" });
+      await change(ZHOU, joined.id, { join: true });
+      const titles = async (input: Parameters<Client["tasks"]["list"]>[0], actorId = ZHOU) =>
+        (await as(actorId, () => client.tasks.list(input))).items.map(({ title }) => title);
+      expect(await titles({ person: "me" })).toEqual(["Joined"]);
+      expect(await titles({ view: "others" })).toEqual(["Other"]);
+      // Nobody asked it of them.
+      expect(await titles({ view: "assigned" })).toEqual([]);
+      expect(await titles({ query: "zhou" }, LIN)).toEqual(["Joined"]);
+      expect(other.id).not.toBe(joined.id);
+    });
+
+    it("leaves what was prepared for whoever has it to them", async () => {
+      const task = await ask(LIN, ZHE, { recordId });
+      const draft = (await agent(ZHE, () => rename("77"), task.id)) as { id: string };
+      expect(await change(ZHOU, task.id, { join: true })).toMatchObject({
+        permissions: { complete: false, approve: false },
+      });
+      for (const discardDrafts of [false, true]) {
+        await expect(
+          change(ZHOU, task.id, { status: "done", discardDrafts }),
+        ).rejects.toMatchObject({ data: { reason: "drafts_waiting" } });
+      }
+      expect(await changeRow(draft.id)).toMatchObject({ status: "in_review", heldFor: ZHE });
+    });
+
+    it("tells nobody how it ended who cannot open it any more", async () => {
+      const task = await ask(LIN, ZHE, { nodeId: open });
+      await change(ZHOU, task.id, { join: true });
+      await change(READER, task.id, { join: true });
+      events = [];
+      const without = { listMembers: async () => ROSTER.filter(({ id }) => id !== ZHOU) as never };
+      await as(ZHE, () => client.tasks.update({ taskId: task.id, status: "done" }), without);
+      expect(told()).toEqual([`done ${LIN} ${READER}`]);
+    });
+
+    it("says that one of several is finished to whoever joined it, not only at the end", async () => {
+      const { tasks } = await as(LIN, () =>
+        client.tasks.create({
+          groupTitle: "Shop",
+          tasks: [
+            { title: "One", assignee: ZHE },
+            { title: "Two", assignee: ZHE },
+          ],
+        }),
+      );
+      const [one, two] = tasks.map(({ id: taskId }) => taskId) as [string, string];
+      await change(ZHOU, one, { join: true });
+      events = [];
+      await change(ZHE, one, { status: "done" });
+      expect(told()).toEqual([`done ${ZHOU}`]);
+      await change(ZHE, two, { status: "done" });
+      expect(told()).toEqual([`done ${ZHOU}`, `done ${LIN}`]);
+    });
+
+    it("forgets whoever leaves the space, and says so", async () => {
+      const task = await ask(LIN, ZHE);
+      await change(ZHOU, task.id, { join: true });
+      const notices = await as(OWNER, async () =>
+        handOverTasksOf(await getDb(), {
+          spaceId: SPACE,
+          userId: ZHOU,
+          takenOverBy: OWNER,
+          endedBy: OWNER,
+        }),
+      );
+      expect(notices).toEqual([]);
+      expect(await get(LIN, task.id)).toMatchObject({
+        assignee: { id: ZHE },
+        participants: [],
+        status: "open",
+      });
+      expect((await get(LIN, task.id)).history.at(-1)).toMatchObject({
+        action: "task.left",
+        actor: { id: OWNER },
+        detail: { person: { name: "Zhou" } },
+      });
+    });
+
+    it("needs the word of its person before an agent joins for them", async () => {
+      const task = await ask(LIN, ZHE);
+      const join = (more: Change = {}) =>
+        agent(ZHOU, () => client.tasks.update({ taskId: task.id, join: true, ...more }));
+      await expect(join()).rejects.toMatchObject({ data: { reason: "ask_first" } });
+      expect(await joinedIn(task.id)).toEqual([]);
+      expect(await join({ confirmedByUser: true })).toMatchObject({ you: { joined: true } });
+    });
   });
 
   describe("reminders", () => {
@@ -2548,6 +3003,63 @@ describe("tasks", () => {
     // Being asked in a task is a part in it.
     await say(ZHOU, asked.id, "Which one? @Lin", LIN);
     expect(await others(LIN)).toEqual(["Zhou to Reader"]);
+  });
+
+  it("opens a picture in a task for whoever can see the task, and for nobody else", async () => {
+    const upload = (actorId: string) =>
+      as(actorId, async () => {
+        const body = Buffer.from(`picture ${randomUUID()}`);
+        const file = {
+          fileName: "shelf.png",
+          mimeType: "image/png",
+          sizeBytes: body.byteLength,
+          contentHash: `sha256:${createHash("sha256").update(body).digest("hex")}`,
+        };
+        const { storageKey } = await client.assets.createUploadUrl(file);
+        await storage.uploadFileToKey(body, storageKey, file.mimeType);
+        const { assetId } = await client.assets.confirm({ storageKey, ...file });
+        if (!assetId) throw new Error("Expected an asset");
+        return assetId;
+      });
+    const canOpen = (actorId: string, assetId: string, extra: Partial<BusabaseContext> = {}) =>
+      as(actorId, () => resolveAssetContent(assetId), extra).then(
+        () => true,
+        (error: unknown) => {
+          expect(error).toMatchObject({ code: "NOT_FOUND" });
+          return false;
+        },
+      );
+    const show = (assetId: string) => ({
+      brief: { materials: `Like this:\n![the shelf](/api/assets/${assetId}/raw)` },
+    });
+
+    const shelf = await upload(LIN);
+    expect(await canOpen(LIN, shelf)).toBe(true);
+    expect(await canOpen(ZHE, shelf)).toBe(false);
+    const task = await ask(LIN, ZHE, show(shelf));
+    expect(await canOpen(ZHE, shelf)).toBe(true);
+    expect(await canOpen(READER, shelf)).toBe(true);
+    // It can be looked at, no more than that.
+    await expect(
+      as(ZHE, () => client.assets.updateMetadata({ assetId: shelf, metadata: { mine: true } })),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(await canOpen(ZHE, shelf, { spaceBoundCredential: true } as never)).toBe(false);
+
+    await as(LIN, () => client.tasks.update({ taskId: task.id, visibility: "involved" }));
+    expect(await canOpen(ZHE, shelf)).toBe(true);
+    expect(await canOpen(READER, shelf)).toBe(false);
+    await as(LIN, () => client.tasks.update({ taskId: task.id, brief: { materials: null } }));
+    expect(await canOpen(ZHE, shelf)).toBe(false);
+
+    // Naming somebody else's upload in a task of one's own opens nothing.
+    const secret = await upload(LIN);
+    await ask(ZHE, ZHOU, show(secret));
+    expect(await canOpen(ZHE, secret)).toBe(false);
+    expect(await canOpen(ZHOU, secret)).toBe(false);
+    // With the content the task is on, the picture is out of reach as well.
+    const price = await upload(OWNER);
+    await ask(OWNER, OWNER, { ...show(price), nodeId: finance });
+    expect(await canOpen(ZHE, price)).toBe(false);
   });
 
   it("finds a task by its words or by who is in it", async () => {

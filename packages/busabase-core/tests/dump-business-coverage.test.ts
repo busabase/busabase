@@ -233,6 +233,7 @@ describe("business-table completeness with real PGLite", () => {
       requester: { id: "fixture-user" },
       assignee: { id: "fixture-member" },
       dueDate: "2099-12-31",
+      startDate: "2099-12-29",
       place: { nodeId: rootNodeIdForSpace(target) },
       messages: [{ id: "owned35_task_words", body: "Which price list?" }],
     });

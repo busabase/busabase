@@ -235,6 +235,20 @@ describe("findMentionQuery", () => {
     expect(findMentionQuery("please ask @cod", 15)).toEqual({ start: 11, query: "cod" });
   });
 
+  it.each(["照片配好了。@阿", "好了@阿", "(@阿", "写完了，@阿"])(
+    "opens without a space: %s",
+    (body) => {
+      expect(findMentionQuery(body, body.length)).toEqual({ start: body.length - 2, query: "阿" });
+    },
+  );
+
+  it.each(["a1@b", "first.last@b", "me+shop@b", "josé@b", "https://x.test/@b", "@@b"])(
+    "does not take %s for a name",
+    (body) => {
+      expect(findMentionQuery(body, body.length)).toBeNull();
+    },
+  );
+
   it("does NOT open inside an email address", () => {
     expect(findMentionQuery("ping a@b.com", 12)).toBeNull();
   });

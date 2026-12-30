@@ -26,7 +26,7 @@ describe("BusabaseDashboardShell i18n", () => {
       <QueryClientProvider client={queryClient}>
         <Router hook={useStaticLocation} searchHook={useStaticSearch}>
           <BusabaseDashboardShell
-            activeChangeRequestCount={0}
+            waitingCount={0}
             chrome={{
               hideUserMenu: true,
               onSignOut: () => undefined,
@@ -70,7 +70,7 @@ const renderShellWithNodes = (nodes: NodeVO[], nodesLoading = false) =>
     <QueryClientProvider client={new QueryClient()}>
       <Router hook={useStaticLocation} searchHook={useStaticSearch}>
         <BusabaseDashboardShell
-          activeChangeRequestCount={0}
+          waitingCount={0}
           chrome={{
             hideUserMenu: true,
             onSignOut: () => undefined,

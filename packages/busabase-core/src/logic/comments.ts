@@ -20,7 +20,7 @@ import type {
   CommentVO,
   UserRefVO,
 } from "busabase-contract/types";
-import { and, asc, count, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   getContextActorId,
@@ -56,6 +56,7 @@ import {
   withdrawQuestion,
 } from "../domains/tasks/logic/conversation";
 import { tellAssigned } from "../domains/tasks/logic/create";
+import { findCommentsWaitingFor } from "../domains/waiting/logic/comments";
 import { assertAuditSubjectPermission, isAuditVisibilityMiss } from "./audit";
 import {
   assertCanWriteAsPerson,
@@ -527,11 +528,21 @@ export const listComments = async (input: z.infer<typeof commentSubjectInputSche
       comment.rootCommentId && !comment.deletedAt ? [comment.rootCommentId] : [],
     ),
   );
-  return toCommentVOs(
+  const views = await toCommentVOs(
     db,
     comments.filter((comment) => !comment.deletedAt || rootsWithReplies.has(comment.id)),
     links,
   );
+  const me = getContextActorId();
+  // Most threads do not name the reader, and then there is nothing to look up.
+  const namesMe = views.some(({ mentions }) =>
+    mentions.some(({ targetId, type }) => type === "member" && targetId === me),
+  );
+  const waiting =
+    me && namesMe
+      ? await findCommentsWaitingFor(db, me, subjectScope(parsed) as SQL)
+      : new Set<string>();
+  return views.map((view) => ({ ...view, waitsForYou: waiting.has(view.id) }));
 };
 
 export const countComments = async (
@@ -875,14 +886,23 @@ export const deleteComment = async (input: { commentId: string }) => {
   }
   const timestamp = now();
   await db.transaction(async (tx) => {
-    await tx
+    const mentioned = await tx
       .delete(busabaseCommentMentions)
-      .where(eq(busabaseCommentMentions.commentId, comment.id));
+      .where(eq(busabaseCommentMentions.commentId, comment.id))
+      .returning();
     await tx
       .update(busabaseComments)
       .set({ body: "", deletedAt: timestamp, updatedAt: timestamp })
       .where(eq(busabaseComments.id, comment.id));
-    if (links.taskId) await withdrawQuestion(tx, comment, timestamp);
+    if (links.taskId) {
+      const people = mentioned.filter(({ targetType }) => targetType === "member");
+      await withdrawQuestion(
+        tx,
+        comment,
+        people.map(({ targetId }) => targetId),
+        timestamp,
+      );
+    }
   });
   return { commentId: comment.id };
 };

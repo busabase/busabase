@@ -25,6 +25,7 @@
 // transient "Copied" state) so the two agent-facing dialogs feel like one feature.
 
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
+import type { ReactNode } from "react";
 import type { NodePromptScope } from "../helpers/node-agent-prompts";
 import { useNodeLocator } from "../hooks/use-copy-locator";
 import { useNodeAgentPrompts } from "../hooks/use-node-agent-prompts";
@@ -45,6 +46,8 @@ const scopeSubject = (nodeName: string, scope?: NodePromptScope): string => {
 export function NodeAgentPromptsDialog({
   open,
   focusPrompt,
+  headerActions,
+  onCloseAutoFocus,
   onOpenChange,
   nodeId,
   nodeName,
@@ -57,6 +60,8 @@ export function NodeAgentPromptsDialog({
 }: {
   open: boolean;
   focusPrompt?: { key: string; nonce: number };
+  headerActions?: ReactNode;
+  onCloseAutoFocus?: (event: Event) => void;
   onOpenChange: (open: boolean) => void;
   nodeId: string;
   nodeName: string;
@@ -135,6 +140,8 @@ export function NodeAgentPromptsDialog({
   return (
     <AgentPromptsDialog
       focusPrompt={focusPrompt}
+      headerActions={headerActions}
+      onCloseAutoFocus={onCloseAutoFocus}
       open={open}
       onOpenChange={onOpenChange}
       subject={scopeSubject(nodeName, scope)}

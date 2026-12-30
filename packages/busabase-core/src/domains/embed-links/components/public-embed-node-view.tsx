@@ -113,7 +113,6 @@ function PublicEmbedNodeContent({
         auditEvents={EMPTY}
         bases={bases}
         cacheSpaceKey={cacheKey}
-        changeRequests={EMPTY}
         chromeless
         embedded
         currentUserId={null}

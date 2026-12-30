@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type CoreLocale, coreMessagesByLocale } from "../../../i18n/catalog";
-import { copySkillInstallPrompt } from "../hooks/use-copy-locator";
+import { copySkillInstallPrompt, nodeLocator } from "../hooks/use-copy-locator";
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 const copy = vi.hoisted(() => vi.fn(async (_snapshot: { text: string }) => undefined));
@@ -67,7 +67,7 @@ describe("Install in my agent", () => {
     await waitFor(() => expect(copy).toHaveBeenCalledTimes(1));
     const { text } = copy.mock.calls[0][0];
     expect(text).toContain("Weekly report");
-    expect(text).toContain("npx --yes busabase-cli@latest skill link --node-id nod_wr\n");
+    expect(text).toContain("npx --yes busabase-cli@latest skill link --node-id nod_wr");
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith("Install prompt copied", expect.anything()),
     );
@@ -80,7 +80,7 @@ describe("Install in my agent", () => {
   });
 
   it.each(Object.entries(coreMessagesByLocale))(
-    "pins the space on Cloud and follows with the connection check (%s)",
+    "carries the command itself when the locator has no agent address (%s)",
     async (locale, messages) => {
       await copySkillInstallPrompt(
         {
@@ -101,4 +101,23 @@ describe("Install in my agent", () => {
       expect(text.indexOf("SETUP_SKILL.md")).toBeGreaterThan(text.indexOf(command));
     },
   );
+
+  it("leaves the command to the skill's agent address when there is one", async () => {
+    await copySkillInstallPrompt(
+      {
+        messages: coreMessagesByLocale["zh-CN"],
+        locale: "zh-CN",
+        integration: {
+          edition: "cloud",
+          targetSpaceId: "spc_1",
+          promptOrigin: "https://busabase.com",
+        },
+      },
+      nodeLocator({ nodeId: "nod_wr", nodeName: "周报", nodeType: "skill" }, "zh-CN"),
+      "nod_wr",
+    );
+    expect(copy.mock.calls[0][0].text).toBe(
+      "照这个网址，处理 Busabase 的 Skill「周报」：\nhttps://busabase.com/dashboard/spc_1/skill/nod_wr.skill\n\n把这个技能装到我的电脑上，以后我在任何对话里都能叫它的名字来用。",
+    );
+  });
 });

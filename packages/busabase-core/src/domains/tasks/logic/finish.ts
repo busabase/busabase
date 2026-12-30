@@ -22,12 +22,15 @@ import { insertAuditEvent } from "../../../logic/audit";
 import { CURRENT_USER_ID, now } from "../../../logic/kernel";
 import { agentBehind } from "../../../logic/source-attribution";
 import { busabaseTasks, type TaskPO } from "../schema/tasks";
-import { assigneeOf, conflict, type Db, lockTaskRow, type Tx } from "./access";
+import { assigneeOf, conflict, type Db, joinedReaders, lockTaskRow, type Tx } from "./access";
 import { refreshTaskPages, type TaskNoticeEvent, tellAboutTasks, toTaskNotice } from "./announce";
 import {
   awaitReview,
   complete,
   isClosed,
+  isInTask,
+  isParty,
+  leave,
   returnToAssignee,
   type TaskPatch,
   waitsForReview,
@@ -125,22 +128,28 @@ export const loadUndecidedChanges = (db: Pick<Db, "select">, taskId: string) =>
 
 /**
  * Tell the person who asked. Several tasks asked for in one go make one message,
- * when the last of them is finished.
+ * when the last of them is finished. Whoever else is in it hears that there is
+ * nothing left to do, about each task by itself.
  */
 export const tellFinished = async (
   db: Db,
   task: TaskPO,
   by: { actorId: string; body: string | null; via: string | null },
 ): Promise<void> => {
-  // The one who asked said it is done: whoever had it can stop.
-  if (by.actorId === task.requesterId) {
-    await tellAboutTasks({ what: "done", tasks: [task], to: [task.assigneeId], ...by });
+  const joined = await joinedReaders(task);
+  // Somebody else in it said it is done: whoever had it can stop. They know already
+  // when it only waited for a reviewer.
+  const others = isInTask(task, by.actorId) ? [task.assigneeId, ...joined] : joined;
+  if (by.actorId === task.requesterId || !task.groupId) {
+    await tellAboutTasks({ what: "done", tasks: [task], to: [task.requesterId, ...others], ...by });
     return;
   }
-  if (!task.groupId) {
-    await tellAboutTasks({ what: "done", tasks: [task], to: [task.requesterId], ...by });
-    return;
-  }
+  await tellAboutTasks({
+    what: "done",
+    tasks: [task],
+    to: others.filter((personId) => personId !== task.requesterId),
+    ...by,
+  });
   const group = await db
     .select()
     .from(busabaseTasks)
@@ -255,7 +264,9 @@ export const settleTaskOf = async (changeRequestId: string): Promise<void> => {
         };
       }
       if ((await loadUndecidedChanges(tx, task.id)).length > 0) return null;
-      const finished = await saveTask(tx, task.id, complete(at), at);
+      // Whoever had it said so earlier; this was only the reviewer's yes.
+      const ended = { ...complete(task, at, actorId), closedById: null };
+      const finished = await saveTask(tx, task.id, ended, at);
       await insertAuditEvent(tx as unknown as Db, {
         action: "task.completed",
         actorId,
@@ -274,16 +285,18 @@ export const settleTaskOf = async (changeRequestId: string): Promise<void> => {
 /**
  * Somebody left the space. What they were asked to do goes back to whoever
  * asked, what they asked for is taken over by `takenOverBy`, and a task that
- * waited for their answer returns to its assignee. What was prepared for them goes
+ * waited for their answer returns to its assignee. They are no longer in what they
+ * joined. What was prepared for them goes
  * with them: whoever takes over may not even be able to open it. For the host's own
  * transaction that ends the membership; it sends the returned notices once that is
  * committed.
  */
 export const handOverTasksOf = async (
   db: Db,
-  input: { spaceId: string; userId: string; takenOverBy: string },
+  /** `endedBy` is whoever ended the membership: an admin, or the person themselves. */
+  input: { spaceId: string; userId: string; takenOverBy: string; endedBy: string },
 ): Promise<TaskNoticeEvent[]> => {
-  const { spaceId, userId, takenOverBy } = input;
+  const { spaceId, userId, takenOverBy, endedBy } = input;
   const at = now();
   const returned = new Map<string, [TaskPO, ...TaskPO[]]>();
   const tasks = await db
@@ -298,6 +311,7 @@ export const handOverTasksOf = async (
           eq(busabaseTasks.requesterId, userId),
           eq(busabaseTasks.assigneeId, userId),
           eq(busabaseTasks.waitingOnId, userId),
+          sql`${busabaseTasks.participantIds} @> ${JSON.stringify([userId])}::jsonb`,
         ),
       ),
     );
@@ -309,6 +323,7 @@ export const handOverTasksOf = async (
       .update(busabaseTasks)
       .set({
         ...(moved ? returnToAssignee({ ...task, assigneeId }, at, null) : {}),
+        ...leave(task, userId),
         requesterId,
         assigneeId,
         updatedAt: at,
@@ -319,6 +334,28 @@ export const handOverTasksOf = async (
       const theirs = returned.get(assigneeId);
       if (theirs) theirs.push(updated);
       else returned.set(assigneeId, [updated]);
+    }
+    const left = assigneeId !== task.assigneeId ? "assignee" : "requester";
+    const to = left === "assignee" ? assigneeId : requesterId;
+    if (!isParty(task, userId)) {
+      await insertAuditEvent(
+        db,
+        { action: "task.left", actorId: endedBy, taskId: task.id, metadata: { person: userId } },
+        at,
+        spaceId,
+      );
+    } else if (left === "assignee" || requesterId !== task.requesterId) {
+      await insertAuditEvent(
+        db,
+        {
+          action: "task.reassigned",
+          actorId: endedBy,
+          taskId: task.id,
+          metadata: { from: userId, to, left },
+        },
+        at,
+        spaceId,
+      );
     }
     if (assigneeId !== task.assigneeId) {
       await discardHeldDrafts(db, task.id, at, { why: "The person it was prepared for has left" });

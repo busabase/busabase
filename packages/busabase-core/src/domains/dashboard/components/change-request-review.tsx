@@ -63,6 +63,7 @@ import {
   SidebarPanel,
   SidebarRow,
 } from "./primitives";
+import { ChangeReviewer } from "./reviewer-field";
 import { SourceAttributionInline } from "./source-attribution";
 import { INACTIVE_VIEW_CONTROL_CLASS_NAME } from "./view-control-styles";
 
@@ -1159,6 +1160,7 @@ export function ChangeRequestReviewLayout({
   const [panelOpen, setPanelOpen] = useState(true);
   const orpc = useDashboardOrpc();
   const { task } = changeRequest;
+  const isSettled = !["in_review", "changes_requested", "approved"].includes(changeRequest.status);
   const heldForYou = orpc && task?.heldForYou && task.id ? { orpc, taskId: task.id } : null;
   // Nobody reviews this one yet: it waits for one person's yes.
   const waitsForOk =
@@ -1330,6 +1332,9 @@ export function ChangeRequestReviewLayout({
         </main>
 
         <BusabaseSidePanel open={panelOpen}>
+          {orpc && !readOnly && !task?.heldFor && !isSettled ? (
+            <ChangeReviewer changeRequestId={changeRequest.id} orpc={orpc} />
+          ) : null}
           {readOnly ? null : (
             <SidebarPanel
               title={heldForYou ? taskMessages[locale].yourOk : messages.review.finishReview}

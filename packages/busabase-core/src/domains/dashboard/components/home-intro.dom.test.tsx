@@ -102,6 +102,8 @@ interface Setup {
   /** Activity items: any entry makes the space "not empty". */
   activity?: Array<{ id: string }>;
   visited?: boolean;
+  /** When the reader's own dated tasks have been read. */
+  days?: Promise<void>;
   guide?: boolean;
   scope?: string;
 }
@@ -120,6 +122,7 @@ function setup({
   nodes = {},
   activity = [],
   visited = false,
+  days = Promise.resolve(),
   guide = true,
   scope = `spc_acme:user_${++scopeCounter}`,
 }: Setup = {}) {
@@ -128,7 +131,28 @@ function setup({
     if (!resolve) throw notFound();
     return resolve();
   });
+  const nothing = (key: string, value: unknown) => ({
+    queryOptions: () => ({ queryKey: [key], queryFn: async () => value }),
+    call: async () => value,
+  });
   const orpc = {
+    waiting: {
+      key: () => ["waiting"],
+      list: nothing("waiting", {
+        needsYou: { count: 0, items: [], inOtherSpaces: [] },
+        youWaitFor: { count: 0, items: [] },
+        answered: { count: 0, items: [] },
+      }),
+    },
+    tasks: { list: nothing("tasks", { items: [], total: 0 }) },
+    personalTasks: {
+      list: {
+        queryOptions: () => ({
+          queryKey: ["personalTasks"],
+          queryFn: () => days.then(() => ({ items: [], total: 0 })),
+        }),
+      },
+    },
     changeRequests: {
       reviewCount: {
         queryOptions: () => ({ queryKey: ["reviewCount"], queryFn: async () => ({ review: 0 }) }),
@@ -172,7 +196,6 @@ function setup({
     <QueryClientProvider client={client}>
       <CoreI18nProvider locale="en">
         <HomeView
-          changeRequests={[]}
           emptyGuide={
             guide ? <EmptyAgentGuide edition="cloud" onCreateNode={() => {}} /> : undefined
           }
@@ -536,5 +559,39 @@ describe("Home built-in Getting started", () => {
     });
     expect(guideCard()).toBeNull();
     expect(screen.queryByRole("button", { name: "Getting started" })).toBeNull();
+  });
+});
+
+describe("Home's order of appearance", () => {
+  it("does not show what waits before the days that stand above it", async () => {
+    let read = () => {};
+    const days = new Promise<void>((done) => {
+      read = done;
+    });
+    setup({ activity: [{ id: "evt_1" }], days, visited: true });
+    const waits = () => document.querySelector('[data-home-section="all-clear"]');
+    await waitFor(() => expect(recentSection()?.textContent).toContain("CRM"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(waits()).toBeNull();
+    await act(async () => read());
+    await waitFor(() => expect(waits()).toBeTruthy());
+  });
+
+  it("says once that something could not be read, not that nothing waits", async () => {
+    const days = Promise.reject(new Error("statement timeout"));
+    days.catch(() => {});
+    setup({ activity: [{ id: "evt_1" }], days, visited: true });
+    expect(await screen.findAllByText(/could not be read/)).toHaveLength(1);
+    expect(document.querySelector('[data-home-section="all-clear"]')).toBeNull();
+  });
+
+  it("does not keep it back for days that take long", async () => {
+    setup({ activity: [{ id: "evt_1" }], days: new Promise(() => {}), visited: true });
+    await waitFor(
+      () => expect(document.querySelector('[data-home-section="all-clear"]')).toBeTruthy(),
+      { timeout: 2500 },
+    );
   });
 });

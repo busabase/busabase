@@ -59,18 +59,18 @@ export const homePendingListInput = (): { status: ChangeRequestStatus[]; limit: 
 export const isHomeDigestEmpty = ({
   activityCount,
   isActivityLoaded,
-  isChangeRequestsLoaded = true,
+  isWaitingLoaded = true,
   pendingCount,
   recentCount,
 }: {
   activityCount: number;
   isActivityLoaded: boolean;
-  isChangeRequestsLoaded?: boolean;
+  isWaitingLoaded?: boolean;
   pendingCount: number;
   recentCount: number;
 }): boolean =>
   isActivityLoaded &&
-  isChangeRequestsLoaded &&
+  isWaitingLoaded &&
   pendingCount === 0 &&
   recentCount === 0 &&
   activityCount === 0;

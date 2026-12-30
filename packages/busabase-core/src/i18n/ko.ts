@@ -1224,7 +1224,7 @@ export const dashboardKo: CoreI18nMessages = {
     agentPromptDescription:
       "이미 쓰고 있는 에이전트(Claude Code, Codex, Cursor 등)에 이 프롬프트를 붙여 넣으세요. 카탈로그를 읽고, 하려는 일을 물어본 뒤 알맞은 템플릿 몇 개를 추천하고, 고른 템플릿만 설치합니다.",
     agentPromptBody:
-      "Busabase 템플릿을 하나 골라 연결된 스페이스에 설치하도록 도와주세요.\n\n시작하기 전에, {connectionCheck}\n\n1. 템플릿 카탈로그를 일반 텍스트로 읽으세요: {catalogUrl}. 각 템플릿에는 이름, 표시 이름, 설명, 카테고리, 태그, 하위 디렉터리(subdir)가 있습니다.\n2. 먼저 어떤 일을 맡기고 싶은지 물어본 뒤 가장 알맞은 템플릿 두세 개를 추천하고, 각각 무엇을 만들고 언제 적합한지 한두 문장으로 설명하세요. 제가 고르기 전에는 아무것도 설치하지 마세요.\n3. 제가 고른 템플릿에 대해 <subdir>와 <name>을 해당 템플릿의 값으로 바꿔 다음 두 명령을 순서대로 실행하세요:\n\n{command}\n\n첫 번째 명령은 템플릿의 폴더, 테이블, 앱 등을 스페이스에 설치하고, 두 번째 명령은 템플릿 스킬을 이 에이전트의 로컬 스킬 디렉터리에 설치합니다. 그런 다음 설치된 로컬 SKILL.md를 읽고 따르세요.\n4. 각 설치 결과, 로컬 스킬 경로, 검토를 기다리는 변경 요청을 알려 주세요. 어느 명령이든 실패하면 어느 단계에서 실패했고 무엇이 성공했는지 말하고, 설치가 모두 끝났다고 보고하지 마세요.",
+      "이 주소대로 Busabase 템플릿을 고르고 설치하는 걸 도와주세요. 필요한 스킬 설치와 명령 실행에 동의합니다:\n{url}",
     browseOnly:
       "둘러보기는 누구나 할 수 있습니다. 템플릿을 설치하려면 이 스페이스의 편집 권한이 필요합니다. 템플릿에는 앱과 스킬이 포함될 수 있으며, 이는 이 스페이스의 에이전트가 실행할 코드입니다.",
     searchEmpty: "“{search}”와(과) 일치하는 항목이 없습니다.",
@@ -1474,6 +1474,7 @@ export const dashboardKo: CoreI18nMessages = {
     shared: "공개 공유",
     playbooks: "플레이북",
     tasks: "작업",
+    calendar: "캘린더",
     schedules: "예약 작업",
     base: "베이스",
     blogPosts: "블로그 게시물",
@@ -1622,7 +1623,7 @@ export const dashboardKo: CoreI18nMessages = {
     activityEmptyBody: "이 워크스페이스에서 이루어진 변경 사항이 여기에 표시됩니다.",
   },
   inbox: {
-    title: "리뷰",
+    title: "받은함",
     forReview: "리뷰 대상",
     previousRequest: "이전 변경 요청",
     nextRequest: "다음 변경 요청",
@@ -1707,11 +1708,15 @@ export const dashboardKo: CoreI18nMessages = {
     updatedRecord: "레코드를 수정했습니다",
     archivedRecord: "레코드를 보관했습니다",
     taskActions: {
-      created: "작업을 요청했습니다",
+      created: "작업을 만들었습니다",
       completed: "작업을 완료했습니다",
       reopened: "작업을 다시 열었습니다",
       cancelled: "작업을 취소했습니다",
       reassigned: "작업 담당자를 바꿨습니다",
+      left: "떠난 사람의 작업을 넘겼습니다",
+      joined: "작업에 참여했습니다",
+      stepped_out: "작업에서 빠졌습니다",
+      took_out: "떠난 사람을 작업에서 뺐습니다",
       due_changed: "작업 날짜를 바꿨습니다",
       limited: "작업을 당사자만 보도록 제한했습니다",
       edited: "작업을 수정했습니다",
@@ -2566,6 +2571,16 @@ export const dashboardKo: CoreI18nMessages = {
     upgradeForLargerFiles: "요금제를 업그레이드하면 최대 {limit}의 파일을 업로드할 수 있습니다.",
   },
   recordView: {
+    previousRecord: "이전 레코드",
+    nextRecord: "다음 레코드",
+    loadingPreviousRecord: "이전 레코드 불러오는 중…",
+    loadingNextRecord: "다음 레코드 불러오는 중…",
+    deleteRecord: "레코드 삭제",
+    viewActivity: "활동 보기",
+    deleted: "레코드를 삭제했습니다",
+    deletePendingReview: "레코드 삭제 요청이 제출되어 검토 대기 중입니다.",
+    deleteDenied: "이 레코드를 삭제할 권한이 없습니다.",
+    finishEditing: "레코드를 전환하기 전에 편집을 완료하거나 취소하세요.",
     layout: "레코드 레이아웃",
     layoutDefault: "기본값",
     layoutExpandAll: "모두 펼치기",
@@ -2831,7 +2846,7 @@ export const dashboardKo: CoreI18nMessages = {
     noAgents: "아직 연결된 에이전트가 없습니다.",
     connectionCheckLeadIn: "시작하기 전에 ",
     connectionCheck:
-      "이 환경에서 busabase 스킬, Busabase MCP 또는 busabase-cli로 Busabase에 접근할 수 있고 올바른 대상 스페이스{targetSpace}를 가리키는지 확인한 뒤, 작업은 이 도구들로 하세요. 브라우저에서 Busabase 페이지를 열어 작업하지 마세요. 아무것도 설정되지 않았거나 연결이 다른 스페이스를 가리키고 있다면, 먼저 아래 설정 가이드를 일반 텍스트로 가져와서(예: curl) 그대로 따르세요.\n\n{setupUrl}",
+      "busabase 스킬, Busabase MCP 또는 busabase-cli가 대상 스페이스{targetSpace}에 연결되는지 확인해 주세요. 연결되지 않으면 이 설정 가이드를 일반 텍스트로(예: curl) 읽고 따라 주세요:\n\n{setupUrl}",
     builtInScenarios: "기본 시나리오",
     customScenarios: "사용자 지정 시나리오",
     builtInPrompts: "기본 프롬프트",
@@ -2882,7 +2897,7 @@ export const dashboardKo: CoreI18nMessages = {
     copyForAgent: "에이전트용으로 복사",
     installSkill: "내 에이전트에 설치",
     installSkillRequest:
-      "이 스킬을 설치해서 어떤 대화에서든 이름으로 불러 쓸 수 있게 해 주세요. 다음을 실행하세요:\n\n{command}\n\n이 컴퓨터에는 작은 포인터 파일 하나만 추가됩니다. 스킬은 Busabase에 그대로 있고 쓸 때마다 새로 읽으므로 내용을 복사하지 마세요. 끝나면 무엇을 설치했고 어떻게 부르면 되는지 한두 문장으로 알려 주세요. 여기서 명령을 실행할 수 없다면 그렇다고 알려 주고 멈춰 주세요.",
+      "이 스킬을 제 컴퓨터에 설치해서 어떤 대화에서든 이름으로 부를 수 있게 해 주세요.",
     installSkillCopiedTitle: "설치 프롬프트를 복사했습니다",
     installSkillCopiedBody:
       "에이전트에 붙여 넣으세요. 컴퓨터에는 바로가기만 추가되고 스킬은 여기에 그대로 있어, 이후 수정도 바로 반영됩니다.",

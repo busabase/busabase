@@ -9,7 +9,7 @@ import {
 const EMPTY_DIGEST = {
   activityCount: 0,
   isActivityLoaded: true,
-  isChangeRequestsLoaded: true,
+  isWaitingLoaded: true,
   pendingCount: 0,
   recentCount: 0,
 };
@@ -17,7 +17,7 @@ const EMPTY_DIGEST = {
 describe("home digest empty state", () => {
   it("waits for both activity and change requests before showing onboarding", () => {
     expect(isHomeDigestEmpty({ ...EMPTY_DIGEST, isActivityLoaded: false })).toBe(false);
-    expect(isHomeDigestEmpty({ ...EMPTY_DIGEST, isChangeRequestsLoaded: false })).toBe(false);
+    expect(isHomeDigestEmpty({ ...EMPTY_DIGEST, isWaitingLoaded: false })).toBe(false);
   });
 
   it("shows onboarding only after every source settles empty", () => {

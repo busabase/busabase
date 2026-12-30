@@ -211,6 +211,8 @@ export interface FilePreviewRuntimeConfig {
 export type BusabaseTaskNotice =
   /** It is their turn. */
   | "assigned"
+  /** Their group was asked: whoever takes it first has it. */
+  | "offered"
   | "asked"
   | "answered"
   | "reopened"
@@ -221,19 +223,25 @@ export type BusabaseTaskNotice =
   | "due_changed"
   | "edited"
   | "handed_over"
+  /** Somebody (`actorId`) took what nobody had. */
+  | "taken"
   /** Whoever had it left the space (`actorId`), so it is theirs again. */
   | "returned"
   | "cancelled"
   | "done"
   /** Reminders. */
   | "due"
-  | "overdue";
+  | "overdue"
+  /** The day is here and nobody has taken it: for whoever asked. */
+  | "due_unassigned";
 
 /** What a notice about a task needs to say it all, so that the email is enough. */
 export interface BusabaseTaskNoticeItem {
   id: string;
   title: string;
   dueDate: string | null;
+  /** The first day, when it takes several. */
+  startDate: string | null;
   requesterId: string;
   assigneeId: string | null;
   /** Only the two people in it and space managers can see it. */
@@ -257,6 +265,8 @@ export type BusabaseNotificationEvent =
       body: string | null;
       /** The agent it was done through, if any. */
       via: string | null;
+      /** Name of the group that was asked, with `offered`. */
+      team: string | null;
       /** Dashboard-relative path to the task, or to the list for several. */
       path: string;
       /** Null for a reminder. */
@@ -297,6 +307,8 @@ export type BusabaseNotificationEvent =
       changeRequestId: string;
       nodeId: string | null;
       baseId: string | null;
+      /** Asked for this one, and then only they are told. Absent: everybody who follows the content. */
+      reviewerIds?: string[];
       actorId: string;
     }
   | {
@@ -391,6 +403,57 @@ export interface BusabaseIntegrationsHost {
   list: () => Promise<PlaybookIntegrationsSnapshot>;
 }
 
+/** A group of people in a space, as the host knows it. */
+export interface BusabaseTeam {
+  id: string;
+  name: string;
+  memberIds: readonly string[];
+}
+
+/** One thing that waits for the caller and that only the host knows about. */
+export interface BusabaseHostWaitingItem {
+  kind: string;
+  id: string;
+  what: string;
+  /** Who is behind it. */
+  from: UserRefVO | null;
+  text: string | null;
+  place: string | null;
+  since: Date;
+  /** The moment it runs out. Which day that is, is for the reader's clock to say. */
+  endsAt?: Date | null;
+  /** Comes before what can wait: due today or before, or somebody is stuck already. */
+  urgent?: boolean;
+  /** Path in the workspace, or null when `url` is all there is. */
+  href: string | null;
+  /** Set only when it does not open inside this space. */
+  url?: string | null;
+  agentMay: string;
+  askFirst: string;
+}
+
+/** One read per kind, under a name for the log: one that fails must not hide the others. */
+export type BusabaseHostWaitingReads = Record<string, () => Promise<BusabaseHostWaitingItem[]>>;
+
+/**
+ * What a host with accounts and several spaces adds to "what needs me?"
+ * (`domains/waiting`). Core knows one space and what is in it; who may join, who
+ * asked for access, which other spaces the caller is in and where they open is
+ * the host's. Unset (open source, Desktop): one space, and nothing to add.
+ */
+export interface BusabaseWaitingHost {
+  /** This space, for the reader who sees several at once. */
+  space(): Promise<{ id: string; name: string }>;
+  /** What in this space the caller has to decide about or to put right. */
+  here: BusabaseHostWaitingReads;
+  /** What is theirs and in no space, such as an invitation or a key that runs out. */
+  own: BusabaseHostWaitingReads;
+  /** The other spaces this caller, with this credential, may read. */
+  otherSpaces(): Promise<{ id: string; name: string }[]>;
+  /** Run a read inside one of them, as the same person with what they may see there. */
+  runIn<T>(spaceId: string, read: () => Promise<T>): Promise<T>;
+}
+
 /** The task a write is made for (`x-busabase-task`), validated by the server. */
 export interface BusabaseTaskContext {
   id: string;
@@ -469,6 +532,14 @@ export interface BusabaseContext {
   listTeamIdsByActor?: (
     actorIds: readonly string[],
   ) => Promise<ReadonlyMap<string, readonly string[]>>;
+  /**
+   * The groups of this space, for asking one of them to do something. A host that
+   * leaves it unset (open source, Desktop) has no groups; `resolveTeams` and
+   * `listTeamIdsByActor` belong with it.
+   */
+  listTeams?: () => Promise<BusabaseTeam[]>;
+  /** See {@link BusabaseWaitingHost}. */
+  waiting?: BusabaseWaitingHost;
   /**
    * Host hook: the integrations (Linear, Notion, a mailbox, any remote MCP
    * server) this request's caller can see, the ready-made providers, and where
@@ -1249,6 +1320,28 @@ export async function resolveTeamIdsByActor(
   actorIds: readonly string[],
 ): Promise<ReadonlyMap<string, readonly string[]>> {
   return (await storage.getStore()?.listTeamIdsByActor?.(actorIds)) ?? new Map();
+}
+
+/** The groups of this space; empty on a host without groups. */
+export async function resolveContextTeamList(): Promise<BusabaseTeam[]> {
+  return (await storage.getStore()?.listTeams?.()) ?? [];
+}
+
+/**
+ * Run a read as the person a key belongs to, without the key's own limit. Only
+ * for working out what needs that person: whether they may approve something does
+ * not change because their agent holds a read-only key. What they can see stays
+ * what it is, and nothing may be written in here.
+ */
+export const runAsTheirPerson = <T>(read: () => Promise<T>): Promise<T> => {
+  const store = storage.getStore();
+  if (!store?.credentialPermissionCeiling) return read();
+  return storage.run({ ...store, credentialPermissionCeiling: undefined }, read);
+};
+
+/** See {@link BusabaseWaitingHost}. Null where the host adds nothing. */
+export function getContextWaitingHost(): BusabaseWaitingHost | null {
+  return storage.getStore()?.waiting ?? null;
 }
 
 /** Whether the host has a membership to check a person against (Cloud does, local does not). */

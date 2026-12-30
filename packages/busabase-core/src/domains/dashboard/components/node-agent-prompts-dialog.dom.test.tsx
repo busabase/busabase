@@ -44,28 +44,28 @@ describe("NodeAgentPromptsDialog stable workspace identity", () => {
       const { rerender } = render(view(canonicalId));
       const prompt = () => screen.getByRole("dialog").textContent ?? "";
       // The prompt catalogue is lazy-loaded; wait for the prompts to render.
-      await waitFor(() => expect(prompt()).toContain(`spaceId: ${canonicalId}`));
+      await waitFor(() => expect(prompt()).toContain(`/dashboard/${canonicalId}/`));
       expect(prompt()).not.toContain("spaceId: old-custom-slug");
 
       // Renaming changes the URL, never the database identity.
       window.history.replaceState({}, "", "/dashboard/new-custom-slug/airapp/ops");
       rerender(view(canonicalId));
-      expect(prompt()).toContain(`spaceId: ${canonicalId}`);
+      expect(prompt()).toContain(`/dashboard/${canonicalId}/`);
       expect(prompt()).not.toContain("spaceId: new-custom-slug");
 
       // Subdomain workbenches have no workspace token in the pathname at all.
       window.history.replaceState({}, "", "/dashboard/airapp/ops");
       rerender(view(canonicalId));
-      expect(prompt()).toContain(`spaceId: ${canonicalId}`);
-      expect(prompt()).not.toContain("spaceId: airapp");
+      expect(prompt()).toContain(`/dashboard/${canonicalId}/`);
+      expect(prompt()).not.toContain("/dashboard/airapp/");
 
       // Switching spaces while the dialog is mounted must replace the target.
       rerender(view("org_second_workspace"));
-      expect(prompt()).toContain("spaceId: org_second_workspace");
-      expect(prompt()).not.toContain(`spaceId: ${canonicalId}`);
+      expect(prompt()).toContain("/dashboard/org_second_workspace/");
+      expect(prompt()).not.toContain(`/dashboard/${canonicalId}/`);
 
       rerender(view(canonicalId, "org_explicit_workspace"));
-      expect(prompt()).toContain("spaceId: org_explicit_workspace");
+      expect(prompt()).toContain("/dashboard/org_explicit_workspace/");
     },
   );
 
@@ -89,7 +89,7 @@ describe("NodeAgentPromptsDialog stable workspace identity", () => {
     window.history.replaceState({}, "", "/dashboard/renamed-slug/airapp/ops");
     const { rerender } = render(view(canonicalId));
     await waitFor(() =>
-      expect(screen.getByRole("dialog").textContent).toContain(`spaceId: ${canonicalId}`),
+      expect(screen.getByRole("dialog").textContent).toContain(`/dashboard/${canonicalId}/`),
     );
     rerender(view());
     expect(screen.getByRole("dialog").textContent).not.toContain("spaceId:");

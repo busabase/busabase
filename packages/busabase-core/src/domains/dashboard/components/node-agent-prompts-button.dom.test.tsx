@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import type { AgentConnectionVO } from "busabase-contract/domains/agents/types";
+import { TooltipProvider } from "kui/tooltip";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CoreI18nProvider, type CoreLocale } from "../../../i18n";
@@ -19,7 +20,9 @@ vi.mock("wouter", () => ({ useLocation: () => ["/", setLocation] }));
 vi.mock("./side-panel-sources", () => ({ openAgentChatTab }));
 vi.mock("sonner", () => ({ toast: { success: toastSuccess, error: toastError } }));
 vi.mock("./node-agent-prompts-dialog", () => ({
-  NodeAgentPromptsDialog: () => <div role="dialog">Agent prompts dialog</div>,
+  NodeAgentPromptsDialog: ({ headerActions }: { headerActions?: ReactNode }) => (
+    <div role="dialog">Agent prompts dialog{headerActions}</div>
+  ),
 }));
 
 const { NodeAgentPromptsButton } = await import("./node-agent-prompts-button");
@@ -70,9 +73,11 @@ function renderButton({
   orpc = stubOrpc(async () => agents),
   contextOrpc,
   input,
+  compact,
 }: {
   /** Also render a text input, to prove the shortcut stays out of typing. */
   input?: boolean;
+  compact?: { open: boolean; onOpenChange: (open: boolean) => void };
   agents?: AgentConnectionVO[];
   locale?: CoreLocale;
   orpc?: BusabaseQueryUtils | null;
@@ -105,12 +110,15 @@ function renderButton({
 
   return render(
     wrapper(
-      <NodeAgentPromptsButton
-        nodeId="nod_report"
-        nodeName="Quarterly report"
-        nodeType="doc"
-        orpc={orpc}
-      />,
+      <TooltipProvider>
+        <NodeAgentPromptsButton
+          compact={compact}
+          nodeId="nod_report"
+          nodeName="Quarterly report"
+          nodeType="doc"
+          orpc={orpc}
+        />
+      </TooltipProvider>,
     ),
   );
 }
@@ -147,7 +155,7 @@ afterEach(() => {
 });
 
 describe("NodeAgentPromptsButton copy locator", () => {
-  it("puts Copy locator first and copies target + connection check without opening the dialog", async () => {
+  it("puts Copy locator first and copies one sentence and the address without opening the dialog", async () => {
     renderButton({ agents: [connection("buda:research", "Research")] });
 
     openActionsMenu();
@@ -157,12 +165,9 @@ describe("NodeAgentPromptsButton copy locator", () => {
 
     await waitFor(() => expect(written).toHaveLength(1));
     const text = written[0] as string;
-    expect(
-      text.startsWith('Target: the Busabase Doc "Quarterly report" (nodeId: nod_report)'),
-    ).toBe(true);
-    expect(text).toContain("(spaceId: spc_acme)");
-    expect(text).toContain("Before you begin, make sure this environment can reach Busabase");
-    expect(text).toContain(`${window.location.origin}/SETUP_SKILL.md?edition=cloud`);
+    expect(text).toBe(
+      `Follow this address to work on the Busabase Doc "Quarterly report":\n${window.location.origin}/dashboard/spc_acme/doc/nod_report.skill`,
+    );
     expect(screen.queryByText("Agent prompts dialog")).toBeNull();
     expect(toastSuccess).toHaveBeenCalledWith(
       "Locator copied (connection check included)",
@@ -204,6 +209,29 @@ describe("NodeAgentPromptsButton copy locator", () => {
 });
 
 describe("NodeAgentPromptsButton", () => {
+  it("keeps direct chat in the compact prompt dialog instead of a second toolbar button", async () => {
+    const onOpenChange = vi.fn();
+    const closed = renderButton({ compact: { open: false, onOpenChange } });
+    const trigger = screen.getByRole("button", { name: "Agent prompts" });
+    expect(trigger.textContent).toBe("");
+    expect(screen.queryByTestId("node-agent-actions-trigger")).toBeNull();
+    fireEvent.click(trigger);
+    expect(onOpenChange).toHaveBeenCalledWith(true);
+    closed.unmount();
+
+    renderButton({
+      compact: { open: true, onOpenChange },
+      agents: [connection("buda:team", "Team", { latestSessionId: "last" })],
+    });
+    expect(
+      screen.getByTestId("node-agent-actions-trigger").closest('[role="dialog"]'),
+    ).toBeTruthy();
+    openActionsMenu();
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Team" }));
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+    expect(openAgentChatTab).toHaveBeenCalledWith("buda:team", "Team", { sessionId: "last" });
+  });
+
   it("keeps Agent prompts as the labelled primary action", () => {
     renderButton();
 

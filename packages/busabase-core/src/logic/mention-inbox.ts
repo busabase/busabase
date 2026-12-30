@@ -12,7 +12,7 @@ import "server-only";
  */
 
 import type { CommentSubjectType, UserRefVO } from "busabase-contract/types";
-import { and, desc, eq, inArray, isNull, notInArray, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { getContextSpaceId, resolveActorId, resolveUserRefs } from "../context";
 import type { getDb } from "../db";
 import {
@@ -160,7 +160,7 @@ export const locateComments = async (
   );
 };
 
-/** For the few comments whose scope SQL cannot place; see `readableMentions`. */
+/** For the few comments whose scope SQL cannot place: on a change request for a node that does not exist yet. */
 export const isCommentSubjectReadable = async (
   subject: Pick<CommentPO, "changeRequestId" | "operationId" | "commitId">,
 ): Promise<boolean> => {
@@ -174,87 +174,90 @@ export const isCommentSubjectReadable = async (
   }
 };
 
+/** Enough for one question. More of them together get a price at which the plan is compiled again. */
+const READABLE_AT_ONCE = 100;
+
 /**
- * This actor's mentions, limited to content they can STILL open.
+ * Of these comments, the ids of those the caller may read.
+ *
+ * For whoever has already found the comments they are after. The rule is a large
+ * piece of SQL. Inside a query that still has to search, PostgreSQL prices it for
+ * every comment of the space, takes the query for an enormous one and compiles
+ * it: seconds of work on every call, to check a dozen rows. Agents ask for what
+ * waits for them all the time, and that alone kept the database busy.
+ */
+export const findReadableComments = async (
+  db: Db,
+  comments: readonly Pick<CommentPO, "id" | "changeRequestId" | "operationId" | "commitId">[],
+): Promise<Set<string>> => {
+  const readable = new Set<string>();
+  const acl = buildCommentAclSql(db, "few");
+  const byId = new Map(comments.map((comment) => [comment.id, comment]));
+  const ids = [...byId.keys()];
+  for (let from = 0; from < ids.length; from += READABLE_AT_ONCE) {
+    const rows = await db
+      .select({ id: busabaseComments.id, needsScopeCheck: sql<boolean>`${acl.needsScopeCheck}` })
+      .from(busabaseComments)
+      .where(
+        and(inArray(busabaseComments.id, ids.slice(from, from + READABLE_AT_ONCE)), acl.visible),
+      );
+    for (const { id, needsScopeCheck } of rows) {
+      const comment = byId.get(id);
+      if (comment && (!needsScopeCheck || (await isCommentSubjectReadable(comment)))) {
+        readable.add(id);
+      }
+    }
+  }
+  return readable;
+};
+
+/**
+ * The comments that mention this actor, newest first, limited to content they
+ * can STILL open.
  *
  * Being mentioned grants nothing: someone moved off a project keeps the mention
  * row but must stop seeing what was written there, in the list and in every
- * count. The rule is SQL (`buildCommentAclSql`), except for comments on a change
- * request whose scope only the JS resolver can place (a node that does not
- * exist yet); those few are checked one by one and the denied ones excluded.
+ * count.
+ *
+ * One entry per comment, not per mention: being named twice in one comment is
+ * legitimate (each span renders its own chip) but it is still one thing to go
+ * read. It is unread while ANY of its mentions is; reading it clears them all
+ * together, so the two agree.
  */
-const readableMentions = async (db: Db, actorId: string, spaceId: string): Promise<SQL> => {
-  const acl = buildCommentAclSql(db);
-  const readable = and(
-    eq(busabaseCommentMentions.targetType, "member"),
-    eq(busabaseCommentMentions.targetId, actorId),
-    eq(busabaseComments.spaceId, spaceId),
-    acl.visible,
-  ) as SQL;
-
-  const flagged = await db
-    .selectDistinct({
+const readableMentions = async (
+  db: Db,
+  actorId: string,
+  spaceId: string,
+): Promise<{ id: string; unread: boolean }[]> => {
+  const mentions = await db
+    .select({
       id: busabaseComments.id,
       changeRequestId: busabaseComments.changeRequestId,
       operationId: busabaseComments.operationId,
       commitId: busabaseComments.commitId,
-    })
-    .from(busabaseCommentMentions)
-    .innerJoin(busabaseComments, eq(busabaseComments.id, busabaseCommentMentions.commentId))
-    .where(and(readable, acl.needsScopeCheck));
-  const denied: string[] = [];
-  for (const { id, ...subject } of flagged) {
-    if (!(await isCommentSubjectReadable(subject))) denied.push(id);
-  }
-  return denied.length > 0
-    ? (and(readable, notInArray(busabaseComments.id, denied)) as SQL)
-    : readable;
-};
-
-/**
- * Comment ids matching `scope`, newest first.
- *
- * Grouped by comment, not by mention row: being named twice in one comment is
- * legitimate (each span renders its own chip) but it is still one thing to go
- * read. `MAX(created_at)` orders groups by their newest row, and
- * `bool_or(read_at IS NULL)` makes a comment unread while ANY of its mentions
- * is — reading it clears them all together, so the two agree.
- */
-const listMentionedCommentIds = (db: Db, scope: SQL, limit: number, offset: number) =>
-  db
-    .select({
-      commentId: busabaseCommentMentions.commentId,
       unread: sql<boolean>`bool_or(${busabaseCommentMentions.readAt} is null)`,
-      newest: sql<Date>`max(${busabaseCommentMentions.createdAt})`,
     })
     .from(busabaseCommentMentions)
     .innerJoin(busabaseComments, eq(busabaseComments.id, busabaseCommentMentions.commentId))
-    .where(scope)
-    .groupBy(busabaseCommentMentions.commentId)
-    .orderBy(
-      desc(sql`max(${busabaseCommentMentions.createdAt})`),
-      desc(busabaseCommentMentions.commentId),
+    .where(
+      and(
+        eq(busabaseCommentMentions.targetType, "member"),
+        eq(busabaseCommentMentions.targetId, actorId),
+        eq(busabaseComments.spaceId, spaceId),
+      ),
     )
-    .limit(limit)
-    .offset(offset);
-
-const countMentionedComments = async (db: Db, scope: SQL): Promise<number> => {
-  const [row] = await db
-    .select({
-      count: sql<number>`count(distinct ${busabaseCommentMentions.commentId})::int`,
-    })
-    .from(busabaseCommentMentions)
-    .innerJoin(busabaseComments, eq(busabaseComments.id, busabaseCommentMentions.commentId))
-    .where(scope);
-  return row?.count ?? 0;
+    .groupBy(busabaseComments.id)
+    .orderBy(desc(sql`max(${busabaseCommentMentions.createdAt})`), desc(busabaseComments.id));
+  const readable = await findReadableComments(db, mentions);
+  return mentions.filter(({ id }) => readable.has(id));
 };
 
-/** Distinct comments with at least one unread mention — the tab badge. */
-const countUnread = (db: Db, scope: SQL): Promise<number> =>
-  countMentionedComments(db, and(scope, isNull(busabaseCommentMentions.readAt)) as SQL);
+/** Comments with at least one unread mention: the tab badge. */
+const countUnread = (mentions: readonly { unread: boolean }[]): number =>
+  mentions.filter(({ unread }) => unread).length;
 
 const countUnreadMentions = async (db: Db, actorId: string, spaceId: string): Promise<number> =>
-  countUnread(db, await readableMentions(db, actorId, spaceId));
+  countUnread(await readableMentions(db, actorId, spaceId));
 
 /**
  * One page of the caller's mentions.
@@ -271,15 +274,13 @@ export const listMentionInbox = async (
   const spaceId = getContextSpaceId();
   const offset = (input.page - 1) * input.pageSize;
 
-  const scope = await readableMentions(db, actorId, spaceId);
-  const [grouped, total, unreadCount] = await Promise.all([
-    listMentionedCommentIds(db, scope, input.pageSize, offset),
-    countMentionedComments(db, scope),
-    countUnread(db, scope),
-  ]);
-  if (grouped.length === 0) return { items: [], total, unreadCount };
+  const mentions = await readableMentions(db, actorId, spaceId);
+  const total = mentions.length;
+  const unreadCount = countUnread(mentions);
+  const shown = mentions.slice(offset, offset + input.pageSize);
+  if (shown.length === 0) return { items: [], total, unreadCount };
 
-  const commentIds = grouped.map((row) => row.commentId);
+  const commentIds = shown.map(({ id }) => id);
   const comments = await db
     .select()
     .from(busabaseComments)
@@ -292,8 +293,8 @@ export const listMentionInbox = async (
   ]);
 
   const items: MentionInboxItem[] = [];
-  for (const row of grouped) {
-    const comment = commentById.get(row.commentId);
+  for (const { id, unread } of shown) {
+    const comment = commentById.get(id);
     if (!comment) continue;
     items.push({
       commentId: comment.id,
@@ -303,7 +304,7 @@ export const listMentionInbox = async (
       authorId: comment.authorId,
       author: users.get(comment.authorId) ?? null,
       createdAt: comment.createdAt.toISOString(),
-      unread: row.unread,
+      unread,
       href: places.get(comment.id)?.href ?? null,
     });
   }

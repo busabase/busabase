@@ -1,3 +1,4 @@
+import { type AgentBrandConfig, renderAgentBrandText } from "../../../agent-brand";
 import { type CoreLocale, isCoreLocale } from "../../../i18n/locales";
 
 export type McpGuideEdition = "desktop" | "cloud";
@@ -73,10 +74,16 @@ const CONNECT_AGENT_SLUGS: Record<McpAgentId, string> = {
 };
 
 /** busabase.com routes every core locale; English is served without a prefix. */
-export const getConnectAgentUrl = (slug: string, lang?: string): string =>
-  lang && lang !== "en"
-    ? `https://busabase.com/${lang}/connect-agents/${slug}`
-    : `https://busabase.com/connect-agents/${slug}`;
+export const getConnectAgentUrl = (
+  slug: string,
+  lang?: string,
+  brand?: AgentBrandConfig,
+): string => {
+  const domain = brand?.publicDomain ?? "busabase.com";
+  return lang && lang !== "en"
+    ? `https://${domain}/${lang}/connect-agents/${slug}`
+    : `https://${domain}/connect-agents/${slug}`;
+};
 
 export interface McpAgentGuide {
   id: McpAgentId;
@@ -94,6 +101,7 @@ interface CreateMcpAgentGuidesOptions {
   lang?: string;
   mcpUrl: string;
   targetSpaceId?: string;
+  brand?: AgentBrandConfig;
 }
 
 const AGENT_NAMES: Record<McpAgentId, string> = {
@@ -144,8 +152,8 @@ export const isSameMcpOrigin = (baseUrl: string, origin: string): boolean => {
   return normalizedBaseUrl !== "" && normalizedBaseUrl === normalizedOrigin;
 };
 
-export function getDefaultCloudMcpBaseUrl(origin?: string): string {
-  if (!origin) return CLOUD_MCP_BASE_URL;
+export function getDefaultCloudMcpBaseUrl(origin?: string, fallback = CLOUD_MCP_BASE_URL): string {
+  if (!origin) return fallback;
 
   try {
     const url = new URL(origin);
@@ -153,11 +161,11 @@ export function getDefaultCloudMcpBaseUrl(origin?: string): string {
       (url.protocol !== "http:" && url.protocol !== "https:") ||
       isLoopbackHostname(url.hostname)
     ) {
-      return CLOUD_MCP_BASE_URL;
+      return fallback;
     }
     return url.origin;
   } catch {
-    return CLOUD_MCP_BASE_URL;
+    return fallback;
   }
 }
 
@@ -680,6 +688,7 @@ export function createMcpAgentGuides({
   lang,
   mcpUrl,
   targetSpaceId,
+  brand,
 }: CreateMcpAgentGuidesOptions): McpAgentGuide[] {
   const resolvedLang = resolveMcpGuideLang(lang);
   const connectionCopy = createConnectionCopy(resolvedLang, mode);
@@ -692,9 +701,9 @@ export function createMcpAgentGuides({
       name: AGENT_NAMES[id],
       connectAgentSlug: CONNECT_AGENT_SLUGS[id],
       format,
-      setup,
-      connection: connectionCopy[id],
-      verification,
+      setup: renderAgentBrandText(setup, brand),
+      connection: renderAgentBrandText(connectionCopy[id], brand),
+      verification: renderAgentBrandText(verification, brand),
     };
   });
 }

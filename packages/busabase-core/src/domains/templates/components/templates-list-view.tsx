@@ -133,10 +133,7 @@ export function TemplatesListView({
               <RefreshCw className={catalog.isFetching ? "size-4 animate-spin" : "size-4"} />
             </Button>
             {catalog.data?.repo ? (
-              <TemplateCatalogAgentPrompt
-                catalog={{ repo: catalog.data.repo, ref: catalog.data.ref }}
-                agentIntegration={agentIntegration}
-              />
+              <TemplateCatalogAgentPrompt agentIntegration={agentIntegration} />
             ) : null}
             {catalog.data?.repo ? (
               <a

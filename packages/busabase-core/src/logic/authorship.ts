@@ -27,7 +27,7 @@ import type { CommentSourceMeta } from "../db/schema";
 export const canWriteAsPerson = (): boolean =>
   !isPublicVisitor() && getContextCredentialPermissionCeiling() !== "read";
 
-export const assertCanWriteAsPerson = (what: "comments" | "tasks"): void => {
+export const assertCanWriteAsPerson = (what: "comments" | "tasks" | "personal tasks"): void => {
   if (canWriteAsPerson()) return;
   const label = what === "comments" ? "Comments" : "Tasks";
   throw new ORPCError("FORBIDDEN", {

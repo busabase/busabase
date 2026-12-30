@@ -48,7 +48,8 @@ When the user's message contains a Busabase URL (\`https://busabase.com/dashboar
 opening or fetching the page: the page needs a signed-in browser and returns markup, not data.
 Parse it as origin → space → target. The space is the segment after \`/dashboard/\` (slug or id),
 or the subdomain label on \`<workspace>.busabase.com\`, the same Cloud as \`busabase.com\`, whose
-paths skip \`/dashboard/<space>\`. The rest names the target: \`/<type>/<slug>\` is a node (MCP
+paths skip \`/dashboard/<space>\`. A path ending in \`.skill\` is the exception: fetch it as plain
+text; it says how to work on its target. The rest names the target: \`/<type>/<slug>\` is a node (MCP
 \`nodes_get\`, CLI \`busabase-cli nodes get --node-id <slug> --type <type>\`, HTTP
 \`GET /api/v1/nodes/<slug>?type=<type>\`), \`/base/<slug>/<recordId>\` a record,
 \`/inbox/<changeRequestId>\` a change request. Target the URL's space by id, never your default;
@@ -67,10 +68,13 @@ export const URL_LOCATOR_TABLE_MARKDOWN = `| Path after the space | Target | Wha
 | \`/<type>/<slug>\` (also \`/activity\`) for \`doc\`, \`folder\`, \`skill\`, \`drive\`, \`file\`, \`airapp\`, \`form\`, \`whiteboard\`, \`workflow\`, \`html\` | that node | type + slug |
 | \`/inbox/<changeRequestId>\` (\`crq…\`), \`/inbox/<changeRequestId>/<operationId>\` | a change request (one of its operations) | the change request id |
 | \`/assets/<assetId>\` | one uploaded asset | the asset id |
-| \`/home\`, \`/inbox\`, \`/search\`, \`/playbooks\`, \`/activity\`, \`/archived\`, \`/graph\`, \`/apps\`, \`/agents/…\`, \`/templates/…\`, \`/shared\`, \`/embed-links\` | a space-level page, not one object | the space only — work from what the user asks |
+| \`/tasks/<taskId>\` (\`tsk…\`) | one task | the task id |
+| \`/home\`, \`/inbox\`, \`/tasks\`, \`/schedules\`, \`/assets\`, \`/search\`, \`/playbooks\`, \`/activity\`, \`/archived\`, \`/graph\`, \`/apps\`, \`/agents/…\`, \`/templates/…\`, \`/shared\`, \`/embed-links\`, \`/insights\`, \`/spaces\` | a space-level page, not one object | the space only — work from what the user asks |
 | \`/embed/emb_…?token=…\` (no space in the path) | a read-only embed of one node, record, or change request | the \`emb_…\` id only, never the token |
 
 A \`/base/<slug>/<id>\` child is a view when it is one of that Base's view ids, otherwise a record.
 A \`?demo=…\` query (or the \`org_demo_1\` space) is the in-browser demo: there is no data behind it
 to read. Other query strings (\`?view=\`, \`?recordPage=\`, \`?share-preview=1\`) change only how the
-page renders, not what it points at.`;
+page renders, not what it points at. Except on a path ending in \`.skill\` (\`/base/<slug>.skill\`): that is
+the target's agent address, plain text to fetch, where \`?field=\` narrows it to one field and \`?new=1\`
+means "create something here".`;

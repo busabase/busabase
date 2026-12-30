@@ -3,15 +3,18 @@ import "server-only";
 /** Reaching a task: the one place that loads one for a caller. */
 
 import { ORPCError } from "@orpc/server";
+import type { ListTeamChoicesInput, TeamChoiceVO } from "busabase-contract/domains/tasks/types";
 import type { UserRefVO } from "busabase-contract/types";
 import { and, eq } from "drizzle-orm";
 import {
+  type BusabaseTeam,
   getContextIsSpaceManager,
   getContextRestrictedVisibility,
   getContextSpaceId,
   hasContextMemberRoster,
   isSpaceBoundCredential,
   resolveActorId,
+  resolveContextTeamList,
   resolveMemberRoster,
   resolveTeamIdsByActor,
 } from "../../../context";
@@ -22,7 +25,7 @@ import { CURRENT_USER_ID } from "../../../logic/kernel";
 import { filterActorsWithNodeReadAccess } from "../../../logic/node-subscriptions";
 import { busabaseBases, busabaseRecords } from "../../base/schema";
 import { busabaseTasks, type TaskPO } from "../schema/tasks";
-import { isClosed, isParty } from "./turn";
+import { isClosed, isParty, joinedIds, turnOf } from "./turn";
 
 export type Db = Awaited<ReturnType<typeof getDb>>;
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -36,6 +39,10 @@ export const myId = (): string => resolveActorId(CURRENT_USER_ID);
 
 export const isPartyOrManager = (task: Pick<TaskPO, "requesterId" | "assigneeId">): boolean =>
   getContextIsSpaceManager() || isParty(task, myId());
+
+/** Whoever's turn it is passes it on, also when they were only asked something in it. */
+export const mayHandOver = (task: TaskPO): boolean =>
+  isPartyOrManager(task) || turnOf(task) === myId();
 
 export const taskNotFound = (taskId: string) =>
   new ORPCError("NOT_FOUND", { message: `Task not found: ${taskId}` });
@@ -51,6 +58,13 @@ export const givenUp = (reason: string | null) =>
   );
 
 export const forbidden = (message: string) => new ORPCError("FORBIDDEN", { message });
+
+/** For an agent that wants to start on what is not its person's. */
+export const nobodyHasIt = () =>
+  conflict(
+    "Nobody has this task yet. Ask the person you work for whether they take it, and after their yes send tasks update with take and confirmedByUser (CLI: tasks update --take --confirmed-by-user)",
+    "nobody_has_it",
+  );
 
 export const assertOpen = (task: Pick<TaskPO, "status">): void => {
   if (isClosed(task)) throw conflict("This task is closed. Reopen it first", "task_closed");
@@ -145,6 +159,27 @@ export const listTaskReaders = async (task: TaskPO): Promise<UserRefVO[]> => {
   return [...readers, ...parties.filter((member) => !seen.has(member.id))];
 };
 
+/** Whoever joined and can still open it: only they are told how it ends. */
+export const joinedReaders = async (task: TaskPO): Promise<string[]> => {
+  const joined = joinedIds(task);
+  if (joined.length === 0 || !hasContextMemberRoster()) return joined;
+  const readers = new Set((await listTaskReaders(task)).map(({ id }) => id));
+  return joined.filter((personId) => readers.has(personId));
+};
+
+/**
+ * The two people, and whoever was named and has it now: what is said about it, or changed in it,
+ * reaches them all.
+ */
+export const whoHears = async (task: TaskPO): Promise<(string | null)[]> => {
+  const named = task.waitingOnId ? await joinedReaders(task) : [];
+  return [
+    task.requesterId,
+    task.assigneeId,
+    ...named.filter((personId) => personId === task.waitingOnId),
+  ];
+};
+
 /** The first of these who is still in the space; the first of them where a host has no members. */
 export const stillHere = async (personIds: readonly (string | null)[]): Promise<string | null> => {
   const given = personIds.flatMap((personId) => personId ?? []);
@@ -172,6 +207,48 @@ export const whoCannotOpen = async (
   });
 };
 
+/** A group of this space, by id or name. */
+export const resolveTeam = async (given: string): Promise<BusabaseTeam> => {
+  const teams = await resolveContextTeamList();
+  const byId = teams.find((team) => team.id === given);
+  if (byId) return byId;
+  const wanted = given.trim().toLowerCase();
+  const [match, ...more] = teams.filter((team) => team.name.trim().toLowerCase() === wanted);
+  if (match && more.length === 0) return match;
+  throw new ORPCError("BAD_REQUEST", {
+    message: match
+      ? `Several groups here are called ${given}. Use the id instead: ${[match, ...more].map(({ id }) => id).join(", ")}`
+      : teams.length === 0
+        ? "This space has no groups. Ask a person, or leave it open who does it."
+        : `There is no group called ${given}. Groups here: ${teams.map(({ name }) => name).join(", ")}`,
+    data: { reason: match ? "ambiguous_team" : "not_a_team", given },
+  });
+};
+
+/** Who of a group can be asked about this content. */
+export const listTeamReaders = async (
+  team: Pick<BusabaseTeam, "memberIds">,
+  nodeId: string | null,
+): Promise<UserRefVO[]> => {
+  const inTeam = new Set(team.memberIds);
+  return (await listContentReaders(nodeId)).filter((member) => inTeam.has(member.id));
+};
+
+/** The error for a group nobody of which could do the task, or null. */
+export const whyNotTeam = async (
+  team: BusabaseTeam,
+  nodeId: string | null,
+): Promise<ORPCError<"BAD_REQUEST", unknown> | null> => {
+  if ((await listTeamReaders(team, nodeId)).length > 0) return null;
+  return new ORPCError("BAD_REQUEST", {
+    message:
+      team.memberIds.length === 0
+        ? `Nobody is in the group ${team.name}. Ask the user whom to ask instead.`
+        : `Nobody in the group ${team.name} can open this content. They could not do the task. Ask the user whether to give the group access or to ask somebody else; do not change access on your own.`,
+    data: { reason: "assignee_without_access", names: [team.name] },
+  });
+};
+
 /** The node a record lives in: its Base. */
 export const nodeOfRecord = async (
   db: Pick<Db, "select">,
@@ -184,6 +261,26 @@ export const nodeOfRecord = async (
     .where(and(eq(busabaseRecords.id, recordId), eq(busabaseRecords.spaceId, getContextSpaceId())))
     .limit(1);
   return record?.nodeId ?? null;
+};
+
+/** The groups that can be asked about something, the ones nobody of which could do it included. */
+export const listTeamChoices = async (
+  db: Pick<Db, "select">,
+  { nodeId, recordId }: ListTeamChoicesInput,
+): Promise<TeamChoiceVO[]> => {
+  const teams = await resolveContextTeamList();
+  if (teams.length === 0) return [];
+  const on = recordId ? await nodeOfRecord(db, recordId) : (nodeId ?? null);
+  const readers = new Set((await listContentReaders(on)).map(({ id }) => id));
+  // Who can open something is not told to somebody who cannot.
+  if (on && !readers.has(myId())) return [];
+  return teams
+    .map(({ id, memberIds, name }) => ({
+      id,
+      name,
+      count: memberIds.filter((memberId) => readers.has(memberId)).length,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 };
 
 /** `me`, an id, an email or a name, among the members of this space. */

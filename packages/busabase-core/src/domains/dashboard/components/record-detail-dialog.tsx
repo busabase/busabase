@@ -1,34 +1,57 @@
-import { Dialog, DialogTitle } from "kui/dialog";
-import { Maximize2, Pencil } from "lucide-react";
-import { SPALink as Link } from "openlib/ui/dashboard";
-import { type ComponentProps, useEffect, useRef, useState } from "react";
-import { useSearch } from "wouter";
-import { useCoreI18n } from "../../../i18n";
-import { getRecordTitle } from "../helpers/change-request";
-import { mergeSearchIntoHref } from "../helpers/link-search";
-import { useSourceViewSlug } from "../helpers/source-view-context";
-import { withRecordLayout, withSourceView } from "../helpers/source-view-url";
+import { hasApiKeyLevel } from "busabase-contract/access-control/api-key-level";
+import { Dialog } from "kui/dialog";
+import { type ComponentProps, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import { useCoreI18n, useCoreLocale } from "../../../i18n";
+import { presentCoreError } from "../../../i18n/localize-error";
+import { AgentPanelHandoffContext } from "../agent-integration-context";
+import type { RecordNavigationState } from "../hooks/use-record-navigation";
 import { useIsAnonymousVisitor } from "../visitor-context";
 import { DialogContent } from "./localized-dialog-content";
-import { NodeAgentPromptsButton } from "./node-agent-prompts-button";
-import { RecordCopyLinkButton } from "./record-copy-link-button";
-import { RecordLayoutPicker } from "./record-layout";
+import { RecordDialogToolbar } from "./record-dialog-toolbar";
+import { RecordNavigationSkeleton } from "./record-navigation-skeleton";
+import { RecordShareDialog } from "./record-share-dialog";
 import { RecordDetailView } from "./record-views";
 import { NodeDetailSkeleton } from "./skeletons";
+import { useWorkspacePermissionLevel } from "./split-submit-button";
+
+interface RecordDetailDialogProps extends ComponentProps<typeof RecordDetailView> {
+  onClose: () => void;
+  onArchived: () => void;
+  onDeleteSubmitted: (recordId: string, changeRequestId: string) => Promise<void>;
+  deletePending: boolean;
+  navigation?: RecordNavigationState;
+  returnFocusTo: HTMLElement | null;
+  error?: string | null;
+  isLoading?: boolean;
+}
 
 export function RecordDetailDialog({
   onClose,
+  onArchived,
+  onDeleteSubmitted,
+  deletePending,
+  navigation,
   returnFocusTo,
   error,
   isLoading = false,
   ...detailProps
-}: ComponentProps<typeof RecordDetailView> & {
-  onClose: () => void;
-  returnFocusTo: HTMLElement | null;
-  error?: string | null;
-  isLoading?: boolean;
-}) {
+}: RecordDetailDialogProps) {
+  const { record, baseSlug, client, basePermissionLevel, onReverted } = detailProps;
   const [open, setOpen] = useState(true);
+  const [panelOpen, setPanelOpen] = useState(true);
+  const [shareTrigger, setShareTrigger] = useState<HTMLButtonElement | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const deleteInFlight = useRef(false);
+  const content = useRef<HTMLDivElement>(null);
+  const currentId = useRef(record?.id);
+  useLayoutEffect(() => {
+    currentId.current = record?.id;
+    setShareTrigger(null);
+    return () => {
+      currentId.current = undefined;
+    };
+  }, [record?.id]);
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -37,101 +60,187 @@ export function RecordDetailDialog({
     };
   }, []);
   const messages = useCoreI18n();
-  const currentSearch = useSearch();
-  const sourceViewSlug = useSourceViewSlug();
+  const locale = useCoreLocale();
   const isAnon = useIsAnonymousVisitor();
-  const { record, baseSlug } = detailProps;
-  const recordHref = record
-    ? mergeSearchIntoHref(
-        withRecordLayout(
-          withSourceView(`/base/${baseSlug}/${record.id}`, sourceViewSlug),
-          currentSearch,
-        ),
-        currentSearch,
-      )
-    : null;
+  const workspacePermission = useWorkspacePermissionLevel();
+  const canDelete =
+    !isAnon &&
+    record &&
+    hasApiKeyLevel(
+      basePermissionLevel ?? record.base.viewerPermissionLevel ?? workspacePermission,
+      "changeRequest",
+    );
+
+  const deleteRecord = async () => {
+    if (!canDelete || deleteInFlight.current || navigation?.isNavigating || deletePending) return;
+    let archived: boolean;
+    let changeRequestId: string | null = null;
+    deleteInFlight.current = true;
+    setDeleting(true);
+    try {
+      // Omit autoMerge so the server resolves the actor's current grant on this Base.
+      const result = await client.createDeleteChangeRequest(record.id);
+      archived = result.materialized;
+      if (!result.materialized) changeRequestId = result.id;
+      if (archived) {
+        if (currentId.current === record.id) onArchived();
+        toast.success(messages.recordView.deleted);
+      } else {
+        toast.success(messages.recordView.deletePendingReview, { position: "bottom-center" });
+      }
+    } catch (error) {
+      const denied =
+        error &&
+        typeof error === "object" &&
+        (("code" in error && error.code === "FORBIDDEN") ||
+          ("status" in error && error.status === 403));
+      toast.error(
+        denied
+          ? messages.recordView.deleteDenied
+          : presentCoreError(messages, locale, error, messages.recordView.failedSaveChangeRequest),
+      );
+      return;
+    } finally {
+      deleteInFlight.current = false;
+      setDeleting(false);
+    }
+    // A refresh failure must never make a successful submission retryable.
+    try {
+      if (archived) await onReverted?.();
+      else if (changeRequestId) await onDeleteSubmitted(record.id, changeRequestId);
+    } catch (error) {
+      toast.error(presentCoreError(messages, locale, error, messages.shell.operationFailed));
+    }
+  };
+
+  const hasPendingEdit = () => {
+    if (!content.current?.querySelector("[data-unsaved-comment], [data-record-editing]"))
+      return false;
+    toast.info(messages.recordView.finishEditing);
+    return true;
+  };
+  const move = async (go: () => Promise<void>) => {
+    if (deleting || shareTrigger || !open || hasPendingEdit()) return;
+    await go();
+  };
+  const finishAgentHandoff = () => {
+    if (!hasPendingEdit()) setOpen(false);
+  };
+  const guardedNavigation = navigation && {
+    ...navigation,
+    canGoPrevious: !deleting && navigation.canGoPrevious,
+    canGoNext: !deleting && navigation.canGoNext,
+    goPrevious: () => move(navigation.goPrevious),
+    goNext: () => move(navigation.goNext),
+  };
 
   return (
-    <Dialog onOpenChange={setOpen} open={open}>
-      <DialogContent
-        aria-describedby={undefined}
-        className="flex h-[90dvh] w-[calc(100vw-2rem)] max-w-[1280px] flex-col gap-0 overflow-hidden p-0 sm:max-w-[1280px]"
-        data-testid="record-detail-dialog"
-        onCloseAutoFocus={(event) => {
-          if (open || !mounted.current) {
-            event.preventDefault();
-            return;
-          }
-          if (returnFocusTo?.isConnected) {
-            event.preventDefault();
-            returnFocusTo.focus({ preventScroll: true });
-          }
-          onClose();
+    <AgentPanelHandoffContext.Provider value={finishAgentHandoff}>
+      <Dialog
+        onOpenChange={(next) => {
+          if (!next) navigation?.cancel();
+          setOpen(next);
         }}
+        open={open}
       >
-        <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-2 border-border/60 border-b px-4 py-3 pr-12 sm:flex-nowrap sm:gap-3 sm:px-6 sm:py-0 sm:pr-12">
-          <DialogTitle className="w-full min-w-0 truncate text-sm sm:w-auto sm:flex-1">
-            {record ? getRecordTitle(record, messages) : messages.common.record}
-          </DialogTitle>
-          {recordHref ? (
-            <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">
-              {/* Same record-scoped entry point the full record page has in its
-                  toolbar (`RecordTopbarActions`); it hides itself for
-                  anonymous visitors. The Base's identity comes off the record. */}
-              {record ? (
-                <NodeAgentPromptsButton
-                  orpc={null}
-                  nodeId={record.base.nodeId}
-                  nodeName={record.base.name}
-                  nodeType="base"
-                  scope={{
-                    kind: "record",
-                    recordId: record.id,
-                    recordTitle: getRecordTitle(record, messages),
-                  }}
-                />
-              ) : null}
-              {record ? <RecordLayoutPicker base={record.base} /> : null}
-              {!isAnon ? (
-                <Link
-                  className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 font-medium text-muted-foreground text-xs hover:bg-muted/60 hover:text-foreground"
-                  href={mergeSearchIntoHref(
-                    withRecordLayout(
-                      withSourceView(`/base/${baseSlug}/${record?.id}/edit`, sourceViewSlug),
-                      currentSearch,
-                    ),
-                    currentSearch,
-                  )}
-                >
-                  <Pencil aria-hidden="true" size={14} />
-                  {messages.recordView.edit}
-                </Link>
-              ) : null}
-              {record ? (
-                <RecordCopyLinkButton baseNodeId={record.base.nodeId} recordId={record.id} />
-              ) : null}
-              <Link
-                aria-label={messages.recordView.openFullPage}
-                className="inline-flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 font-medium text-muted-foreground text-xs hover:bg-muted/60 hover:text-foreground"
-                href={recordHref}
-                title={messages.recordView.openFullPage}
-              >
-                <Maximize2 aria-hidden="true" size={16} />
-                {messages.recordView.openFullPage}
-              </Link>
-            </div>
+        <DialogContent
+          ref={content}
+          showCloseButton={false}
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            content.current?.focus({ preventScroll: true });
+          }}
+          onKeyDown={(event) => {
+            if (
+              !guardedNavigation ||
+              event.defaultPrevented ||
+              !event.altKey ||
+              event.ctrlKey ||
+              event.shiftKey ||
+              event.metaKey ||
+              event.nativeEvent.isComposing
+            )
+              return;
+            const target = event.target;
+            // Keyboard events from nested portal menus also bubble through React.
+            if (
+              !(target instanceof HTMLElement) ||
+              target.closest('[role="dialog"]') !== event.currentTarget ||
+              target.closest(
+                'input,textarea,select,[contenteditable=true],[role="textbox"],[role="menu"],[role="combobox"]',
+              )
+            )
+              return;
+            if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+            event.preventDefault();
+            if (event.repeat) return;
+            if (event.key === "ArrowUp") void guardedNavigation.goPrevious();
+            else void guardedNavigation.goNext();
+          }}
+          aria-describedby={undefined}
+          className="flex h-[90dvh] w-[calc(100vw-2rem)] max-w-[1280px] flex-col gap-0 overflow-hidden p-0 sm:max-w-[1280px]"
+          data-testid="record-detail-dialog"
+          onCloseAutoFocus={(event) => {
+            if (open || !mounted.current) {
+              event.preventDefault();
+              return;
+            }
+            if (returnFocusTo?.isConnected) {
+              event.preventDefault();
+              returnFocusTo.focus({ preventScroll: true });
+            } else if (navigation) {
+              event.preventDefault();
+            }
+            onClose();
+          }}
+        >
+          <RecordDialogToolbar
+            record={record}
+            baseSlug={baseSlug}
+            navigation={guardedNavigation}
+            panelOpen={panelOpen}
+            onTogglePanel={() => setPanelOpen((value) => !value)}
+            onShare={setShareTrigger}
+            onDelete={canDelete ? () => void deleteRecord() : undefined}
+            deleteDisabled={deleting || !!navigation?.isNavigating || deletePending}
+          />
+          {shareTrigger && record ? (
+            <RecordShareDialog
+              record={record}
+              returnFocusTo={shareTrigger}
+              onClose={() => setShareTrigger(null)}
+            />
           ) : null}
-        </header>
-        {error ? (
-          <div className="p-6 text-rejected-strong text-sm" role="alert">
-            {error}
-          </div>
-        ) : !record && isLoading ? (
-          <NodeDetailSkeleton variant="doc" />
-        ) : (
-          <RecordDetailView {...detailProps} />
-        )}
-      </DialogContent>
-    </Dialog>
+          {error ? (
+            <div className="p-6 text-rejected-strong text-sm" role="alert">
+              {error}
+            </div>
+          ) : !record && isLoading ? (
+            <NodeDetailSkeleton variant="doc" />
+          ) : (
+            <div className="relative isolate min-h-0 flex-1" aria-busy={navigation?.isNavigating}>
+              <div
+                className={
+                  navigation?.showSkeleton
+                    ? "invisible h-full opacity-0"
+                    : "h-full motion-safe:transition-opacity motion-safe:duration-150"
+                }
+              >
+                <RecordDetailView
+                  key={record?.id}
+                  {...detailProps}
+                  presentation="dialog"
+                  dialogPanelOpen={panelOpen}
+                  isNavigating={navigation?.isNavigating}
+                />
+              </div>
+              {navigation?.showSkeleton && record && (
+                <RecordNavigationSkeleton base={record.base} panelOpen={panelOpen} />
+              )}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+    </AgentPanelHandoffContext.Provider>
   );
 }

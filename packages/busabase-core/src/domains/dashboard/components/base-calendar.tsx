@@ -837,7 +837,7 @@ export function BusaBaseCalendar({
             className="text-primary underline-offset-2 hover:underline"
             href={mergeSearchIntoHref(`/inbox/${reviewRequestId}`, currentSearch)}
           >
-            {messages.inbox.title}
+            {messages.base.viewSubmittedRequest}
           </Link>
         </div>
       ) : null}

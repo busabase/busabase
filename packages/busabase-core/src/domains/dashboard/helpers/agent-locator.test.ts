@@ -15,8 +15,7 @@ import {
 } from "./node-agent-prompts";
 import { renderCreateTargetLine, renderNodeLocatorTarget } from "./node-prompt-target";
 
-const SETUP_URL =
-  "https://busabase.example/SETUP_SKILL.md?edition=cloud&editionConfirmed=1&space=spc_acme";
+const SETUP_URL = "https://busabase.example/SETUP_SKILL.md?space=spc_acme";
 const BASE: NodePromptContext = {
   nodeType: "base",
   nodeName: "Posts",
@@ -92,7 +91,7 @@ describe("locator prompt", () => {
     expect(
       text.startsWith("目标：Busabase 的 Base「Posts」（nodeId: nod_posts），位于空间「Acme」"),
     ).toBe(true);
-    expect(text).toContain("开始前，先确认当前环境能通过 busabase 技能");
+    expect(text).toContain("开始前，确认 busabase 技能");
     expect(text).toContain(SETUP_URL);
   });
 

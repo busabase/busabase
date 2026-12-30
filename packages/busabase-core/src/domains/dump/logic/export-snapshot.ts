@@ -15,6 +15,7 @@ import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { type BusabaseDatabase, getContextSpaceId, runWithSearchDatabase } from "../../../context";
 import { getDb } from "../../../db";
 import { attachments, busabaseAssets } from "../../../db/schema";
+import { stopStatementsOnAbort } from "../../../db/stop-statements";
 import { requireSpaceManagerForDump } from "./_guard";
 import {
   type AssetAttachmentBackupAnchor,
@@ -352,12 +353,12 @@ export const exportSnapshot = (
     >;
     let attachmentDependencies = 0;
     await db.transaction(
-      async (transaction) =>
-        runWithSearchDatabase(transaction as BusabaseDatabase, async () => {
-          const tx = transaction as BusabaseDatabase;
+      async (transaction) => {
+        const tx = transaction as BusabaseDatabase;
+        const read = async () => {
           controller.signal.throwIfAborted();
-          // Local to this read transaction. An in-flight PostgreSQL page is bounded
-          // even if the disconnected caller cannot cancel the driver's Promise.
+          // Local to this read transaction. A caller that goes away cancels the running
+          // statement; this bounds it when the cancel does not get through.
           await tx.execute(
             sql`SELECT set_config('statement_timeout', ${String(STATEMENT_TIMEOUT_MS)}, true)`,
           );
@@ -517,7 +518,9 @@ export const exportSnapshot = (
             if (anchors.length < Math.min(parsed.data.limit, 500)) break;
           }
           controller.signal.throwIfAborted();
-        }),
+        };
+        return stopStatementsOnAbort(tx, controller.signal, () => runWithSearchDatabase(tx, read));
+      },
       { isolationLevel: "repeatable read", accessMode: "read only" },
     );
     // No success event until COMMIT has succeeded and the SQL connection is free.

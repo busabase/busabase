@@ -1,7 +1,9 @@
 import type { ChangeRequestStatus } from "busabase-contract/types";
 import type { CoreI18nMessages } from "../../../i18n";
+import type { WaitingMessages } from "../../../i18n/waiting";
 
 export type InboxViewKey =
+  | "waiting"
   | "review"
   | "mentions"
   | "changes"
@@ -10,8 +12,13 @@ export type InboxViewKey =
   | "merged"
   | "rejected";
 
-export const inboxTabLabel = (messages: CoreI18nMessages, key: InboxViewKey): string => {
+export const inboxTabLabel = (
+  messages: CoreI18nMessages,
+  waiting: Pick<WaitingMessages, "title">,
+  key: InboxViewKey,
+): string => {
   const labels: Record<InboxViewKey, string> = {
+    waiting: waiting.title,
     approved: messages.inbox.approved,
     changes: messages.inbox.changesRequested,
     created: messages.inbox.created,
@@ -52,10 +59,10 @@ export const getLocationPath = (location: string) => location.split("?")[0] || "
  * array, read by both the router-ish `readInboxView` and the tab bar.
  */
 export const INBOX_VIEW_KEYS: readonly InboxViewKey[] = [
+  // Everything that stops without the reader, whatever it is. The number on the
+  // Inbox is this one. The tabs after it are about one kind of thing each.
+  "waiting",
   "review",
-  // Right after "for review": both answer "what is waiting on me", which is
-  // what the Inbox is for. The CR-shaped tabs that follow are about a change
-  // request's lifecycle, not about the reader.
   "mentions",
   "changes",
   "created",
@@ -68,15 +75,14 @@ const isInboxViewKey = (value: string | null): value is InboxViewKey =>
   value !== null && (INBOX_VIEW_KEYS as readonly string[]).includes(value);
 
 /**
- * `view=review` is now written out explicitly by the tab bar rather than being
- * implied by a bare `/inbox` — see the `href` comment in `BusabaseListToolbar`
- * for why the bare form could not navigate back. An absent or unrecognized
- * `view` still resolves to "review", so old bookmarks of plain `/inbox` keep
- * working.
+ * The tab bar writes every `view` out rather than implying the first by a bare
+ * `/inbox` — see the `href` comment in `BusabaseListToolbar` for why the bare
+ * form could not navigate back. An absent or unrecognized `view` is what waits
+ * for the reader: that is what the number beside the Inbox promises.
  */
 export const readInboxView = (search: string): InboxViewKey => {
   const view = new URLSearchParams(search).get("view");
-  return isInboxViewKey(view) ? view : "review";
+  return isInboxViewKey(view) ? view : "waiting";
 };
 
 export const INBOX_PAGE_SIZES = [25, 50, 100] as const;
@@ -85,7 +91,24 @@ export interface InboxQueueContext {
   view: InboxViewKey;
   page: number;
   pageSize: InboxPageSize;
+  /** Only the changes behind one line of what waits for the reader. */
+  pile?: string;
 }
+
+/** In the review tab only; the tabs write it empty, since links keep the current query. */
+export const readInboxPile = (search: string): string | undefined => {
+  const params = new URLSearchParams(search);
+  return (params.get("view") === "review" && params.get("pile")) || undefined;
+};
+
+export const inboxQueueFilter = ({
+  pile,
+  view,
+}: Pick<InboxQueueContext, "pile" | "view">): ReturnType<typeof inboxTabFilter> & {
+  waitingId?: string;
+} =>
+  // What is approved and waits to be merged is among them.
+  pile ? { status: ["in_review", "approved"], waitingId: pile } : inboxTabFilter(view);
 
 export const readInboxQueueContext = (search: string): InboxQueueContext | null => {
   const params = new URLSearchParams(search);
@@ -100,7 +123,8 @@ export const readInboxQueueContext = (search: string): InboxQueueContext | null 
   ) {
     return null;
   }
-  return { view, page, pageSize: pageSize as InboxPageSize };
+  const pile = readInboxPile(search);
+  return { view, page, pageSize: pageSize as InboxPageSize, ...(pile ? { pile } : {}) };
 };
 
 export const writeInboxQueueContext = (search: string, context: InboxQueueContext): string => {
@@ -108,6 +132,8 @@ export const writeInboxQueueContext = (search: string, context: InboxQueueContex
   params.set("view", context.view);
   params.set("inboxPage", String(context.page));
   params.set("inboxPageSize", String(context.pageSize));
+  if (context.pile) params.set("pile", context.pile);
+  else params.delete("pile");
   params.delete("inboxItem");
   return params.toString();
 };

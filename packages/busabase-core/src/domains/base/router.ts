@@ -33,7 +33,6 @@ import {
   getRecords,
   groupRecords,
   listArchivedBases,
-  listArchivedRecordsPaged,
   listArchivedViews,
   listBases,
   listDeletedFields,
@@ -184,9 +183,7 @@ export const baseRouter = {
 };
 
 export const recordRouter = {
-  list: os.records.list.handler(async ({ input }) =>
-    input?.status === "archived" ? listArchivedRecordsPaged(input) : listRecordsPaged(input),
-  ),
+  list: os.records.list.handler(async ({ input }) => listRecordsPaged(input)),
   listPage: os.records.listPage.handler(async ({ input }) => listRecordsPage(input)),
   count: os.records.count.handler(async ({ input }) => countRecords(input)),
   groupBy: os.records.groupBy.handler(async ({ input }) => groupRecords(input)),

@@ -31,9 +31,10 @@ import {
 } from "../../../db/schema";
 import { docBodyKey } from "../../doc/handlers";
 import { folderReadmeKeys, resolveFolderReadme } from "../../folder/handlers";
+import { busabaseTasks } from "../../tasks/schema/tasks";
 import { busabaseAssetTexts } from "../schema/asset-texts";
 import type { StorageCleanupKind } from "../schema/storage-cleanup-jobs";
-import { extractAssetContentIds } from "../utils/asset-content-url";
+import { ASSET_CONTENT_ROUTE_PREFIX, extractAssetContentIds } from "../utils/asset-content-url";
 import { enqueueStorageCleanup, withStorageKeyLocks } from "./storage-cleanup-logic";
 
 /**
@@ -588,6 +589,18 @@ const findProtectedReferences = async (
       ),
     );
   await inspectRetainedBodies(db, retained, (body) => inspector.inspectBody(body, protectedRefs));
+
+  // A task outlives the content it is on, and so do the pictures it shows.
+  const tasks = await db
+    .select({ brief: busabaseTasks.brief })
+    .from(busabaseTasks)
+    .where(
+      and(
+        eq(busabaseTasks.spaceId, spaceId),
+        sql`strpos(${busabaseTasks.brief}::text, ${`${ASSET_CONTENT_ROUTE_PREFIX}/`}) > 0`,
+      ),
+    );
+  for (const { brief } of tasks) inspector.inspectFields(brief, protectedRefs);
   return protectedRefs;
 };
 

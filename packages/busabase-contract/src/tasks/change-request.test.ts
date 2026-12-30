@@ -21,6 +21,13 @@ describe("changeRequestQueryTask", () => {
     });
   });
 
+  it("passes waitingId through, so one line of what waits can be listed", async () => {
+    const list = vi.fn(async (input: unknown) => input);
+    const client = { changeRequests: { list } } as unknown as BusabaseTaskClient;
+    await changeRequestQueryTask.execute(client, { waitingId: "unassigned" });
+    expect(list).toHaveBeenCalledWith({ waitingId: "unassigned" });
+  });
+
   it("omits affectsNodeId when it was not asked for", async () => {
     const list = vi.fn(async (input: unknown) => input);
     const client = { changeRequests: { list } } as unknown as BusabaseTaskClient;

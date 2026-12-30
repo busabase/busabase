@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   AIRAPP_DEMO_FUMADOCS,
@@ -6,6 +7,13 @@ import {
 } from "../../domains/airapp/demo-content";
 import { resolveRunPlan } from "../../domains/airapp/utils/airapp-runtime-descriptor";
 import { enNodeTypesScenario } from "./node-types.en";
+
+// The demo installs its own packages, outside this workspace, so an upgrade here
+// doesn't reach it.
+const workspaceNextVersion = (): string | undefined =>
+  readFileSync(new URL("../../../../../pnpm-workspace.yaml", import.meta.url), "utf8").match(
+    /^ {2}next: (\S+)$/m,
+  )?.[1];
 
 describe("English node-type demo seed", () => {
   it("keeps Node demos and adds a stable explicit Python AirApp", () => {
@@ -54,7 +62,7 @@ describe("English node-type demo seed", () => {
     expect(JSON.parse(files["package.json"] ?? "{}").dependencies).toMatchObject({
       "fumadocs-mdx": "15.3.0",
       "fumadocs-ui": "16.14.5",
-      next: "16.3.3",
+      next: workspaceNextVersion(),
     });
     expect(files).toHaveProperty("content/docs/index.mdx");
     expect(files).toHaveProperty("content/docs/getting-started.mdx");

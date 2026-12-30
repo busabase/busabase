@@ -62,6 +62,7 @@ import {
   decideWorkflowRun,
   failWorkflowRunFromHost,
   getWorkflowRun,
+  listRunsWaitingForPerson,
   listWaitingWorkflowRuns,
   listWorkflowRuns,
   resumeElapsedWorkflowRuns,
@@ -130,8 +131,10 @@ const executeStoredFunction = async (
  * A space manager may always decide (the escape hatch when a named approver
  * is away); otherwise the actor's email must be on the list.
  */
-const isNamedApproverForActor = async (approvers: readonly string[]): Promise<boolean> => {
-  if (getContextIsSpaceManager()) return true;
+const isNamedApproverForActor = async (approvers: readonly string[]): Promise<boolean> =>
+  getContextIsSpaceManager() || namesActor(approvers);
+
+const namesActor = async (approvers: readonly string[]): Promise<boolean> => {
   const actorId = resolveActorId(CURRENT_USER_ID);
   const email = (await resolveUserRefs([actorId])).get(actorId)?.email?.trim().toLowerCase();
   return Boolean(email && approvers.includes(email));
@@ -315,6 +318,9 @@ export const getStoredWorkflowRun = (runId: string) => getWorkflowRun(liveDeps()
 
 export const listWaitingStoredWorkflowRuns = (input: ListWaitingWorkflowRunsInput) =>
   listWaitingWorkflowRuns(liveDeps(), input);
+
+/** The ones that stopped for this very person, for "what needs me?". */
+export const listStoredRunsWaitingForMe = () => listRunsWaitingForPerson(liveDeps(), namesActor);
 
 export const listStoredWorkflowRuns = (input: ListWorkflowRunsInput) =>
   listWorkflowRuns(liveDeps(), input);

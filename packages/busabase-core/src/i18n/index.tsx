@@ -18,7 +18,7 @@ import { type CoreI18nMessages, coreMessagesEn } from "./messages";
 
 // Locale set shared by every host (apps/busabase, Busabase Cloud) — see ./locales.
 // A host that resolves an unsupported locale falls back to English.
-export type { CoreLocale } from "./locales";
+export { type CoreLocale, isCoreLocale } from "./locales";
 
 // Each non-English catalog is its own chunk, fetched only when a host renders
 // that locale — bundling all of them cost every page ~1 MB of strings it never

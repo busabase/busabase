@@ -32,6 +32,7 @@ export interface ChangeRequestQueryInput {
   status?: string;
   mine?: boolean;
   affectsNodeId?: string;
+  waitingId?: string;
   limit?: number;
   cursor?: string;
   countsOnly?: boolean;
@@ -67,6 +68,12 @@ export const changeRequestQueryTask: TaskDefinition<ChangeRequestQueryInput> = {
       description:
         "Only change requests affecting this node — matching the node directly, its Base, or any of the change request's operations. Not available on the counts variant, whose totals are always space-wide.",
     },
+    {
+      name: "waitingId",
+      kind: "string",
+      description:
+        "Only the change requests behind one line of what waits for the user: the `id` of an `agent_changes` entry, or `unassigned` for those nobody has been asked to review.",
+    },
     { name: "limit", kind: "number", min: 1, max: 100, description: "Page size; 100 max." },
     { name: "cursor", kind: "string", description: "Opaque cursor from the previous page." },
     {
@@ -78,6 +85,7 @@ export const changeRequestQueryTask: TaskDefinition<ChangeRequestQueryInput> = {
   examples: [
     "busabase-cli change-requests query --status in_review",
     "busabase-cli change-requests query --affects-node-id nod_123 --status in_review --limit 1",
+    "busabase-cli change-requests query --waiting-id unassigned",
     "busabase-cli change-requests counts",
   ],
   execute: async (client: BusabaseTaskClient, input: ChangeRequestQueryInput) => {
@@ -91,6 +99,7 @@ export const changeRequestQueryTask: TaskDefinition<ChangeRequestQueryInput> = {
       ...(status?.length ? { status } : {}),
       ...(input.mine !== undefined ? { mine: input.mine } : {}),
       ...(input.affectsNodeId ? { affectsNodeId: input.affectsNodeId } : {}),
+      ...(input.waitingId ? { waitingId: input.waitingId } : {}),
       ...(input.limit !== undefined ? { limit: input.limit } : {}),
       ...(input.cursor ? { cursor: input.cursor } : {}),
     } as Parameters<BusabaseTaskClient["changeRequests"]["list"]>[0]);

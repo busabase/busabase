@@ -46,11 +46,11 @@ describe("CreateNodeModal stable workspace identity", () => {
     // The prompt catalogue is lazy-loaded; wait for the prompts to render.
     await waitFor(() =>
       expect(screen.getByRole("tabpanel").textContent ?? "").toContain(
-        "spaceId: org_stable_workspace",
+        "/dashboard/org_stable_workspace/home.skill?new=1",
       ),
     );
     const prompt = screen.getByRole("tabpanel").textContent ?? "";
-    expect(prompt).not.toContain("spaceId: my-custom-slug");
+    expect(prompt).not.toContain("my-custom-slug");
   });
 });
 

@@ -527,7 +527,7 @@ describe("HtmlDetailView preview", () => {
       name: messages.richNodes.returnToReading,
     });
     expect(screen.getByRole("status").textContent).not.toBe(messages.richNodes.saved);
-    expect(screen.getByRole("link", { name: messages.inbox.title })).not.toBeNull();
+    expect(screen.getByRole("link", { name: messages.base.viewSubmittedRequest })).not.toBeNull();
     fireEvent.click(returnToReading);
     expect(screen.queryByRole("tab")).toBeNull();
     const frame = screen.getByTitle(

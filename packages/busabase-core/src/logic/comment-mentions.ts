@@ -254,12 +254,17 @@ export interface DraftCommentMention extends CommentMentionInputDTO {
   label: string;
 }
 
+// Plain ranges for the letters with accents: the phone's engine has no `\p{Script=Latin}`.
+const NOT_BEFORE_MENTION = /[\w.%+\-/@\u00c0-\u024f\u1e00-\u1eff]/;
+
 /**
  * Where the caret sits inside an unfinished `@query`, or null when the user is
  * not composing a mention.
  *
- * The `@` is only honoured at a word boundary, so typing an email address
- * ("ping a@b.com") never opens the picker.
+ * An `@` right after what can end the first half of an email address, or after a
+ * slash in a link, is not a mention: "ping a@b.com" never opens the picker. After
+ * anything else it is, because Chinese and Japanese put no space before it:
+ * "照片配好了。@阿杰".
  */
 export const findMentionQuery = (
   body: string,
@@ -271,7 +276,7 @@ export const findMentionQuery = (
   const at = upToCaret.lastIndexOf("@");
   if (at < 0 || picked.some(({ start }) => start === at)) return null;
   const before = at === 0 ? "" : upToCaret[at - 1];
-  if (before && !/\s/.test(before)) return null;
+  if (before && NOT_BEFORE_MENTION.test(before)) return null;
   const query = upToCaret.slice(at + 1);
   // A newline ends the attempt; a long run of text means the user moved on.
   if (query.includes("\n") || query.length > 40) return null;

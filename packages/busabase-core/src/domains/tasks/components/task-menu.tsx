@@ -2,7 +2,6 @@
 
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import type { TaskVO } from "busabase-contract/domains/tasks/types";
-import type { UserRefVO } from "busabase-contract/types";
 import { Button } from "kui/button";
 import { Dialog, DialogContent, DialogTitle } from "kui/dialog";
 import {
@@ -17,8 +16,9 @@ import { useCoreI18n } from "../../../i18n";
 import { ConfirmActionDialog } from "../../dashboard/components/primitives";
 import type { useTaskActions } from "../hooks/use-task-actions";
 import { useTaskCopy } from "../hooks/use-task-copy";
-import { fill, isTaskClosed } from "../utils/task-view";
-import { PersonPicker } from "./person-picker";
+import { fill, isTaskClosed, nextInTask } from "../utils/task-view";
+import type { useAddFirstDay } from "./days-picker";
+import { type Asked, PersonPicker } from "./person-picker";
 
 interface Props {
   orpc: BusabaseQueryUtils;
@@ -26,19 +26,24 @@ interface Props {
   actions: ReturnType<typeof useTaskActions>;
   /** Shown here only when it is not the card's main button already. */
   onComplete?: () => void;
+  /** Only for one that has a last day and no first. */
+  firstDay?: ReturnType<typeof useAddFirstDay>["menu"];
+  /** The card has a button of its own to hand it to the next person. */
+  hidesHandOver?: boolean;
 }
 
 /** Everything about a task that is not the one thing to do now. */
-export function TaskMenu({ actions, onComplete, orpc, task }: Props) {
+export function TaskMenu({ actions, firstDay, hidesHandOver, onComplete, orpc, task }: Props) {
   const { copy } = useTaskCopy();
   const [asking, setAsking] = useState<"hand-over" | "call-off" | "limit" | null>(null);
   const { permissions } = task;
-  const canLimit = permissions.edit && task.visibility === "public";
+  const canLimit = permissions.edit && task.assignee !== null && task.visibility === "public";
+  const canHandOver = permissions.reassign && !hidesHandOver;
   const close = () => setAsking(null);
 
   if (
     isTaskClosed(task) ||
-    !(onComplete || permissions.reassign || permissions.cancel || canLimit)
+    !(onComplete || firstDay || canHandOver || permissions.leave || permissions.cancel || canLimit)
   ) {
     return null;
   }
@@ -48,24 +53,32 @@ export function TaskMenu({ actions, onComplete, orpc, task }: Props) {
         <DropdownMenuTrigger asChild>
           <button
             aria-label={copy.more}
-            className="-mt-1 -mr-1 shrink-0 rounded p-1.5 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+            className="-my-1 -mr-1 shrink-0 rounded p-1.5 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
             data-task-menu=""
             type="button"
           >
             <MoreHorizontal size={16} />
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
+        <DropdownMenuContent align="end" onCloseAutoFocus={firstDay?.onCloseAutoFocus}>
           {onComplete ? (
             <DropdownMenuItem onSelect={onComplete}>{copy.complete}</DropdownMenuItem>
           ) : null}
-          {permissions.reassign ? (
+          {canHandOver ? (
             <DropdownMenuItem onSelect={() => setAsking("hand-over")}>
-              {copy.handOver}
+              {task.assignee ? copy.handOver : copy.assign}
             </DropdownMenuItem>
+          ) : null}
+          {firstDay ? (
+            <DropdownMenuItem onSelect={firstDay.onSelect}>{copy.addFirstDay}</DropdownMenuItem>
           ) : null}
           {canLimit ? (
             <DropdownMenuItem onSelect={() => setAsking("limit")}>{copy.limit}</DropdownMenuItem>
+          ) : null}
+          {permissions.leave ? (
+            <DropdownMenuItem onSelect={() => actions.change({ leave: true })}>
+              {copy.leave}
+            </DropdownMenuItem>
           ) : null}
           {permissions.cancel ? (
             <DropdownMenuItem onSelect={() => setAsking("call-off")} variant="destructive">
@@ -94,46 +107,49 @@ export function TaskMenu({ actions, onComplete, orpc, task }: Props) {
         title={`${copy.callOff}?`}
       />
       {asking === "hand-over" ? (
-        <HandOverDialog
-          isPending={actions.isPending}
-          onClose={close}
-          onConfirm={(person) => actions.change({ assignee: person.id }, { onSettled: close })}
-          orpc={orpc}
-          task={task}
-        />
+        <HandOverDialog actions={actions} onClose={close} orpc={orpc} task={task} />
       ) : null}
     </>
   );
 }
 
-function HandOverDialog({
-  isPending,
+export function HandOverDialog({
+  actions,
+  isNext = false,
   onClose,
-  onConfirm,
   orpc,
   task,
 }: {
-  isPending: boolean;
+  actions: Props["actions"];
+  /** Several do it in turn: whoever joined comes first, and the only other one is chosen already. */
+  isNext?: boolean;
   onClose: () => void;
-  onConfirm: (person: UserRefVO) => void;
   orpc: BusabaseQueryUtils;
   task: TaskVO;
 }) {
   const messages = useCoreI18n();
   const { copy, nameOf } = useTaskCopy();
-  const [chosen, setChosen] = useState<UserRefVO[]>([]);
-  const [person] = chosen;
+  const joined = isNext ? nextInTask(task) : (task.participants ?? []);
+  const [only, ...more] = joined;
+  const next = isNext && only && more.length === 0 ? only : null;
+  const [chosen, setChosen] = useState<Asked[]>(next ? [{ person: next }] : []);
+  const [asked] = chosen;
+  const handOver = ({ person, team }: Asked) =>
+    actions.change(person ? { assignee: person.id } : { team: team.id }, { onSettled: onClose });
   return (
     <Dialog onOpenChange={(open) => (open ? undefined : onClose())} open>
       <DialogContent aria-describedby={undefined} className="max-w-sm gap-4 bg-card p-4">
-        <DialogTitle className="text-base">{copy.handOverTitle}</DialogTitle>
+        <DialogTitle className="text-base">
+          {isNext ? copy.passOnTitle : task.assignee ? copy.handOverTitle : copy.assignTitle}
+        </DialogTitle>
         <PersonPicker
           content={task.place}
-          excludeId={task.assignee?.id}
+          excludeIds={[(task.assignee ?? task.team)?.id, isNext ? task.turn?.id : undefined]}
+          joined={joined}
           onChange={setChosen}
           orpc={orpc}
           single
-          startsOpen
+          startsOpen={!next}
           value={chosen}
         />
         <div className="flex justify-end gap-2">
@@ -141,12 +157,20 @@ function HandOverDialog({
             {messages.common.cancel}
           </Button>
           <Button
-            disabled={!person || isPending}
-            onClick={() => person && onConfirm(person)}
+            disabled={!asked || actions.isPending}
+            onClick={() => asked && handOver(asked)}
             size="sm"
             type="button"
           >
-            {person ? fill(copy.handOverConfirm, { name: nameOf(person) }) : copy.handOver}
+            {asked
+              ? fill(task.assignee ? copy.handOverConfirm : copy.create, {
+                  name: asked.person ? nameOf(asked.person) : asked.team.name,
+                })
+              : isNext
+                ? copy.passOn
+                : task.assignee
+                  ? copy.handOver
+                  : copy.assign}
           </Button>
         </div>
       </DialogContent>

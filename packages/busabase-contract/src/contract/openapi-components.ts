@@ -72,6 +72,12 @@ import {
   FormVOSchema,
 } from "../domains/form/types";
 import {
+  PersonalTaskLinkInputSchema,
+  PersonalTaskLinkVOSchema,
+  PersonalTaskVOSchema,
+} from "../domains/personal-tasks/types";
+import { ReviewerContentSchema, ReviewerTeamSchema } from "../domains/reviewers/types";
+import {
   HtmlDocumentSchema,
   WhiteboardDocumentSchema,
   WorkflowDocumentSchema,
@@ -84,6 +90,7 @@ import {
   TaskGroupVOSchema,
   TaskPermissionsVOSchema,
   TaskPlaceVOSchema,
+  TaskTeamVOSchema,
   TaskVOSchema,
   TaskWordsVOSchema,
   TaskWorkerVOSchema,
@@ -92,6 +99,7 @@ import { VaultItemVOSchema, VaultSettingsVOSchema } from "../domains/vault/types
 import {
   WaitingCommentTargetSchema,
   WaitingItemVOSchema,
+  WaitingSpaceSchema,
   WaitingTaskTargetSchema,
 } from "../domains/waiting/types";
 import {
@@ -716,9 +724,16 @@ export const busabaseOpenApiCommonSchemas = {
   TaskEvent: { strategy: "output", schema: TaskEventVOSchema },
   TaskGroup: { strategy: "output", schema: TaskGroupVOSchema },
   TaskWorker: { strategy: "output", schema: TaskWorkerVOSchema },
+  TaskTeam: { strategy: "output", schema: TaskTeamVOSchema },
+  PersonalTask: { strategy: "output", schema: PersonalTaskVOSchema },
+  PersonalTaskLink: { strategy: "output", schema: PersonalTaskLinkVOSchema },
+  PersonalTaskLinkInput: { strategy: "input", schema: PersonalTaskLinkInputSchema },
   // `waiting.list`: the same item whatever its kind, and where a comment is answered.
   WaitingItem: { strategy: "output", schema: WaitingItemVOSchema },
   WaitingCommentTarget: { strategy: "output", schema: WaitingCommentTargetSchema },
+  ReviewerContent: { strategy: "output", schema: ReviewerContentSchema },
+  ReviewerTeam: { strategy: "output", schema: ReviewerTeamSchema },
+  WaitingSpace: { strategy: "output", schema: WaitingSpaceSchema },
   WaitingTaskTarget: { strategy: "output", schema: WaitingTaskTargetSchema },
   ActivityItem: { strategy: "output", schema: activityItemSchema },
   ChangeRequestActivity: {

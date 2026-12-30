@@ -12,6 +12,7 @@
  * rather than read off a screenshot.
  */
 
+import { AGENT_BRAND } from "../../../agent-brand";
 import { renderAgentConnectionCheck } from "./agent-prompt-dispatch";
 
 /** The `source` a plan echoes back, narrowed to what a command line needs. */
@@ -52,7 +53,7 @@ export const buildAgentInstallCommand = (source: AgentInstallSource): string => 
     // skills decodes fragment refs, but treats encoded tree refs as literal branch names.
     const localSkillSource = encodedRef === ref ? templateUrl : `${repo}/${subdir}#${encodedRef}`;
     return [
-      `npx --yes busabase-cli@latest install ${templateUrl}`,
+      `npx --yes ${AGENT_BRAND.cliPackage}@latest install ${templateUrl}`,
       `npx skills add ${localSkillSource}`,
     ].join("\n");
   }

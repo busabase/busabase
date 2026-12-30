@@ -14,6 +14,7 @@ import {
   busabaseAuditEvents,
   busabaseBases,
   busabaseChangeRequests,
+  busabaseComments,
   busabaseCommits,
   busabaseNodes,
   busabaseOperations,
@@ -35,6 +36,8 @@ import {
   listChangeRequestsPaged,
 } from "../src/logic/cr-lifecycle";
 import { rootNodeIdForSpace } from "../src/logic/kernel";
+import { findReadableComments } from "../src/logic/mention-inbox";
+import { getEffectiveNodeLevel } from "../src/logic/node-acl";
 import { setNodeShare } from "../src/logic/node-share";
 import { busabaseRouter } from "../src/router";
 
@@ -920,6 +923,101 @@ describe("access filtering in SQL returns what the per-row checks return", () =>
           }
         });
       }
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "comments that are already found match the per-row check for every caller",
+    async () => {
+      const db = await getDb();
+      const [changeRequests, operations, commits, records, nodes] = await Promise.all([
+        db
+          .select({ changeRequestId: busabaseChangeRequests.id })
+          .from(busabaseChangeRequests)
+          .where(eq(busabaseChangeRequests.spaceId, SPACE)),
+        db
+          .select({
+            operationId: busabaseOperations.id,
+            changeRequestId: busabaseOperations.changeRequestId,
+          })
+          .from(busabaseOperations)
+          .where(eq(busabaseOperations.spaceId, SPACE))
+          .limit(60),
+        db
+          .select({ commitId: busabaseCommits.id })
+          .from(busabaseCommits)
+          .where(eq(busabaseCommits.spaceId, SPACE))
+          .limit(60),
+        db
+          .select({ recordId: busabaseRecords.id })
+          .from(busabaseRecords)
+          .where(eq(busabaseRecords.spaceId, SPACE)),
+        db
+          .select({ nodeId: busabaseNodes.id, archivedAt: busabaseNodes.archivedAt })
+          .from(busabaseNodes)
+          .where(eq(busabaseNodes.spaceId, SPACE)),
+      ]);
+      const gone = new Set(nodes.flatMap((node) => (node.archivedAt ? node.nodeId : [])));
+      const subjects = [
+        ...changeRequests.map((on) => ({
+          subjectType: "change_request" as const,
+          subjectId: on.changeRequestId,
+          ...on,
+        })),
+        ...operations.map((on) => ({
+          subjectType: "operation" as const,
+          subjectId: on.operationId,
+          ...on,
+        })),
+        ...commits.map((on) => ({
+          subjectType: "commit" as const,
+          subjectId: on.commitId,
+          ...on,
+        })),
+        ...records.map((on) => ({
+          subjectType: "record" as const,
+          subjectId: on.recordId,
+          ...on,
+        })),
+        ...nodes.map(({ nodeId }) => ({
+          subjectType: "node" as const,
+          subjectId: nodeId,
+          nodeId,
+        })),
+      ];
+      // More than are asked about in one query.
+      expect(subjects.length).toBeGreaterThan(200);
+      const comments = await db
+        .insert(busabaseComments)
+        .values(
+          subjects.map((subject, index) => ({
+            id: `cmt_acl_${index}`,
+            spaceId: SPACE,
+            authorId: OWNER,
+            body: "What about this?",
+            ...subject,
+          })),
+        )
+        .returning();
+      const counts = new Set<number>();
+      for (const actor of actors) {
+        clearChangeRequestScopeCache();
+        await actor.run(async () => {
+          const expected: string[] = [];
+          for (const comment of comments) {
+            const { changeRequestId, commitId, id, nodeId, operationId, recordId } = comment;
+            const readable = nodeId
+              ? !gone.has(nodeId) && (await getEffectiveNodeLevel(nodeId)) !== null
+              : await canRead({ changeRequestId, commitId, operationId, recordId });
+            if (readable) expected.push(id);
+          }
+          const found = await findReadableComments(db, comments);
+          expect([...found].sort(), actor.name).toEqual(expected.sort());
+          counts.add(found.size);
+        });
+      }
+      expect(counts.size).toBeGreaterThanOrEqual(5);
     },
     TEST_TIMEOUT_MS,
   );

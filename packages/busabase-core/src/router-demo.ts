@@ -57,6 +57,7 @@ import {
   rankPlaybookSearch,
 } from "./domains/playbooks/logic/playbooks";
 import { listTemplates } from "./domains/templates/logic/catalog";
+import { listDemoWaiting } from "./domains/waiting/logic/demo";
 import { toWorkflowRecordSnapshot } from "./domains/workflow/logic/record-snapshot";
 import { demoWorkflowRunStore } from "./domains/workflow/logic/run-store";
 import {
@@ -433,6 +434,7 @@ export const busabaseDemoRouter: EnhancedRouter<
     // `resolveMemberRoster` falls back to — which is exactly who the demo
     // dataset's `member` cells name, so the picker and the cells agree.
     members: os.spaces.members.handler(() => resolveMemberRoster()),
+    teams: os.spaces.teams.handler(() => []),
   },
   search: os.search.handler(({ input }) => demoSearch(input)),
   searchMetrics: {
@@ -516,6 +518,18 @@ export const busabaseDemoRouter: EnhancedRouter<
     }),
     updateMetadata: os.nodes.updateMetadata.handler(() => {
       throw demoUnsupported("Update node metadata");
+    }),
+    getReviewer: os.nodes.getReviewer.handler(async () => ({
+      person: null,
+      team: null,
+      by: null,
+      from: null,
+      content: null,
+      canChange: false,
+      canTake: false,
+    })),
+    setReviewer: os.nodes.setReviewer.handler(() => {
+      throw demoUnsupported("Set a reviewer");
     }),
     updateSettings: os.nodes.updateSettings.handler(() => {
       throw demoUnsupported("Update node settings");
@@ -1152,11 +1166,25 @@ export const busabaseDemoRouter: EnhancedRouter<
       throw demoUnsupported("Say yes to a draft");
     }),
   },
-  waiting: {
-    list: os.waiting.list.handler(() => ({
-      needsYou: { count: 0, items: [] },
-      answered: { count: 0, items: [] },
+  personalTasks: {
+    list: os.personalTasks.list.handler(({ input }) => ({
+      items: [],
+      total: 0,
+      page: input.page,
+      pageSize: input.pageSize,
     })),
+    create: os.personalTasks.create.handler(() => {
+      throw demoUnsupported("Write down a personal task");
+    }),
+    update: os.personalTasks.update.handler(() => {
+      throw demoUnsupported("Change a personal task");
+    }),
+    remove: os.personalTasks.remove.handler(() => {
+      throw demoUnsupported("Delete a personal task");
+    }),
+  },
+  waiting: {
+    list: os.waiting.list.handler(({ input }) => listDemoWaiting(demoListChangeRequests(), input)),
   },
   // Like instructions: the stateless demo has no welcome page and refuses to
   // pretend it saved one, so Home falls back to its built-in getting started.
@@ -1473,6 +1501,18 @@ export const busabaseDemoRouter: EnhancedRouter<
   // demo should be reading the same rules it will be held to on a real space.
   guides: guidesRouter,
   changeRequests: {
+    getReviewer: os.changeRequests.getReviewer.handler(async () => ({
+      person: null,
+      team: null,
+      by: null,
+      from: null,
+      content: null,
+      canChange: false,
+      canTake: false,
+    })),
+    setReviewer: os.changeRequests.setReviewer.handler(() => {
+      throw demoUnsupported("Ask for a review");
+    }),
     createPreviewLink: os.changeRequests.createPreviewLink.handler(() => {
       throw demoUnsupported("Create Change Request preview link");
     }),
@@ -1480,6 +1520,8 @@ export const busabaseDemoRouter: EnhancedRouter<
       const all = await demoListChangeRequests();
       const status = input?.status ?? [];
       const mine = input?.mine ?? false;
+      // Nothing waits for a visitor of the demo.
+      if (input?.waitingId) return { changeRequests: [], nextCursor: null };
       const changeRequests = all.filter((changeRequest) => {
         if (status.length > 0 && !status.includes(changeRequest.status)) {
           return false;
@@ -1499,7 +1541,7 @@ export const busabaseDemoRouter: EnhancedRouter<
         if (status.length > 0 && !status.includes(changeRequest.status)) {
           return false;
         }
-        if (mine && changeRequest.submittedBy !== "local-editor") {
+        if (input?.waitingId || (mine && changeRequest.submittedBy !== "local-editor")) {
           return false;
         }
         return demoChangeRequestAffectsNode(changeRequest, input?.affectsNodeId);
@@ -1524,6 +1566,7 @@ export const busabaseDemoRouter: EnhancedRouter<
       const status = input?.status ?? [];
       const mine = input?.mine ?? false;
       const matching = all.filter((changeRequest) => {
+        if (input?.waitingId) return false;
         if (status.length > 0 && !status.includes(changeRequest.status)) return false;
         // No node scoping here: the badges below are whole-space, so the page
         // must be too (see `inboxSnapshotInputSchema` in busabase-contract).

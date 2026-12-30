@@ -300,6 +300,36 @@ describe("MCP playbook prompts and resources", () => {
     ).toBe("manual");
   });
 
+  it("lists branded Skill nodes once and checks the same permissions for both URI schemes", async () => {
+    const { ids } = await seedFixture("mcp-playbooks-brand");
+    const handler = createHandler(
+      createBusabaseMcpPlaybookProviders({ resourceScheme: "vikabase" }),
+    );
+    const call = (method: string, params?: Record<string, unknown>) =>
+      asMember(() => rpc(handler, method, params));
+    const uri = `vikabase://skill/${ids.weeklyReport}`;
+    expect((await call("resources/templates/list")).result?.resourceTemplates).toMatchObject([
+      { uriTemplate: "vikabase://skill/{nodeId}", name: "vikabase-skill-node" },
+    ]);
+    expect((await call("resources/list")).result?.resources).toMatchObject([
+      { uri: STATIC_MANUAL.uri },
+      { uri },
+    ]);
+    for (const scheme of ["vikabase", "busabase"]) {
+      const address = `${scheme}://skill/${ids.weeklyReport}`;
+      expect((await call("resources/read", { uri: address })).result?.contents).toMatchObject([
+        { uri: address, text: expect.stringContaining("Weekly Report") },
+      ]);
+      for (const id of [ids.payrollRunbook, ids.visits, "%2F", "%ZZ"]) {
+        const refused = await call("resources/read", { uri: `${scheme}://skill/${id}` });
+        expect(refused.error?.message).toContain("MCP resource not found");
+      }
+    }
+    const standard = createHandler();
+    const refused = await asMember(() => rpc(standard, "resources/read", { uri }));
+    expect(refused.error?.message).toContain("MCP resource not found");
+  });
+
   it("caps the listings without changing names, and lists nothing when the host has no space", async () => {
     const { ids } = await seedFixture("mcp-playbooks-cap");
     const capped = createHandler(createBusabaseMcpPlaybookProviders({ limit: 1 }));

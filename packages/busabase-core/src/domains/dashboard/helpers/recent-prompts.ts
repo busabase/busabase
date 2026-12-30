@@ -20,12 +20,19 @@ const STORAGE_PREFIX = "busabase:agent-prompts:recent:";
 
 export type RecentPromptsContext =
   | { kind: "node"; nodeType: string; scopeKind?: "node" | "field" | "record" | "cell" }
+  | { kind: "page"; page: string }
   | { kind: "create" };
 
-export const recentPromptsStorageKey = (context: RecentPromptsContext): string =>
-  context.kind === "create"
-    ? `${STORAGE_PREFIX}create`
-    : `${STORAGE_PREFIX}${context.nodeType}:${context.scopeKind ?? "node"}`;
+export const recentPromptsStorageKey = (context: RecentPromptsContext): string => {
+  switch (context.kind) {
+    case "create":
+      return `${STORAGE_PREFIX}create`;
+    case "page":
+      return `${STORAGE_PREFIX}page:${context.page}`;
+    default:
+      return `${STORAGE_PREFIX}${context.nodeType}:${context.scopeKind ?? "node"}`;
+  }
+};
 
 /** Most recent first, de-duplicated, capped. */
 export const pushRecentPromptKey = (

@@ -43,7 +43,9 @@ Element.prototype.releasePointerCapture ??= () => {};
 Element.prototype.scrollIntoView ??= () => {};
 document.elementFromPoint ??= () => null;
 
-const useStaticSearch = () => "";
+/** The query of the address, as wouter hands it out: without its question mark. */
+let search = "";
+const useStaticSearch = () => search;
 
 const nodeVO = (
   overrides: Partial<NodeVO> & Pick<NodeVO, "id" | "slug" | "name" | "type">,
@@ -238,6 +240,7 @@ function renderShell(
   location: string,
   locale: CoreLocale = "en",
   navigate: (path: string) => void = () => undefined,
+  waitingCount = 0,
 ) {
   const useLocation = (): [string, (path: string) => void] => [location, navigate];
   render(
@@ -247,7 +250,7 @@ function renderShell(
       <Router hook={useLocation} searchHook={useStaticSearch}>
         <BusabaseFolderModeRouter>
           <BusabaseDashboardShell
-            activeChangeRequestCount={0}
+            waitingCount={waitingCount}
             chrome={{
               hideUserMenu: true,
               onSignOut: () => undefined,
@@ -313,13 +316,86 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  search = "";
   window.sessionStorage.clear();
   window.localStorage.clear();
+  window.sessionStorage.clear();
   createKnownNodeCache(knownNodeCacheScope("local")).clear();
   vi.clearAllMocks();
 });
 
 const TRIGGER = "Filter workspace contents";
+
+const atTheTop = () =>
+  ["Home", "Folder home", "Inbox", "Tasks"].flatMap(
+    (name) => screen.queryByRole("link", { name })?.closest("li")?.textContent ?? [],
+  );
+
+describe("what is at the top", () => {
+  it("is Home with the number of what waits, and neither the Inbox nor the tasks", async () => {
+    renderShell("/home", "en", undefined, 3);
+    await screen.findByRole("link", { name: "Home" });
+    expect(atTheTop()).toEqual(["Home3"]);
+  });
+
+  it("has no number when nothing waits", async () => {
+    renderShell("/home");
+    await screen.findByRole("link", { name: "Home" });
+    expect(atTheTop()).toEqual(["Home"]);
+  });
+
+  it.each([
+    ["/inbox", "Inbox"],
+    ["/tasks", "Tasks"],
+    ["/tasks/tsk_1", "Tasks"],
+    ["/tasks/personal", "Tasks"],
+  ])("has the way back while somebody is at %s", async (at, name) => {
+    renderShell(at, "en", undefined, 3);
+    await screen.findByRole("link", { name });
+    expect(atTheTop()).toEqual(["Home3", name]);
+  });
+
+  it("says in a folder that something waits, since its page does not, and says it once", async () => {
+    renderShell("/f/sales-kit", "en", undefined, 3);
+    await screen.findByRole("link", { name: "Folder home" });
+    expect(atTheTop()).toEqual(["Folder home", "Inbox3"]);
+    cleanup();
+    renderShell("/f/sales-kit/inbox", "en", undefined, 3);
+    await screen.findByRole("link", { name: "Folder home" });
+    expect(screen.getAllByRole("link", { name: "Inbox" })).toHaveLength(1);
+    cleanup();
+    // Somebody who was not there: the row of the last place would stay.
+    window.sessionStorage.clear();
+    renderShell("/f/sales-kit");
+    await screen.findByRole("link", { name: "Folder home" });
+    expect(atTheTop()).toEqual(["Folder home"]);
+  });
+});
+
+describe("coming back to the folder last worked in", () => {
+  it("keeps what the address asked for, such as a settings tab from a mail", async () => {
+    search = "settings=account&tab=api-keys";
+    const navigate = vi.fn();
+    renderShell("/home", "en", navigate);
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith(
+        "/f/sales-kit?settings=account&tab=api-keys",
+        expect.objectContaining({ replace: true }),
+      ),
+    );
+  });
+
+  it("adds nothing to a plain address", async () => {
+    const navigate = vi.fn();
+    renderShell("/home", "en", navigate);
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith(
+        "/f/sales-kit",
+        expect.objectContaining({ replace: true }),
+      ),
+    );
+  });
+});
 
 describe("Workspace filter inside folder mode", () => {
   it("shows the same menu, its first option named for the folder", async () => {

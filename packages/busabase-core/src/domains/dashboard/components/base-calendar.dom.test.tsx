@@ -360,7 +360,7 @@ describe("calendar drag to reschedule", () => {
     await waitFor(() =>
       expect(screen.getByRole("status").textContent).toContain("sent for review"),
     );
-    expect(screen.getByRole("link", { name: "Reviews" }).getAttribute("href")).toContain(
+    expect(screen.getByRole("link", { name: "View request" }).getAttribute("href")).toContain(
       "/inbox/crq_queued",
     );
   });

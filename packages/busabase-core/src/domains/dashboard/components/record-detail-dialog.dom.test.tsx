@@ -9,6 +9,7 @@ import {
 } from "busabase-contract/api-client/react-query";
 import type { RecordLayoutVO, RecordVO } from "busabase-contract/types";
 import { useState } from "react";
+import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
@@ -90,6 +91,11 @@ function renderDialog(
     path?: string;
     sourceView?: string | null;
     onClose?: () => void;
+    onArchived?: () => void;
+    onRefresh?: () => Promise<void>;
+    onSubmitted?: (id: string, changeRequestId: string) => Promise<void>;
+    permission?: "read" | "changeRequest" | "write";
+    deleteRecord?: BusabaseDashboardApiClient["createDeleteChangeRequest"];
   } = {},
 ) {
   const location = memoryLocation({
@@ -104,12 +110,23 @@ function renderDialog(
 
   function Preview() {
     const [open, setOpen] = useState(true);
+    const [pending, setPending] = useState(false);
     const previewRecord = state.record === undefined ? record : state.record;
     const preview = (
       <RecordDetailDialog
         key={previewRecord?.id ?? "loading"}
         baseSlug="customers"
-        client={client}
+        client={
+          state.deleteRecord ? { ...client, createDeleteChangeRequest: state.deleteRecord } : client
+        }
+        basePermissionLevel={state.permission}
+        onArchived={state.onArchived ?? (() => setOpen(false))}
+        onReverted={state.onRefresh}
+        deletePending={pending}
+        onDeleteSubmitted={async (id, changeRequestId) => {
+          setPending(true);
+          await state.onSubmitted?.(id, changeRequestId);
+        }}
         onClose={() => {
           state.onClose?.();
           setOpen(false);
@@ -210,7 +227,7 @@ describe("record layout selection", () => {
     const { location } = renderDialog("en", "member", { path, layoutApi: empty });
     const copy = coreMessagesByLocale.en.recordView;
     const picker = await screen.findByTestId("record-layout-picker");
-    await waitFor(() => expect(picker.textContent).toContain(copy.layoutDefault));
+    await waitFor(() => expect(picker.getAttribute("aria-label")).toContain(copy.layoutDefault));
     fireEvent.pointerDown(picker, { button: 0, ctrlKey: false, pointerType: "mouse" });
     const selected = await screen.findByRole("menuitemradio", { name: copy.layoutDefault });
     expect(selected.getAttribute("aria-checked")).toBe("true");
@@ -250,7 +267,11 @@ describe("record layout selection", () => {
     expect(screen.getByText("Read the same record details here")).toBeTruthy();
     const writeText = vi.fn(async () => undefined);
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
-    fireEvent.click(screen.getByTestId("record-copy-link"));
+    fireEvent.click(screen.getByTestId("record-share"));
+    const share = await screen.findByTestId("record-share-dialog");
+    fireEvent.click(within(share).getByRole("button", { name: "Copy link" }));
+    fireEvent.click(within(share).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByTestId("record-share-dialog")).toBeNull());
     expect(writeText).toHaveBeenCalledWith(
       `${window.location.origin}/base/nod_customers/rec_dialog?layout=layout_billing`,
     );
@@ -272,7 +293,9 @@ describe("record layout selection", () => {
     second.unmount();
 
     renderDialog("en", "member", { layoutApi, scope: "test:other-user" });
-    expect((await screen.findByTestId("record-layout-picker")).textContent).toContain("Default");
+    expect(
+      (await screen.findByTestId("record-layout-picker")).getAttribute("aria-label"),
+    ).toContain("Default");
     expect(document.querySelector("[data-record-pinned]")).toBeNull();
   });
 
@@ -949,7 +972,7 @@ describe("record detail dialog", () => {
       const dialog = screen.getByRole("dialog", { name: "Acme follow-up" });
       const label = coreMessagesByLocale[locale].recordView.openFullPage;
       const fullPage = within(dialog).getByRole("link", { name: label });
-      expect(fullPage.textContent).toBe(label);
+      expect(fullPage.textContent).toBe("");
       expect(fullPage.getAttribute("href")).toBe("/base/customers/rec_dialog?space=tnl_test");
       expect(within(dialog).getByText("Read the same record details here")).toBeTruthy();
       expect(
@@ -971,7 +994,7 @@ describe("record detail dialog", () => {
   });
 
   it.each(["en", "zh-CN"] as const)(
-    "copies the record's own page address from the header in %s",
+    "copies the record address only inside Share in %s",
     async (locale) => {
       const writeText = vi.fn(async () => undefined);
       Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
@@ -980,12 +1003,16 @@ describe("record detail dialog", () => {
       });
       const dialog = screen.getByRole("dialog", { name: "Acme follow-up" });
       const label = coreMessagesByLocale[locale].share.copyLink;
-      const copy = within(dialog).getByRole("button", { name: label });
-      // A quiet icon: named for screen readers and by its tooltip, no visible text.
-      expect(copy.textContent).toBe("");
-      expect(copy.getAttribute("title")).toBe(label);
-
-      fireEvent.click(copy);
+      expect(within(dialog).queryByRole("button", { name: label })).toBeNull();
+      const share = within(dialog).getByRole("button", {
+        name: coreMessagesByLocale[locale].share.title,
+      });
+      expect(share.textContent).toBe("");
+      fireEvent.click(share);
+      const shareDialog = await screen.findByTestId("record-share-dialog");
+      fireEvent.click(within(shareDialog).getByRole("button", { name: label }));
+      fireEvent.keyDown(shareDialog, { key: "Escape" });
+      await waitFor(() => expect(document.activeElement).toBe(share));
       await waitFor(() =>
         expect(writeText).toHaveBeenCalledWith(
           `${window.location.origin}/base/nod_customers/rec_dialog?layout=default`,
@@ -999,6 +1026,89 @@ describe("record detail dialog", () => {
       ).toBe("/base/customers/rec_dialog?space=tnl_test");
     },
   );
+
+  const openActions = async () => {
+    fireEvent.pointerDown(screen.getByTestId("record-more"), {
+      button: 0,
+      ctrlKey: false,
+      pointerType: "mouse",
+    });
+    return screen.findByRole("menu");
+  };
+
+  it("offers activity alone to readers and no sharing or menu to anonymous visitors", async () => {
+    const preview = renderDialog("en", "member", { permission: "read" });
+    const menu = await openActions();
+    expect(within(menu).getByText("View activity")).toBeTruthy();
+    expect(within(menu).queryByTestId("record-delete")).toBeNull();
+    preview.unmount();
+    renderDialog("en", "anonymous");
+    expect(screen.queryByTestId("record-share")).toBeNull();
+    expect(screen.queryByTestId("record-more")).toBeNull();
+  });
+
+  it("archives with one implicit-mode request and refreshes only after success", async () => {
+    const onArchived = vi.fn();
+    const onRefresh = vi.fn(async () => {});
+    const deleteRecord = vi
+      .fn<BusabaseDashboardApiClient["createDeleteChangeRequest"]>()
+      .mockResolvedValue({ ...record, materialized: true });
+    renderDialog("en", "member", { permission: "write", deleteRecord, onArchived, onRefresh });
+    fireEvent.click(within(await openActions()).getByText("Delete record"));
+    await waitFor(() => expect(onArchived).toHaveBeenCalledTimes(1));
+    expect(deleteRecord.mock.calls).toEqual([[record.id]]);
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a submitted record in the dialog and prevents duplicate requests", async () => {
+    const onArchived = vi.fn();
+    const success = vi.spyOn(toast, "success");
+    const onSubmitted = vi.fn(async () => undefined);
+    const onRefresh = vi.fn(async () => undefined);
+    const deleteRecord = vi
+      .fn<BusabaseDashboardApiClient["createDeleteChangeRequest"]>()
+      .mockResolvedValue({ id: "cr_pending", materialized: false } as Awaited<
+        ReturnType<BusabaseDashboardApiClient["createDeleteChangeRequest"]>
+      >);
+    const { location } = renderDialog("en", "member", {
+      permission: "changeRequest",
+      onSubmitted,
+      onRefresh,
+      deleteRecord,
+      onArchived,
+    });
+    fireEvent.click(within(await openActions()).getByText("Delete record"));
+    await waitFor(() =>
+      expect(success).toHaveBeenCalledWith(coreMessagesByLocale.en.recordView.deletePendingReview, {
+        position: "bottom-center",
+      }),
+    );
+    const item = within(await openActions()).getByTestId("record-delete");
+    expect(item.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(item);
+    expect(deleteRecord.mock.calls).toEqual([[record.id]]);
+    expect(onArchived).not.toHaveBeenCalled();
+    expect(onSubmitted).toHaveBeenCalledWith(record.id, "cr_pending");
+    expect(onRefresh).not.toHaveBeenCalled();
+    expect(location.history).toHaveLength(1);
+  });
+
+  it("keeps the preview open and allows retry after permission denial", async () => {
+    const failure = vi.spyOn(toast, "error");
+    const deleteRecord = vi
+      .fn<BusabaseDashboardApiClient["createDeleteChangeRequest"]>()
+      .mockRejectedValue({ status: 403 });
+    renderDialog("en", "member", { permission: "write", deleteRecord });
+    fireEvent.click(within(await openActions()).getByText("Delete record"));
+    await waitFor(() =>
+      expect(failure).toHaveBeenCalledWith(coreMessagesByLocale.en.recordView.deleteDenied),
+    );
+    expect(
+      within(await openActions())
+        .getByTestId("record-delete")
+        .hasAttribute("data-disabled"),
+    ).toBe(false);
+  });
 
   it.each(["button", "Escape"])(
     "closes through %s and returns focus to the calendar card",

@@ -104,8 +104,7 @@ describe("new-record practice guidance", () => {
 
       await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
       const copied = writeText.mock.calls[0]?.[0] ?? "";
-      expect(copied).toContain("nodeId: nod_products");
-      expect(copied).toContain("spaceId: org_course");
+      expect(copied).toContain("/dashboard/org_course/base/nod_products.skill\n");
       expect(copied).toContain(fictionLabel);
       expect(copied).toContain(locale === "en" ? "wait for my confirmation" : "等我确认后再保存");
       expect(copied).toContain(

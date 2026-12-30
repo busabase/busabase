@@ -361,6 +361,22 @@ const cappedPreview = {
 
 const stubOrpc = (data: unknown, calls: Array<Record<string, unknown>> = []) =>
   ({
+    changeRequests: {
+      getReviewer: {
+        queryOptions: () => ({
+          queryKey: ["reviewer"],
+          queryFn: async () => ({
+            person: null,
+            team: null,
+            by: null,
+            from: null,
+            content: null,
+            canChange: false,
+            canTake: false,
+          }),
+        }),
+      },
+    },
     bases: {
       previewFieldConversion: {
         queryOptions: ({ input }: { input: Record<string, unknown> }) => {

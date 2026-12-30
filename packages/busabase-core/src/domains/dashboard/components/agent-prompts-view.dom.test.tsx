@@ -442,13 +442,10 @@ describe("AgentPromptsView copy", () => {
     // The target line stays the first thing a human can select off the top.
     expect(text.startsWith(prompt.body)).toBe(true);
     expect(text).toContain(
-      "Before you begin, make sure this environment can reach Busabase through the busabase skill",
+      "Before you begin, make sure the busabase skill, the Busabase MCP or busabase-cli reaches the target space",
     );
-    expect(text).toContain("not by opening Busabase in a browser");
     // Rebuilt from the live browser origin, never a host's SSR placeholder.
-    expect(text).toContain(
-      `${window.location.origin}/SETUP_SKILL.md?edition=cloud&editionConfirmed=1&space=spc_acme`,
-    );
+    expect(text).toContain(`${window.location.origin}/SETUP_SKILL.md?space=spc_acme`);
   });
 
   it("never leaks a cloud space id into Desktop guidance", async () => {
@@ -468,6 +465,26 @@ describe("AgentPromptsView copy", () => {
     renderView(undefined);
 
     expect(await copy()).toBe(prompt.body);
+  });
+
+  it("copies the lead, the node's agent address and the task, and nothing else", async () => {
+    const guided: NodePrompt = {
+      ...framedPrompt,
+      guide: {
+        lead: 'Follow this address to work on the Busabase Folder "Coder":',
+        target: { nodeType: "folder", nodeId: "nod_coder" },
+      },
+    };
+    renderView({ edition: "cloud", targetSpaceId: "spc_acme" }, [guided]);
+
+    const opening = `Follow this address to work on the Busabase Folder "Coder":\n${window.location.origin}/dashboard/spc_acme/folder/nod_coder.skill`;
+    expect(previewSegments().map((segment) => segment.kind)).toEqual(["target", "task"]);
+    expect(await copy()).toBe(`${opening}\n\nReview every draft in it.`);
+    expect(screen.queryByTestId("agent-prompts-included")).toBeNull();
+    // The card shows, and copies, the same opening.
+    expect(screen.getByTestId("agent-prompts-locator-card").textContent).toContain(opening);
+    fireEvent.click(screen.getByRole("button", { name: "Copy locator" }));
+    await vi.waitFor(() => expect(written.at(-1)).toBe(opening));
   });
 
   it("previews exactly what is copied, with the task set apart from its framing", async () => {
@@ -677,7 +694,9 @@ describe("AgentPromptsView locator card", () => {
     await vi.waitFor(() => expect(written).toHaveLength(1));
     const [target, connection] = (written[0] as string).split("\n\n");
     expect(target).toBe(framedPrompt.target);
-    expect(connection).toMatch(/^Before you begin, make sure this environment can reach Busabase/);
+    expect(connection).toMatch(
+      /^Before you begin, make sure the busabase skill, the Busabase MCP or busabase-cli/,
+    );
   });
 
   it("is absent when the prompts carry no target", () => {
@@ -751,7 +770,7 @@ describe("Cloud prompt host", () => {
     renderView(integration, [framedPrompt]);
     const copied = await copy();
     expect(copied).toContain(
-      "https://app.preview.example:8443/SETUP_SKILL.md?edition=cloud&editionConfirmed=1&space=space_original",
+      "https://app.preview.example:8443/SETUP_SKILL.md?space=space_original",
     );
     expect(copied).toContain("nod_coder");
     expect(copied).not.toContain(window.location.origin);
@@ -764,7 +783,7 @@ describe("Cloud prompt host", () => {
       "Summarize it",
     );
     expect(locator).toContain(
-      "https://app.preview.example:8443/SETUP_SKILL.md?edition=cloud&editionConfirmed=1&space=space_original",
+      "https://app.preview.example:8443/SETUP_SKILL.md?space=space_original",
     );
     expect(locator).toContain("nod_coder");
     expect(locator).toContain("Summarize it");

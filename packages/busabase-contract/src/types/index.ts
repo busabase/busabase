@@ -114,6 +114,8 @@ export type AuditAction =
   | "task.reopened"
   | "task.cancelled"
   | "task.reassigned"
+  | "task.joined"
+  | "task.left"
   | "task.due_changed"
   | "task.limited"
   | "task.edited"
@@ -580,6 +582,8 @@ export interface CommentVO {
   updatedAt: string;
   /** What the caller may do to this comment. Absent where a comment is only shown. */
   permissions?: CommentPermissionsVO | null;
+  /** It names the caller, and they have not answered. Absent where a comment is only shown. */
+  waitsForYou?: boolean;
 }
 
 export interface CommentPermissionsVO {

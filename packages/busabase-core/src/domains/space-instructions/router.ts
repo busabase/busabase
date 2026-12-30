@@ -30,8 +30,7 @@ export const spaceInstructionsRouter = {
   get: os.spaceInstructions.get.handler(async () => {
     const db = await getDb();
     const instructions = await getSpaceInstructions(db, actor());
-    // Best-effort: the reminder must never cost an agent its instructions.
-    const waiting = await summarizeWaiting(db).catch(() => undefined);
+    const waiting = await summarizeWaiting(db);
     return waiting ? { ...instructions, waiting } : instructions;
   }),
   update: os.spaceInstructions.update.handler(async ({ input }) =>

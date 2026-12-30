@@ -11,9 +11,10 @@ import {
   parseTemplateVideos,
 } from "busabase-contract/domains/templates/media";
 import type { TemplateCardVO, TemplateCatalogVO } from "busabase-contract/domains/templates/types";
+import { AGENT_BRAND } from "../../../agent-brand";
 
 /**
- * The Template Center's catalog, fetched from a skills repository.
+ * The Template Center's catalog, fetched from the brand's template repository.
  *
  * Server-side because the browser cannot do it well: the file is cross-origin,
  * a per-user fetch shares no cache, and letting the page name the host would
@@ -32,8 +33,7 @@ import type { TemplateCardVO, TemplateCatalogVO } from "busabase-contract/domain
  * its tracked bytes. Templates there would make every skill install pay for
  * every template.
  */
-const DEFAULT_CATALOG_URL =
-  "https://raw.githubusercontent.com/busabase/templates/main/templates.json";
+const DEFAULT_CATALOG_URL = `https://raw.githubusercontent.com/${AGENT_BRAND.templatesRepository}/main/templates.json`;
 
 /**
  * Cached for an hour.

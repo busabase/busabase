@@ -13,7 +13,12 @@ import type {
 } from "busabase-contract/domains/tasks/types";
 import type { UserRefVO } from "busabase-contract/types";
 import { and, asc, desc, eq, getTableColumns, inArray, isNull, ne, or, sql } from "drizzle-orm";
-import { getContextIsSpaceManager, resolveUserRefs } from "../../../context";
+import {
+  getContextActorTeamIds,
+  getContextIsSpaceManager,
+  resolveContextTeams,
+  resolveUserRefs,
+} from "../../../context";
 import {
   type AuditEventPO,
   busabaseAuditEvents,
@@ -37,9 +42,19 @@ import { agentBehind } from "../../../logic/source-attribution";
 import { commentVia } from "../../../logic/vo";
 import { loadRecordTitles, placeOfRecord } from "../../base/logic/record-titles";
 import { busabaseTasks, type TaskPO } from "../schema/tasks";
-import { type Db, myId } from "./access";
+import { type Db, mayHandOver, myId } from "./access";
 import { isDue, isOverdue } from "./due";
-import { activeClaim, isClosed, isParty, needsThem, turnOf } from "./turn";
+import {
+  activeClaim,
+  isClosed,
+  isInTask,
+  isNewsFor,
+  isParty,
+  isUnassigned,
+  joinedIds,
+  needsThem,
+  turnOf,
+} from "./turn";
 
 /** Still undecided: not in effect, and not given up either. */
 export const PENDING_CHANGE_REQUESTS = [
@@ -384,20 +399,24 @@ const permissionsFor = (task: TaskPO, drafts: readonly DraftRow[]): TaskPermissi
   const me = myId();
   const writable = canWriteAsPerson();
   const party = isParty(task, me);
+  const inTask = isInTask(task, me);
   const manager = getContextIsSpaceManager();
   const open = !isClosed(task);
+  const isPublic = task.visibility === "public";
   const mayChange = writable && open && (party || manager);
+  const hasHeldDrafts = drafts.some((draft) => draft.heldFor !== null);
   return {
     comment: writable,
-    complete: writable && open && party,
+    // What was prepared for whoever has it is not for the others to throw away.
+    complete: writable && open && (party || (inTask && !hasHeldDrafts)),
     reopen:
-      writable &&
-      !open &&
-      (task.status === "done" ? party : task.requesterId === me || manager) &&
-      task.assigneeId !== null,
+      writable && !open && (task.status === "done" ? inTask : task.requesterId === me || manager),
     cancel: writable && open && (task.requesterId === me || manager),
     edit: mayChange,
-    reassign: mayChange && task.visibility === "public",
+    reassign: writable && open && isPublic && mayHandOver(task),
+    take: writable && isUnassigned(task),
+    join: writable && open && isPublic && !isUnassigned(task) && !inTask,
+    leave: writable && open && inTask && !party && turnOf(task) !== me,
     approve: writable && open && drafts.some((draft) => draft.heldFor === me),
   };
 };
@@ -412,15 +431,23 @@ export const unknownPerson = (id: string): UserRefVO => ({
 export const toTaskVOs = async (db: Db, tasks: readonly TaskPO[]): Promise<TaskVO[]> => {
   if (tasks.length === 0) return [];
   const ids = tasks.map(({ id }) => id);
-  const [places, drafts, conversations, groups] = await Promise.all([
+  const teamIds = [...new Set(tasks.flatMap(({ assigneeTeamId }) => assigneeTeamId ?? []))];
+  const [places, drafts, conversations, groups, teamNames] = await Promise.all([
     loadPlaces(db, tasks),
     loadDrafts(db, ids),
     loadConversations(db, tasks),
     loadGroups(db, tasks),
+    resolveContextTeams(teamIds),
   ]);
+  const myTeams = new Set(getContextActorTeamIds());
   const openable = await loadOpenableChanges(db, [...drafts.values()].flat());
   const users = await resolveUserRefs([
-    ...tasks.flatMap((task) => [task.requesterId, task.assigneeId, task.waitingOnId]),
+    ...tasks.flatMap((task) => [
+      task.requesterId,
+      task.assigneeId,
+      task.closedById,
+      ...joinedIds(task),
+    ]),
     ...[...conversations.values()].flatMap(({ last, lastFromOthers }) => [
       last?.authorId,
       lastFromOthers?.authorId,
@@ -442,6 +469,7 @@ export const toTaskVOs = async (db: Db, tasks: readonly TaskPO[]): Promise<TaskV
     const conversation = conversations.get(task.id) as Conversation;
     const claim = activeClaim(task, at);
     const turn = turnOf(task);
+    const joined = joinedIds(task);
     const progress = task.groupId ? groups.get(task.groupId) : undefined;
     return {
       id: task.id,
@@ -453,6 +481,14 @@ export const toTaskVOs = async (db: Db, tasks: readonly TaskPO[]): Promise<TaskV
       },
       requester: person(task.requesterId) as UserRefVO,
       assignee: person(task.assigneeId),
+      team: task.assigneeTeamId
+        ? {
+            id: task.assigneeTeamId,
+            name: teamNames.get(task.assigneeTeamId) ?? null,
+            yours: myTeams.has(task.assigneeTeamId),
+          }
+        : null,
+      participants: joined.map((personId) => person(personId) as UserRefVO),
       visibility: task.visibility,
       status: task.status,
       turn: person(turn),
@@ -460,6 +496,7 @@ export const toTaskVOs = async (db: Db, tasks: readonly TaskPO[]): Promise<TaskV
       you: {
         assignee: task.assigneeId === me,
         requester: task.requesterId === me,
+        joined: joined.includes(me),
         turn: turn === me,
         needed:
           turn === me &&
@@ -468,8 +505,12 @@ export const toTaskVOs = async (db: Db, tasks: readonly TaskPO[]): Promise<TaskV
             due: isDue(task.dueDate, task.timeZone, at),
           }),
       },
-      seen: turn === me ? task.turnKnownAt !== null : null,
+      seen:
+        (turn ?? isNewsFor({ ...task, turnKnownAt: null })) === me
+          ? task.turnKnownAt !== null
+          : null,
       dueDate: task.dueDate,
+      startDate: task.startDate,
       overdue: !isClosed(task) && isOverdue(task.dueDate, task.timeZone, at),
       place: places.get(task.id) ?? null,
       group: task.groupId
@@ -492,6 +533,7 @@ export const toTaskVOs = async (db: Db, tasks: readonly TaskPO[]): Promise<TaskV
       createdAt: task.createdAt.toISOString(),
       updatedAt: task.updatedAt.toISOString(),
       closedAt: task.closedAt?.toISOString() ?? null,
+      closedBy: person(task.closedById),
     };
   });
 };
@@ -540,7 +582,11 @@ const loadChangeMessages = async (db: Db, changeRequestIds: readonly string[]) =
         .where(inArray(busabaseOperations.changeRequestId, [...changeRequestIds]))
         .orderBy(asc(busabaseCommits.createdAt), asc(busabaseOperations.position));
 
-const HANDED_OVER = ["from", "to"] as const;
+/** Where an event names somebody by their id. */
+const PEOPLE_IN: Record<string, readonly string[]> = {
+  "task.reassigned": ["from", "to"],
+  "task.left": ["person"],
+};
 
 /** What happened to one task. The caller has already been allowed to see it. */
 export const loadTaskHistory = async (db: Db, taskId: string): Promise<TaskEventVO[]> => {
@@ -591,23 +637,34 @@ export const loadTaskHistory = async (db: Db, taskId: string): Promise<TaskEvent
     );
   };
   const handedOver = events.filter(({ action }) => action === "task.reassigned");
-  const users = await resolveUserRefs([
-    ...events.map(({ actorId }) => actorId),
-    ...handedOver.flatMap(({ metadata }) =>
-      HANDED_OVER.map((side) => (metadata as Record<string, string | null>)[side]),
+  const teamOf = ({ metadata }: AuditEventPO) => (metadata as Record<string, unknown>).teamId;
+  const [users, teamNames] = await Promise.all([
+    resolveUserRefs([
+      ...events.map(({ actorId }) => actorId),
+      ...events.flatMap(({ action, metadata }) =>
+        (PEOPLE_IN[action] ?? []).map((side) => (metadata as Record<string, string | null>)[side]),
+      ),
+    ]),
+    resolveContextTeams(
+      handedOver.flatMap((event) => {
+        const teamId = teamOf(event);
+        return typeof teamId === "string" ? [teamId] : [];
+      }),
     ),
   ]);
   return events.map((event) => {
     const { id, action, actorId, metadata, createdAt, changeRequestId } = event;
     const { sourceMeta, ...told } = metadata as Record<string, unknown>;
     const detail = changeRequestId ? { changeRequestId, words: wordsOf(event) ?? null } : told;
-    if (action === "task.reassigned") {
-      for (const side of HANDED_OVER) {
-        const personId = detail[side];
-        if (typeof personId === "string") {
-          detail[side] = users.get(personId) ?? unknownPerson(personId);
-        }
+    for (const side of PEOPLE_IN[action] ?? []) {
+      const personId = detail[side];
+      if (typeof personId === "string") {
+        detail[side] = users.get(personId) ?? unknownPerson(personId);
       }
+    }
+    if (action === "task.reassigned") {
+      const teamName = teamNames.get(String(teamOf(event)));
+      if (teamName) detail.team = teamName;
     }
     return {
       id,

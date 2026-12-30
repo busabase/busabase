@@ -37,7 +37,7 @@ export const AIRAPP_DEMO_FUMADOCS: AirAppDemoDef = {
           "fumadocs-core": "16.14.5",
           "fumadocs-mdx": "15.3.0",
           "fumadocs-ui": "16.14.5",
-          next: "16.3.3",
+          next: "16.4.5",
           react: "19.2.7",
           "react-dom": "19.2.7",
           tailwindcss: "4.3.3",
