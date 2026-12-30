@@ -58,6 +58,17 @@ Pages Base and it returns the published ones that would not appear on the site: 
 `wrong-path` (the path is not the canonical one for its locale), `duplicate-path` (two published
 records claim one URL, so one of them is hidden) and `other-site`.
 
+### Writing records the site will show
+
+`planCmsPublish(articles, { kind, helpers, siteUrl, fields, live, today })` is the writing side of the
+same rules, also pure. An article gives `slug` and `locale` (a Page: `path` without the language, and
+`locale`) plus its content; the plan holds the complete records to create or the changed fields to
+update, with `path`, `schema-version` and by default `canonical-url`, `status` and `published-at`
+filled in. `problems` lists everything that would make the site skip or hide an article, including an
+address that is already taken: write nothing unless it is empty. Pass `revise: true` to change
+existing articles, and the open Change Requests as `pending` to refuse a second change to the same one.
+`cmsImageUrls(fields, siteUrl)` lists the pictures an article shows, for the caller to check they exist.
+
 `folderId` is the preferred setup. The first read discovers direct child Bases and stores their
 stable IDs in the Folder's `metadata.busabaseCms` namespace. Base display names and slugs may then
 be renamed without breaking reads. With `lazyCreate: true`, missing Bases and fields are directly
