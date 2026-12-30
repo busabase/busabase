@@ -20,6 +20,7 @@ import {
   NativeSection,
 } from "~/components/native-screen";
 import { Button } from "~/components/ui/Button";
+import { useI18n } from "~/i18n";
 import { formatDate, shortId } from "~/lib/format";
 import { typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
@@ -31,6 +32,7 @@ import {
 import { StatusBadge, useStatusLabel } from "./StatusBadge";
 
 export function ReviewHistorySection({ changeRequest }: { changeRequest: ChangeRequestVO }) {
+  const { locale } = useI18n();
   const statusLabel = useStatusLabel();
   const tokens = useTokens();
 
@@ -47,7 +49,7 @@ export function ReviewHistorySection({ changeRequest }: { changeRequest: ChangeR
           <NativeRow
             key={review.id}
             title={statusLabel(review.verdict)}
-            subtitle={`${review.reviewerId} · ${formatDate(review.createdAt)}`}
+            subtitle={`${review.reviewerId} · ${formatDate(review.createdAt, locale)}`}
             leading={<UserRound size={18} color={tokens.mutedForeground} />}
             last={index === changeRequest.reviews.length - 1}
           >

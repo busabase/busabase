@@ -33,7 +33,7 @@ interface DrawerNavigationPanelProps {
   pathname: string;
   t: CoreMessages;
   /** Undefined when the server cannot count the space — renders no badge at all. */
-  pendingCount: number | undefined;
+  waitingCount: number | undefined;
   contextualDestination: DrawerDestination | null;
   favoriteNodes: NodeVO[];
   treeNodes: NodeVO[];
@@ -57,7 +57,7 @@ export function DrawerNavigationPanel({
   insets,
   pathname,
   t,
-  pendingCount,
+  waitingCount,
   contextualDestination,
   favoriteNodes,
   treeNodes,
@@ -122,7 +122,7 @@ export function DrawerNavigationPanel({
               <DrawerNavRow
                 key={item.href}
                 active={isDrawerItemActive(pathname, item)}
-                badge={item.key === "home" ? pendingCount : undefined}
+                badge={item.key === "home" ? waitingCount : undefined}
                 icon={item.icon}
                 label={t.nav[item.key]}
                 onPress={() => onNavigate(item.href)}
@@ -131,7 +131,7 @@ export function DrawerNavigationPanel({
             {contextualDestination ? (
               <DrawerNavRow
                 active={isDrawerItemActive(pathname, contextualDestination)}
-                badge={contextualDestination.key === "inbox" ? pendingCount : undefined}
+                badge={contextualDestination.key === "inbox" ? waitingCount : undefined}
                 icon={contextualDestination.icon}
                 label={t.nav[contextualDestination.key]}
                 onPress={() => onNavigate(contextualDestination.href)}

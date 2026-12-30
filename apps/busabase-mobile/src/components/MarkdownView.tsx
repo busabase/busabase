@@ -1,12 +1,12 @@
 import { Play } from "lucide-react-native";
 import { markdownPreviewSource } from "openlib/utils/markdown-preview";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Image, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import Markdown, { type RenderRules } from "react-native-markdown-display";
 import Svg, { Defs, Rect, Stop, LinearGradient as SvgLinearGradient } from "react-native-svg";
 import { useConnection } from "~/connection/connection-store";
 import { resolveAttachmentUrl } from "~/lib/attachment";
-import { markdownMediaFor } from "~/lib/markdown-media";
+import { isAssetOfServer, markdownMediaFor } from "~/lib/markdown-media";
 import { typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
 
@@ -122,15 +122,7 @@ export function MarkdownView({ children }: MarkdownViewProps) {
             </Pressable>
           );
         }
-        return (
-          <Image
-            key={node.key}
-            accessibilityLabel={alt || undefined}
-            source={{ uri }}
-            resizeMode="contain"
-            style={imageStyles.image}
-          />
-        );
+        return <MarkdownImage key={node.key} alt={alt} uri={uri} />;
       },
     }),
     [serverUrl, tokens],
@@ -147,6 +139,39 @@ export function MarkdownView({ children }: MarkdownViewProps) {
     >
       {markdownPreviewSource(children)}
     </Markdown>
+  );
+}
+
+/** A picture in a space is for its members, so Cloud is told who asks. */
+function MarkdownImage({ alt, uri }: { alt: string; uri: string }) {
+  const { getCloudAuthorizationHeaders, state } = useConnection();
+  const connection = state.status === "connected" ? state.connection : null;
+  const isPrivate =
+    connection?.mode === "cloud" && isAssetOfServer(uri, connection.serverUrl ?? null);
+  const [headers, setHeaders] = useState<Record<string, string> | null>(null);
+
+  useEffect(() => {
+    if (!isPrivate) return;
+    let isCurrent = true;
+    const load = async () => {
+      const given = await getCloudAuthorizationHeaders().catch(() => ({}));
+      if (isCurrent) setHeaders(given);
+    };
+    void load();
+    return () => {
+      isCurrent = false;
+    };
+  }, [getCloudAuthorizationHeaders, isPrivate]);
+
+  if (isPrivate && !headers) return <View style={imageStyles.image} />;
+  return (
+    <Image
+      accessibilityLabel={alt || undefined}
+      // A list on purpose: React Native 0.85 drops the headers of a single source on Android.
+      source={isPrivate && headers ? [{ uri, headers }] : { uri }}
+      resizeMode="contain"
+      style={imageStyles.image}
+    />
   );
 }
 

@@ -1,5 +1,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { createBusabaseORPCClient } from "busabase-contract/api-client/react-query";
+import {
+  type BusabaseORPCClient,
+  createBusabaseORPCClient,
+} from "busabase-contract/api-client/react-query";
 import type { ChangeRequestVO } from "busabase-contract/types";
 import {
   getChangeRequestScopeName,
@@ -7,6 +10,7 @@ import {
 } from "busabase-core/dashboard/change-request";
 import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
+import { isMissingRouteError } from "~/api/mobile-api-compat";
 import { getPrimaryTitle } from "~/domains/review/utils/busabase-display";
 import {
   fetchPendingCountOrNull,
@@ -30,11 +34,18 @@ const WATCH_WINDOW = 100;
 
 interface WatchState {
   changeRequests: ChangeRequestVO[];
-  /**
-   * Whole-space `in_review` count from the server, or null on a server too old
-   * to answer it.
-   */
+  /** From the server, for the whole space, or null on one too old to answer it. */
   pendingCount: number | null;
+}
+
+/** The number the Inbox shows: whatever waits for this person, not only reviews. */
+async function fetchWaitingCount(client: BusabaseORPCClient): Promise<number | null> {
+  try {
+    return (await client.waiting.list({ limit: 1, scope: "space" })).needsYou.count;
+  } catch (error) {
+    if (!isMissingRouteError(error)) throw error;
+    return fetchPendingCountOrNull(client.changeRequests as unknown as PendingCountClient);
+  }
 }
 
 /**
@@ -55,7 +66,7 @@ async function fetchWatchState(
   const client = createBusabaseORPCClient(`${base}/api/rpc`, { headers });
   const [page, pendingCount] = await Promise.all([
     client.changeRequests.list({ limit: WATCH_WINDOW }),
-    fetchPendingCountOrNull(client.changeRequests as unknown as PendingCountClient),
+    fetchWaitingCount(client),
   ]);
   return { changeRequests: page.changeRequests, pendingCount };
 }

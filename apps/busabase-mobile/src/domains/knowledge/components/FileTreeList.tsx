@@ -37,7 +37,7 @@ export function FileTreeList({
   style,
 }: FileTreeListProps) {
   const tokens = useTokens();
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const itemCount = (count: number) =>
     count === 1 ? t.fileTree.itemCountOne : fmt(t.fileTree.itemCount, { count });
 
@@ -70,7 +70,7 @@ export function FileTreeList({
             <NativeRow
               key={file.path}
               title={name}
-              subtitle={isFile ? formatFileSubtitle(file) : itemCount(folderItemCount)}
+              subtitle={isFile ? formatFileSubtitle(file, locale) : itemCount(folderItemCount)}
               meta={isFile ? formatBytes(file.size) : undefined}
               leading={<Icon size={18} color={tokens.mutedForeground} />}
               trailingAction={

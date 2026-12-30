@@ -39,6 +39,7 @@ const snapshotPage = (overrides: Partial<Omit<InboxPage & { mode: "snapshot" }, 
   changeRequests: [changeRequest("cr_1")],
   counts,
   page: 1,
+  total: 1,
   totalPages: 1,
   ...overrides,
 });

@@ -2,6 +2,7 @@ import type { TaskVO } from "busabase-contract/domains/tasks/types";
 import {
   describeTaskPeople,
   describeTaskState,
+  type TaskState,
   type TaskTone,
 } from "busabase-core/domains/tasks/utils/task-view";
 import { Lock } from "lucide-react-native";
@@ -15,11 +16,14 @@ import { useTokens } from "~/theme/use-tokens";
 import { useTaskCopy } from "../hooks/use-task-copy";
 
 export function TaskStateChip({ heading, task }: { heading?: string; task: TaskVO }) {
-  const tokens = useTokens();
   const { copy, nameOf } = useTaskCopy();
-  const { label, tone } = describeTaskState(task, copy, nameOf);
+  const state = describeTaskState(task, copy, nameOf);
   // The heading above it says the same already.
-  if (label === heading) return null;
+  return state.label === heading ? null : <StateChip state={state} />;
+}
+
+export function StateChip({ state: { label, tone } }: { state: TaskState }) {
+  const tokens = useTokens();
   const tones: Record<TaskTone, { text: string; fill: string }> = {
     attention: { text: tokens.review.text, fill: `${tokens.review.base}2B` },
     active: tokens.ai,

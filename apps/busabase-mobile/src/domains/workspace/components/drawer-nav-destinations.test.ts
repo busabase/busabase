@@ -5,6 +5,7 @@ vi.mock("lucide-react-native", () => ({
   Activity: () => null,
   Archive: () => null,
   Bot: () => null,
+  CalendarDays: () => null,
   FileText: () => null,
   Github: () => null,
   Images: () => null,
@@ -71,5 +72,27 @@ describe("Agents navigation", () => {
     expect(isDrawerItemActive("/agents/buda", agentsDestination)).toBe(true);
     expect(isDrawerItemActive("/agents/buda/ses_123", agentsDestination)).toBe(true);
     expect(isDrawerItemActive("/drawer/apps", agentsDestination)).toBe(false);
+  });
+});
+
+describe("Tasks and the calendar", () => {
+  const find = (wanted: string) => {
+    const found = DRAWER_DESTINATIONS.find(({ key }) => key === wanted);
+    if (!found || isDrawerAction(found)) throw new Error(`No destination ${wanted}`);
+    return found;
+  };
+
+  it("has both in the menu, and says how the one screen should look", () => {
+    const layout = (key: string) =>
+      new URL(find(key).href, "http://app").searchParams.get("layout");
+    expect(layout("tasks")).toBe("list");
+    expect(layout("calendar")).toBe("calendar");
+  });
+
+  it("marks one of them, not both, while somebody is there", () => {
+    for (const at of ["/drawer/tasks", "/tasks/tsk_123"]) {
+      expect(isDrawerItemActive(at, find("tasks"))).toBe(true);
+      expect(isDrawerItemActive(at, find("calendar"))).toBe(false);
+    }
   });
 });

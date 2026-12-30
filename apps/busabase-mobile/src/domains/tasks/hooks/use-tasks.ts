@@ -11,6 +11,7 @@ import type {
   ListTasksInput,
   TaskDetailVO,
   TaskPageVO,
+  TeamChoiceVO,
   UpdateTaskInput,
 } from "busabase-contract/domains/tasks/types";
 import type { UserRefVO } from "busabase-contract/types";
@@ -72,6 +73,17 @@ export function useTaskPeople(
   return subjectId ? allowed : everybody;
 }
 
+/** Groups that can be asked. Most spaces have none, and people can be asked without them. */
+export function useTaskTeams({ nodeId, recordId }: TaskContent, enabled = true): TeamChoiceVO[] {
+  const buda = useBusabaseOrpc();
+  const query = useQuery<TeamChoiceVO[]>(
+    buda && enabled
+      ? { ...buda.orpc.spaces.teams.queryOptions({ input: { nodeId, recordId } }), retry: false }
+      : NOT_CONNECTED,
+  );
+  return query.data ?? [];
+}
+
 type TaskWords = ReturnType<typeof trimmedSubmission> & { idempotencyKey: string; taskId: string };
 
 /** Whatever is done to a task, every list and the review screens may read differently. */
@@ -86,6 +98,7 @@ export function useTaskActions() {
     if (!buda) return;
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: buda.orpc.tasks.key() }),
+      queryClient.invalidateQueries({ queryKey: buda.orpc.waiting.key() }),
       queryClient.invalidateQueries({ queryKey: buda.orpc.changeRequests.key() }),
       queryClient.invalidateQueries({ queryKey: [buda.scopeKey] }),
     ]);

@@ -55,7 +55,7 @@ function RecordDetailContent() {
   const params = useLocalSearchParams<{ id?: string }>();
   const router = useRouter();
   const tokens = useTokens();
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const statusLabel = useStatusLabel();
   const buda = useBusabaseOrpc();
   const currentScope = useCurrentWorkspaceScope(buda?.scopeKey);
@@ -176,7 +176,7 @@ function RecordDetailContent() {
     <DrawerScaffold
       title={getRecordTitle(record)}
       titleNumberOfLines={2}
-      subtitle={`${record.base.name} · ${formatDate(record.updatedAt)}`}
+      subtitle={`${record.base.name} · ${formatDate(record.updatedAt, locale)}`}
       headerLeading={headerLeading}
       headerAction={
         <Pressable
@@ -242,7 +242,7 @@ function RecordDetailContent() {
             <NativeRow
               key={changeRequest.id}
               title={getChangeRequestTitle(changeRequest)}
-              subtitle={`${changeRequest.submittedByUser?.name || changeRequest.submittedBy} · ${formatDate(changeRequest.updatedAt)}`}
+              subtitle={`${changeRequest.submittedByUser?.name || changeRequest.submittedBy} · ${formatDate(changeRequest.updatedAt, locale)}`}
               trailing={<StatusBadge status={changeRequest.status} />}
               onPress={() =>
                 router.push({

@@ -28,7 +28,7 @@ export function TaskTimeline({ task }: { task: TaskDetailVO }) {
     ...task.history.flatMap((event) => {
       const who = `${withVia(nameOf(event.actor), event.via)}${event.via ? " " : ""}`;
       const text = describeTaskEvent(event, copy, nameOf, who, locale, now);
-      const words = taskEventWords(event);
+      const words = taskEventWords(event, copy);
       if (!text) return [];
       return {
         at: event.createdAt,

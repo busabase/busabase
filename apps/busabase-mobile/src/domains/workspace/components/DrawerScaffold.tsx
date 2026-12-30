@@ -20,7 +20,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useBusabaseOrpc } from "~/api/use-busabase-orpc";
 import { NativeScreen } from "~/components/native-screen";
 import { InstallFromGithubSheet } from "~/domains/install/components/InstallFromGithubSheet";
-import { usePendingChangeRequests } from "~/domains/review/hooks/use-pending-change-requests";
+import { useWaitingCount } from "~/domains/waiting/hooks/use-waiting";
 import { useI18n } from "~/i18n";
 import { mobile } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
@@ -41,6 +41,7 @@ import { DrawerNavigationPanel } from "./DrawerNavigationPanel";
 import { isNodeActive, nodeNavMeta } from "./DrawerNavigationRows";
 import { drawerScaffoldStyles as styles } from "./drawer-scaffold-styles";
 import { NodeActionsSheet } from "./NodeActionsSheet";
+import { PageAgentPromptsButton } from "./PageAgentPromptsButton";
 
 interface DrawerScaffoldProps {
   title: string;
@@ -157,13 +158,7 @@ export function DrawerScaffold({
   const activePath = useMemo(() => visibleAncestorPath(ancestorsQuery.data), [ancestorsQuery.data]);
   useLoadNodePath({ nodes: loadedTree, path: activePath, onExpandNode });
 
-  // Counted by the server, not by whatever fit in a page. This used to fetch
-  // with an empty input — the default `limit: 50` — and count the rows that came
-  // back, so the badge froze at 50 in any space with more than 50 open requests.
-  const pending = usePendingChangeRequests({ enabled: sidebarVisible });
-  // A capped count is not rendered at all: a badge is read as a total, and "50"
-  // against a real 116 is worse than no badge.
-  const pendingCount = pending.capped ? undefined : pending.count;
+  const waitingCount = useWaitingCount(sidebarVisible);
 
   const favoritesQuery = useQuery({
     ...(buda
@@ -289,7 +284,7 @@ export function DrawerScaffold({
       insets={insets}
       pathname={pathname}
       t={t}
-      pendingCount={pendingCount}
+      waitingCount={waitingCount}
       contextualDestination={contextualDestination}
       favoriteNodes={favoriteNodes}
       treeNodes={treeNodes}
@@ -333,7 +328,12 @@ export function DrawerScaffold({
               customHeaderLeading ??
               (navigationLayout.persistentSidebar ? undefined : defaultHeaderLeading)
             }
-            headerAction={headerAction}
+            headerAction={
+              <View style={styles.headerActions}>
+                <PageAgentPromptsButton pathname={pathname} />
+                {headerAction}
+              </View>
+            }
             footer={footer}
             contentContainerStyle={contentContainerStyle}
             bodyContainerStyle={contentWidth === "readable" ? styles.readableContent : undefined}

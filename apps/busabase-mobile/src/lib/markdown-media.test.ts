@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { markdownMediaFor } from "./markdown-media";
+import { isAssetOfServer, markdownMediaFor } from "./markdown-media";
 
 const SERVER = "http://192.168.1.20:15419";
 
@@ -28,5 +28,20 @@ describe("markdownMediaFor", () => {
   it("does not call a javascript: source a video", () => {
     // Web's rule, reused: only http(s) or relative sources are playable.
     expect(markdownMediaFor("javascript:alert(1)//.mp4", SERVER).kind).toBe("image");
+  });
+});
+
+describe("isAssetOfServer", () => {
+  it("sends the login to its own server's assets and nowhere else", () => {
+    expect(isAssetOfServer(`${SERVER}/api/assets/ast_1/raw`, `${SERVER}/`)).toBe(true);
+    for (const uri of [
+      "https://example.com/api/assets/ast_1/raw",
+      `${SERVER}.example.com/api/assets/ast_1/raw`,
+      `${SERVER}/api/storage/a.png`,
+      "/api/assets/ast_1/raw",
+    ]) {
+      expect(isAssetOfServer(uri, SERVER), uri).toBe(false);
+    }
+    expect(isAssetOfServer(`${SERVER}/api/assets/ast_1/raw`, null)).toBe(false);
   });
 });

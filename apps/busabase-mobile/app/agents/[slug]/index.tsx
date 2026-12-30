@@ -23,7 +23,7 @@ function AgentSessionsContent() {
   const params = useLocalSearchParams<{ slug?: string }>();
   const slug = typeof params.slug === "string" ? params.slug : "";
   const router = useRouter();
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const buda = useBusabaseOrpc();
   const queryClient = useQueryClient();
 
@@ -113,9 +113,9 @@ function AgentSessionsContent() {
           {sessions.map((session, index) => (
             <NativeRow
               key={session.id}
-              title={formatDate(session.createdAt)}
+              title={formatDate(session.createdAt, locale)}
               subtitle={fmt(t.agents.sessionItemLabel, {
-                time: formatDate(session.lastActivityAt),
+                time: formatDate(session.lastActivityAt, locale),
                 status: agentSessionStatusLabel(session.status, t.agents),
               })}
               last={index === sessions.length - 1}

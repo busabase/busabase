@@ -1,5 +1,7 @@
 import type { FileTreeFileVO, FileTreeNodeVO } from "busabase-contract/types";
+import type { Locale } from "~/i18n/messages";
 import { getAttachmentKindLabel } from "~/lib/attachment";
+import { formatListTime } from "~/lib/format";
 import type { FileTreeListItem, FileTreeVisibility, MetadataDraft } from "../types/file-tree";
 
 const fileKindByExtension: Record<string, string> = {
@@ -36,19 +38,15 @@ const getFileKindLabel = (file: FileTreeFileVO) => {
   );
 };
 
-export const formatFileSubtitle = (file: FileTreeFileVO) => {
+export const formatFileSubtitle = (file: FileTreeFileVO, locale: Locale) => {
   const kind = getFileKindLabel(file);
   if (!file.updatedAt) {
     return kind;
   }
-  const date = new Date(file.updatedAt);
-  if (Number.isNaN(date.getTime())) {
+  if (Number.isNaN(new Date(file.updatedAt).getTime())) {
     return kind;
   }
-  const updated = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" }).format(
-    date,
-  );
-  return `${kind} · ${updated}`;
+  return `${kind} · ${formatListTime(file.updatedAt, locale)}`;
 };
 
 const countLines = (value: string) => (value.length === 0 ? 0 : value.split(/\r\n|\r|\n/).length);

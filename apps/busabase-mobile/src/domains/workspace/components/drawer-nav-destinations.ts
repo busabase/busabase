@@ -2,6 +2,7 @@ import {
   Activity,
   Archive,
   Bot,
+  CalendarDays,
   FileText,
   Github,
   Images,
@@ -12,6 +13,7 @@ import {
   Shapes,
   Table2,
 } from "lucide-react-native";
+import { CALENDAR_HREF, TASK_LIST_HREF } from "~/domains/tasks/utils/task-places";
 import type { CoreMessages } from "~/i18n/messages";
 
 export type NavKey = keyof CoreMessages["nav"];
@@ -62,7 +64,14 @@ export const isDrawerAction = (entry: DrawerEntry): entry is DrawerActionDestina
  */
 export const DRAWER_DESTINATIONS = [
   { key: "inbox", href: "/drawer/inbox", icon: Inbox, activePaths: ["/change-requests"] },
-  { key: "tasks", href: "/drawer/tasks", icon: ListTodo, activePaths: ["/tasks"] },
+  {
+    key: "tasks",
+    href: TASK_LIST_HREF,
+    icon: ListTodo,
+    activePaths: ["/drawer/tasks", "/tasks"],
+  },
+  // The same screen, so it is never "where you are" beside it.
+  { key: "calendar", href: CALENDAR_HREF, icon: CalendarDays },
   { key: "activity", href: "/drawer/activity", icon: Activity },
   { key: "archived", href: "/drawer/archived", icon: Archive },
   { key: "assets", href: "/drawer/assets", icon: Images, activePaths: ["/asset"] },

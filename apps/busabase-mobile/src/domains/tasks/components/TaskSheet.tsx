@@ -1,5 +1,5 @@
 import type { TaskVO, UpdateTaskInput } from "busabase-contract/domains/tasks/types";
-import { fill } from "busabase-core/domains/tasks/utils/task-view";
+import { canPassOn, fill, nextInTask } from "busabase-core/domains/tasks/utils/task-view";
 import { useState } from "react";
 import { StyleSheet, Text } from "react-native";
 import {
@@ -18,15 +18,17 @@ import { typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
 import { useTaskCopy } from "../hooks/use-task-copy";
 import type { useTaskWriter } from "../hooks/use-task-writer";
-import { useTaskActions, useTaskPeople } from "../hooks/use-tasks";
-import { dayChoices, NO_DAY } from "../utils/day-choices";
-import { peopleChoices } from "../utils/people-choices";
+import { useTaskActions, useTaskPeople, useTaskTeams } from "../hooks/use-tasks";
+import { askedChoices, toAsked } from "../utils/asked-choices";
+import { canHaveFirstDay, dayChoices, firstDayChoices, NO_DAY } from "../utils/day-choices";
 
 export type TaskSheetKind =
   | "more"
   | "write"
   | "day"
+  | "first-day"
   | "hand-over"
+  | "pass-on"
   | "limit"
   | "call-off"
   | "finish"
@@ -59,8 +61,11 @@ export function TaskSheet({ kind, onComplete, onOpen, task, writer }: TaskSheetP
   const [note, setNote] = useState("");
   // What it showed last stays in it while it slides away.
   if (kind && kind !== shown) setShown(kind);
-  const people = useTaskPeople(task.place ?? {}, kind === "hand-over");
+  const isHandingOver = kind === "hand-over" || kind === "pass-on";
+  const people = useTaskPeople(task.place ?? {}, isHandingOver);
+  const teams = useTaskTeams(task.place ?? {}, isHandingOver);
   const { permissions } = task;
+  const joined = new Set((task.participants ?? []).map(({ id }) => id));
 
   const close = () => {
     if (change.isPending || writer.isPending) return;
@@ -80,11 +85,19 @@ export function TaskSheet({ kind, onComplete, onOpen, task, writer }: TaskSheetP
       },
     );
 
-  const choices = peopleChoices(
-    (people.data ?? []).filter(({ id }) => id !== task.assignee?.id),
+  const choices = askedChoices(
+    (people.data ?? []).filter(
+      ({ id }) => id !== task.assignee?.id && !(shown === "pass-on" && id === task.turn?.id),
+    ),
+    teams.filter(({ id }) => id !== task.team?.id),
     nameOf,
+    copy,
+    joined,
   );
-  const chosen = people.data?.find(({ id }) => id === person);
+  // The only other one in it is most likely next.
+  const [next, ...more] = nextInTask(task);
+  const selected = person ?? (shown === "pass-on" && more.length === 0 ? next?.id : null);
+  const chosen = choices.find(({ id }) => id === selected);
   const confirm = (label: string, input: Omit<UpdateTaskInput, "taskId">, destructive = true) => (
     <>
       <Button
@@ -105,10 +118,49 @@ export function TaskSheet({ kind, onComplete, onOpen, task, writer }: TaskSheetP
     </>
   );
 
+  const handOver = {
+    title: task.assignee ? copy.handOverTitle : copy.assignTitle,
+    body: people.isPending ? (
+      <NativeLoadingState label={t.common.loading} />
+    ) : people.isError ? (
+      <NativeInlineError message={whyFailed(people.error)} />
+    ) : choices.length === 0 ? (
+      <Text style={[typography.body, { color: tokens.mutedForeground }]}>
+        {task.place?.name ? fill(copy.noPersonHere, { place: task.place.name }) : copy.noPerson}
+      </Text>
+    ) : (
+      <NativeChoiceList
+        choices={choices}
+        onToggle={setPerson}
+        searchLabel={teams.length > 0 ? copy.findPersonOrGroup : copy.findPerson}
+        selected={chosen ? [chosen.id] : []}
+      />
+    ),
+    buttons: (
+      <Button
+        disabled={!chosen || change.isPending}
+        fullWidth
+        label={
+          chosen
+            ? fill(task.assignee ? copy.handOverConfirm : copy.create, { name: chosen.name })
+            : shown === "pass-on"
+              ? copy.passOn
+              : task.assignee
+                ? copy.handOver
+                : copy.assign
+        }
+        loading={change.isPending}
+        onPress={() => chosen && save(toAsked(chosen.id))}
+      />
+    ),
+  };
+
   const parts: Record<
     TaskSheetKind,
     { title: string; description?: string; body?: React.ReactNode; buttons?: React.ReactNode }
   > = {
+    "hand-over": handOver,
+    "pass-on": { ...handOver, title: copy.passOnTitle },
     more: {
       title: copy.more,
       body: (
@@ -125,11 +177,27 @@ export function TaskSheet({ kind, onComplete, onOpen, task, writer }: TaskSheetP
           {permissions.edit ? (
             <NativeRow onPress={() => onOpen("day")} title={copy.changeDay} />
           ) : null}
-          {permissions.reassign ? (
-            <NativeRow onPress={() => onOpen("hand-over")} title={copy.handOver} />
+          {permissions.edit && canHaveFirstDay(task, new Date()) ? (
+            <NativeRow
+              onPress={() => onOpen("first-day")}
+              title={task.startDate ? copy.firstDay : copy.addFirstDay}
+            />
           ) : null}
-          {permissions.edit && task.visibility === "public" ? (
+          {permissions.reassign && !canPassOn(task) ? (
+            <NativeRow
+              onPress={() => onOpen("hand-over")}
+              title={task.assignee ? copy.handOver : copy.assign}
+            />
+          ) : null}
+          {permissions.edit && task.assignee && task.visibility === "public" ? (
             <NativeRow onPress={() => onOpen("limit")} title={copy.limit} />
+          ) : null}
+          {permissions.leave ? (
+            <NativeRow
+              last={!permissions.cancel}
+              onPress={() => save({ leave: true })}
+              title={copy.leave}
+            />
           ) : null}
           {permissions.cancel ? (
             <NativeRow destructive last onPress={() => onOpen("call-off")} title={copy.callOff} />
@@ -177,31 +245,13 @@ export function TaskSheet({ kind, onComplete, onOpen, task, writer }: TaskSheetP
         />
       ),
     },
-    "hand-over": {
-      title: copy.handOverTitle,
-      body: people.isPending ? (
-        <NativeLoadingState label={t.common.loading} />
-      ) : people.isError ? (
-        <NativeInlineError message={whyFailed(people.error)} />
-      ) : choices.length === 0 ? (
-        <Text style={[typography.body, { color: tokens.mutedForeground }]}>
-          {task.place?.name ? fill(copy.noPersonHere, { place: task.place.name }) : copy.noPerson}
-        </Text>
-      ) : (
+    "first-day": {
+      title: copy.firstDay,
+      body: (
         <NativeChoiceList
-          choices={choices}
-          onToggle={setPerson}
-          searchLabel={copy.findPerson}
-          selected={person ? [person] : []}
-        />
-      ),
-      buttons: (
-        <Button
-          disabled={!chosen || change.isPending}
-          fullWidth
-          label={chosen ? fill(copy.handOverConfirm, { name: nameOf(chosen) }) : copy.handOver}
-          loading={change.isPending}
-          onPress={() => chosen && save({ assignee: chosen.id })}
+          choices={firstDayChoices(new Date(), locale, t.tasks.oneDay, task)}
+          onToggle={(day) => save({ startDate: day === NO_DAY ? null : day })}
+          selected={[task.startDate ?? NO_DAY]}
         />
       ),
     },

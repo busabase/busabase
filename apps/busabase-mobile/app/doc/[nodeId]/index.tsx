@@ -41,7 +41,7 @@ function DocDetailContent() {
   const nodeId = typeof params.nodeId === "string" ? params.nodeId : "";
   const tokens = useTokens();
   const router = useRouter();
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const buda = useBusabaseOrpc();
   const { state } = useConnection();
   const serverUrl = state.status === "connected" ? state.connection.serverUrl : null;
@@ -121,7 +121,7 @@ function DocDetailContent() {
       ) : null}
 
       {doc ? (
-        <NativeSection title={t.docNode.content} caption={formatDate(doc.node.updatedAt)}>
+        <NativeSection title={t.docNode.content} caption={formatDate(doc.node.updatedAt, locale)}>
           <View style={styles.bodyWrap}>
             {bodyStats?.empty ? (
               <Text style={[typography.body, styles.body, { color: tokens.mutedForeground }]}>

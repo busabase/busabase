@@ -14,11 +14,12 @@ import { agentSessionStatusLabel } from "~/domains/agents/utils/session-status";
 import { ConnectionGuard } from "~/domains/workspace/components/ConnectionGuard";
 import { DrawerScaffold } from "~/domains/workspace/components/DrawerScaffold";
 import { fmt, useI18n } from "~/i18n";
+import { pickDateLocale } from "~/i18n/device-locale";
 import { useTokens } from "~/theme/use-tokens";
 
 function AgentsContent() {
   const router = useRouter();
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const tokens = useTokens();
   const buda = useBusabaseOrpc();
 
@@ -60,9 +61,9 @@ function AgentsContent() {
                 connection.latest
                   ? fmt(t.agents.sessionItemLabel, {
                       time: connection.latest.lastActivityAt
-                        ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(
-                            new Date(connection.latest.lastActivityAt),
-                          )
+                        ? new Intl.DateTimeFormat(pickDateLocale(locale), {
+                            dateStyle: "medium",
+                          }).format(new Date(connection.latest.lastActivityAt))
                         : t.agents.notStarted,
                       status: agentSessionStatusLabel(connection.latest.status, t.agents),
                     })

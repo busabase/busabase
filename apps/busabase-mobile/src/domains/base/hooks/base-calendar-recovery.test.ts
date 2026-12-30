@@ -46,6 +46,7 @@ vi.mock("lucide-react-native", () => ({
 }));
 vi.mock("~/components/native-screen", () => ({ NativeInlineError: () => null }));
 vi.mock("~/theme/use-tokens", () => ({ useTokens: () => ({}) }));
+vi.mock("~/i18n", () => ({ useI18n: () => ({ locale: "en" }) }));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 

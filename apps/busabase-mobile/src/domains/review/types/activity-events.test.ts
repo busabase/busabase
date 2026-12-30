@@ -30,7 +30,7 @@ describe("the phone's activity", () => {
     const [event] = buildActivityEvents([audit("task.created", {}, task)], "zh-CN");
     expect(event).toMatchObject({
       title: "招牌蛋糕涨到 108 元",
-      byline: "阿哲 请人办一件事",
+      byline: "阿哲 建了一件任务",
       href: { pathname: "/tasks/[id]", params: { id: "tsk1" } },
     });
   });

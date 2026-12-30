@@ -4,7 +4,8 @@ import { StyleSheet, View } from "react-native";
 import { NativeInlineError, NativeRow, NativeSection } from "~/components/native-screen";
 import { Button } from "~/components/ui/Button";
 import type { BusabaseSpace } from "~/connection/types";
-import { useI18n } from "~/i18n";
+import { useWaitingCopy } from "~/domains/waiting/hooks/use-waiting";
+import { fmt, useI18n } from "~/i18n";
 import { useTokens } from "~/theme/use-tokens";
 import type { SpaceSelectorWorkspace } from "../hooks/use-space-selector-controller";
 import { DRAWER_DESTINATIONS, isDrawerAction, isDrawerItemActive } from "./drawer-nav-destinations";
@@ -88,6 +89,7 @@ interface WorkspaceSectionProps {
 function WorkspaceSection({ workspace, onRefresh, onSelectWorkspace }: WorkspaceSectionProps) {
   const tokens = useTokens();
   const { t } = useI18n();
+  const { copy: waiting } = useWaitingCopy();
 
   if (!workspace.isCloud) {
     return (
@@ -130,13 +132,16 @@ function WorkspaceSection({ workspace, onRefresh, onSelectWorkspace }: Workspace
         ) : (
           workspace.spaces.map((space, index) => {
             const active = workspace.activeSpace?.id === space.id;
+            const count = workspace.waitingElsewhere.get(space.id);
             return (
               <NativeRow
                 key={space.id}
                 title={space.name}
-                subtitle={[space.slug ? `@${space.slug}` : null, space.plan]
-                  .filter(Boolean)
-                  .join(" · ")}
+                subtitle={
+                  count && !active
+                    ? fmt(waiting.elsewhere, { count })
+                    : [space.slug ? `@${space.slug}` : null, space.plan].filter(Boolean).join(" · ")
+                }
                 trailing={active ? <Check size={18} color={tokens.primary} /> : undefined}
                 last={index === workspace.spaces.length - 1}
                 onPress={() => onSelectWorkspace(space)}

@@ -197,6 +197,15 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   return <NotificationContext.Provider value={value}>{children}</NotificationContext.Provider>;
 }
 
+/** The app icon carries the Inbox's number as soon as it changes, not at the next look. */
+export function useAppIconNumber(count: number | undefined): void {
+  const enabled = useNotifications().settings.enabled;
+  useEffect(() => {
+    if (!NOTIFICATIONS_SUPPORTED || !enabled || count === undefined) return;
+    void Notifications.setBadgeCountAsync(count).catch(() => undefined);
+  }, [count, enabled]);
+}
+
 export function useNotifications() {
   const context = useContext(NotificationContext);
   if (!context) {

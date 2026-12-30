@@ -3,6 +3,7 @@ import { getRecordTitle } from "busabase-core/dashboard/change-request";
 import { StyleSheet, View } from "react-native";
 import { NativeRow } from "~/components/native-screen";
 import { useStatusLabel } from "~/domains/review/components/StatusBadge";
+import { useI18n } from "~/i18n";
 import { formatListTime } from "~/lib/format";
 import { useTokens } from "~/theme/use-tokens";
 
@@ -16,6 +17,7 @@ interface RecordCardProps {
 // the metadata line below — no separate colored chip (see
 // ChangeRequestCard.tsx for the same fix and its web-parity rationale).
 export function RecordCard({ record, onPress, last }: RecordCardProps) {
+  const { locale } = useI18n();
   const tokens = useTokens();
   const statusLabel = useStatusLabel();
   const statusColor = record.status === "active" ? tokens.success : tokens.destructive;
@@ -25,7 +27,7 @@ export function RecordCard({ record, onPress, last }: RecordCardProps) {
     <NativeRow
       title={title}
       subtitle={`${record.base.name} · ${statusLabel(record.status)}`}
-      meta={formatListTime(record.updatedAt)}
+      meta={formatListTime(record.updatedAt, locale)}
       leading={<View style={[styles.statusDot, { backgroundColor: statusColor }]} />}
       last={last}
       onPress={onPress}

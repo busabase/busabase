@@ -14,7 +14,7 @@ interface WaitingApprovalRowProps {
 
 /** One run waiting for this person: the workflow it belongs to, the step, and who started it. */
 export function WaitingApprovalRow({ item, actorNames, last, onPress }: WaitingApprovalRowProps) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   return (
     <NativeRow
       title={item.workflowName}
@@ -22,7 +22,7 @@ export function WaitingApprovalRow({ item, actorNames, last, onPress }: WaitingA
         step: item.stepLabel,
         name: workflowRunStarterName(item.run, actorNames),
       })}
-      meta={formatListTime(item.run.updatedAt)}
+      meta={formatListTime(item.run.updatedAt, locale)}
       leading={<RunStatusDot status={item.run.status} />}
       last={last}
       onPress={onPress}

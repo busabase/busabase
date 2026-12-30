@@ -16,7 +16,7 @@ interface WorkflowRunsSectionProps {
 
 /** The Runs tab of a workflow: what has run, newest first, and where each run stands. */
 export function WorkflowRunsSection({ nodeId, steps }: WorkflowRunsSectionProps) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const router = useRouter();
   const runsQuery = useWorkflowRuns(nodeId);
   const runs = runsQuery.data?.runs ?? [];
@@ -47,7 +47,7 @@ export function WorkflowRunsSection({ nodeId, steps }: WorkflowRunsSectionProps)
             key={run.id}
             title={t.workflow[workflowRunStatusLabelKey(run.status)]}
             subtitle={waitingStep ?? workflowRunStarterName(run, actorNames)}
-            meta={formatDate(run.startedAt)}
+            meta={formatDate(run.startedAt, locale)}
             leading={<RunStatusDot status={run.status} />}
             last={index === runs.length - 1}
             onPress={() =>

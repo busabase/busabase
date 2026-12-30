@@ -1,8 +1,11 @@
 import type { TaskDetailVO, TaskVO } from "busabase-contract/domains/tasks/types";
 import {
+  canFinishToo,
+  canPassOn,
   describeDraft,
   describeDue,
   describeTaskPeople,
+  describeTogether,
   draftsToDecide,
   explainTaskState,
   fill,
@@ -11,8 +14,10 @@ import {
 } from "busabase-core/domains/tasks/utils/task-view";
 import { type Href, useLocalSearchParams, useRouter } from "expo-router";
 import { ArrowLeft, CalendarDays, FileText, ListTodo, MoreHorizontal } from "lucide-react-native";
+import { keepMarkdownLineBreaks } from "openlib/utils/markdown-preview";
 import { type ReactNode, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { MarkdownView } from "~/components/MarkdownView";
 import {
   NativeActionBar,
   NativeEmptyState,
@@ -86,9 +91,7 @@ function Brief({ brief }: Pick<TaskVO, "brief">) {
   return parts.map(([label, text]) => (
     <View key={label}>
       <Text style={[typography.small, { color: tokens.mutedForeground }]}>{label}</Text>
-      <Text selectable style={[typography.body, { color: tokens.foreground }]}>
-        {text}
-      </Text>
+      <MarkdownView>{keepMarkdownLineBreaks(text)}</MarkdownView>
     </View>
   ));
 }
@@ -167,16 +170,19 @@ function Facts({ onChangeDay, task }: { onChangeDay: () => void; task: TaskVO })
 
 function OneTask({
   isRefreshing,
+  missed,
   onRefresh,
   task,
 }: {
   isRefreshing: boolean;
+  /** They pressed "I'll do it" in a list, and somebody else was faster. */
+  missed: boolean;
   onRefresh: () => void;
   task: TaskDetailVO;
 }) {
   const tokens = useTokens();
   const router = useRouter();
-  const { copy, nameOf, whyFailed } = useTaskCopy();
+  const { copy, locale, nameOf, whyFailed } = useTaskCopy();
   const { change } = useTaskActions();
   const [sheet, setSheet] = useState<TaskSheetKind | null>(null);
   const writer = useTaskWriter(task, sheet === "write");
@@ -184,6 +190,9 @@ function OneTask({
 
   const { permissions } = task;
   const main = mainTaskAction(task);
+  const finishesToo = canFinishToo(task);
+  const passesOn = canPassOn(task);
+  const together = describeTogether(task, copy, nameOf, locale);
   const explanation = explainTaskState(task, copy);
   const [draft] = draftsToDecide(task);
   const destination = placeDestination(task.place);
@@ -196,9 +205,10 @@ function OneTask({
   };
   const canDoMore =
     permissions.edit ||
-    permissions.reassign ||
+    (permissions.reassign && !passesOn) ||
+    permissions.leave ||
     permissions.cancel ||
-    (permissions.complete && main !== "complete");
+    (permissions.complete && main !== "complete" && !finishesToo);
 
   const mainButton =
     main === "look" && draft ? (
@@ -214,6 +224,13 @@ function OneTask({
       />
     ) : main === "complete" ? (
       <Button fullWidth label={copy.complete} loading={change.isPending} onPress={complete} />
+    ) : main === "take" ? (
+      <Button
+        fullWidth
+        label={copy.take}
+        loading={change.isPending}
+        onPress={() => change.mutate({ taskId: task.id, take: true })}
+      />
     ) : main === "reply" ? (
       <Button fullWidth label={copy.reply} onPress={write} />
     ) : main === "visit" && destination ? (
@@ -229,12 +246,39 @@ function OneTask({
   return (
     <Frame
       footer={
-        mainButton || canWrite || permissions.reopen || change.error ? (
+        mainButton || canWrite || permissions.join || permissions.reopen || change.error ? (
           <NativeActionBar>
             {change.error ? (
               <NativeInlineError message={whyFailed(change.error)} onReset={() => change.reset()} />
             ) : null}
             {mainButton}
+            {finishesToo ? (
+              <Button
+                fullWidth
+                label={copy.complete}
+                loading={change.isPending}
+                onPress={complete}
+                variant="secondary"
+              />
+            ) : null}
+            {passesOn ? (
+              <Button
+                disabled={change.isPending}
+                fullWidth
+                label={copy.passOn}
+                onPress={() => setSheet("pass-on")}
+                variant="secondary"
+              />
+            ) : null}
+            {permissions.join ? (
+              <Button
+                fullWidth
+                label={copy.join}
+                loading={change.isPending}
+                onPress={() => change.mutate({ taskId: task.id, join: true })}
+                variant="secondary"
+              />
+            ) : null}
             {permissions.reopen ? (
               <Button
                 disabled={change.isPending}
@@ -288,7 +332,13 @@ function OneTask({
               {describeTaskPeople(task, copy, nameOf)}
             </Text>
           </View>
+          {together ? (
+            <Text style={[typography.small, { color: tokens.mutedForeground }]}>{together}</Text>
+          ) : null}
         </View>
+        {missed && task.assignee && !task.you.assignee ? (
+          <TaskNote>{fill(copy.alreadyTaken, { name: nameOf(task.assignee) })}</TaskNote>
+        ) : null}
         {explanation ? (
           <Text style={[typography.body, { color: tokens.foreground }]}>{explanation}</Text>
         ) : null}
@@ -308,7 +358,9 @@ function OneTask({
       </NativeSection>
       <TaskSheet
         kind={sheet}
-        onComplete={permissions.complete && main !== "complete" ? complete : undefined}
+        onComplete={
+          permissions.complete && main !== "complete" && !finishesToo ? complete : undefined
+        }
         onOpen={setSheet}
         task={task}
         writer={writer}
@@ -317,13 +369,14 @@ function OneTask({
   );
 }
 
-function OneTaskScreen({ taskId }: { taskId: string }) {
+function OneTaskScreen({ missed, taskId }: { missed: boolean; taskId: string }) {
   const { t } = useI18n();
   const query = useTask(taskId);
   if (query.data) {
     return (
       <OneTask
         isRefreshing={query.isRefetching}
+        missed={missed}
         onRefresh={() => void query.refetch()}
         task={query.data}
       />
@@ -378,14 +431,14 @@ function TaskGroupScreen({ groupId }: { groupId: string }) {
 }
 
 export default function TaskScreen() {
-  const params = useLocalSearchParams<{ id?: string }>();
+  const params = useLocalSearchParams<{ id?: string; missed?: string }>();
   const id = typeof params.id === "string" ? params.id : "";
   return (
     <ConnectionGuard>
       {isTaskGroupId(id) ? (
         <TaskGroupScreen groupId={id} />
       ) : (
-        <OneTaskScreen key={id} taskId={id} />
+        <OneTaskScreen key={id} missed={params.missed === "1"} taskId={id} />
       )}
     </ConnectionGuard>
   );

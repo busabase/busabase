@@ -35,7 +35,7 @@ function WorkflowRunContent() {
   const runId = typeof params.runId === "string" ? params.runId : "";
   const router = useRouter();
   const tokens = useTokens();
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const detail = useWorkflowRun(nodeId, runId);
   const decide = useDecideWorkflowRun();
   const [openStepId, setOpenStepId] = useState<string | null>(null);
@@ -123,7 +123,7 @@ function WorkflowRunContent() {
   return (
     <DrawerScaffold
       title={title}
-      subtitle={`${statusLabel} · ${formatDate(run.startedAt)}`}
+      subtitle={`${statusLabel} · ${formatDate(run.startedAt, locale)}`}
       headerLeading={headerLeading}
       refreshing={detail.refreshing}
       onRefresh={detail.refetch}
@@ -159,7 +159,7 @@ function WorkflowRunContent() {
       {run.status === "waiting" && pause?.kind === "wait" ? (
         <Note>
           {pause.resumeAt
-            ? fmt(t.workflow.waitingUntil, { time: formatDate(pause.resumeAt) })
+            ? fmt(t.workflow.waitingUntil, { time: formatDate(pause.resumeAt, locale) })
             : t.workflow.statusWaiting}
         </Note>
       ) : null}
@@ -189,7 +189,7 @@ function WorkflowRunContent() {
               <NativeRow
                 key={step.id}
                 title={workflowRunStepLabel(step.id, steps)}
-                subtitle={formatDate(step.output.capturedAt)}
+                subtitle={formatDate(step.output.capturedAt, locale)}
                 meta={`${index + 1}`}
                 last={index === orderedSteps.length - 1 && !open}
                 onPress={() => setOpenStepId(open ? null : step.id)}

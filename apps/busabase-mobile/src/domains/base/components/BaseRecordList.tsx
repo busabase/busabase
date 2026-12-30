@@ -16,7 +16,7 @@ interface Props {
 }
 
 export function BaseRecordList({ records, total, bare, onOpenRecord }: Props) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   return (
     <NativeSection
       title={bare ? undefined : t.recordView.recordsSection}
@@ -39,7 +39,7 @@ export function BaseRecordList({ records, total, bare, onOpenRecord }: Props) {
             key={record.id}
             title={title}
             subtitle={subtitle}
-            meta={formatListTime(record.updatedAt)}
+            meta={formatListTime(record.updatedAt, locale)}
             last={index === records.length - 1}
             onPress={() => onOpenRecord(record.id)}
           />

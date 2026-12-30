@@ -58,6 +58,7 @@ vi.mock("~/components/native-screen", () => ({
     ),
 }));
 vi.mock("~/theme/use-tokens", () => ({ useTokens: () => ({}) }));
+vi.mock("~/i18n", () => ({ useI18n: () => ({ locale: "zh-CN" }) }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 let root: Root | undefined;
@@ -170,6 +171,8 @@ describe("bounded native calendar", () => {
     expect(callsOfSize(listPage, 100)).toHaveLength(1);
     expect(callsOfSize(listPage, 4)).toHaveLength(42);
     expect(listPage.mock.calls.every(([input]) => input.totalLimit === 1000)).toBe(true);
+    // The month and the weekdays are in the app's language, from Sunday on.
+    expect(container.textContent).toMatch(/\d{4}年\d{1,2}月.*周日周一周二周三周四周五周六/s);
     expect(container.textContent).toContain("Task 4");
     expect(container.textContent).not.toContain("Task 5");
     // No automatic next-page draining, even after the preview has settled.
