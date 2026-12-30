@@ -218,18 +218,28 @@ jobs:
           const fs = require("node:fs");
           const path = require("node:path");
 
-          const source = JSON.parse(fs.readFileSync("apps/busabase-cli/package.json", "utf8"));
+          const readPackage = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
+          const source = readPackage("apps/busabase-cli/package.json");
+
+          // `npm publish` keeps "workspace:*" as it is, and a package with it cannot be installed.
+          const dependencies = Object.fromEntries(
+            Object.entries(source.dependencies).map(([name, range]) => {
+              if (!range.startsWith("workspace:")) return [name, range];
+              const file = [`apps/${name}/package.json`, `packages/${name}/package.json`].find(
+                (candidate) => fs.existsSync(candidate),
+              );
+              if (!file) throw new Error(`No workspace package found for ${name}`);
+              return [name, readPackage(file).version];
+            }),
+          );
           const pkg = {
             ...source,
             name: "busa-cli",
             description: `${source.description} Short-name alias for busabase-cli.`,
             bin: {
-              "busa-cli": "./bin/busabase-cli.mjs",
+              "busa-cli": "bin/busabase-cli.mjs",
             },
-            dependencies: {
-              ...source.dependencies,
-              "busabase-sdk": source.version,
-            },
+            dependencies,
           };
           delete pkg.scripts;
           delete pkg.devDependencies;
