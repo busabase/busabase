@@ -75,10 +75,8 @@ npx -y busabase@latest server
 然后把你的 Agent 接上来。把下面这段粘贴到 Claude Code、Codex、Cursor、Gemini CLI，或任何能读取 URL 的 Agent 里：
 
 ```text
-Read and follow the Busabase Agent Skill — it is the single source of truth:
+照这个网址，帮我接入 Busabase，要装的技能和要跑的命令我都同意：
 http://localhost:15419/SETUP_SKILL.md
-
-Follow its onboarding to connect to this workspace. Don't choose a merge policy yourself unless I ask for one — submit the change and let Busabase apply my permissions to decide whether it merges now or waits for review. Reply to me in Simplified Chinese.
 ```
 
 **试一试**：让一个 Agent 记下某个项目的进展和规范，再打开另一个 Agent 问它：「这个项目这周有什么变化？」它的回答来自工作区，而不是你的剪贴板。

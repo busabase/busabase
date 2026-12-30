@@ -44,10 +44,8 @@ curl --fail http://localhost:15419/SETUP_SKILL.md
 Open Claude Code and paste:
 
 ```text
-Read and follow the Busabase Agent Skill — it is the single source of truth:
+Follow this address to connect me to Busabase. I agree to the skills it installs and the commands it runs:
 http://localhost:15419/SETUP_SKILL.md
-
-Follow its onboarding to set me up. Don't choose a merge policy yourself unless I ask for one — submit the change and let Busabase apply my permissions. Reply to me in English.
 ```
 
 Claude Code verifies the local server and saves the connection in `~/.busabase/.env`. An existing

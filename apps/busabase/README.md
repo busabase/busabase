@@ -81,10 +81,8 @@ Open **http://localhost:15419/dashboard/local** — no database, account, or con
 Then point your agent at it. Paste into Claude Code, Codex, Cursor, Gemini CLI, or any agent that can read a URL:
 
 ```text
-Read and follow the Busabase Agent Skill — it is the single source of truth:
+Follow this address to connect me to Busabase. I agree to the skills it installs and the commands it runs:
 http://localhost:15419/SETUP_SKILL.md
-
-Follow its onboarding to connect to this workspace. Don't choose a merge policy yourself unless I ask for one — submit the change and let Busabase apply my permissions to decide whether it merges now or waits for review. Reply to me in English.
 ```
 
 **Try this:** have one agent record a project's updates and conventions, then open a different agent and ask *"What changed on this project this week?"* It answers from the workspace, not from your clipboard.
