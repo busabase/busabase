@@ -1,4 +1,7 @@
-export function formatDate(value: string | null | undefined) {
+import { pickDateLocale } from "~/i18n/device-locale";
+import type { Locale } from "~/i18n/messages";
+
+export function formatDate(value: string | null | undefined, locale: Locale) {
   if (!value) {
     return "Not set";
   }
@@ -8,7 +11,7 @@ export function formatDate(value: string | null | undefined) {
     return value;
   }
 
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat(pickDateLocale(locale), {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(date);
@@ -17,7 +20,7 @@ export function formatDate(value: string | null | undefined) {
 // Short "Jul 11" form for dense list rows — mirrors formatListTime in
 // packages/busabase-core/src/domains/dashboard/helpers/format.ts. Use
 // formatDate above for detail screens where the full date/time is wanted.
-export function formatListTime(value: string | null | undefined) {
+export function formatListTime(value: string | null | undefined, locale: Locale) {
   if (!value) {
     return "";
   }
@@ -25,7 +28,9 @@ export function formatListTime(value: string | null | undefined) {
   if (Number.isNaN(date.getTime())) {
     return "";
   }
-  return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(date);
+  return new Intl.DateTimeFormat(pickDateLocale(locale), { month: "short", day: "numeric" }).format(
+    date,
+  );
 }
 
 /**
@@ -41,7 +46,11 @@ export function formatListTime(value: string | null | undefined) {
  *
  * `now` is injectable so the rule can be tested without waiting for New Year.
  */
-export function formatListDateTime(value: string | null | undefined, now: Date = new Date()) {
+export function formatListDateTime(
+  value: string | null | undefined,
+  locale: Locale,
+  now: Date = new Date(),
+) {
   if (!value) {
     return "";
   }
@@ -49,7 +58,7 @@ export function formatListDateTime(value: string | null | undefined, now: Date =
   if (Number.isNaN(date.getTime())) {
     return "";
   }
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat(pickDateLocale(locale), {
     ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
     month: "short",
     day: "numeric",

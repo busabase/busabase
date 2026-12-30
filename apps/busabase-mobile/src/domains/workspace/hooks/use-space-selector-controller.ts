@@ -4,6 +4,7 @@ import { useCallback, useState } from "react";
 import { createCloudSpacesClient } from "~/api/cloud-spaces";
 import { useConnection } from "~/connection/connection-store";
 import type { BusabaseSpace } from "~/connection/types";
+import { useWaitingElsewhere } from "~/domains/waiting/hooks/use-waiting";
 import { useI18n } from "~/i18n";
 import { getSpaceSelectorPresentation } from "../utils/space-selector-presentation";
 
@@ -51,6 +52,8 @@ export const useSpaceSelectorController = ({
   });
 
   const spaces = spacesQuery.data ?? [];
+  // It reads every space, so only once somebody opens the menu.
+  const waitingElsewhere = useWaitingElsewhere(isCloud && open);
   const isLoadingSpaces = isCloud && spacesQuery.isLoading;
   const isFetchingSpaces = isCloud && spacesQuery.isFetching;
   const workspace = {
@@ -59,6 +62,7 @@ export const useSpaceSelectorController = ({
     serverUrl: connection?.serverUrl,
     isLoadingSpaces,
     isFetchingSpaces,
+    waitingElsewhere,
     hasLoadError: Boolean(spacesQuery.error),
   };
 

@@ -18,6 +18,7 @@ export const drawerScaffoldStyles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  headerActions: { flexDirection: "row", alignItems: "center", gap: spacing[4] },
   modal: { flex: 1, flexDirection: "row" },
   edgeDismiss: { flex: 1 },
   drawer: {

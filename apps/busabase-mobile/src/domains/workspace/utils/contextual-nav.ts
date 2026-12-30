@@ -1,4 +1,4 @@
-export type ContextualNavKey = "inbox" | "activity" | "archived" | "assets";
+export type ContextualNavKey = "inbox" | "tasks" | "activity" | "archived" | "assets";
 
 let lastContextualKey: ContextualNavKey | null = null;
 const listeners = new Set<() => void>();

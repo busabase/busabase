@@ -4,26 +4,30 @@ import {
   HOME_RECENT_PREVIEW_COUNT,
   isHomeDigestEmpty,
 } from "busabase-core/dashboard/home";
+import { useStandBack } from "busabase-core/domains/tasks/hooks/use-stand-back";
 import { useRouter } from "expo-router";
-import { ChevronRight } from "lucide-react-native";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { useBusabaseOrpc } from "~/api/use-busabase-orpc";
 import { NativeErrorState, NativeLoadingState } from "~/components/native-screen";
 import { ActivityEventRow } from "~/domains/review/components/ActivityEventRow";
 import { ChangeRequestCard } from "~/domains/review/components/ChangeRequestCard";
 import { useActivityFeed } from "~/domains/review/hooks/use-activity-feed";
 import { usePendingChangeRequests } from "~/domains/review/hooks/use-pending-change-requests";
+import { HomeWeek } from "~/domains/tasks/components/HomeWeek";
+import { useNextDays } from "~/domains/tasks/hooks/use-next-days";
+import { HomeWaiting } from "~/domains/waiting/components/HomeWaiting";
+import { useWaiting } from "~/domains/waiting/hooks/use-waiting";
 import { ConnectionGuard } from "~/domains/workspace/components/ConnectionGuard";
 import { CreateNodeModal } from "~/domains/workspace/components/CreateNodeModal";
 import { DrawerScaffold } from "~/domains/workspace/components/DrawerScaffold";
 import { EmptyWorkspaceGuide } from "~/domains/workspace/components/EmptyWorkspaceGuide";
+import { HomeSection } from "~/domains/workspace/components/HomeSection";
 import { NodeAvatar } from "~/domains/workspace/components/NodeAvatar";
 import { useKnownNodeCache } from "~/domains/workspace/hooks/use-known-node-cache";
 import type { KnownNode } from "~/domains/workspace/utils/known-node-cache";
 import { getMobileNodeDestination } from "~/domains/workspace/utils/node-navigation";
 import { fmt, useI18n } from "~/i18n";
-import { mobile, radius, spacing, typography } from "~/theme/tokens";
+import { radius, spacing, typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
 
 /** Dashed hint line used where a section has nothing yet — never a blank gap. */
@@ -33,52 +37,6 @@ function HomeHint({ children }: { children: string }) {
   return (
     <View style={[styles.hint, { borderColor: tokens.border }]}>
       <Text style={[typography.small, { color: tokens.mutedForeground }]}>{children}</Text>
-    </View>
-  );
-}
-
-function HomeSection({
-  actionAccessibilityLabel,
-  actionLabel,
-  children,
-  onAction,
-  title,
-}: {
-  actionAccessibilityLabel?: string;
-  actionLabel?: string;
-  children: ReactNode;
-  onAction?: () => void;
-  title: string;
-}) {
-  const tokens = useTokens();
-
-  return (
-    <View style={styles.homeSection}>
-      <View style={styles.sectionHeader}>
-        <Text
-          numberOfLines={1}
-          style={[typography.small, styles.sectionTitle, { color: tokens.mutedForeground }]}
-        >
-          {title}
-        </Text>
-        {actionLabel && onAction ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={actionAccessibilityLabel ?? actionLabel}
-            hitSlop={mobile.hitSlop}
-            style={({ pressed }) => [styles.sectionAction, { opacity: pressed ? 0.6 : 1 }]}
-            onPress={onAction}
-          >
-            <Text
-              style={[typography.small, styles.sectionActionLabel, { color: tokens.foreground }]}
-            >
-              {actionLabel}
-            </Text>
-            <ChevronRight size={14} color={tokens.mutedForeground} />
-          </Pressable>
-        ) : null}
-      </View>
-      {children}
     </View>
   );
 }
@@ -98,14 +56,14 @@ function HomeContent() {
   const router = useRouter();
   const tokens = useTokens();
   const { t } = useI18n();
-  const _buda = useBusabaseOrpc();
   const nodeCache = useKnownNodeCache();
 
-  // The count comes from the server; only the four preview cards come from a
-  // page. This used to fetch `limit: 100` and count the rows in hand, so a space
-  // with more open requests than that reported the page size as the total —
-  // "100 pending" against a real 116.
-  const pendingQuery = usePendingChangeRequests();
+  const waiting = useWaiting();
+  const nextDays = useNextDays();
+  const standsBack = useStandBack(nextDays.isReading);
+  // On a server that cannot say yet what waits for this person, what is in
+  // review is the next best thing.
+  const pendingQuery = usePendingChangeRequests({ enabled: waiting.isUnavailable });
   const activityQuery = useActivityFeed(HOME_ACTIVITY_PREVIEW_COUNT);
 
   const pending = pendingQuery.preview;
@@ -148,7 +106,8 @@ function HomeContent() {
   const isEverythingEmpty = isHomeDigestEmpty({
     activityCount: activityEvents.length,
     isActivityLoaded: !activityQuery.isPending,
-    pendingCount: pendingQuery.count,
+    isWaitingLoaded: waiting.isUnavailable ? pendingQuery.isLoaded : !waiting.isPending,
+    pendingCount: waiting.data?.needsYou.count ?? pendingQuery.count,
     recentCount: recent.length,
   });
 
@@ -160,7 +119,9 @@ function HomeContent() {
   };
 
   const refetchAll = () => {
-    pendingQuery.refetch();
+    if (waiting.isUnavailable) pendingQuery.refetch();
+    else void waiting.refetch();
+    void nextDays.refetch();
     void activityQuery.refetch();
   };
 
@@ -168,7 +129,7 @@ function HomeContent() {
     <DrawerScaffold
       title={t.home.title}
       contentWidth="readable"
-      refreshing={pendingQuery.refreshing || activityQuery.isRefetching}
+      refreshing={waiting.isRefetching || pendingQuery.refreshing || activityQuery.isRefetching}
       onRefresh={refetchAll}
     >
       {pendingQuery.error ? (
@@ -179,38 +140,51 @@ function HomeContent() {
         <EmptyWorkspaceGuide onCreate={() => setCreateOpen(true)} />
       ) : (
         <View style={styles.homeDigest}>
-          {/* Only rendered when something is genuinely waiting — an empty
-              "Waiting for your review" card is exactly the cold greeting this
-              landing screen exists to avoid. */}
-          {pending.length > 0 ? (
-            <HomeSection
-              title={t.home.pendingTitle}
-              actionLabel={fmt(t.home.pendingCount, { count: pendingQuery.count })}
-              actionAccessibilityLabel={t.home.pendingViewAll}
-              onAction={() => router.push("/drawer/inbox")}
-            >
-              <View
-                style={[
-                  styles.listGroup,
-                  { backgroundColor: tokens.card, borderColor: tokens.border },
-                ]}
-              >
-                {pending.slice(0, HOME_PENDING_PREVIEW_COUNT).map((changeRequest, index, items) => (
-                  <ChangeRequestCard
-                    key={changeRequest.id}
-                    changeRequest={changeRequest}
-                    last={index === items.length - 1}
-                    onPress={() =>
-                      router.push({
-                        pathname: "/change-requests/[id]",
-                        params: { id: changeRequest.id },
-                      })
-                    }
-                  />
-                ))}
-              </View>
-            </HomeSection>
-          ) : null}
+          <HomeWeek days={nextDays.days} tasks={nextDays.tasks} />
+
+          {/* Each part only when something is genuinely waiting: an empty
+              "Waiting for you" card is exactly the cold greeting this landing
+              screen exists to avoid, so then it is one quiet line. Not before the
+              days above it, which would push it from under the reader's finger. */}
+          {standsBack ? null : (
+            <HomeWaiting
+              days={nextDays}
+              otherwise={
+                pending.length > 0 ? (
+                  <HomeSection
+                    title={t.home.pendingTitle}
+                    actionLabel={fmt(t.home.pendingCount, { count: pendingQuery.count })}
+                    actionAccessibilityLabel={t.home.pendingViewAll}
+                    onAction={() => router.push("/drawer/inbox")}
+                  >
+                    <View
+                      style={[
+                        styles.listGroup,
+                        { backgroundColor: tokens.card, borderColor: tokens.border },
+                      ]}
+                    >
+                      {pending
+                        .slice(0, HOME_PENDING_PREVIEW_COUNT)
+                        .map((changeRequest, index, items) => (
+                          <ChangeRequestCard
+                            key={changeRequest.id}
+                            changeRequest={changeRequest}
+                            last={index === items.length - 1}
+                            onPress={() =>
+                              router.push({
+                                pathname: "/change-requests/[id]",
+                                params: { id: changeRequest.id },
+                              })
+                            }
+                          />
+                        ))}
+                    </View>
+                  </HomeSection>
+                ) : null
+              }
+              waiting={waiting}
+            />
+          )}
 
           <HomeSection title={t.home.recentTitle}>
             {recent.length > 0 ? (
@@ -309,24 +283,6 @@ const styles = StyleSheet.create({
     paddingTop: spacing[4],
     gap: spacing[6],
   },
-  homeSection: { gap: spacing[2] },
-  sectionHeader: {
-    minHeight: 24,
-    paddingHorizontal: spacing[1],
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing[3],
-  },
-  sectionTitle: { flex: 1, minWidth: 0, fontWeight: "500" },
-  sectionAction: {
-    minHeight: 32,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing[1],
-    paddingLeft: spacing[2],
-  },
-  sectionActionLabel: { fontWeight: "500" },
   listGroup: {
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: radius.md,

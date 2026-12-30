@@ -45,7 +45,7 @@ export function WebhookManageSheet({
   onDelete,
 }: WebhookManageSheetProps) {
   const tokens = useTokens();
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
 
   return (
     <NativeBottomSheet
@@ -129,7 +129,7 @@ export function WebhookManageSheet({
                 </Text>
               ) : null}
               <Text style={[typography.caption, styles.time, { color: tokens.mutedForeground }]}>
-                {formatListTime(delivery.createdAt)}
+                {formatListTime(delivery.createdAt, locale)}
               </Text>
             </View>
           ))}

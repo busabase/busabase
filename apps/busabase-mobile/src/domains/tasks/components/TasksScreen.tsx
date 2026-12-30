@@ -1,16 +1,19 @@
 import type { ListTasksInput, TaskVO } from "busabase-contract/domains/tasks/types";
-import { sortIntoSections } from "busabase-core/domains/tasks/utils/task-view";
-import { useRouter } from "expo-router";
-import { ChevronDown, ChevronRight, Plus } from "lucide-react-native";
-import { useDeferredValue, useState } from "react";
+import { localDay, sortIntoSections } from "busabase-core/domains/tasks/utils/task-view";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { CalendarDays, List, Plus } from "lucide-react-native";
+import { type ReactNode, useDeferredValue, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
   NativeEmptyState,
   NativeLoadingState,
   NativeRow,
   NativeSection,
+  NativeSegmentedControl,
 } from "~/components/native-screen";
 import { TextInput } from "~/components/ui/TextInput";
+import { PersonalCalendar } from "~/domains/personal-tasks/components/PersonalCalendar";
+import { PersonalTasks } from "~/domains/personal-tasks/components/PersonalTasks";
 import { ConnectionGuard } from "~/domains/workspace/components/ConnectionGuard";
 import { DrawerScaffold } from "~/domains/workspace/components/DrawerScaffold";
 import { useI18n } from "~/i18n";
@@ -18,6 +21,8 @@ import { mobile, spacing, typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
 import { useTaskCopy } from "../hooks/use-task-copy";
 import { useTaskPage } from "../hooks/use-tasks";
+import { SpaceCalendar } from "./SpaceCalendar";
+import { TaskFold } from "./TaskFold";
 import { TaskListRow } from "./TaskListRow";
 import { TaskLoadProblem } from "./TaskParts";
 
@@ -48,7 +53,7 @@ function Rows({
 }
 
 /** Rows read a few at a time, more of them when somebody asks. */
-function PagedRows({ filter }: { filter: ListTasksInput }) {
+function PagedRows({ filter, heading }: { filter: ListTasksInput; heading?: string }) {
   const { t } = useI18n();
   const { copy } = useTaskCopy();
   const [pageSize, setPageSize] = useState(PAGE_SIZE);
@@ -62,7 +67,7 @@ function PagedRows({ filter }: { filter: ListTasksInput }) {
   const canShowMore = total > items.length && pageSize < MAX_PAGE_SIZE;
   return (
     <>
-      <Rows tasks={items} withMore={canShowMore} />
+      <Rows heading={heading} tasks={items} withMore={canShowMore} />
       {canShowMore ? (
         <NativeRow
           last
@@ -75,33 +80,68 @@ function PagedRows({ filter }: { filter: ListTasksInput }) {
   );
 }
 
-/** Not the viewer's to do, so it is only a line until they want to look. */
-function FoldedSection({
-  count,
-  filter,
-  title,
-}: {
-  count: number;
-  filter: ListTasksInput;
-  title: string;
-}) {
-  const tokens = useTokens();
-  const [open, setOpen] = useState(false);
-  const Chevron = open ? ChevronDown : ChevronRight;
-  return (
-    <NativeSection>
-      <NativeRow
-        last={!open}
-        onPress={() => setOpen(!open)}
-        title={`${title} · ${count}`}
-        trailing={<Chevron color={tokens.mutedForeground} size={18} />}
-      />
-      {open ? <PagedRows filter={filter} /> : null}
-    </NativeSection>
-  );
+type Tab = "space" | "personal";
+type Layout = "list" | "calendar";
+
+interface TabProps {
+  tabs: ReactNode;
+  layout: Layout;
+  /** The other way of looking at them, for the top of the screen. */
+  switcher: ReactNode;
 }
 
 function TasksContent() {
+  // This screen stays mounted. What it shows is in its address, so that a link to
+  // the calendar works again after somebody went back to the list.
+  const params = useLocalSearchParams<{ tab?: string; layout?: string }>();
+  const router = useRouter();
+  const tab: Tab = params.tab === "personal" ? "personal" : "space";
+  const layout: Layout = params.layout === "calendar" ? "calendar" : "list";
+  const { copy } = useTaskCopy();
+  const tabs = (
+    <View style={styles.tabs}>
+      <NativeSegmentedControl
+        onChange={(chosen) => router.setParams({ tab: chosen })}
+        options={[
+          { label: copy.tabSpace, value: "space" },
+          { label: copy.tabPersonal, value: "personal" },
+        ]}
+        value={tab}
+      />
+    </View>
+  );
+  const tokens = useTokens();
+  const other = layout === "list" ? "calendar" : "list";
+  const Icon = other === "list" ? List : CalendarDays;
+  const switcher = (
+    <Pressable
+      accessibilityLabel={other === "list" ? copy.layoutList : copy.layoutCalendar}
+      accessibilityRole="button"
+      hitSlop={mobile.hitSlop}
+      onPress={() => router.setParams({ layout: other })}
+    >
+      <Icon color={tokens.foreground} size={22} />
+    </Pressable>
+  );
+  const Shown = tab === "space" ? SpaceTasks : PersonalTab;
+  return <Shown layout={layout} switcher={switcher} tabs={tabs} />;
+}
+
+function PersonalTab({ layout, switcher, tabs }: TabProps) {
+  const tokens = useTokens();
+  const { copy } = useTaskCopy();
+  return (
+    <DrawerScaffold headerAction={switcher} title={copy.title}>
+      {tabs}
+      <Text style={[typography.small, styles.intro, { color: tokens.mutedForeground }]}>
+        {copy.personalIntro}
+      </Text>
+      {layout === "calendar" ? <PersonalCalendar /> : <PersonalTasks />}
+    </DrawerScaffold>
+  );
+}
+
+function SpaceTasks({ layout, switcher, tabs }: TabProps) {
   const { t } = useI18n();
   const tokens = useTokens();
   const router = useRouter();
@@ -109,46 +149,64 @@ function TasksContent() {
   const [search, setSearch] = useState("");
   const query = useDeferredValue(search.trim());
   const mine = useTaskPage({ person: "me", pageSize: MY_TASKS });
+  const nobody = useTaskPage({ view: "unassigned", pageSize: 1 }, mine.isSuccess);
   // Only how many there are: the rows are read when somebody opens the section.
   const others = useTaskPage({ view: "others", pageSize: 1 }, mine.isSuccess);
   const closed = useTaskPage({ status: "closed", pageSize: 1 }, mine.isSuccess);
   const { needed, waiting, working } = sortIntoSections(mine.data?.items ?? []);
-  const isEmpty = mine.data?.total === 0 && others.data?.total === 0 && closed.data?.total === 0;
-  const ask = () => router.push("/tasks/new");
+  const isEmpty =
+    [mine, others, closed].every(({ data }) => data?.total === 0) &&
+    // A server from before these knows none.
+    (nobody.isError || nobody.data?.total === 0);
+  const [day, setDay] = useState(() => localDay(new Date()));
+  // From the calendar it is for the day they look at, unless that is over.
+  const ask = () =>
+    router.push(
+      layout === "calendar" && day >= localDay(new Date())
+        ? { pathname: "/tasks/new", params: { dueDate: day } }
+        : "/tasks/new",
+    );
 
   return (
     <DrawerScaffold
       headerAction={
         mine.isSuccess ? (
-          <Pressable
-            accessibilityLabel={copy.newTask}
-            accessibilityRole="button"
-            hitSlop={mobile.hitSlop}
-            onPress={ask}
-          >
-            <Plus color={tokens.foreground} size={24} />
-          </Pressable>
+          <View style={styles.actions}>
+            {isEmpty && layout === "list" ? null : switcher}
+            <Pressable
+              accessibilityLabel={copy.newTask}
+              accessibilityRole="button"
+              hitSlop={mobile.hitSlop}
+              onPress={ask}
+            >
+              <Plus color={tokens.foreground} size={24} />
+            </Pressable>
+          </View>
         ) : undefined
       }
       onRefresh={() => {
         void mine.refetch();
+        void nobody.refetch();
         void others.refetch();
         void closed.refetch();
       }}
       refreshing={mine.isRefetching}
       title={copy.title}
     >
+      {tabs}
       {mine.isPending ? (
         <NativeLoadingState label={t.common.loading} />
       ) : mine.isError ? (
         <TaskLoadProblem error={mine.error} onRetry={() => void mine.refetch()} />
-      ) : isEmpty ? (
+      ) : isEmpty && layout === "list" ? (
         <NativeEmptyState
           actionLabel={copy.newTask}
           description={copy.emptyBody}
           onAction={ask}
           title={copy.emptyTitle}
         />
+      ) : layout === "calendar" ? (
+        <SpaceCalendar day={day} onDay={setDay} />
       ) : (
         <>
           <View style={styles.top}>
@@ -184,19 +242,20 @@ function TasksContent() {
                   <Rows tasks={waiting} />
                 </NativeSection>
               ) : null}
+              {nobody.data?.total ? (
+                <NativeSection caption={`${nobody.data.total}`} title={copy.nobody}>
+                  <PagedRows filter={{ view: "unassigned" }} heading={copy.unassigned} />
+                </NativeSection>
+              ) : null}
               {others.data?.total ? (
-                <FoldedSection
-                  count={others.data.total}
-                  filter={{ view: "others" }}
-                  title={copy.others}
-                />
+                <TaskFold count={others.data.total} title={copy.others}>
+                  <PagedRows filter={{ view: "others" }} />
+                </TaskFold>
               ) : null}
               {closed.data?.total ? (
-                <FoldedSection
-                  count={closed.data.total}
-                  filter={{ status: "closed" }}
-                  title={copy.finished}
-                />
+                <TaskFold count={closed.data.total} title={copy.finished}>
+                  <PagedRows filter={{ status: "closed" }} />
+                </TaskFold>
               ) : null}
             </>
           )}
@@ -215,5 +274,8 @@ export default function TasksScreen() {
 }
 
 const styles = StyleSheet.create({
+  actions: { alignItems: "center", flexDirection: "row", gap: spacing[4] },
+  intro: { marginHorizontal: spacing[5], marginTop: spacing[2] },
+  tabs: { marginTop: spacing[2] },
   top: { gap: spacing[3], marginHorizontal: spacing[5], marginTop: spacing[2] },
 });

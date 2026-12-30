@@ -157,12 +157,12 @@ function VersionRow({
   onMakeCurrent,
 }: VersionRowProps) {
   const tokens = useTokens();
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const copy = t.fileNode;
   const author = version.author
     ? formatMemberChipLabel({ ...version.author, email: null, role: null }, version.author.id)
     : null;
-  const details = [formatBytes(version.size), author, formatDate(version.createdAt)]
+  const details = [formatBytes(version.size), author, formatDate(version.createdAt, locale)]
     .filter(Boolean)
     .join(" · ");
   const badge = version.current ? copy.current : version.kind === "created" ? copy.original : null;

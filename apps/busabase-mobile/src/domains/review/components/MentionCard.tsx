@@ -1,6 +1,9 @@
 import type { MentionInboxItemVO } from "busabase-contract/types";
 import { formatUserRefLabel } from "busabase-core/dashboard/format";
+import { coreMessagesEn } from "busabase-core/i18n/messages";
+import { dashboardZhCN } from "busabase-core/i18n/zh-CN";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useI18n } from "~/i18n";
 import { formatListTime } from "~/lib/format";
 import { mobile, typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
@@ -26,7 +29,12 @@ interface MentionCardProps {
  */
 export function MentionCard({ item, onPress, last }: MentionCardProps) {
   const tokens = useTokens();
-  const author = formatUserRefLabel(item.author, item.authorId);
+  const { locale } = useI18n();
+  const author = formatUserRefLabel(
+    item.author,
+    item.authorId,
+    locale === "zh-CN" ? dashboardZhCN : coreMessagesEn,
+  );
   const openable = mentionDestination(item.href, item).kind !== "none";
 
   const content = (
@@ -42,7 +50,7 @@ export function MentionCard({ item, onPress, last }: MentionCardProps) {
           {author}
         </Text>
         <Text style={[typography.caption, { color: tokens.mutedForeground }]}>
-          {formatListTime(item.createdAt)}
+          {formatListTime(item.createdAt, locale)}
         </Text>
       </View>
       <Text

@@ -8,8 +8,8 @@ import {
   useMemo,
   useState,
 } from "react";
-import { NativeModules, Platform } from "react-native";
-import { pickDeviceLocale } from "./device-locale";
+import { NativeModules, Platform, Settings } from "react-native";
+import { pickDeviceLocale, readIosLanguage } from "./device-locale";
 import { type CoreMessages, type Locale, localeOptions, messagesByLocale } from "./messages";
 
 const STORAGE_KEY = "busabase-mobile.locale.v1";
@@ -21,8 +21,7 @@ function deviceLocale(): Locale {
   // Read the OS locale without pulling in expo-localization (keeps the dep surface small).
   const native =
     Platform.OS === "ios"
-      ? (NativeModules.SettingsManager?.settings?.AppleLocale ??
-        NativeModules.SettingsManager?.settings?.AppleLanguages?.[0])
+      ? readIosLanguage((key) => Settings.get(key))
       : NativeModules.I18nManager?.localeIdentifier;
   return pickDeviceLocale(native, Intl.DateTimeFormat().resolvedOptions().locale);
 }

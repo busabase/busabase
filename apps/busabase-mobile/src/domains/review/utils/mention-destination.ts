@@ -1,3 +1,5 @@
+import type { Href } from "expo-router";
+
 /**
  * Where a mention row goes on the phone.
  *
@@ -58,4 +60,25 @@ export const mentionDestination = (
     return { kind: "record", recordId: segments[2] };
   }
   return { kind: "none" };
+};
+
+/** The same as a screen of this app, or null when there is none. */
+export const mentionHref = (destination: MentionDestination): Href | null => {
+  switch (destination.kind) {
+    case "change-request":
+      return { pathname: "/change-requests/[id]", params: { id: destination.changeRequestId } };
+    case "operation":
+      return {
+        pathname: "/change-requests/[id]/operations/[operationId]",
+        params: { id: destination.changeRequestId, operationId: destination.operationId },
+      };
+    case "record":
+      return { pathname: "/records/[id]", params: { id: destination.recordId } };
+    case "node":
+      return { pathname: "/comments/[nodeId]", params: { nodeId: destination.nodeId } };
+    case "task":
+      return { pathname: "/tasks/[id]", params: { id: destination.taskId } };
+    default:
+      return null;
+  }
 };

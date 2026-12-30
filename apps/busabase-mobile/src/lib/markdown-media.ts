@@ -17,3 +17,10 @@ export const markdownMediaFor = (
   kind: isPlayableVideoUrl(src) ? "video" : "image",
   uri: resolveAttachmentUrl(serverUrl, src),
 });
+
+/**
+ * Whether the server has to know who asks for this picture. A browser sends its
+ * session along; the phone has to do it itself, and only to its own server.
+ */
+export const isAssetOfServer = (uri: string, serverUrl: string | null): boolean =>
+  serverUrl !== null && uri.startsWith(`${serverUrl.replace(/\/+$/, "")}/api/assets/`);

@@ -1,6 +1,12 @@
 import type { TaskVO } from "busabase-contract/domains/tasks/types";
-import type { UserRefVO } from "busabase-contract/types";
-import { draftsToDecide, fill, taskReplyMode } from "busabase-core/domains/tasks/utils/task-view";
+import {
+  draftsToDecide,
+  fill,
+  listenersOf,
+  listNames,
+  passesTurnTo,
+  taskReplyMode,
+} from "busabase-core/domains/tasks/utils/task-view";
 import { newCommentIdempotencyKey, trimmedSubmission } from "busabase-core/logic/comment-mentions";
 import { useMemo, useRef } from "react";
 import { useMentionDraft } from "~/domains/review/hooks/use-mention-draft";
@@ -13,19 +19,13 @@ import { useTaskActions } from "./use-tasks";
  * go to that person. Otherwise it is a conversation.
  */
 export function useTaskWriter(task: TaskVO, isWriting: boolean) {
-  const { copy, nameOf } = useTaskCopy();
+  const { copy, locale, nameOf } = useTaskCopy();
   const { say, sendBack } = useTaskActions();
   // The same text sent again is a retry and keeps its key; changed text is not.
   const attempt = useRef<{ content: string; key: string } | null>(null);
-  const { assignee, requester, you } = task;
+  const { assignee, requester } = task;
   const mode = taskReplyMode(task);
-  const listeners = useMemo(
-    () =>
-      [you.requester ? null : requester, you.assignee ? null : assignee].filter(
-        (person): person is UserRefVO => person !== null,
-      ),
-    [assignee, requester, you.assignee, you.requester],
-  );
+  const listeners = useMemo(() => listenersOf(task), [task]);
   const knownPeople = useMemo(() => listeners.map((user) => ({ id: user.id, user })), [listeners]);
   const draft = useMentionDraft({
     isWriting,
@@ -34,13 +34,13 @@ export function useTaskWriter(task: TaskVO, isWriting: boolean) {
     subjectType: "task",
     withAgents: false,
   });
-  const names = [...new Set(listeners.map(nameOf))].join(", ");
+  const names = listNames([...new Set(listeners.map(nameOf))], locale);
   const asked = draft.mentions.find(({ type }) => type === "member");
   const goesToAgent = mode === "agent" && !asked;
 
   const target = goesToAgent
     ? copy.goesToAgent
-    : you.assignee && asked && task.turn
+    : asked && passesTurnTo(task, asked.id)
       ? fill(copy.goesToAsked, { names: asked.label.replace(/^@/, "") })
       : names
         ? fill(copy.goesToEverybody, { names })

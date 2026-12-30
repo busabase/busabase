@@ -14,6 +14,8 @@ export const INBOX_PAGE_SIZE = 50;
 export interface InboxFilter {
   status?: ChangeRequestStatus[];
   mine?: boolean;
+  /** Only the changes behind one line of what waits for the reader. */
+  waitingId?: string;
 }
 
 /**
@@ -61,6 +63,7 @@ export type InboxPage =
       changeRequests: ChangeRequestVO[];
       counts: ChangeRequestCountsVO;
       page: number;
+      total: number;
       totalPages: number;
     }
   | { mode: "legacy"; changeRequests: ChangeRequestVO[]; nextCursor: string | null };
@@ -80,6 +83,7 @@ export interface InboxClient {
     changeRequests: ChangeRequestVO[];
     counts: ChangeRequestCountsVO;
     page: number;
+    total: number;
     totalPages: number;
   }>;
   list: (input: InboxFilter & { limit: number; cursor?: string }) => Promise<{
@@ -120,6 +124,7 @@ export const fetchInboxPage = async (
         changeRequests: snapshot.changeRequests,
         counts: snapshot.counts,
         page: snapshot.page,
+        total: snapshot.total,
         totalPages: snapshot.totalPages,
       };
     } catch (caught) {

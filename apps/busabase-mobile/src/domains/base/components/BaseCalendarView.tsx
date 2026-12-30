@@ -13,6 +13,8 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useBusabaseOrpc } from "~/api/use-busabase-orpc";
 import { NativeBottomSheet, NativeInlineError } from "~/components/native-screen";
 import { useMobileQueryRecovery } from "~/domains/workspace/hooks/use-mobile-query-recovery";
+import { useI18n } from "~/i18n";
+import { pickDateLocale } from "~/i18n/device-locale";
 import { mobile, radius, spacing, typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
 import type { BaseDetailController } from "../hooks/use-base-detail-controller";
@@ -35,7 +37,11 @@ const retryCalendarRead = (failureCount: number, error: unknown) =>
     "code" in error &&
     (error.code === "TIMEOUT" || error.code === "BAD_REQUEST")
   ) && failureCount < 3;
-const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+/** The heads of the columns, from Sunday on: January 4, 2026 was one. */
+const weekdaysIn = (dateLocale: string): string[] => {
+  const name = new Intl.DateTimeFormat(dateLocale, { timeZone: "UTC", weekday: "short" });
+  return Array.from({ length: 7 }, (_, day) => name.format(Date.UTC(2026, 0, 4 + day)));
+};
 
 interface Props {
   base: BaseDetailController["base"];
@@ -46,6 +52,8 @@ interface Props {
 
 /** Small months read at most 1,000 records; busy months use bounded day previews. */
 export function BaseCalendarView({ base, activeView, fields, onOpenRecord }: Props) {
+  const { locale } = useI18n();
+  const dateLocale = pickDateLocale(locale);
   const tokens = useTokens();
   const buda = useBusabaseOrpc();
   const dateField = resolveDateField(base, fields, activeView?.config.dateFieldSlug);
@@ -187,7 +195,7 @@ export function BaseCalendarView({ base, activeView, fields, onOpenRecord }: Pro
     else recordsByDay.set(key, [record]);
   }
 
-  const monthLabel = new Date(cursor.year, cursor.month, 1).toLocaleDateString(undefined, {
+  const monthLabel = new Date(cursor.year, cursor.month, 1).toLocaleDateString(dateLocale, {
     year: "numeric",
     month: "long",
   });
@@ -242,7 +250,7 @@ export function BaseCalendarView({ base, activeView, fields, onOpenRecord }: Pro
       </View>
 
       <View style={[styles.grid, { borderColor: tokens.border }]}>
-        {WEEKDAYS.map((label) => (
+        {weekdaysIn(dateLocale).map((label) => (
           <View
             key={label}
             style={[

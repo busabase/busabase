@@ -8,6 +8,7 @@ import type {
   WebhookRuleUpdateInput,
   WebhookRuleVO,
 } from "busabase-contract/domains/webhook/types";
+import type { Locale } from "~/i18n/messages";
 import { formatListTime } from "~/lib/format";
 import type { WebhookFormState } from "../types/webhook-form";
 
@@ -95,9 +96,9 @@ export const getWebhookDeliveryStatusLabel = (status: WebhookDeliveryStatus | nu
   return "Never run";
 };
 
-export const getWebhookRuleMeta = (rule: WebhookRuleVO): string =>
+export const getWebhookRuleMeta = (rule: WebhookRuleVO, locale: Locale): string =>
   rule.lastTriggeredAt
-    ? `${getWebhookDeliveryStatusLabel(rule.lastStatus)} · ${formatListTime(rule.lastTriggeredAt)}`
+    ? `${getWebhookDeliveryStatusLabel(rule.lastStatus)} · ${formatListTime(rule.lastTriggeredAt, locale)}`
     : "Never run";
 
 export const getWebhookTestFireMessage = (

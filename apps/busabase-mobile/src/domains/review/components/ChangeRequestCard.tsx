@@ -5,6 +5,7 @@ import {
   getChangeRequestTitle,
 } from "busabase-core/dashboard/change-request";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useI18n } from "~/i18n";
 import { formatListTime } from "~/lib/format";
 import { mobile, typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
@@ -23,6 +24,7 @@ interface ChangeRequestCardProps {
 // at once as a colored chip, which reads as redundant. Mobile keeps this to
 // two scan lines: object title, then scope / operation / status / time.
 export function ChangeRequestCard({ changeRequest, onPress, last }: ChangeRequestCardProps) {
+  const { locale } = useI18n();
   const tokens = useTokens();
   const scopeName = getChangeRequestScopeName(changeRequest);
   const operationSummary = getChangeRequestSummary(changeRequest);
@@ -62,7 +64,8 @@ export function ChangeRequestCard({ changeRequest, onPress, last }: ChangeReques
         numberOfLines={1}
         style={[typography.caption, styles.metaText, { color: tokens.mutedForeground }]}
       >
-        {scopeName} · {operationSummary} · {statusLabel} · {formatListTime(changeRequest.updatedAt)}
+        {scopeName} · {operationSummary} · {statusLabel} ·{" "}
+        {formatListTime(changeRequest.updatedAt, locale)}
       </Text>
     </Pressable>
   );

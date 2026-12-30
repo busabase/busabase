@@ -20,10 +20,13 @@ import {
  * page is fetched, whether the counts can be trusted — lives in
  * `utils/inbox-paging`, where it is testable without a renderer.
  */
-export function useInboxChangeRequests(mode: InboxMode, { enabled = true } = {}) {
+export function useInboxChangeRequests(
+  mode: InboxMode,
+  { enabled = true, pile }: { enabled?: boolean; pile?: string } = {},
+) {
   const buda = useBusabaseOrpc();
-  const filter = inboxModeFilter(mode);
-  const queryKey = [buda?.scopeKey ?? "no-connection", "inbox", mode];
+  const filter = { ...inboxModeFilter(mode), ...(pile ? { waitingId: pile } : {}) };
+  const queryKey = [buda?.scopeKey ?? "no-connection", "inbox", mode, pile ?? null];
   useMobileQueryRecovery(enabled && buda ? [queryKey] : []);
 
   const query = useInfiniteQuery<InboxPage, Error, InboxPage[], unknown[], InboxPageParam>({
@@ -43,10 +46,13 @@ export function useInboxChangeRequests(mode: InboxMode, { enabled = true } = {})
   });
 
   const pages = query.data ?? [];
+  const [first] = pages;
 
   return {
     changeRequests: pages.flatMap((page) => page.changeRequests),
     counts: inboxBadgeCounts(pages),
+    /** How many there are in all; not known on an older server. */
+    total: first?.mode === "snapshot" ? first.total : undefined,
     error: query.error,
     hasMore: query.hasNextPage,
     loading: query.isLoading,

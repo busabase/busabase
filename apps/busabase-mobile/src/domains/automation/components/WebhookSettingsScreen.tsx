@@ -8,6 +8,7 @@ import {
 } from "~/components/native-screen";
 import { ConnectionGuard } from "~/domains/workspace/components/ConnectionGuard";
 import { DrawerScaffold } from "~/domains/workspace/components/DrawerScaffold";
+import { useI18n } from "~/i18n";
 import { mobile } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
 import { useWebhookSettingsController } from "../hooks/use-webhook-settings-controller";
@@ -22,6 +23,7 @@ import { WebhookRuleFormSheet } from "./WebhookRuleFormSheet";
 import { webhookSettingsStyles as styles } from "./webhook-settings-styles";
 
 function WebhookSettingsContent() {
+  const { locale } = useI18n();
   const tokens = useTokens();
   const controller = useWebhookSettingsController();
   const { rules, rulesQuery } = controller;
@@ -61,7 +63,7 @@ function WebhookSettingsContent() {
               key={rule.id}
               title={rule.name}
               subtitle={`${getWebhookEventTypeLabel(rule.eventType)} · ${getWebhookActionKindLabel(rule.actionKind)}`}
-              meta={getWebhookRuleMeta(rule)}
+              meta={getWebhookRuleMeta(rule, locale)}
               leading={<WebhookIcon size={18} color={tokens.mutedForeground} />}
               trailing={
                 <Switch

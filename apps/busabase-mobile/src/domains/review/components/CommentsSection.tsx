@@ -1,5 +1,7 @@
 import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { MAX_TASK_TITLE_CHARS } from "busabase-contract/domains/tasks/types";
 import type { CommentMentionVO, CommentSubjectType, CommentVO } from "busabase-contract/types";
+import { toTaskWords } from "busabase-core/domains/tasks/utils/task-words";
 import {
   groupCommentDiscussions,
   newCommentIdempotencyKey,
@@ -17,6 +19,7 @@ import {
   NativeSection,
 } from "~/components/native-screen";
 import { Button } from "~/components/ui/Button";
+import { useWaitingCopy } from "~/domains/waiting/hooks/use-waiting";
 import { fmt, useI18n } from "~/i18n";
 import { formatDate } from "~/lib/format";
 import { mobile, spacing, typography } from "~/theme/tokens";
@@ -40,7 +43,7 @@ const authorName = (comment: CommentVO) =>
 
 export function CommentsSection({ subjectType, subjectId }: CommentsSectionProps) {
   const tokens = useTokens();
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const buda = useBusabaseOrpc();
   const queryClient = useQueryClient();
   const [composerOpen, setComposerOpen] = useState(false);
@@ -120,10 +123,56 @@ export function CommentsSection({ subjectType, subjectId }: CommentsSectionProps
     },
   });
 
+  const { copy: waitingCopy, whyFailed } = useWaitingCopy();
+  /** A comment that waits for the reader, dealt with in one press. */
+  const answerMutation = useMutation({
+    mutationFn: async ({
+      act,
+      comment: { body: asked, id, mentions },
+      rootCommentId,
+    }: {
+      act: "got-it" | "take";
+      comment: CommentVO;
+      rootCommentId: string;
+    }) => {
+      if (!buda) throw new Error("Not connected");
+      if (act === "got-it") {
+        await buda.client.comments.create({
+          body: waitingCopy.gotIt,
+          idempotencyKey: newCommentIdempotencyKey(),
+          replyToCommentId: rootCommentId,
+          subjectId,
+          subjectType,
+        });
+        return;
+      }
+      const words = toTaskWords(asked, mentions ?? []);
+      await buda.client.tasks.create({
+        // Pressed twice, it is still one task.
+        idempotencyKey: `take-${id}`,
+        sourceCommentId: id,
+        tasks: [
+          {
+            assignee: "me",
+            brief: words?.why ? { why: words.why } : {},
+            title: words?.title ?? asked.trim().slice(0, MAX_TASK_TITLE_CHARS),
+          },
+        ],
+      });
+    },
+    onSuccess: () => {
+      void refresh();
+      void queryClient.invalidateQueries({ queryKey: buda?.orpc.tasks.key() });
+    },
+  });
+
   const refresh = () =>
-    queryClient.invalidateQueries({
-      queryKey: buda?.orpc.comments.list.key({ input: { subjectType, subjectId } }),
-    });
+    Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: buda?.orpc.comments.list.key({ input: { subjectType, subjectId } }),
+      }),
+      queryClient.invalidateQueries({ queryKey: buda?.orpc.waiting.key() }),
+    ]);
 
   const clearComposer = () => {
     draft.start();
@@ -175,7 +224,7 @@ export function CommentsSection({ subjectType, subjectId }: CommentsSectionProps
   const renderAction = (label: string, onPress: () => void, destructive = false) => (
     <Pressable
       accessibilityRole="button"
-      disabled={actionMutation.isPending}
+      disabled={actionMutation.isPending || answerMutation.isPending}
       hitSlop={mobile.hitSlop}
       key={label}
       onPress={onPress}
@@ -211,7 +260,7 @@ export function CommentsSection({ subjectType, subjectId }: CommentsSectionProps
           title={authorName(comment)}
           meta={[
             comment.via ? fmt(t.recordView.via, { client: comment.via }) : null,
-            formatDate(comment.createdAt),
+            formatDate(comment.createdAt, locale),
             comment.editedAt ? t.recordView.edited : null,
           ]
             .filter(Boolean)
@@ -224,6 +273,16 @@ export function CommentsSection({ subjectType, subjectId }: CommentsSectionProps
               {renderAction(t.recordView.reply, () =>
                 openComposer({ kind: "reply", rootCommentId }),
               )}
+              {comment.waitsForYou
+                ? renderAction(waitingCopy.gotIt, () =>
+                    answerMutation.mutate({ act: "got-it", comment, rootCommentId }),
+                  )
+                : null}
+              {comment.waitsForYou && (subjectType === "node" || subjectType === "record")
+                ? renderAction(waitingCopy.take, () =>
+                    answerMutation.mutate({ act: "take", comment, rootCommentId }),
+                  )
+                : null}
               {isRoot && !comment.resolvedAt && allowed.resolve
                 ? renderAction(t.recordView.resolve, () =>
                     actionMutation.mutate({ action: "resolve", commentId: comment.id }),
@@ -305,6 +364,12 @@ export function CommentsSection({ subjectType, subjectId }: CommentsSectionProps
             {showResolved ? resolvedDiscussions.map(renderDiscussion) : null}
           </>
         )}
+        {answerMutation.error ? (
+          <NativeInlineError
+            message={whyFailed(answerMutation.error, waitingCopy.failed)}
+            onReset={() => answerMutation.reset()}
+          />
+        ) : null}
         {actionMutation.error && !deleting ? (
           <NativeInlineError
             message={actionMutation.error.message}

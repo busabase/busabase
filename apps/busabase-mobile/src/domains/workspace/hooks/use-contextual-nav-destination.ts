@@ -12,7 +12,7 @@ import {
   subscribeToContextualNav,
 } from "../utils/contextual-nav";
 
-const CONTEXTUAL_KEYS: ContextualNavKey[] = ["inbox", "activity", "archived", "assets"];
+const CONTEXTUAL_KEYS: ContextualNavKey[] = ["inbox", "tasks", "activity", "archived", "assets"];
 
 const isContextualNavKey = (value: string): value is ContextualNavKey =>
   (CONTEXTUAL_KEYS as string[]).includes(value);

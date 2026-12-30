@@ -14,8 +14,9 @@ import { TextInput } from "./ui/TextInput";
 interface NativeChoiceOption {
   id: string;
   name: string;
-  /** Tells two choices with the same name apart. */
+  /** Tells two choices with the same name apart, or says why it cannot be chosen. */
   hint?: string | null;
+  disabled?: boolean;
 }
 
 interface NativeChoiceListProps {
@@ -65,7 +66,11 @@ export function NativeChoiceList({
             <Pressable
               key={choice.id}
               accessibilityRole={multiple ? "checkbox" : "radio"}
-              accessibilityState={multiple ? { checked: isSelected } : { selected: isSelected }}
+              accessibilityState={{
+                disabled: choice.disabled,
+                ...(multiple ? { checked: isSelected } : { selected: isSelected }),
+              }}
+              disabled={choice.disabled}
               style={({ pressed }) => [
                 styles.choiceOption,
                 index < shown.length - 1 && {
@@ -74,7 +79,7 @@ export function NativeChoiceList({
                 },
                 {
                   backgroundColor: isSelected ? tokens.primaryMuted : tokens.surface,
-                  opacity: pressed ? 0.72 : 1,
+                  opacity: choice.disabled ? 0.52 : pressed ? 0.72 : 1,
                 },
               ]}
               onPress={() => {
@@ -113,6 +118,8 @@ interface NativeChoicePickerProps {
   onToggle: (id: string) => void;
   onClear: () => void;
   searchLabel?: string;
+  /** They asked for it just now, so it need not be tapped once more. */
+  startsOpen?: boolean;
 }
 
 export function NativeChoicePicker({
@@ -124,10 +131,11 @@ export function NativeChoicePicker({
   onToggle,
   onClear,
   searchLabel,
+  startsOpen = false,
 }: NativeChoicePickerProps) {
   const tokens = useTokens();
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startsOpen);
   const selectedChoices = choices.filter((choice) => selected.includes(choice.id));
   const summary =
     selectedChoices.length === 0

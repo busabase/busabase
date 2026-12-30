@@ -28,6 +28,7 @@ import { DrawerScaffold } from "~/domains/workspace/components/DrawerScaffold";
 import { useCurrentWorkspaceScope } from "~/domains/workspace/hooks/use-current-workspace-scope";
 import { useMobileQueryRecovery } from "~/domains/workspace/hooks/use-mobile-query-recovery";
 import { invalidateWorkspaceWrite } from "~/domains/workspace/utils/invalidate-workspace-write";
+import { useI18n } from "~/i18n";
 import { formatDate, shortId } from "~/lib/format";
 import { mobile, radius } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
@@ -38,10 +39,12 @@ import {
   ReviewHistorySection,
 } from "./ChangeRequestDetailSections";
 import { CommentsSection } from "./CommentsSection";
+import { ReviewerSection } from "./ReviewerSection";
 
 type ReviewVerdict = "approved" | "rejected";
 
 function ChangeRequestDetailContent() {
+  const { locale } = useI18n();
   const params = useLocalSearchParams<{ id?: string }>();
   const router = useRouter();
   const tokens = useTokens();
@@ -251,8 +254,8 @@ function ChangeRequestDetailContent() {
       titleNumberOfLines={2}
       subtitle={
         isHeld
-          ? formatDate(changeRequest.updatedAt)
-          : `${scopeName} · ${formatDate(changeRequest.updatedAt)}`
+          ? formatDate(changeRequest.updatedAt, locale)
+          : `${scopeName} · ${formatDate(changeRequest.updatedAt, locale)}`
       }
       headerLeading={headerLeading}
       footer={footer}
@@ -263,6 +266,7 @@ function ChangeRequestDetailContent() {
       ) : (
         <>
           <ChangeRequestSummarySection changeRequest={changeRequest} />
+          <ReviewerSection changeRequestId={changeRequest.id} />
           <ChangeRequestOperationsSection
             operations={operations}
             onOpenOperation={(operation) =>

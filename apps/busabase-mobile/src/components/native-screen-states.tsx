@@ -44,15 +44,16 @@ export function NativeEmptyState({
 
 export function NativeErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   const tokens = useTokens();
+  const { t } = useI18n();
   return (
     <View style={styles.statePanel}>
       <Text style={[typography.h2, styles.stateTitle, { color: tokens.foreground }]}>
-        Could not load
+        {t.common.loadFailed}
       </Text>
       <Text style={[typography.body, styles.stateBody, { color: tokens.mutedForeground }]}>
         {message}
       </Text>
-      {onRetry ? <Button label="Try again" variant="secondary" onPress={onRetry} /> : null}
+      {onRetry ? <Button label={t.common.retry} variant="secondary" onPress={onRetry} /> : null}
     </View>
   );
 }
