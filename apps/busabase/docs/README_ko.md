@@ -73,10 +73,8 @@ npx -y busabase@latest server
 그다음 에이전트를 연결하세요. Claude Code, Codex, Cursor, Gemini CLI 등 URL을 읽을 수 있는 에이전트에 아래 내용을 붙여 넣으세요.
 
 ```text
-Read and follow the Busabase Agent Skill — it is the single source of truth:
+이 주소대로 Busabase에 연결해 주세요. 필요한 스킬 설치와 명령 실행에 동의합니다:
 http://localhost:15419/SETUP_SKILL.md
-
-Follow its onboarding to connect to this workspace. Don't choose a merge policy yourself unless I ask for one — submit the change and let Busabase apply my permissions to decide whether it merges now or waits for review. Reply to me in Korean.
 ```
 
 **이렇게 해 보세요:** 한 에이전트에게 프로젝트의 업데이트와 컨벤션을 기록하게 한 뒤, 다른 에이전트를 열어 *"이번 주에 이 프로젝트에서 뭐가 바뀌었어?"* 라고 물어보세요. 여러분의 클립보드가 아니라 워크스페이스를 바탕으로 답합니다.

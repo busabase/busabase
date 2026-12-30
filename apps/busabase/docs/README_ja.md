@@ -73,10 +73,8 @@ npx -y busabase@latest server
 次にエージェントを接続します。Claude Code、Codex、Cursor、Gemini CLI など、URL を読めるエージェントに次を貼り付けてください。
 
 ```text
-Read and follow the Busabase Agent Skill — it is the single source of truth:
+このアドレスに沿って、Busabase への接続を設定してください。必要なスキルのインストールとコマンドの実行に同意します：
 http://localhost:15419/SETUP_SKILL.md
-
-Follow its onboarding to connect to this workspace. Don't choose a merge policy yourself unless I ask for one — submit the change and let Busabase apply my permissions to decide whether it merges now or waits for review. Reply to me in Japanese.
 ```
 
 **試してみましょう：** あるエージェントにプロジェクトの進捗と規約を記録させ、別のエージェントを開いて *「今週このプロジェクトで何が変わった？」* と聞いてみてください。あなたのクリップボードではなく、ワークスペースから答えが返ってきます。
