@@ -747,7 +747,7 @@ describe("busabase-cli commands", () => {
         const body = await request.text();
         seen.push({
           method: request.method,
-          path: new URL(request.url).pathname,
+          path: new URL(request.url).pathname + new URL(request.url).search,
           task: request.headers.get("x-busabase-task"),
           body: body ? JSON.parse(body) : undefined,
         });
@@ -815,6 +815,19 @@ describe("busabase-cli commands", () => {
       ]);
     });
 
+    it("hands over with the same code, and ends the reminder it came from", async () => {
+      process.env.TZ = "UTC";
+      const seen = capture();
+      const give = ["tasks", "update", "--task-id", "tsk_1", "--team", "Design"];
+      expect(await run(...give, "--confirmation", "3f9a01bc")).toBe(0);
+      const ask = ["tasks", "create", "--title", "Rent", "--assignee", "Zhou"];
+      expect(await run(...ask, "--personal-task-id", "ptk_1")).toBe(0);
+      expect(seen.map(({ body }) => body)).toEqual([
+        { team: "Design", confirmation: "3f9a01bc" },
+        { tasks: [{ title: "Rent", assignee: "Zhou" }], personalTaskId: "ptk_1" },
+      ]);
+    });
+
     it("changes only what is given", async () => {
       const seen = capture();
       const task = ["tasks", "update", "--task-id", "tsk_1"];
@@ -829,15 +842,128 @@ describe("busabase-cli commands", () => {
       ]);
     });
 
+    it("takes the first and the last day of what takes several, and looks up days", async () => {
+      process.env.TZ = "UTC";
+      const seen = capture();
+      const days = ["--start-date", "2027-01-01", "--due-date", "2027-01-03"];
+      expect(await run("tasks", "create", "--title", "Window", ...days)).toBe(0);
+      expect(await run("personal-tasks", "create", "--title", "Fair", ...days)).toBe(0);
+      expect(await run("tasks", "update", "--task-id", "tsk_1", "--clear-start-date")).toBe(0);
+      const mine = ["personal-tasks", "update", "--personal-task-id", "ptk_1"];
+      expect(await run(...mine, "--start-date", "2027-01-02")).toBe(0);
+      expect(await run("tasks", "list", "--from", "2027-01-01", "--to", "2027-01-07")).toBe(0);
+      expect(await run("personal-tasks", "list", "--undated")).toBe(0);
+      const both = { startDate: "2027-01-01", dueDate: "2027-01-03" };
+      expect(seen.map(({ path, body }) => [path, body])).toEqual([
+        ["/api/v1/tasks", { tasks: [{ title: "Window", ...both }] }],
+        ["/api/v1/personal-tasks", { title: "Fair", ...both }],
+        ["/api/v1/tasks/tsk_1", { startDate: null }],
+        ["/api/v1/personal-tasks/ptk_1", { startDate: "2027-01-02" }],
+        ["/api/v1/tasks?from=2027-01-01&to=2027-01-07", undefined],
+        ["/api/v1/personal-tasks?undated=true", undefined],
+      ]);
+    });
+
+    it("does not pass everything off as one week on a server that cannot look up days", async () => {
+      const [old, knows] = [{ id: "tsk_1" }, { id: "tsk_1", startDate: null }];
+      const answer = (items: object[]) =>
+        vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ items }));
+      const week = ["tasks", "list", "--from", "2027-01-01", "--to", "2027-01-07"];
+      answer([old]);
+      expect(await run(...week)).toBe(EXIT_CODES.ERROR);
+      expect(await run("tasks", "list", "--undated")).toBe(EXIT_CODES.ERROR);
+      expect(await run("tasks", "list")).toBe(0);
+      answer([knows]);
+      expect(await run(...week)).toBe(0);
+      answer([]);
+      expect(await run(...week)).toBe(0);
+    });
+
+    it("says when a server saved a task without its first day", async () => {
+      const said = vi.spyOn(console, "error").mockImplementation(() => {});
+      const lost = () => said.mock.calls.flat().filter((line) => /WITHOUT the first/.test(line));
+      const answer = (task: object) =>
+        vi
+          .spyOn(globalThis, "fetch")
+          .mockImplementation(async () => Response.json({ ...task, tasks: [task] }));
+      const days = ["--start-date", "2027-01-01", "--due-date", "2027-01-03"];
+      const create = ["tasks", "create", "--title", "Window", ...days];
+      const update = ["tasks", "update", "--task-id", "tsk_1", "--confirmed-by-user"];
+      answer({ id: "tsk_1" });
+      expect(await run(...create)).toBe(0);
+      expect(await run(...update, ...days)).toBe(0);
+      expect(lost()).toHaveLength(2);
+      expect(await run(...update, "--due-date", "2027-01-03")).toBe(0);
+      answer({ id: "tsk_1", startDate: "2027-01-01" });
+      expect(await run(...create)).toBe(0);
+      expect(lost()).toHaveLength(2);
+    });
+
     it("sends nothing when it is unclear what is meant", async () => {
       const seen = capture();
       for (const args of [
-        ["create", "--title", "Poster"],
+        ["create", "--assignee", "Zhou"],
         ["create", "--title", "Poster", "--tasks-json", "[]"],
+        ["create", "--title", "Poster", "--assignee", "Zhou", "--team", "Design"],
+        ["update", "--task-id", "tsk_1", "--take", "--assignee", "Zhou"],
         ["update", "--task-id", "tsk_1"],
         ["update", "--task-id", "tsk_1", "--due-date", "2026-12-31", "--clear-due-date"],
+        ["update", "--task-id", "tsk_1", "--start-date", "2026-12-31", "--clear-start-date"],
       ])
         expect(await run("tasks", ...args), args.join(" ")).toBe(EXIT_CODES.USAGE);
+      expect(seen).toEqual([]);
+    });
+
+    it("asks a group, or whoever has time, and lets somebody take it", async () => {
+      process.env.TZ = "UTC";
+      const seen = capture();
+      const create = ["tasks", "create", "--title", "Poster"];
+      expect(await run(...create, "--team", "Design")).toBe(0);
+      expect(await run(...create)).toBe(0);
+      const update = ["tasks", "update", "--task-id", "tsk_1"];
+      expect(await run(...update, "--take", "--confirmed-by-user")).toBe(0);
+      expect(await run(...update, "--team", "Design")).toBe(0);
+      expect(await run(...update, "--clear-assignee")).toBe(0);
+      expect(seen.map(({ body }) => body)).toEqual([
+        { tasks: [{ title: "Poster", team: "Design" }] },
+        { tasks: [{ title: "Poster" }] },
+        { take: true, confirmedByUser: true },
+        { team: "Design" },
+        { assignee: null },
+      ]);
+    });
+
+    it("writes down what is for the user alone", async () => {
+      process.env.TZ = "Asia/Shanghai";
+      const seen = capture();
+      const create = ["personal-tasks", "create", "--title", "Pay the printer"];
+      expect(await run(...create, "--due-date", "2027-01-08")).toBe(0);
+      expect(await run(...create, "--after-task-id", "tsk_1")).toBe(0);
+      const update = ["personal-tasks", "update", "--personal-task-id", "ptk_1"];
+      expect(await run(...update, "--status", "done")).toBe(0);
+      expect(await run(...update, "--clear-due-date")).toBe(0);
+      const timeZone = "Asia/Shanghai";
+      expect(seen.map(({ method, path, body }) => [method, path, body])).toEqual([
+        [
+          "POST",
+          "/api/v1/personal-tasks",
+          { title: "Pay the printer", dueDate: "2027-01-08", timeZone },
+        ],
+        [
+          "POST",
+          "/api/v1/personal-tasks",
+          { title: "Pay the printer", timeZone, link: { taskId: "tsk_1" } },
+        ],
+        ["PATCH", "/api/v1/personal-tasks/ptk_1", { done: true }],
+        ["PATCH", "/api/v1/personal-tasks/ptk_1", { dueDate: null }],
+      ]);
+
+      seen.length = 0;
+      expect(await run(...create, "--node-id", "n", "--record-id", "r")).toBe(EXIT_CODES.USAGE);
+      expect(await run(...update)).toBe(EXIT_CODES.USAGE);
+      expect(await run(...update, "--due-date", "2027-01-08", "--clear-due-date")).toBe(
+        EXIT_CODES.USAGE,
+      );
       expect(seen).toEqual([]);
     });
 

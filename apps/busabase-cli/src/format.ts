@@ -1,3 +1,5 @@
+import { isWaiting, waitingText } from "./waiting-text.js";
+
 export type OutputFormat = "text" | "table" | "json";
 
 /** Render a command result as JSON, a compact text view, or an aligned table. */
@@ -239,6 +241,7 @@ function renderTable(rows: unknown[]): string {
 }
 
 function renderText(value: unknown): string {
+  if (isWaiting(value)) return waitingText(value);
   const envelope = asEnvelope(value);
   if (envelope) return renderEnvelope(envelope, renderText);
   if (Array.isArray(value)) {

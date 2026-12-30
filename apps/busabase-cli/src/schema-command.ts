@@ -1,6 +1,7 @@
 import {
   type ApiKeyPermissionLevel,
   MEMBERS_API_MIN_KEY_LEVEL,
+  MEMBERS_API_OPEN_READS,
   PROCEDURE_PERMISSION_POLICY,
   resolveRequiredLevel,
 } from "busabase-contract/access-control/api-key-level";
@@ -44,7 +45,7 @@ export interface SchemaEndpoint {
  * goes, so callers that phrase it for a human should know which it is.
  *
  * Cloud's `members.*` sit outside that table and gate in Cloud's own logic, so
- * their floor comes from the constant that logic enforces (granting `admin`
+ * their floor comes from the constants that logic enforces (granting `admin`
  * additionally needs `MEMBERS_API_ADMIN_GRANT_KEY_LEVEL`, and the server's 403
  * says so).
  */
@@ -58,6 +59,7 @@ export function requiredLevelFor(id: string): {
   if (id.startsWith("spaceSettings.") || id === "spaces.create") {
     return { level: "manage", declared: true };
   }
+  if (MEMBERS_API_OPEN_READS.has(id)) return { level: "read", declared: true };
   if (id.startsWith("members.")) return { level: MEMBERS_API_MIN_KEY_LEVEL, declared: true };
   return {
     level: resolveRequiredLevel(id.split("."), undefined),

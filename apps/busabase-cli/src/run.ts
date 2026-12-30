@@ -138,6 +138,7 @@ import { type CheckLayer, runCheck } from "./package/check.js";
 import { runExport, runIndex, runInstall } from "./package/commands.js";
 import { paginateAll } from "./paginate.js";
 import { claimSingleAccountLogin, PENDING_RESUME_CODE } from "./pending-login.js";
+import { registerPersonalTaskCommands } from "./personal-tasks-command.js";
 import {
   type PlaybookKindFlag,
   PROMPTS_UNSUPPORTED,
@@ -205,7 +206,8 @@ import {
 } from "./space-skill.js";
 import { spaceWelcomeGetCommand, spaceWelcomeSetCommand } from "./space-welcome-command.js";
 import { registerTaskCommands } from "./task-command.js";
-import { registerPeopleTaskCommands } from "./tasks-command.js";
+import { assertFoundByDay } from "./task-days.js";
+import { type PeopleTaskCommandDeps, registerPeopleTaskCommands } from "./tasks-command.js";
 import { checkForUpdate, compareVersions, updateChecksDisabled } from "./update-check.js";
 import { uploadTextNotice } from "./upload-text-notice.js";
 import {
@@ -1337,6 +1339,7 @@ function registerGeneratedCommands(program: Command, state: CliState): void {
           let target: any = client;
           for (const segment of navPath) target = target[segment];
           const call = fields.length > 0 ? target[procKey](input) : target[procKey]();
+          if (procedureId === "tasks.list") return assertFoundByDay(input as object, await call);
           if (procedureId !== "members.createInviteLink") return call;
           const link: MemberInviteLink = await call;
           const notice = inviteLinkNotice(link);
@@ -1440,6 +1443,11 @@ const HELP_FOOTER = `
 Any task: first run \`busabase-cli playbooks search --query "…"\` (2–5 phrasings of
 what the user wants) to find the skill or custom prompt this space already defines
 for it, then \`playbooks get\` the one that fits and follow it.
+
+Another person in it? Send it here (they are notified), not as a text to paste:
+\`comments create\` with --mentions-json to tell, ask or answer, \`tasks create\` to
+give work, \`personal-tasks create\` to remind your user. \`waiting list\`: what
+waits. \`tasks list --from <day> --to <day>\`: its tasks.
 
 Config is read from flags, then env vars, then ~/.busabase/.env (auto-loaded — no
 need to source it). An exported env var overrides the file.
@@ -4300,11 +4308,13 @@ OpenAPI: GET /files/{nodeId}/versions, POST /assets/upload-urls, POST /assets/co
   // Fill in every remaining contract procedure as a generated command, so the CLI
   // covers the full OpenAPI surface. Runs AFTER the curated commands above so those
   // win on name collisions.
-  registerPeopleTaskCommands(program, {
+  const taskCommandDeps: PeopleTaskCommandDeps = {
     addGlobalFlags,
     parseJsonValue,
     runAction: (handler) => runAction(state, (client, opts) => handler(client, opts)),
-  });
+  };
+  registerPeopleTaskCommands(program, taskCommandDeps);
+  registerPersonalTaskCommands(program, taskCommandDeps);
   registerGeneratedCommands(program, state);
 
   // Derived help — every leaf's usage line comes from its own option definitions,
@@ -4468,6 +4478,12 @@ function explainUnsupportedCommand(
   ) {
     const message = `${base} does not support this command (404: no such route).`;
     const hint = `This is an older Busabase Cloud server, or the open-source / Desktop edition, which has one space, no join address and no plans. On Busabase Cloud, do it on the web instead: open ${base}/dashboard (space menu → New space, or Space Settings, which also has Billing).`;
+    return { message, hint, prose: [message, `  ${hint}`].join("\n") };
+  }
+  if (state.procedureId === "members.list") {
+    const message = `${base} cannot list its members yet (404: no such route).`;
+    const hint =
+      "This is an older Busabase Cloud server, or the open-source / Desktop edition, which has no members. Ask the person you work for who is meant; a mention or a task still takes a name or an email.";
     return { message, hint, prose: [message, `  ${hint}`].join("\n") };
   }
   if (!state.procedureId?.startsWith("members.")) return undefined;
