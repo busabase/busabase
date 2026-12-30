@@ -3,7 +3,7 @@
     "name": "Busabase",
     "slug": "busabase-mobile",
     "scheme": "busabase",
-    "version": "1.20.0",
+    "version": "1.21.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -16,6 +16,7 @@
       },
       "supportsTablet": true,
       "infoPlist": {
+        "CFBundleLocalizations": ["en", "zh-Hans"],
         "ITSAppUsesNonExemptEncryption": false,
         "WKAppBoundDomains": [
           "busabase.com",

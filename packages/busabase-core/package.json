@@ -1,7 +1,7 @@
 {
   "name": "busabase-core",
   "description": "Shared Busabase open-core protocol, local store, API helpers, and dashboard components.",
-  "version": "1.20.0",
+  "version": "1.21.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -21,6 +21,10 @@
       "types": "./src/db/schema.ts",
       "default": "./src/db/schema.ts"
     },
+    "./db/large-indexes": {
+      "types": "./src/db/large-indexes.ts",
+      "default": "./src/db/large-indexes.ts"
+    },
     "./logic/store": {
       "types": "./src/logic/store.ts",
       "default": "./src/logic/store.ts"
@@ -28,6 +32,10 @@
     "./logic/request-attribution": {
       "types": "./src/logic/request-attribution.ts",
       "default": "./src/logic/request-attribution.ts"
+    },
+    "./logic/shared-page-text": {
+      "types": "./src/logic/shared-page-text.ts",
+      "default": "./src/logic/shared-page-text.ts"
     },
     "./logic/node-share": {
       "types": "./src/logic/node-share.ts",
@@ -145,9 +153,53 @@
       "types": "./src/domains/workflow/logic/run-service.ts",
       "default": "./src/domains/workflow/logic/run-service.ts"
     },
+    "./domains/personal-tasks/account": {
+      "types": "./src/domains/personal-tasks/logic/personal-tasks.ts",
+      "default": "./src/domains/personal-tasks/logic/personal-tasks.ts"
+    },
+    "./domains/personal-tasks/reminders": {
+      "types": "./src/domains/personal-tasks/logic/reminders.ts",
+      "default": "./src/domains/personal-tasks/logic/reminders.ts"
+    },
+    "./domains/personal-tasks/utils/personal-view": {
+      "types": "./src/domains/personal-tasks/utils/personal-view.ts",
+      "default": "./src/domains/personal-tasks/utils/personal-view.ts"
+    },
+    "./domains/waiting/utils/waiting-view": {
+      "types": "./src/domains/waiting/utils/waiting-view.ts",
+      "default": "./src/domains/waiting/utils/waiting-view.ts"
+    },
+    "./domains/tasks/utils/task-words": {
+      "types": "./src/domains/tasks/utils/task-words.ts",
+      "default": "./src/domains/tasks/utils/task-words.ts"
+    },
+    "./domains/waiting/logic/home-start": {
+      "types": "./src/domains/waiting/logic/home-start.ts",
+      "default": "./src/domains/waiting/logic/home-start.ts"
+    },
+    "./domains/waiting/hooks/use-waiting": {
+      "types": "./src/domains/waiting/hooks/use-waiting.ts",
+      "default": "./src/domains/waiting/hooks/use-waiting.ts"
+    },
+    "./domains/tasks/hooks/use-stand-back": {
+      "types": "./src/domains/tasks/hooks/use-stand-back.ts",
+      "default": "./src/domains/tasks/hooks/use-stand-back.ts"
+    },
+    "./domains/tasks/hooks/use-task-layout": {
+      "types": "./src/domains/tasks/hooks/use-task-layout.ts",
+      "default": "./src/domains/tasks/hooks/use-task-layout.ts"
+    },
     "./domains/tasks/reminders": {
       "types": "./src/domains/tasks/logic/reminders.ts",
       "default": "./src/domains/tasks/logic/reminders.ts"
+    },
+    "./domains/tasks/utils/calendar-layout": {
+      "types": "./src/domains/tasks/utils/calendar-layout.ts",
+      "default": "./src/domains/tasks/utils/calendar-layout.ts"
+    },
+    "./domains/tasks/utils/task-days": {
+      "types": "./src/domains/tasks/utils/task-days.ts",
+      "default": "./src/domains/tasks/utils/task-days.ts"
     },
     "./domains/tasks/utils/task-view": {
       "types": "./src/domains/tasks/utils/task-view.ts",
@@ -545,6 +597,30 @@
       "types": "./src/domains/dashboard/helpers/node-agent-prompts.ts",
       "default": "./src/domains/dashboard/helpers/node-agent-prompts.ts"
     },
+    "./dashboard/page-agent-prompts-button": {
+      "types": "./src/domains/dashboard/components/page-agent-prompts-button.tsx",
+      "default": "./src/domains/dashboard/components/page-agent-prompts-button.tsx"
+    },
+    "./dashboard/node-guide": {
+      "types": "./src/domains/dashboard/helpers/node-guide.ts",
+      "default": "./src/domains/dashboard/helpers/node-guide.ts"
+    },
+    "./dashboard/page-prompts": {
+      "types": "./src/domains/dashboard/page-prompts/build.ts",
+      "default": "./src/domains/dashboard/page-prompts/build.ts"
+    },
+    "./dashboard/page-prompts/catalog": {
+      "types": "./src/domains/dashboard/page-prompts/catalog.ts",
+      "default": "./src/domains/dashboard/page-prompts/catalog.ts"
+    },
+    "./dashboard/page-prompts/en": {
+      "types": "./src/domains/dashboard/page-prompts/en.ts",
+      "default": "./src/domains/dashboard/page-prompts/en.ts"
+    },
+    "./dashboard/page-prompts/zh-CN": {
+      "types": "./src/domains/dashboard/page-prompts/zh-CN.ts",
+      "default": "./src/domains/dashboard/page-prompts/zh-CN.ts"
+    },
     "./dashboard/agent-prompts-dialog": {
       "types": "./src/domains/dashboard/components/agent-prompts-dialog.tsx",
       "default": "./src/domains/dashboard/components/agent-prompts-dialog.tsx"
@@ -641,6 +717,10 @@
       "types": "./src/skill-doc.ts",
       "default": "./src/skill-doc.ts"
     },
+    "./agent-brand": {
+      "types": "./src/agent-brand.ts",
+      "default": "./src/agent-brand.ts"
+    },
     "./skill-version": {
       "types": "./src/skill-version.ts",
       "default": "./src/skill-version.ts"
@@ -668,6 +748,14 @@
     "./i18n/tasks": {
       "types": "./src/i18n/tasks.ts",
       "default": "./src/i18n/tasks.ts"
+    },
+    "./i18n/reviewers": {
+      "types": "./src/i18n/reviewers.ts",
+      "default": "./src/i18n/reviewers.ts"
+    },
+    "./i18n/waiting": {
+      "types": "./src/i18n/waiting.ts",
+      "default": "./src/i18n/waiting.ts"
     },
     "./i18n/zh-cn": {
       "types": "./src/i18n/zh-CN.ts",
@@ -752,6 +840,30 @@
     "./domains/airapp/site-bundle": {
       "types": "./src/domains/airapp/utils/site-bundle.ts",
       "default": "./src/domains/airapp/utils/site-bundle.ts"
+    },
+    "./agent-guide-response": {
+      "types": "./src/agent-guide-response.ts",
+      "default": "./src/agent-guide-response.ts"
+    },
+    "./agent-addresses": {
+      "types": "./src/agent-addresses.ts",
+      "default": "./src/agent-addresses.ts"
+    },
+    "./workspace-guide": {
+      "types": "./src/workspace-guide.ts",
+      "default": "./src/workspace-guide.ts"
+    },
+    "./agent-guide-pointer": {
+      "types": "./src/agent-guide-pointer.tsx",
+      "default": "./src/agent-guide-pointer.tsx"
+    },
+    "./node-skill-url": {
+      "types": "./src/node-skill-url.ts",
+      "default": "./src/node-skill-url.ts"
+    },
+    "./domains/templates/template-picker-skill": {
+      "types": "./src/domains/templates/utils/template-picker-skill.ts",
+      "default": "./src/domains/templates/utils/template-picker-skill.ts"
     }
   },
   "dependencies": {
