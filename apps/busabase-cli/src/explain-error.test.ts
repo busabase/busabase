@@ -261,6 +261,20 @@ describe("members commands on a server without the route", () => {
     expect(envelope.hint).toContain("open-source / Desktop edition, which has no members");
   });
 
+  it("says what still works when the server cannot list its members yet", async () => {
+    const { exitCode, stderr } = await respondWith(routerFallback("/api/v1/members"), [
+      "--base-url",
+      "https://busabase.com",
+      "members",
+      "list",
+    ]);
+
+    expect(exitCode).toBe(EXIT_CODES.NOT_FOUND);
+    expect(stderr).toContain("cannot list its members yet");
+    expect(stderr).toContain("still takes a name or an email");
+    expect(stderr).not.toContain("invitations");
+  });
+
   it("treats a non-JSON 404 (a proxy, or a host with no /api/v1) as route-missing too", async () => {
     const { exitCode, stderr } = await respondWith(
       () =>
