@@ -9,16 +9,34 @@ type Change = Omit<UpdateTaskInput, "taskId">;
 
 export const localTimeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-/** Every screen that shows tasks reads them again after a change. */
+/** Every screen that shows tasks, or what waits for somebody, reads them again after a change. */
 export function useRefreshTasks(orpc: BusabaseQueryUtils) {
   const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: orpc.tasks.key() });
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: orpc.tasks.key() }),
+      queryClient.invalidateQueries({ queryKey: orpc.personalTasks.key() }),
+      queryClient.invalidateQueries({ queryKey: orpc.waiting.key() }),
+    ]);
 }
 
-export function useTaskActions(orpc: BusabaseQueryUtils, taskId: string) {
+export function useTaskActions(
+  orpc: BusabaseQueryUtils,
+  taskId: string,
+  /** Also when the row is gone by then: a change can take it off the list it stands in. */
+  {
+    onChanged,
+    onFailed,
+  }: {
+    onChanged?: (change: Change) => void;
+    onFailed?: (error: unknown) => void;
+  } = {},
+) {
   const refresh = useRefreshTasks(orpc);
   const mutation = useMutation({
     mutationFn: (change: Change) => orpc.tasks.update.call({ taskId, ...change }),
+    onSuccess: (_, change) => onChanged?.(change),
+    onError: (error) => onFailed?.(error),
     onSettled: refresh,
   });
   return {

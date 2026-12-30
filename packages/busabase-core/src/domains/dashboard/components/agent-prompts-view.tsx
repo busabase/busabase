@@ -65,6 +65,7 @@ import {
   renderPromptSegments,
 } from "../helpers/agent-prompt-dispatch";
 import { type NodePrompt, stripTargetPlaceholderLines } from "../helpers/node-agent-prompts";
+import { type AgentGuideHost, renderAgentGuide } from "../helpers/node-guide";
 import {
   BUILT_IN_PROMPTS_EXPANDED_STORAGE_KEY,
   buildPromptSections,
@@ -126,16 +127,25 @@ const writeBuiltInsExpanded = (expanded: boolean) => {
 
 const EMPTY_SLOT_VALUES: Record<string, string> = {};
 
-/** Every prompt for one node/scope opens with the same target line. */
-const fixedTargetOf = (...lists: NodePrompt[][]): string | undefined =>
-  lists.flat().find((prompt) => prompt.target)?.target;
+/** Every prompt for one node/scope opens with the same target, so any of them names it. */
+const promptWithTarget = (...lists: NodePrompt[][]): NodePrompt | undefined =>
+  lists.flat().find((prompt) => prompt.target);
 
 /**
  * The 📍 card above the prompt list: where the agent should work, in full, and
  * one button that copies just that (with the connection check). What most
  * people came for — the scenarios below are for when they want a ready task.
  */
-function LocatorCard({ locator, onCopy }: { locator: AgentLocator; onCopy: () => void }) {
+function LocatorCard({
+  target,
+  displayTarget,
+  onCopy,
+}: {
+  /** The opening exactly as it is copied. */
+  target: string;
+  displayTarget?: string;
+  onCopy: () => void;
+}) {
   const messages = useCoreI18n();
   return (
     <div
@@ -147,11 +157,11 @@ function LocatorCard({ locator, onCopy }: { locator: AgentLocator; onCopy: () =>
         <p
           className={cn(
             "break-words text-foreground text-sm leading-snug",
-            !locator.displayTarget && "line-clamp-2",
+            !displayTarget && "line-clamp-3 whitespace-pre-line",
           )}
-          title={locator.target}
+          title={target}
         >
-          {locator.displayTarget ?? locator.target}
+          {displayTarget ?? target}
         </p>
         <p className="mt-0.5 text-muted-foreground text-xs">
           {messages.agentPrompts.locatorCardHint}
@@ -431,9 +441,6 @@ export function AgentPromptsView({
   const permissionLevel = useWorkspacePermissionLevel();
   const canAskAgent = hasApiKeyLevel(permissionLevel, "manage");
   const canManage = Boolean(management?.canSave && hasApiKeyLevel(permissionLevel, "write"));
-  // Every node-scope prompt carries the same target line; the editor shows it
-  // read-only above the draft, since authors no longer place it themselves.
-  const fixedTarget = scenarios.find((prompt) => prompt.target)?.target;
   const sections = useMemo(
     () =>
       buildPromptSections(scenarios, capabilities, {
@@ -460,9 +467,12 @@ export function AgentPromptsView({
 
   const agentIntegration = agentIntegrationProp ?? agentIntegrationFromContext;
   const { copyLocator } = useCopyLocator(agentIntegrationProp);
-  const locatorTarget = locatorProp?.target ?? fixedTargetOf(scenarios, capabilities);
+  const targetPrompt = promptWithTarget(scenarios, capabilities);
   const locator: AgentLocator | undefined =
-    locatorProp ?? (locatorTarget ? { target: locatorTarget, exampleKind: "other" } : undefined);
+    locatorProp ??
+    (targetPrompt?.target
+      ? { target: targetPrompt.target, guide: targetPrompt.guide, exampleKind: "other" }
+      : undefined);
   const activeSlotValues = (active && slotValues[active.key]) || EMPTY_SLOT_VALUES;
   // The body exactly as it will leave: the person's blanks filled in.
   const activeBody = active?.bodyTemplate
@@ -474,6 +484,15 @@ export function AgentPromptsView({
   const targetSpaceId = edition === "cloud" ? agentIntegration?.targetSpaceId : undefined;
   const promptOrigin =
     agentIntegration?.promptOrigin === undefined ? origin : agentIntegration.promptOrigin;
+  const guideHost = useMemo<AgentGuideHost>(
+    () => ({ edition, origin: promptOrigin, spaceId: targetSpaceId }),
+    [edition, promptOrigin, targetSpaceId],
+  );
+  // The editor shows the opening read-only above the draft, since authors no longer
+  // place it themselves. Same text as the preview's first segment.
+  const fixedTarget =
+    renderAgentGuide(targetPrompt?.guide, guideHost) ??
+    scenarios.find((prompt) => prompt.target)?.target;
 
   /**
    * The prompt as previewed — and, joined, the bytes that actually leave: body
@@ -503,9 +522,10 @@ export function AgentPromptsView({
                 : undefined,
             target: active.target,
             targetSpaceId,
+            guideText: renderAgentGuide(active.guide, guideHost),
           })
         : [],
-    [active, activeBody, edition, messages, promptOrigin, targetSpaceId],
+    [active, activeBody, edition, guideHost, messages, promptOrigin, targetSpaceId],
   );
   // The same split of the UNFILLED body, so the preview can render each blank
   // as a control in place. Identical to `segments` when there are no blanks.
@@ -524,9 +544,10 @@ export function AgentPromptsView({
                 : undefined,
             target: active.target,
             targetSpaceId,
+            guideText: renderAgentGuide(active.guide, guideHost),
           })
         : segments,
-    [active, edition, messages, promptOrigin, segments, targetSpaceId],
+    [active, edition, guideHost, messages, promptOrigin, segments, targetSpaceId],
   );
   const dispatchText = joinPromptSegments(segments);
   const promptEnvelope = useMemo<AgentPromptEnvelope | undefined>(() => {
@@ -696,7 +717,11 @@ export function AgentPromptsView({
     <>
       <div className={cn("flex min-h-0 flex-col gap-2 sm:h-full", compact && "sm:h-auto")}>
         {locator ? (
-          <LocatorCard locator={locator} onCopy={() => void copyLocator(locator)} />
+          <LocatorCard
+            onCopy={() => void copyLocator(locator)}
+            displayTarget={locator.displayTarget}
+            target={renderAgentGuide(locator.guide, guideHost) ?? locator.target}
+          />
         ) : null}
         <PromptPanel
           active={active}

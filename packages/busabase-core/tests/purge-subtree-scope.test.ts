@@ -299,6 +299,22 @@ describe("permanent deletion — scoped to the purged subtree", () => {
     120_000,
   );
 
+  it("keeps the pictures a task shows when the Doc they came from is gone", async () => {
+    const [shown, other] = await seedFiles("task_picture", 2);
+    if (!shown || !other) throw new Error("Expected two files");
+    const url = (assetId: string) => `![shelf](/api/assets/${assetId}/raw)`;
+    const doc = await createDoc("purge-scope-pictures", url(shown.assetId) + url(other.assetId));
+    await client.tasks.create({
+      tasks: [{ title: "Set up the shelf", brief: { materials: url(shown.assetId) } }],
+    });
+    await archiveNode(doc);
+    await expect(client.nodes.purge({ nodeId: doc })).resolves.toEqual({ purged: true });
+    const left = await fileIdsLeft();
+    expect([left.assets.has(shown.assetId), left.assets.has(other.assetId)]).toEqual([true, false]);
+    expect(left.attachments.has(shown.attachmentId)).toBe(true);
+    expect(left.attachments.has(other.attachmentId)).toBe(false);
+  });
+
   it.each([
     ["a short body that names no file", "short", "Agenda: nothing attached yet.\n"],
     ["an empty body", "empty", ""],

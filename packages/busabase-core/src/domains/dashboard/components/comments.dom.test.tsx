@@ -38,6 +38,7 @@ const comment = (id: string, over: Partial<CommentVO> = {}): CommentVO =>
 const makeClient = (comments: CommentVO[]) => {
   const client = {
     createComment: vi.fn(async () => comment("new")),
+    createTasks: vi.fn(async () => ({ groupId: null, tasks: [] })),
     deleteComment: vi.fn(async (commentId: string) => ({ commentId })),
     listAgentCatalog: vi.fn(async () => []),
     listComments: vi.fn(async () => comments),
@@ -144,6 +145,71 @@ describe("SubjectCommentThread", () => {
     show(client);
     fireEvent.click(await screen.findByRole("button", { name: "Resolve" }));
     await waitFor(() => expect(client.resolveComment).toHaveBeenCalledWith("root"));
+  });
+
+  describe("when it waits for the reader", () => {
+    const mention = comment("ask", {
+      body: "@Bob print it on Friday?\nThe big one",
+      mentions: [
+        {
+          type: "member",
+          id: "bob",
+          targetId: "bob",
+          label: "Bob",
+          start: 0,
+          end: 4,
+          dispatchStatus: "not_applicable",
+          sessionId: null,
+          error: null,
+        },
+      ],
+      waitsForYou: true,
+    });
+
+    it("is answered with one press, in the same discussion", async () => {
+      const client = makeClient([mention, comment("other")]);
+      show(client);
+      // Only what waits has the button.
+      expect(await screen.findAllByRole("button", { name: "Got it" })).toHaveLength(1);
+      fireEvent.click(screen.getByRole("button", { name: "Got it" }));
+      await waitFor(() =>
+        expect(client.createComment).toHaveBeenCalledWith(
+          expect.objectContaining({ body: "Got it", replyToCommentId: "ask" }),
+        ),
+      );
+      expect(client.createTasks).not.toHaveBeenCalled();
+    });
+
+    it("becomes a task of theirs that knows where it came from", async () => {
+      const client = makeClient([mention]);
+      show(client);
+      fireEvent.keyDown(await screen.findByRole("button", { name: "More actions" }), {
+        key: "Enter",
+      });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "I'll do it" }));
+      await waitFor(() => expect(client.createTasks).toHaveBeenCalled());
+      const [sent] = client.createTasks.mock.calls[0] as unknown as [Record<string, unknown>];
+      expect(sent).toEqual({
+        // Pressing twice is still one task.
+        idempotencyKey: "take-ask",
+        // What it is about comes from the comment too.
+        sourceCommentId: "ask",
+        tasks: [
+          {
+            assignee: "me",
+            brief: { why: "print it on Friday?\nThe big one" },
+            title: "print it on Friday?",
+          },
+        ],
+      });
+    });
+
+    it("offers neither to somebody who may only read", async () => {
+      show(makeClient([mention]), { readOnly: true });
+      await screen.findByText(/The big one/);
+      expect(screen.queryByRole("button", { name: "Got it" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
+    });
   });
 
   it("offers the people who can open the content, not only earlier authors", async () => {

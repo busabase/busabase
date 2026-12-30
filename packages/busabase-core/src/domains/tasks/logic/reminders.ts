@@ -12,15 +12,13 @@ import { busabaseChangeRequests } from "../../../db/schema";
 import { busabaseTasks, type TaskPO } from "../schema/tasks";
 import type { Db } from "./access";
 import { type TaskNoticeEvent, toTaskNotice } from "./announce";
-import { dayIn, hourIn } from "./due";
+import { dayIn, isMorning } from "./due";
 import { activeClaim, turnOf, waitsForReview } from "./turn";
 import { isSentBack, loadDrafts, PENDING_CHANGE_REQUESTS } from "./view";
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 
-/** Morning where the due day is meant. Wide enough to survive a stopped scheduler. */
-const MORNING = { from: 9, until: 12 } as const;
 /** An agent tells its person itself; this is for when it did not get to it. */
 const DRAFT_UNTOLD_MS = 10 * MINUTE_MS;
 
@@ -30,14 +28,9 @@ export interface TaskReminder {
   notice: TaskNoticeEvent;
 }
 
-const isMorning = (timeZone: string | null, at: Date): boolean => {
-  const hour = hourIn(timeZone, at);
-  return hour >= MORNING.from && hour < MORNING.until;
-};
-
 /** One message per person, space and morning, however many tasks it is about. */
 const perPerson = (
-  what: Extract<BusabaseTaskNotice, "due" | "overdue">,
+  what: Extract<BusabaseTaskNotice, "due" | "overdue" | "due_unassigned">,
   tasks: readonly TaskPO[],
   personOf: (task: TaskPO) => string,
 ): TaskReminder[] => {
@@ -81,7 +74,6 @@ const collectDays = async (db: Db, at: Date): Promise<TaskReminder[]> => {
   const open = tasks.filter((task) => !waitsForReview(task) && isMorning(task.timeZone, at));
   const today = open.filter(
     (task) =>
-      task.assigneeId !== null &&
       task.dueDate === dayIn(task.timeZone, at) &&
       // It became theirs today, so today's message about it already went out.
       dayIn(task.timeZone, task.turnSince) !== task.dueDate,
@@ -92,7 +84,17 @@ const collectDays = async (db: Db, at: Date): Promise<TaskReminder[]> => {
       task.dueDate === dayIn(task.timeZone, yesterday) && task.requesterId !== task.assigneeId,
   );
   return [
-    ...perPerson("due", today, (task) => task.assigneeId as string),
+    ...perPerson(
+      "due",
+      today.filter(({ assigneeId }) => assigneeId !== null),
+      (task) => task.assigneeId as string,
+    ),
+    // Nobody took it: whoever asked has to find somebody.
+    ...perPerson(
+      "due_unassigned",
+      today.filter(({ assigneeId }) => assigneeId === null),
+      (task) => task.requesterId,
+    ),
     ...perPerson("overdue", late, (task) => task.requesterId),
   ];
 };

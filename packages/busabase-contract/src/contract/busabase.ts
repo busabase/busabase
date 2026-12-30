@@ -20,9 +20,16 @@ import { folderFocusContract } from "../domains/folder-focus/contract";
 import { formContract } from "../domains/form/contract";
 import { guidesContract } from "../domains/guides/contract";
 import { installContract } from "../domains/install/contract";
+import { personalTasksContract } from "../domains/personal-tasks/contract";
+import {
+  ReviewerVOSchema,
+  SetChangeReviewerInputSchema,
+  SetNodeReviewerInputSchema,
+} from "../domains/reviewers/types";
 import { spaceInstructionsContract } from "../domains/space-instructions/contract";
 import { spaceWelcomeContract } from "../domains/space-welcome/contract";
 import { tasksContract } from "../domains/tasks/contract";
+import { ListTeamChoicesInputSchema, TeamChoiceVOSchema } from "../domains/tasks/types";
 import { templatesContract } from "../domains/templates/contract";
 import { vaultContract } from "../domains/vault/contract";
 import { waitingContract } from "../domains/waiting/contract";
@@ -401,6 +408,28 @@ const workspaceRoutes = {
       })
       .input(updateNodeSettingsInputSchema)
       .output(nodeSchema),
+    getReviewer: oc
+      .route({
+        method: "GET",
+        path: "/nodes/{nodeId}/reviewer",
+        tags: ["Nodes"],
+        summary: "Read who reviews changes to a node",
+        successDescription:
+          "The default reviewer of what is proposed in this node, set on it or on the nearest folder above.",
+      })
+      .input(z.object({ nodeId: z.string() }))
+      .output(ReviewerVOSchema),
+    setReviewer: oc
+      .route({
+        method: "PUT",
+        path: "/nodes/{nodeId}/reviewer",
+        tags: ["Nodes"],
+        summary: "Set who reviews changes to a node",
+        successDescription:
+          "Set one person or one group as the default reviewer for this node and what is in it; changes that are open already are theirs too. `reviewer: null` goes back to the folder above. Says who is asked, never who may approve. Requires write access on the node.",
+      })
+      .input(SetNodeReviewerInputSchema)
+      .output(ReviewerVOSchema),
     getAgentPrompts: oc
       .route({
         method: "GET",
@@ -759,8 +788,9 @@ const workspaceRoutes = {
         method: "GET",
         path: "/comments",
         tags: ["Comments"],
-        summary: "List comments",
-        successDescription: "Comments attached to a Busabase subject.",
+        summary: "Read a discussion",
+        successDescription:
+          "The discussion on a page, a record, a change request or a task: what people told, asked and answered each other there. To answer somebody, find their question here or in the caller's waiting list and reply to it.",
       })
       .input(commentSubjectInputSchema)
       .output(z.array(commentSchema)),
@@ -769,9 +799,9 @@ const workspaceRoutes = {
         method: "POST",
         path: "/comments",
         tags: ["Comments"],
-        summary: "Create comment",
+        summary: "Tell, ask or answer somebody, or leave a note",
         successDescription:
-          'Created comment. Anyone who can read the subject may comment on it; a read-only API key may not. Use `subjectType: "node"` with a node id to comment on a folder, doc, skill, file, app or Base itself, and `replyToCommentId` to reply. The comment is published under the caller\'s name and marked with the client it was written through.',
+          'Tells, asks or answers a teammate on the content it is about ("tell Ben the menu is done", "ask Mei whether…", "say yes to Ben"), or leaves a note there. Everybody in `mentions` is notified, so nothing has to be sent by hand. Something they have to do is a task instead. Use `subjectType: "node"` with a node id for a folder, doc, skill, file, app or Base itself, and `replyToCommentId` to answer where the question was asked. Anyone who can read the subject may comment on it; a read-only Agent key may not. The comment is published under the caller\'s name and marked with the client it was written through.',
       })
       .input(createCommentInputSchema)
       .output(commentSchema),
@@ -829,9 +859,9 @@ const workspaceRoutes = {
       .output(commentCountSchema),
     /**
      * Who may be `@`-mentioned here: members who can open this subject.
-     * RPC-only for the same reason as `spaces.members` below: a member
-     * directory belongs in neither `/api/v1` nor an agent's tool catalog. An
-     * agent mentions a person by name or email instead, see `create`.
+     * RPC-only for the same reason as `spaces.members` below: it carries
+     * everybody's email. An agent mentions a person by name, email or id instead,
+     * see `create`, and finds them with Cloud's `members.list`.
      */
     mentionable: oc.input(commentSubjectInputSchema).output(z.array(userRefSchema)),
     /**
@@ -883,12 +913,18 @@ const workspaceRoutes = {
      * `member` field's picker may offer.
      *
      * RPC-only by design (no `.route(...)`). A procedure WITH a path is
-     * published into `/api/v1` and into every agent's MCP tool catalog; a
-     * workspace member directory belongs in neither. Resolution is delegated to
+     * published into `/api/v1` and into every agent's MCP tool catalog, and this
+     * one carries everybody's email. What an agent gets is Cloud's `members.list`,
+     * which leaves emails and roles to the space's owners and admins. Resolution is delegated to
      * the host (`BusabaseContext.listMembers`), because membership lives in the
      * host, not in this engine.
      */
     members: oc.output(z.array(userRefSchema)),
+    /**
+     * The groups (teams) a task may go to, and how many people in each can open
+     * the content it is on. RPC-only for the same reason as `members`.
+     */
+    teams: oc.input(ListTeamChoicesInputSchema).output(z.array(TeamChoiceVOSchema)),
   },
   live: {
     // RPC-only by design: no `.route(...)`, so OpenAPI generation and MCP tool
@@ -920,6 +956,7 @@ const domainRoutes = {
   assets: assetsContract,
   spaceInstructions: spaceInstructionsContract,
   tasks: tasksContract,
+  personalTasks: personalTasksContract,
   waiting: waitingContract,
   spaceWelcome: spaceWelcomeContract,
   folderFocus: folderFocusContract,
@@ -949,7 +986,7 @@ const domainRoutes = {
         tags: ["Change Requests"],
         summary: "List change requests",
         successDescription:
-          "A page of change requests plus an opaque nextCursor (null at the end). Filter with `status`, `mine`, and/or `affectsNodeId`.",
+          "A page of change requests plus an opaque nextCursor (null at the end). Filter with `status`, `mine`, `affectsNodeId`, and/or `waitingId`.",
       })
       .input(listChangeRequestsPagedInputSchema)
       .output(listChangeRequestsResponseSchema),
@@ -963,7 +1000,7 @@ const domainRoutes = {
         tags: ["Change Requests"],
         summary: "List a numbered change request page",
         successDescription:
-          "A random-access page of change requests plus the total across the whole filter. Same `status`, `mine`, and `affectsNodeId` filters as the cursor listing.",
+          "A random-access page of change requests plus the total across the whole filter. Same `status`, `mine`, `affectsNodeId`, and `waitingId` filters as the cursor listing.",
       })
       .input(listChangeRequestsPageInputSchema)
       .output(listChangeRequestsPageResponseSchema),
@@ -1008,6 +1045,27 @@ const domainRoutes = {
         }),
       )
       .output(changeRequestReviewBatchResultSchema),
+    getReviewer: oc
+      .route({
+        method: "GET",
+        path: "/change-requests/{changeRequestId}/reviewer",
+        tags: ["Change Requests"],
+        summary: "Read who reviews a change request",
+        successDescription: "Who it waits for, and why them.",
+      })
+      .input(z.object({ changeRequestId: z.string() }))
+      .output(ReviewerVOSchema),
+    setReviewer: oc
+      .route({
+        method: "PUT",
+        path: "/change-requests/{changeRequestId}/reviewer",
+        tags: ["Change Requests"],
+        summary: "Ask somebody to review a change request",
+        successDescription:
+          "Asked one person or one group, who are told. `take: true` makes it the caller's, `reviewer: null` goes back to the default. Says who is asked, never who may approve.",
+      })
+      .input(SetChangeReviewerInputSchema)
+      .output(ReviewerVOSchema),
     close: oc
       .route({
         method: "POST",

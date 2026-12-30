@@ -6,7 +6,7 @@ import {
   hasApiKeyLevel,
 } from "busabase-contract/access-control/api-key-level";
 import { isPubliclyReadableNodeType } from "busabase-contract/domains";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import {
   getContextCredentialPermissionCeiling,
   getContextEmbedRecordScope,
@@ -17,9 +17,36 @@ import {
 } from "../../../context";
 import { getDb } from "../../../db";
 import { busabaseNodes } from "../../../db/schema";
+import { buildTaskAclSql } from "../../../logic/acl-list-sql";
 import { hasNodePermission, hasWorkspacePermission } from "../../../logic/node-acl";
+import { busabaseTasks } from "../../tasks/schema/tasks";
 import { busabaseAssets, busabaseAssetUsages } from "../schema/assets";
+import { buildAssetContentUrl } from "../utils/asset-content-url";
 import { unattachedAssetMessage } from "../utils/unattached-asset";
+
+/**
+ * A task is no node, so a picture uploaded for one is mounted nowhere. It is for
+ * whoever can see a task that shows it, when the person who asked uploaded it:
+ * naming somebody else's upload in a task of one's own opens nothing.
+ */
+const isShownInVisibleTask = async (
+  db: Awaited<ReturnType<typeof getDb>>,
+  asset: { id: string; createdBy: string | null },
+): Promise<boolean> => {
+  if (!asset.createdBy) return false;
+  const [task] = await db
+    .select({ id: busabaseTasks.id })
+    .from(busabaseTasks)
+    .where(
+      and(
+        buildTaskAclSql(db),
+        eq(busabaseTasks.requesterId, asset.createdBy),
+        sql`strpos(${busabaseTasks.brief}::text, ${buildAssetContentUrl(asset.id)}) > 0`,
+      ),
+    )
+    .limit(1);
+  return Boolean(task);
+};
 
 const assetNotFound = (assetId: string) =>
   new ORPCError("NOT_FOUND", { message: `Asset not found: ${assetId}` });
@@ -27,7 +54,8 @@ const assetNotFound = (assetId: string) =>
 /**
  * Asset authority follows mounted usages. Reads require one visible usage and
  * expose only those usages; mutations require authority on every usage.
- * Unmounted assets are visible only to workspace writers or their staging creator.
+ * Unmounted assets are visible only to workspace managers, their staging creator and
+ * whoever can see a task they are shown in.
  */
 export const assertAssetPermission = async (
   assetId: string,
@@ -84,6 +112,7 @@ export const assertAssetPermission = async (
     // now carries a `write` workspace baseline, and it must not double as
     // "manager" here (same reasoning as `assertCanApproveChangeRequest`).
     if (hasWorkspacePermission("manage")) return new Set();
+    if (required === "read" && (await isShownInVisibleTask(db, asset))) return new Set();
     // The uploader knows the file exists, so they can be told what is missing. Anyone else
     // gets the same answer as for an id that names nothing.
     if (isUploaderWithinKeyLevel) {

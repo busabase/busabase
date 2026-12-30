@@ -12,7 +12,16 @@ import { and, eq, inArray, isNull, lt, or } from "drizzle-orm";
 import { assertCanWriteAsPerson, currentAuthorship } from "../../../logic/authorship";
 import { id, now } from "../../../logic/kernel";
 import { busabaseTasks } from "../schema/tasks";
-import { assertOpen, conflict, type Db, forbidden, loadVisibleTask, myId, ready } from "./access";
+import {
+  assertOpen,
+  conflict,
+  type Db,
+  forbidden,
+  loadVisibleTask,
+  myId,
+  nobodyHasIt,
+  ready,
+} from "./access";
 import { refreshTaskPages } from "./announce";
 import { activeClaim } from "./turn";
 import { toTaskVO } from "./view";
@@ -39,6 +48,7 @@ export const claimTask = async (db: Db, input: ClaimTaskInput): Promise<TaskClai
     return { task: await toTaskVO(db, released ?? task), claimId: null };
   }
   assertOpen(task);
+  if (task.assigneeId === null) throw nobodyHasIt();
   if (task.assigneeId !== myId()) {
     throw forbidden("Only an agent of the person who has the task can take it");
   }

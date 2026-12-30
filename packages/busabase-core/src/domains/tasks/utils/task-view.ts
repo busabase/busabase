@@ -28,6 +28,10 @@ export const fill = (template: string, params: Record<string, string | number>):
 
 export type NameOf = (user: UserRefVO | null) => string;
 
+/** "Lin, Mia" and 「小林、阿杰」. */
+export const listNames = (names: readonly string[], locale: string): string =>
+  names.join(/^(zh|ja)/.test(locale) ? "、" : ", ");
+
 export type TaskTone = "attention" | "active" | "done" | "quiet";
 
 export interface TaskState {
@@ -79,31 +83,74 @@ export const describeAfterYes = (task: TaskVO, copy: TaskMessages): string =>
 const hasDraft = (task: TaskVO, state: string) =>
   task.drafts.some((draft) => draft.state === state);
 
-export const describeTaskState = (task: TaskVO, copy: TaskMessages, nameOf: NameOf): TaskState => {
-  if (task.status === "done") return { label: copy.done, tone: "done" };
-  if (task.status === "cancelled") return { label: copy.cancelled, tone: "quiet" };
-  const mine = task.you.turn;
-  const name = nameOf(task.turn);
-  if (!task.turn) return { label: copy.inReview, tone: "quiet" };
-  if (task.status === "waiting") {
-    return mine
-      ? { label: copy.answerYou, tone: "attention" }
-      : { label: fill(copy.answer, { name }), tone: "quiet" };
-  }
-  if (hasDraft(task, "needs_yes")) {
-    return mine
-      ? { label: copy.needsYourOk, tone: "attention" }
-      : { label: fill(copy.needsOk, { name }), tone: "active" };
-  }
-  if (task.claim) return { label: fill(copy.working, { name: task.claim.by }), tone: "active" };
-  if (hasDraft(task, "redoing")) return { label: copy.reworking, tone: "active" };
+/** How far it has come, whoever looks at it. */
+export type TaskStanding =
+  | "unassigned"
+  | "asked"
+  | "working"
+  | "question"
+  | "draft"
+  | "in_review"
+  | "done"
+  | "cancelled";
+
+export const taskStanding = (task: TaskVO): TaskStanding => {
+  if (task.status === "done" || task.status === "cancelled") return task.status;
+  if (!task.assignee) return "unassigned";
+  if (!task.turn) return "in_review";
+  if (task.status === "waiting") return "question";
+  if (hasDraft(task, "needs_yes")) return "draft";
   // Their agent began, or its day has come: started, yet it waits for them.
-  if (task.status === "in_progress" && !task.you.needed) {
-    return { label: mine ? copy.workingYou : fill(copy.working, { name }), tone: "active" };
+  const started = task.status === "in_progress" && !task.you.needed;
+  return task.claim || hasDraft(task, "redoing") || started ? "working" : "asked";
+};
+
+/** The same for somebody who waits for `name`, in the few words of a list. */
+export const describeStanding = (
+  standing: string,
+  name: string,
+  copy: TaskMessages,
+): TaskState | null => {
+  switch (standing) {
+    case "done":
+      return { label: copy.done, tone: "done" };
+    case "cancelled":
+      return { label: copy.cancelled, tone: "quiet" };
+    case "unassigned":
+      return { label: copy.unassigned, tone: "quiet" };
+    case "in_review":
+      return { label: copy.inReview, tone: "quiet" };
+    case "question":
+      return { label: fill(copy.answer, { name }), tone: "quiet" };
+    case "draft":
+      return { label: fill(copy.needsOk, { name }), tone: "active" };
+    case "working":
+      return { label: fill(copy.working, { name }), tone: "active" };
+    case "asked":
+      return { label: fill(copy.start, { name }), tone: "quiet" };
+    default:
+      return null;
   }
-  return mine
-    ? { label: copy.startYou, tone: "attention" }
-    : { label: fill(copy.start, { name }), tone: "quiet" };
+};
+
+const YOUR_TURN: Partial<Record<TaskStanding, keyof TaskMessages>> = {
+  question: "answerYou",
+  draft: "needsYourOk",
+  asked: "startYou",
+};
+
+export const describeTaskState = (task: TaskVO, copy: TaskMessages, nameOf: NameOf): TaskState => {
+  const standing = taskStanding(task);
+  if (standing === "working") {
+    if (task.claim) return { label: fill(copy.working, { name: task.claim.by }), tone: "active" };
+    if (hasDraft(task, "redoing")) return { label: copy.reworking, tone: "active" };
+    if (task.you.turn) return { label: copy.workingYou, tone: "active" };
+  }
+  const yours = task.you.turn ? YOUR_TURN[standing] : undefined;
+  if (yours) return { label: copy[yours], tone: "attention" };
+  return (
+    describeStanding(standing, nameOf(task.turn), copy) ?? { label: task.status, tone: "quiet" }
+  );
 };
 
 /** What the short state leaves open, or null when it says it all. */
@@ -111,6 +158,11 @@ export const explainTaskState = (task: TaskVO, copy: TaskMessages): string | nul
   if (isTaskClosed(task)) return null;
   const returned = task.drafts.find(({ state }) => state === "returned");
   if (returned?.feedback) return fill(copy.reviewReturned, { text: returned.feedback });
+  if (!task.assignee) {
+    return task.team
+      ? fill(copy.openToGroup, { group: groupName(task, copy) })
+      : copy.openToAnybody;
+  }
   if (!task.turn) return copy.reviewNote;
   const [draft] = draftsToDecide(task);
   if (draft) {
@@ -122,12 +174,75 @@ export const explainTaskState = (task: TaskVO, copy: TaskMessages): string | nul
   return redoing.feedback ? fill(copy.sentBack, { text: redoing.feedback }) : copy.sentBackPlain;
 };
 
+const groupName = ({ team }: Pick<TaskVO, "team">, copy: TaskMessages): string =>
+  team?.name ?? copy.deletedGroup;
+
 export const describeTaskPeople = (task: TaskVO, copy: TaskMessages, nameOf: NameOf): string => {
-  const { requester, assignee, you } = task;
+  const { requester, assignee, team, you } = task;
+  if (!assignee) {
+    if (team) {
+      const group = groupName(task, copy);
+      return you.requester
+        ? fill(copy.youAsked, { name: group })
+        : fill(copy.asked, { from: nameOf(requester), to: group });
+    }
+    return you.requester ? copy.youOpened : fill(copy.opened, { name: nameOf(requester) });
+  }
   if (you.requester && you.assignee) return copy.ownTask;
   if (you.requester) return fill(copy.youAsked, { name: nameOf(assignee) });
   if (you.assignee) return fill(copy.askedYou, { name: nameOf(requester) });
   return fill(copy.asked, { from: nameOf(requester), to: nameOf(assignee) });
+};
+
+/** Everybody who does it, whoever has it first. An older server says nothing about who joined. */
+export const doersOf = ({ assignee, participants }: TaskVO): UserRefVO[] =>
+  [assignee, ...(participants ?? [])].filter((person) => person !== null);
+
+/** Who does it when several do, and whose turn it is. Null for the usual two. */
+export const describeTogether = (
+  task: TaskVO,
+  copy: TaskMessages,
+  nameOf: NameOf,
+  locale: string,
+): string | null => {
+  if ((task.participants ?? []).length === 0) return null;
+  const turn = task.you.turn
+    ? copy.turnNowYou
+    : task.turn && fill(copy.turnNow, { name: nameOf(task.turn) });
+  return [fill(copy.together, { names: listNames(doersOf(task).map(nameOf), locale) }), turn]
+    .filter(Boolean)
+    .join(" · ");
+};
+
+/**
+ * Several do it one after the other, and it is the reader's part now: they have it, or whoever had
+ * it named them.
+ */
+export const canPassOn = (task: TaskVO): boolean => {
+  const main = mainTaskAction(task);
+  const isTheirPart = main === "complete" || (main === "reply" && task.you.joined === true);
+  return isTheirPart && task.permissions.reassign && (task.participants ?? []).length > 0;
+};
+
+/**
+ * Named by whoever had it, it may be a question or the last part of the work. So finishing stands
+ * beside the answer: a box alone would send the finished work back.
+ */
+export const canFinishToo = (task: TaskVO): boolean =>
+  mainTaskAction(task) === "reply" && task.you.joined === true && task.permissions.complete;
+
+/** Who joined besides the reader when it is their turn: the likely next ones. */
+export const nextInTask = ({ participants, turn, you }: TaskVO): UserRefVO[] =>
+  (participants ?? []).filter(({ id }) => !(you.turn && id === turn?.id));
+
+/** Who hears what the reader writes there: the two people, and whoever has it now. */
+export const listenersOf = ({ assignee, requester, turn, you }: TaskVO): UserRefVO[] => {
+  const others = [
+    you.requester ? null : requester,
+    you.assignee ? null : assignee,
+    you.turn ? null : turn,
+  ].filter((person): person is UserRefVO => person !== null);
+  return others.filter(({ id }, index) => others.findIndex((person) => person.id === id) === index);
 };
 
 /** Whose face goes beside a task: the other person in it. */
@@ -171,21 +286,39 @@ export const describeDay = (day: string, locale: string, now: Date): string => {
   });
 };
 
-export const describeDue = (
-  { dueDate, overdue }: Pick<TaskVO, "dueDate" | "overdue">,
-  copy: TaskMessages,
+interface Days {
+  startDate?: string | null;
+  dueDate: string | null;
+}
+
+/** The one day, or the first and the last: "Jan 1 – Jan 3". */
+export const describeDays = (
+  { dueDate, startDate }: Days,
   locale: string,
   now: Date,
 ): string | null =>
-  dueDate && fill(overdue ? copy.overdue : copy.due, { day: describeDay(dueDate, locale, now) });
+  dueDate &&
+  [startDate, dueDate].flatMap((day) => (day ? [describeDay(day, locale, now)] : [])).join(" – ");
+
+export const describeDue = (
+  task: Days & Pick<TaskVO, "overdue">,
+  copy: TaskMessages,
+  locale: string,
+  now: Date,
+): string | null => {
+  const day = describeDays(task, locale, now);
+  if (!day || (task.startDate && !task.overdue)) return day;
+  return fill(task.overdue ? copy.overdue : copy.due, { day });
+};
 
 /** The one thing to press. Null when it is somebody else's turn. */
-export type TaskMainAction = "look" | "complete" | "reply" | "visit";
+export type TaskMainAction = "look" | "complete" | "reply" | "visit" | "take";
 
 export const mainTaskAction = (task: TaskVO): TaskMainAction | null => {
   if (isTaskClosed(task)) {
     return task.status === "done" && task.you.requester && task.place?.href ? "visit" : null;
   }
+  if (task.permissions.take) return "take";
   if (task.permissions.approve && draftsToDecide(task).length > 0) return "look";
   if (!task.you.turn) return null;
   if (task.status === "waiting") return task.permissions.comment ? "reply" : null;
@@ -199,21 +332,30 @@ export const taskReplyMode = (task: TaskVO): TaskReplyMode => {
   if (isTaskClosed(task) || !task.turn) return "say";
   if (task.status === "waiting" && task.you.turn) return "answer";
   if (task.permissions.approve && draftsToDecide(task).length > 0) return "agent";
-  return task.you.assignee && !task.you.requester ? "ask" : "say";
+  // With several in it, "my part is done" must not ask anybody by itself.
+  const isBetweenTwo = (task.participants ?? []).length === 0;
+  return task.you.assignee && !task.you.requester && isBetweenTwo ? "ask" : "say";
 };
+
+/** Whether naming this person makes it their turn. An answer gives it back to whoever has it. */
+export const passesTurnTo = (task: TaskVO, personId: string): boolean =>
+  task.turn !== null && personId !== task.assignee?.id && (task.you.assignee || task.you.turn);
 
 export interface TaskSections {
   needed: TaskVO[];
   working: TaskVO[];
   waiting: TaskVO[];
+  /** Asked for by the viewer, and nobody has it. */
+  unassigned: TaskVO[];
 }
 
 /** The viewer's own open tasks, the ones that stop without them first. */
 export const sortIntoSections = (tasks: readonly TaskVO[]): TaskSections => {
-  const sections: TaskSections = { needed: [], working: [], waiting: [] };
+  const sections: TaskSections = { needed: [], working: [], waiting: [], unassigned: [] };
   for (const task of tasks) {
     if (isTaskClosed(task)) continue;
-    if (task.you.needed) sections.needed.push(task);
+    if (!task.assignee) sections.unassigned.push(task);
+    else if (task.you.needed) sections.needed.push(task);
     else if (task.you.turn) sections.working.push(task);
     else sections.waiting.push(task);
   }
@@ -223,13 +365,69 @@ export const sortIntoSections = (tasks: readonly TaskVO[]): TaskSections => {
 const asPerson = (value: unknown): UserRefVO | null =>
   value && typeof value === "object" && "id" in value ? (value as UserRefVO) : null;
 
-/** What was prepared, or why it came back, in the words of whoever did it. */
-export const taskEventWords = ({ detail }: TaskEventVO): string | null =>
-  typeof detail.words === "string" ? detail.words : null;
+const EDITED_PARTS = {
+  title: "what",
+  why: "why",
+  materials: "materials",
+  doneWhen: "doneWhen",
+} as const satisfies Record<string, keyof TaskMessages>;
+const QUOTED_CHARS = 160;
+
+const onOneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+
+/** What Markdown says, on one line and without its marks. A picture is named by what it shows. */
+const withoutMarks = (markdown: string): string =>
+  onOneLine(
+    markdown
+      .replace(/!\[([^\]\n]*)\]\([^)\n]*\)/g, "[$1]")
+      .replace(/\[([^\]\n]+)\]\([^)\n]*\)/g, "$1")
+      .replace(/^[ \t]*\|?[ \t]*:?-{3,}[-:| \t]*$/gm, "")
+      .replace(/^[ \t]*(?:#{1,6}|>|[-*+])[ \t]+/gm, "")
+      .replace(/^[ \t]*\||\|[ \t]*$/gm, "")
+      .replace(/\*\*|__|~~|`+/g, ""),
+  );
+
+/** Each part that was edited, as it was and as it is. */
+const describeEdit = (detail: TaskEventVO["detail"], copy: TaskMessages): string | null => {
+  const wordsOf = (side: unknown, part: string) => {
+    const words = (side as Record<string, unknown> | undefined)?.[part];
+    return typeof words === "string" ? words : "";
+  };
+  const quote = (words: string) =>
+    words.length > QUOTED_CHARS ? `${words.slice(0, QUOTED_CHARS)}…` : words || copy.emptyPart;
+  const describe = (part: string) => {
+    const [from, to] = [wordsOf(detail.from, part), wordsOf(detail.to, part)];
+    const [plainFrom, plainTo] = [withoutMarks(from), withoutMarks(to)];
+    // Another address under the same words has to be seen as well.
+    return plainFrom === plainTo
+      ? { from: quote(onOneLine(from)), to: quote(onOneLine(to)) }
+      : { from: quote(plainFrom), to: quote(plainTo) };
+  };
+  const lines = Object.entries(EDITED_PARTS)
+    .filter(([part]) => detail.to && typeof detail.to === "object" && part in detail.to)
+    .map(([part, label]) =>
+      fill(copy.changedPart, {
+        part: copy[label],
+        ...describe(part),
+      }),
+    );
+  return lines.length > 0 ? lines.join("\n") : null;
+};
+
+/** What was edited, what was prepared, or why it came back, in the words of whoever did it. */
+export const taskEventWords = (
+  { action, detail }: Pick<TaskEventVO, "action" | "detail">,
+  copy: TaskMessages,
+): string | null => {
+  if (action === "task.edited") return describeEdit(detail, copy);
+  return typeof detail.words === "string" ? detail.words : null;
+};
+
+const asDay = (value: unknown): string | null => (typeof value === "string" ? value : null);
 
 /** One line of what happened. Null for something this version does not know. */
 export const describeTaskEvent = (
-  { action, detail }: TaskEventVO,
+  { action, actor, detail }: TaskEventVO,
   copy: TaskMessages,
   nameOf: NameOf,
   /** Who did it, with what they did it with. */
@@ -246,22 +444,45 @@ export const describeTaskEvent = (
       return fill(copy.eventReopened, { who });
     case "task.cancelled":
       return fill(copy.eventCancelled, { who });
+    case "task.joined":
+      return fill(copy.eventJoined, { who });
+    case "task.left": {
+      const gone = asPerson(detail.person);
+      return fill(copy.eventLeftIt, { who: gone ? nameOf(gone) : who });
+    }
     case "task.limited":
       return fill(copy.eventLimited, { who });
     case "task.edited":
       return fill(copy.eventEdited, { who });
     case "task.draft_approved":
       return fill(copy.eventApproved, { who });
-    case "task.reassigned":
-      return fill(copy.eventReassigned, {
-        who,
-        from: nameOf(asPerson(detail.from)),
-        to: nameOf(asPerson(detail.to)),
-      });
-    case "task.due_changed":
-      return typeof detail.to === "string"
-        ? fill(copy.eventDue, { who, day: describeDay(detail.to, locale, now) })
-        : fill(copy.eventNoDue, { who });
+    case "task.reassigned": {
+      const [from, to] = [asPerson(detail.from), asPerson(detail.to)];
+      if (from && to && detail.left) {
+        const line = detail.left === "assignee" ? copy.eventLeft : copy.eventAskerLeft;
+        return fill(line, { name: nameOf(from), to: nameOf(to) });
+      }
+      if (!to) {
+        return typeof detail.team === "string"
+          ? fill(copy.eventToGroup, { who, group: detail.team })
+          : fill(copy.eventPutBack, { who });
+      }
+      if (from && from.id === actor?.id) return fill(copy.eventHandedOn, { who, to: nameOf(to) });
+      if (from) return fill(copy.eventReassigned, { who, from: nameOf(from), to: nameOf(to) });
+      return actor?.id === to.id
+        ? fill(copy.eventTaken, { who })
+        : fill(copy.eventAssigned, { who, name: nameOf(to) });
+    }
+    case "task.due_changed": {
+      const read = (last: unknown, first: unknown) =>
+        describeDays({ startDate: asDay(first), dueDate: asDay(last) }, locale, now);
+      const day = read(detail.to, detail.toStart);
+      if (!day) return fill(copy.eventNoDue, { who });
+      const from = read(detail.from, detail.fromStart);
+      return from
+        ? fill(copy.eventDueMoved, { who, from, day })
+        : fill(copy.eventDue, { who, day });
+    }
     case "task.draft_prepared":
       return fill(copy.eventPrepared, { who });
     case "task.draft_sent_back":
@@ -276,6 +497,7 @@ export const describeTaskEvent = (
 interface Refusal {
   reason?: unknown;
   names?: unknown;
+  by?: unknown;
 }
 
 /** Why the server said no, in the reader's language. Null when it is not about tasks. */
@@ -294,12 +516,20 @@ export const explainTaskRefusal = (error: unknown, copy: TaskMessages): string |
       return copy.draftsChanged;
     case "draft_not_applied":
       return copy.notApplied;
+    case "already_taken":
+      return fill(copy.alreadyTaken, { name: typeof data.by === "string" ? data.by : "" });
+    case "already_handed_over":
+      return copy.alreadyHandedOver;
     case "involved_only":
       return copy.onlyTwo;
     default:
       return null;
   }
 };
+
+/** Whoever was faster has it: a row in a list goes away then, as if it had worked. */
+export const isAlreadyTaken = (error: unknown): boolean =>
+  (error as { data?: Refusal } | null)?.data?.reason === "already_taken";
 
 /** What tells one draft from the next: what it changes, then what whoever made it says about it. */
 export const describeDraft = ({

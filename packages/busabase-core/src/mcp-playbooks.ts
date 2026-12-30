@@ -36,10 +36,10 @@ import { getPlaybook, listPlaybooks } from "./domains/playbooks/logic/playbooks"
 /** Prefix of every playbook prompt name; also what tells `prompts/get` the name is ours. */
 export const BUSABASE_MCP_PLAYBOOK_PROMPT_PREFIX = "playbook__";
 
-/** URI template of a Skill node's `SKILL.md`. Distinct from the static `busabase://skill` manual. */
-export const BUSABASE_MCP_SKILL_NODE_URI_TEMPLATE = "busabase://skill/{nodeId}";
+const skillNodeUriPrefix = (scheme: string) => `${scheme}://skill/`;
 
-const SKILL_NODE_URI_PREFIX = "busabase://skill/";
+/** URI template of a Skill node's `SKILL.md`. Distinct from the static `busabase://skill` manual. */
+export const BUSABASE_MCP_SKILL_NODE_URI_TEMPLATE = `${skillNodeUriPrefix("busabase")}{nodeId}`;
 
 /**
  * At most this many prompts and this many skill resources are listed. MCP clients
@@ -128,8 +128,8 @@ const sanitizePart = (value: string, fallback: string): string => {
   return cleaned || fallback;
 };
 
-export const skillNodeUri = (nodeId: string) =>
-  `${SKILL_NODE_URI_PREFIX}${encodeURIComponent(nodeId)}`;
+export const skillNodeUri = (nodeId: string, scheme = "busabase") =>
+  `${skillNodeUriPrefix(scheme)}${encodeURIComponent(nodeId)}`;
 
 /**
  * Stable, readable, unique prompt names for a prompt list, in list order.
@@ -187,9 +187,11 @@ export type BusabaseMcpPlaybookSpaceRunner = <T>(
 const runInCurrentContext: BusabaseMcpPlaybookSpaceRunner = (_extra, fn) => fn();
 
 export const createBusabaseMcpPlaybookProviders = ({
+  resourceScheme = "busabase",
   withSpace = runInCurrentContext,
   limit = BUSABASE_MCP_PLAYBOOK_LIST_LIMIT,
 }: {
+  resourceScheme?: string;
   withSpace?: BusabaseMcpPlaybookSpaceRunner;
   limit?: number;
 } = {}): McpDocumentProviders => ({
@@ -235,7 +237,7 @@ export const createBusabaseMcpPlaybookProviders = ({
       const skills = await listSkillItems();
       return skills.slice(0, limit).map(
         (skill): McpResourceListing => ({
-          uri: skillNodeUri(skill.nodeId),
+          uri: skillNodeUri(skill.nodeId, resourceScheme),
           name: skill.name,
           ...(skill.description ? { description: skill.description } : {}),
           mimeType: "text/markdown",
@@ -245,8 +247,8 @@ export const createBusabaseMcpPlaybookProviders = ({
 
   listResourceTemplates: async () => [
     {
-      uriTemplate: BUSABASE_MCP_SKILL_NODE_URI_TEMPLATE,
-      name: "busabase-skill-node",
+      uriTemplate: `${skillNodeUriPrefix(resourceScheme)}{nodeId}`,
+      name: `${resourceScheme}-skill-node`,
       title: "Workspace skill",
       description:
         "A Skill node's SKILL.md, by node id (`nodeId` from playbooks_search) — the same content playbooks_get returns for a skill.",
@@ -255,8 +257,12 @@ export const createBusabaseMcpPlaybookProviders = ({
   ],
 
   readResource: async (uri, extra) => {
-    if (!uri.startsWith(SKILL_NODE_URI_PREFIX)) return undefined;
-    const rawId = uri.slice(SKILL_NODE_URI_PREFIX.length);
+    // Old bookmarks still go through the same space resolution and playbook permissions.
+    const prefix = [skillNodeUriPrefix(resourceScheme), skillNodeUriPrefix("busabase")].find(
+      (candidate) => uri.startsWith(candidate),
+    );
+    if (!prefix) return undefined;
+    const rawId = uri.slice(prefix.length);
     let nodeId: string;
     try {
       nodeId = decodeURIComponent(rawId);

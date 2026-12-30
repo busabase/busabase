@@ -108,6 +108,7 @@ export const createDumpBusinessFixture = (spaceId: string, prefix: string) => {
         status: "waiting",
         waitingOnId: "fixture-user",
         dueDate: "2099-12-31",
+        startDate: "2099-12-29",
         timeZone: "Asia/Shanghai",
         nodeId: root,
         groupId: `${prefix}_task_group`,

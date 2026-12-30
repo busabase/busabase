@@ -165,7 +165,7 @@ describe("AgentInstallPanel prompt handoff", () => {
     );
     const preview = screen.getByRole("textbox") as HTMLTextAreaElement;
     expect(preview.value).toContain(
-      "https://app.preview.example:8443/SETUP_SKILL.md?edition=cloud&editionConfirmed=1&space=space_original",
+      "https://app.preview.example:8443/SETUP_SKILL.md?space=space_original",
     );
     expect(preview.value).not.toContain(window.location.origin);
     const snapshot = preview.value;

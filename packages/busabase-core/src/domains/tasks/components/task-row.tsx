@@ -5,11 +5,13 @@ import type { TaskVO } from "busabase-contract/domains/tasks/types";
 import { Button } from "kui/button";
 import { SPALink as Link } from "openlib/ui/dashboard";
 import { UserAvatar } from "../../dashboard/components/identity";
+import { useTakenNotice } from "../hooks/use-taken-notice";
 import { useTaskActions } from "../hooks/use-task-actions";
 import { useTaskCopy } from "../hooks/use-task-copy";
 import {
   describeDue,
   draftsToDecide,
+  isAlreadyTaken,
   isTaskClosed,
   mainTaskAction,
   otherPerson,
@@ -24,12 +26,20 @@ interface Props {
   heading?: string;
   /** On the page of what was asked for in one go. */
   hideGroup?: boolean;
+  /** For a list that it leaves by being taken. */
+  onTaken?: () => void;
 }
 
 /** One line of the task page, with the same main button as the card. */
-export function TaskRow({ heading, hideGroup, orpc, task }: Props) {
+export function TaskRow({ heading, hideGroup, onTaken, orpc, task }: Props) {
   const { copy, locale, whyFailed } = useTaskCopy();
-  const actions = useTaskActions(orpc, task.id);
+  const { sayMissed } = useTakenNotice();
+  const actions = useTaskActions(orpc, task.id, {
+    onChanged: (change) => {
+      if (change.take) onTaken?.();
+    },
+    onFailed: (error) => sayMissed(error, task.title),
+  });
   const { complete, dialog } = useCompleteTask(task, actions);
   const person = otherPerson(task);
   const main = mainTaskAction(task);
@@ -82,6 +92,18 @@ export function TaskRow({ heading, hideGroup, orpc, task }: Props) {
               {copy.complete}
             </Button>
           ) : null}
+          {main === "take" ? (
+            <Button
+              className="max-sm:ml-auto"
+              disabled={actions.isPending}
+              onClick={() => actions.change({ take: true })}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              {copy.take}
+            </Button>
+          ) : null}
           {main === "reply" ? (
             <Button asChild className="max-sm:ml-auto" size="sm">
               <Link href={task.href}>{copy.reply}</Link>
@@ -89,7 +111,9 @@ export function TaskRow({ heading, hideGroup, orpc, task }: Props) {
           ) : null}
         </div>
       </div>
-      {actions.error ? <TaskProblem>{whyFailed(actions.error)}</TaskProblem> : null}
+      {actions.error && !isAlreadyTaken(actions.error) ? (
+        <TaskProblem>{whyFailed(actions.error)}</TaskProblem>
+      ) : null}
       {dialog}
     </li>
   );

@@ -5,7 +5,9 @@ import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "kui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "kui/popover";
 import { Check, ChevronDown, Search, X } from "lucide-react";
 import {
-  type KeyboardEvent,
+  type ReactElement,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
   type RefObject,
   useEffect,
   useLayoutEffect,
@@ -40,6 +42,21 @@ interface ChoiceFieldDefinition {
 export const choicePopoverClassName =
   "flex max-h-[var(--radix-popover-content-available-height)] w-[min(480px,var(--radix-popover-trigger-width))] min-w-[min(280px,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] flex-col overflow-hidden p-0";
 
+interface ChoiceOptionsPanelProps {
+  field: ChoiceFieldDefinition;
+  fieldName: string;
+  /** Direct edits can enforce required selections while a form allows incomplete drafts. */
+  allowEmpty?: boolean;
+  /** Text already typed into the search box (type-to-edit in the grid). */
+  initialQuery?: string;
+  inputId: string;
+  onChange: (value: unknown, reason: "choose" | "clear") => void;
+  onDone?: () => void;
+  /** The search box, for the host's popover/dialog to focus when it opens. */
+  searchInputRef?: RefObject<HTMLInputElement | null>;
+  value: unknown;
+}
+
 /**
  * The searchable option list of a select / multiselect field: search box,
  * listbox, empty state and the "N selected · Clear" footer, with the keyboard
@@ -56,22 +73,14 @@ export const choicePopoverClassName =
 export function ChoiceOptionsPanel({
   field,
   fieldName,
+  allowEmpty = !field.required || field.type === "multiselect",
   initialQuery = "",
   inputId,
   onChange,
+  onDone,
   searchInputRef,
   value,
-}: {
-  field: ChoiceFieldDefinition;
-  fieldName: string;
-  /** Text already typed into the search box (type-to-edit in the grid). */
-  initialQuery?: string;
-  inputId: string;
-  onChange: (value: unknown, reason: "choose" | "clear") => void;
-  /** The search box, for the host's popover/dialog to focus when it opens. */
-  searchInputRef?: RefObject<HTMLInputElement | null>;
-  value: unknown;
-}) {
+}: ChoiceOptionsPanelProps) {
   const copy = choiceFieldMessages[useCoreLocale()];
   const multiple = field.type === "multiselect";
   const choices = field.options.choices ?? [];
@@ -108,9 +117,10 @@ export function ChoiceOptionsPanel({
     const next = selectedIds.has(choice.id)
       ? selected.filter((item) => item.choice?.id !== choice.id)
       : [...selected, { raw: choice.id, choice }];
+    if (!allowEmpty && next.length === 0) return;
     onChange([...new Set(next.map((item) => item.choice?.id ?? item.raw))], "choose");
   };
-  const navigate = (event: KeyboardEvent<HTMLElement>, fromSearch: boolean) => {
+  const navigate = (event: ReactKeyboardEvent<HTMLElement>, fromSearch: boolean) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229 || composing.current) {
       if (event.key === "Enter") event.preventDefault();
       return;
@@ -210,6 +220,13 @@ export function ChoiceOptionsPanel({
             <div
               aria-label={duplicateName ? `${choice.name} — ${choice.id}` : choice.name}
               aria-selected={checked}
+              aria-disabled={
+                (multiple &&
+                  !allowEmpty &&
+                  checked &&
+                  selected.every((item) => item.choice?.id === choice.id)) ||
+                undefined
+              }
               className={`flex min-h-9 cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm max-sm:min-h-11 ${activeChoice?.id === choice.id ? "bg-accent" : "hover:bg-accent/60"}`}
               data-option-id={choice.id}
               id={`${inputId}-choice-${choice.id}`}
@@ -254,8 +271,10 @@ export function ChoiceOptionsPanel({
         </p>
       ) : null}
       <div className="flex shrink-0 items-center justify-between gap-2 border-t px-3 py-2 text-muted-foreground text-xs">
-        <span aria-live="polite">{fmt(copy.selected, { count: rawValues.length })}</span>
-        {rawValues.length > 0 && (multiple || !field.required) ? (
+        <span aria-live="polite" className="mr-auto">
+          {fmt(copy.selected, { count: rawValues.length })}
+        </span>
+        {rawValues.length > 0 && allowEmpty ? (
           <button
             className="min-h-8 rounded px-2 hover:bg-accent hover:text-foreground max-sm:min-h-11"
             onClick={clear}
@@ -264,8 +283,139 @@ export function ChoiceOptionsPanel({
             {copy.clearSelection}
           </button>
         ) : null}
+        {onDone ? (
+          <button
+            className="min-h-8 shrink-0 rounded bg-primary px-3 font-medium text-primary-foreground hover:bg-primary/90"
+            onClick={onDone}
+            type="button"
+          >
+            {copy.done}
+          </button>
+        ) : null}
       </div>
     </>
+  );
+}
+
+/** The same desktop popover and mobile sheet for form drafts and direct edits. */
+export function ChoicePicker({
+  fieldName,
+  trigger,
+  open,
+  onOpenChange,
+  onCancel,
+  showDesktopDone,
+  children,
+  ...panel
+}: Omit<ChoiceOptionsPanelProps, "searchInputRef" | "onDone"> & {
+  trigger: ReactElement;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onCancel?: () => void;
+  showDesktopDone?: boolean;
+  children?: ReactNode;
+}) {
+  const copy = choiceFieldMessages[useCoreLocale()];
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [mobile, setMobile] = useState(false);
+  const [viewportHeight, setViewportHeight] = useState<number>();
+  const [viewportBottom, setViewportBottom] = useState(0);
+
+  useEffect(() => {
+    const media = window.matchMedia?.("(max-width: 639px)");
+    const update = () => {
+      setMobile(media?.matches ?? false);
+      setViewportHeight(window.visualViewport?.height ?? window.innerHeight);
+      setViewportBottom(
+        Math.max(
+          0,
+          window.innerHeight -
+            (window.visualViewport?.height ?? window.innerHeight) -
+            (window.visualViewport?.offsetTop ?? 0),
+        ),
+      );
+    };
+    update();
+    media?.addEventListener("change", update);
+    window.visualViewport?.addEventListener("resize", update);
+    window.visualViewport?.addEventListener("scroll", update);
+    return () => {
+      media?.removeEventListener("change", update);
+      window.visualViewport?.removeEventListener("resize", update);
+      window.visualViewport?.removeEventListener("scroll", update);
+    };
+  }, []);
+
+  const focusSearch = (event: Event) => {
+    event.preventDefault();
+    inputRef.current?.focus();
+  };
+  const handleEscape = (event: KeyboardEvent) => {
+    if (!onCancel) return;
+    event.preventDefault();
+    onCancel();
+  };
+  const content = (
+    <>
+      {mobile ? (
+        <div className="flex shrink-0 items-center justify-between border-b px-4 py-3">
+          <DialogTitle className="text-sm">{fieldName}</DialogTitle>
+          <button
+            className="min-h-11 rounded px-3 text-primary text-sm"
+            onClick={() => onOpenChange(false)}
+            type="button"
+          >
+            {copy.done}
+          </button>
+        </div>
+      ) : null}
+      {children}
+      <ChoiceOptionsPanel
+        {...panel}
+        fieldName={fieldName}
+        onDone={showDesktopDone && !mobile ? () => onOpenChange(false) : undefined}
+        searchInputRef={inputRef}
+      />
+    </>
+  );
+
+  return mobile ? (
+    <Dialog onOpenChange={onOpenChange} open={open}>
+      <DialogTrigger asChild>{trigger}</DialogTrigger>
+      <DialogContent
+        aria-describedby={undefined}
+        className="flex flex-col gap-0 overflow-hidden rounded-t-xl p-0"
+        onOpenAutoFocus={focusSearch}
+        onEscapeKeyDown={handleEscape}
+        showCloseButton={false}
+        style={{
+          bottom: viewportBottom,
+          left: 0,
+          top: "auto",
+          transform: "none",
+          translate: "none",
+          maxWidth: "none",
+          maxHeight: viewportHeight ? Math.min(viewportHeight * 0.85, 560) : "85dvh",
+          paddingBottom: "env(safe-area-inset-bottom)",
+        }}
+      >
+        {content}
+      </DialogContent>
+    </Dialog>
+  ) : (
+    <Popover onOpenChange={onOpenChange} open={open}>
+      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      <PopoverContent
+        align="start"
+        aria-label={fieldName}
+        className={choicePopoverClassName}
+        collisionPadding={16}
+        onOpenAutoFocus={focusSearch}
+        onEscapeKeyDown={handleEscape}
+      >
+        {content}
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -294,38 +444,9 @@ export function ChoiceFieldEditor({
   const selected = rawValues.map((raw) => resolveChoiceValue(raw, choices));
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [mobile, setMobile] = useState(false);
-  const [viewportHeight, setViewportHeight] = useState<number>();
-  const [viewportBottom, setViewportBottom] = useState(0);
   const [collapse, setCollapse] = useState({ count: rawValues.length, height: 0 });
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
   const chipsRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const media = window.matchMedia?.("(max-width: 639px)");
-    const update = () => {
-      setMobile(media?.matches ?? false);
-      setViewportHeight(window.visualViewport?.height ?? window.innerHeight);
-      setViewportBottom(
-        Math.max(
-          0,
-          window.innerHeight -
-            (window.visualViewport?.height ?? window.innerHeight) -
-            (window.visualViewport?.offsetTop ?? 0),
-        ),
-      );
-    };
-    update();
-    media?.addEventListener("change", update);
-    window.visualViewport?.addEventListener("resize", update);
-    window.visualViewport?.addEventListener("scroll", update);
-    return () => {
-      media?.removeEventListener("change", update);
-      window.visualViewport?.removeEventListener("resize", update);
-      window.visualViewport?.removeEventListener("scroll", update);
-    };
-  }, []);
 
   // Measure the actual wrapping, rather than hiding an arbitrary number of tags.
   // biome-ignore lint/correctness/useExhaustiveDependencies: value and options change the measured DOM children.
@@ -379,35 +500,6 @@ export function ChoiceFieldEditor({
       <ChevronDown aria-hidden className="size-4" />
     </button>
   );
-  const content = (
-    <>
-      {mobile ? (
-        <div className="flex shrink-0 items-center justify-between border-b px-4 py-3">
-          <DialogTitle className="text-sm">{fieldName}</DialogTitle>
-          <button
-            className="min-h-11 rounded px-3 text-primary text-sm"
-            onClick={() => setOpen(false)}
-            type="button"
-          >
-            {copy.done}
-          </button>
-        </div>
-      ) : null}
-      <ChoiceOptionsPanel
-        field={field}
-        fieldName={fieldName}
-        inputId={inputId}
-        onChange={(next, reason) => {
-          onChange(next);
-          // A single choice is made: close, as a native select does.
-          if (!multiple && reason === "choose") setOpen(false);
-        }}
-        searchInputRef={inputRef}
-        value={value}
-      />
-    </>
-  );
-
   return (
     <div className="min-w-0" data-choice-field-editor={field.slug}>
       <span className="sr-only" id={`${inputId}-selection`}>
@@ -470,48 +562,20 @@ export function ChoiceFieldEditor({
             )}
           </div>
         )}
-        {mobile ? (
-          <Dialog onOpenChange={setOpen} open={open}>
-            <DialogTrigger asChild>{trigger}</DialogTrigger>
-            <DialogContent
-              aria-describedby={undefined}
-              className="flex flex-col gap-0 overflow-hidden rounded-t-xl p-0"
-              onOpenAutoFocus={(event) => {
-                event.preventDefault();
-                inputRef.current?.focus();
-              }}
-              showCloseButton={false}
-              style={{
-                bottom: viewportBottom,
-                left: 0,
-                top: "auto",
-                transform: "none",
-                translate: "none",
-                maxWidth: "none",
-                maxHeight: viewportHeight ? Math.min(viewportHeight * 0.85, 560) : "85dvh",
-                paddingBottom: "env(safe-area-inset-bottom)",
-              }}
-            >
-              {content}
-            </DialogContent>
-          </Dialog>
-        ) : (
-          <Popover onOpenChange={setOpen} open={open}>
-            <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-            <PopoverContent
-              align="start"
-              aria-label={fieldName}
-              className={choicePopoverClassName}
-              collisionPadding={16}
-              onOpenAutoFocus={(event) => {
-                event.preventDefault();
-                inputRef.current?.focus();
-              }}
-            >
-              {content}
-            </PopoverContent>
-          </Popover>
-        )}
+        <ChoicePicker
+          trigger={trigger}
+          open={open}
+          onOpenChange={setOpen}
+          field={field}
+          fieldName={fieldName}
+          inputId={inputId}
+          onChange={(next, reason) => {
+            onChange(next);
+            // A single choice is made: close, as a native select does.
+            if (!multiple && reason === "choose") setOpen(false);
+          }}
+          value={value}
+        />
       </div>
       {multiple && collapse.count < selected.length ? (
         <button

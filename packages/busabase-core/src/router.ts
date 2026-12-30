@@ -40,10 +40,12 @@ import { folderFocusRouter } from "./domains/folder-focus/router";
 import { formRouter } from "./domains/form/router";
 import { guidesRouter } from "./domains/guides/router";
 import { installRouter } from "./domains/install/router";
+import { personalTasksRouter } from "./domains/personal-tasks/router";
 import { getPlaybook, listPlaybooks, searchPlaybooks } from "./domains/playbooks/logic/playbooks";
 import { updateNodeContent } from "./domains/rich-node/handlers";
 import { spaceInstructionsRouter } from "./domains/space-instructions/router";
 import { spaceWelcomeRouter } from "./domains/space-welcome/router";
+import { listTeamChoices } from "./domains/tasks/logic/access";
 import { describeTaskOfChange } from "./domains/tasks/logic/drafts";
 import { tasksRouter } from "./domains/tasks/router";
 import { templatesRouter } from "./domains/templates/router";
@@ -57,6 +59,12 @@ import {
   denyPublicProcedure,
   isEmbedProcedureAllowed,
 } from "./logic/anonymous-allowlist";
+import {
+  getChangeReviewer,
+  getNodeReviewer,
+  setChangeReviewer,
+  setNodeReviewer,
+} from "./logic/change-reviewers";
 import { grepUnified } from "./logic/grep";
 import type { ImplementedContractRouter } from "./logic/implemented-router-type";
 import { subscribeBusabaseLiveEvents } from "./logic/live-events";
@@ -183,6 +191,9 @@ const busabaseRouterImpl: EnhancedRouter<
     // The roster a `member` field's picker offers. Delegates straight to the
     // host seam — this engine has no member table of its own.
     members: busabase.spaces.members.handler(async () => resolveMemberRoster()),
+    teams: busabase.spaces.teams.handler(async ({ input }) =>
+      listTeamChoices(await getDb(), input),
+    ),
   },
   search: busabase.search.handler(async ({ input, signal }) => searchBusabase(input, { signal })),
   searchMetrics: {
@@ -225,6 +236,10 @@ const busabaseRouterImpl: EnhancedRouter<
     updateMetadata: busabase.nodes.updateMetadata.handler(async ({ input }) =>
       updateNodeMetadata(input),
     ),
+    getReviewer: busabase.nodes.getReviewer.handler(async ({ input }) =>
+      getNodeReviewer(input.nodeId),
+    ),
+    setReviewer: busabase.nodes.setReviewer.handler(async ({ input }) => setNodeReviewer(input)),
     updateSettings: busabase.nodes.updateSettings.handler(async ({ input }) =>
       updateNodeSettings(input),
     ),
@@ -388,6 +403,7 @@ const busabaseRouterImpl: EnhancedRouter<
   guides: guidesRouter,
   spaceInstructions: spaceInstructionsRouter,
   tasks: tasksRouter,
+  personalTasks: personalTasksRouter,
   waiting: waitingRouter,
   spaceWelcome: spaceWelcomeRouter,
   folderFocus: folderFocusRouter,
@@ -433,6 +449,12 @@ const busabaseRouterImpl: EnhancedRouter<
       const { changeRequestIds, ...rest } = input;
       return reviewChangeRequests(changeRequestIds, rest);
     }),
+    getReviewer: busabase.changeRequests.getReviewer.handler(async ({ input }) =>
+      getChangeReviewer(input.changeRequestId),
+    ),
+    setReviewer: busabase.changeRequests.setReviewer.handler(async ({ input }) =>
+      setChangeReviewer(input),
+    ),
     close: busabase.changeRequests.close.handler(async ({ input }) =>
       closeChangeRequest(input.changeRequestId, input.reason),
     ),

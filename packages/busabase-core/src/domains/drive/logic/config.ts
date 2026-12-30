@@ -1,5 +1,6 @@
 import "server-only";
 
+import { AGENT_BRAND } from "../../../agent-brand";
 import type { FileTreeKindConfig } from "../../filetree/handlers";
 
 export const driveFileTreeConfig = {
@@ -9,7 +10,7 @@ export const driveFileTreeConfig = {
   seedFiles: ({ name, description }) => [
     {
       path: "README.md",
-      content: `# ${name}\n\n${description || "A shared Busabase drive for files."}\n`,
+      content: `# ${name}\n\n${description || `A shared ${AGENT_BRAND.displayName} drive for files.`}\n`,
     },
   ],
 } satisfies FileTreeKindConfig;

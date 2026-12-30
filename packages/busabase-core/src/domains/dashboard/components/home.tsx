@@ -10,6 +10,10 @@ import { fmt, useCoreI18n, useCoreLocale } from "../../../i18n";
 import { AppLauncherGrid } from "../../airapp/components/app-launcher";
 import { SpaceWelcomeCard } from "../../space-welcome/components/space-welcome-card";
 import { useSpaceWelcome } from "../../space-welcome/hooks/use-space-welcome";
+import { HomeWeek, useNextDays } from "../../tasks/components/home-week";
+import { useStandBack } from "../../tasks/hooks/use-stand-back";
+import { HomeWaiting } from "../../waiting/components/home-waiting";
+import { useWaiting } from "../../waiting/hooks/use-waiting";
 import { type ActivityEvent, buildActivityEventFromItem } from "../helpers/activity-events";
 import {
   getChangeRequestScopeName,
@@ -22,6 +26,7 @@ import {
   HOME_PENDING_PREVIEW_COUNT,
   HOME_RECENT_APPS_PREVIEW_COUNT,
   HOME_RECENT_PREVIEW_COUNT,
+  homePendingListInput,
   isHomeDigestEmpty,
   resolveHomeIntroCard,
   selectPendingChangeRequests,
@@ -34,57 +39,11 @@ import {
   homeWelcomeDismissKey,
   useHomeDismissal,
 } from "../hooks/use-home-dismissal";
+import { useKeepFocus } from "../hooks/use-keep-focus";
 import { ActivityRow } from "./activity";
 import { HomeGuideContext, type HomeGuideMode } from "./home-guide-context";
+import { HomeSection, HomeSectionLink } from "./home-section";
 import { InboxListSkeleton } from "./skeletons";
-
-function HomeSection({
-  action,
-  children,
-  count,
-  name,
-  title,
-}: {
-  action?: ReactNode;
-  children: ReactNode;
-  /** Optional running total shown beside the title (e.g. "22 pending"). */
-  count?: string;
-  /** Stable hook for tests, mirroring `data-dashboard-scroll` elsewhere — the
-   * section's heading is localized, and its wrapper is nested inside HomeView's
-   * own `<section>`, so neither is a reliable selector. */
-  name: string;
-  title: string;
-}) {
-  return (
-    <section className="min-w-0" data-home-section={name}>
-      <div className="mb-1.5 flex min-w-0 items-center justify-between gap-3 px-1">
-        <div className="flex min-w-0 items-baseline gap-2">
-          <h2 className="min-w-0 truncate font-medium text-muted-foreground text-xs">{title}</h2>
-          {count ? (
-            <span className="shrink-0 font-mono text-[11px] text-muted-foreground/70">{count}</span>
-          ) : null}
-        </div>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-/** "Review all" / "View all activity" — the escape hatch from a preview to its full page. */
-function HomeSectionLink({ href, label }: { href: string; label: string }) {
-  const resolvedHref = useHrefWithCurrentSearch(href);
-
-  return (
-    <Link
-      className="inline-flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-0.5 font-medium text-muted-foreground text-xs transition-colors hover:bg-accent/40 hover:text-foreground"
-      href={resolvedHref}
-    >
-      {label}
-      <ChevronRight aria-hidden="true" size={13} />
-    </Link>
-  );
-}
 
 /** Button-flavored sibling of `HomeSectionLink` for "view all" actions that
  * open UI state rather than navigate — e.g. the Recent section's escape
@@ -134,6 +93,34 @@ function PendingReviewRow({ changeRequest }: { changeRequest: ChangeRequestVO })
         {formatListTime(changeRequest.updatedAt, locale)}
       </span>
     </Link>
+  );
+}
+
+/** What waits for review, on a server that cannot say yet what waits for this person. */
+/** What Home shows on a server that is older than "waiting for you". */
+function PendingReviews({ orpc }: { orpc: BusabaseQueryUtils }) {
+  const { home } = useCoreI18n();
+  const listQuery = useQuery(
+    orpc.changeRequests.list.queryOptions({ input: homePendingListInput() }),
+  );
+  const changeRequests = selectPendingChangeRequests(listQuery.data?.changeRequests ?? []);
+  // The whole-space total: the preview list is only the first few, so it can
+  // never be the number.
+  const countsQuery = useQuery(orpc.changeRequests.reviewCount.queryOptions({}));
+  if (changeRequests.length === 0) return null;
+  return (
+    <HomeSection
+      action={<HomeSectionLink href="/inbox?view=review" label={home.pendingViewAll} />}
+      count={fmt(home.pendingCount, { count: countsQuery.data?.review ?? changeRequests.length })}
+      name="pending"
+      title={home.pendingTitle}
+    >
+      <div className="overflow-hidden rounded-lg border border-review/35 bg-review/5 divide-y divide-border/50">
+        {changeRequests.slice(0, HOME_PENDING_PREVIEW_COUNT).map((changeRequest) => (
+          <PendingReviewRow changeRequest={changeRequest} key={changeRequest.id} />
+        ))}
+      </div>
+    </HomeSection>
   );
 }
 
@@ -200,19 +187,13 @@ function HomeReopenButton({
  * their own pages, which each section links out to.
  */
 export function HomeView({
-  changeRequests,
   emptyGuide,
-  isChangeRequestsLoaded = true,
   nodeCache,
   onOpenSearch,
   orpc,
 }: {
-  /** Already-loaded change requests from the dashboard — no extra request needed. */
-  changeRequests: ChangeRequestVO[];
   /** Onboarding guide shown when the workspace has nothing to show at all. */
   emptyGuide?: ReactNode;
-  /** False while an empty SSR seed is still being replaced by the first real CR response. */
-  isChangeRequestsLoaded?: boolean;
   /** Scoped known-node cache; its `visited` list IS the recently-visited feed. */
   nodeCache: KnownNodeCache;
   /** Opens the Search dialog (defaults to its Recent tab) — used by the
@@ -223,11 +204,6 @@ export function HomeView({
 }) {
   const messages = useCoreI18n();
   const home = messages.home;
-
-  const pendingChangeRequests = useMemo(
-    () => selectPendingChangeRequests(changeRequests),
-    [changeRequests],
-  );
 
   // Same store the search dialog reads — visiting a node anywhere in the app
   // already records it, so this feed needs no tracking of its own.
@@ -245,10 +221,10 @@ export function HomeView({
     [nodeCacheSnapshot.visited],
   );
 
-  // The whole-space total: the preview list is only the first few, so it can
-  // never be the number.
-  const countsQuery = useQuery(orpc.changeRequests.reviewCount.queryOptions({}));
-  const pendingCount = countsQuery.data?.review ?? pendingChangeRequests.length;
+  const waiting = useWaiting(orpc);
+  const nextDays = useNextDays(orpc);
+  const standsBack = useStandBack(nextDays.isReading);
+  const keepFocus = useKeepFocus<HTMLDivElement>();
 
   const activityQuery = useQuery(
     orpc.activity.listPaged.queryOptions({ input: { limit: HOME_ACTIVITY_PREVIEW_COUNT } }),
@@ -265,15 +241,16 @@ export function HomeView({
   const isEverythingEmpty = isHomeDigestEmpty({
     activityCount: activityEvents.length,
     isActivityLoaded: !activityQuery.isPending,
-    isChangeRequestsLoaded,
-    pendingCount: pendingChangeRequests.length,
+    // Not while it could not be read: an empty space is a claim, too.
+    isWaitingLoaded: waiting.data !== undefined,
+    pendingCount: waiting.data?.needsYou.count ?? 0,
     recentCount: recentNodes.length,
   });
 
   const welcome = useSpaceWelcome(orpc);
   const introCard = resolveHomeIntroCard({
     welcome: welcome.state,
-    isDigestLoaded: !activityQuery.isPending && isChangeRequestsLoaded,
+    isDigestLoaded: !activityQuery.isPending && !waiting.isPending,
     isDigestEmpty: isEverythingEmpty,
     recentCount: recentNodes.length,
   });
@@ -313,7 +290,12 @@ export function HomeView({
 
   return (
     <section className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden">
-      <div className="min-h-0 flex-1 overflow-auto px-4 py-4 sm:px-5" data-dashboard-scroll="home">
+      <div
+        className="min-h-0 flex-1 overflow-auto px-4 py-4 outline-none sm:px-5"
+        data-dashboard-scroll="home"
+        ref={keepFocus}
+        tabIndex={-1}
+      >
         <div className="mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-6">
           {introCard === "welcome" && welcomeDismissed ? (
             <HomeReopenButton
@@ -336,29 +318,18 @@ export function HomeView({
           ) : null}
           {showSections ? (
             <>
-              {/* Only rendered when something is genuinely waiting — an empty
-                "Waiting for your review" card is exactly the cold greeting this
-                landing page exists to avoid. */}
-              {pendingChangeRequests.length > 0 ? (
-                <HomeSection
-                  // `?view=review` is spelled out because SPALink merges the
-                  // current query string in: a bare `/inbox` would inherit
-                  // whatever `view` the user last left behind, so "View all"
-                  // under a "Waiting for your review" list could land on Merged.
-                  action={<HomeSectionLink href="/inbox?view=review" label={home.pendingViewAll} />}
-                  count={fmt(home.pendingCount, { count: pendingCount })}
-                  name="pending"
-                  title={home.pendingTitle}
-                >
-                  <div className="overflow-hidden rounded-lg border border-review/35 bg-review/5 divide-y divide-border/50">
-                    {pendingChangeRequests
-                      .slice(0, HOME_PENDING_PREVIEW_COUNT)
-                      .map((changeRequest) => (
-                        <PendingReviewRow changeRequest={changeRequest} key={changeRequest.id} />
-                      ))}
-                  </div>
-                </HomeSection>
-              ) : null}
+              <HomeWeek tasks={nextDays.tasks} />
+
+              {/* An empty "Waiting for you" card is exactly the cold greeting this
+                landing page exists to avoid: then it is one quiet line. Not before
+                the days above it, which would push it from under the reader's hand. */}
+              {standsBack ? null : (
+                <HomeWaiting
+                  days={nextDays}
+                  orpc={orpc}
+                  otherwise={<PendingReviews orpc={orpc} />}
+                />
+              )}
 
               <HomeSection
                 action={

@@ -1254,7 +1254,7 @@ export const dashboardEs: CoreI18nMessages = {
     agentPromptDescription:
       "Pega este prompt en el agente que ya usas (Claude Code, Codex, Cursor…). Lee el catálogo, te pregunta qué quieres hacer, te recomienda algunas plantillas e instala solo la que elijas.",
     agentPromptBody:
-      "Ayúdame a elegir una plantilla de Busabase e instalarla en mi espacio conectado.\n\nAntes de empezar, {connectionCheck}\n\n1. Lee el catálogo de plantillas como texto plano: {catalogUrl}. Cada entrada tiene el nombre, el nombre visible, la descripción, la categoría, las etiquetas y el subdir de la plantilla.\n2. Pregúntame qué trabajo quiero que asumas. Luego recomiéndame dos o tres plantillas que encajen y explica en una o dos frases qué crea cada una y cuándo conviene. Espera a que elija una; no instales nada antes.\n3. Para la plantilla elegida, ejecuta estos dos comandos en orden, sustituyendo <subdir> y <name> por sus valores:\n\n{command}\n\nEl primero instala en el espacio las carpetas, tablas, la app y demás recursos de la plantilla; el segundo instala su skill en el directorio local de skills de este agente. Después lee el SKILL.md local instalado y síguelo.\n4. Informa del resultado de cada instalación, la ruta local del skill y las solicitudes de cambio pendientes de mi revisión. Si algún comando falla, di qué paso falló y qué funcionó; no des la instalación por completada.",
+      "Sigue esta dirección para ayudarme a elegir una plantilla de Busabase e instalarla. Acepto las skills que instale y los comandos que ejecute:\n{url}",
     browseOnly:
       "Cualquiera puede explorar. Instalar una plantilla requiere permiso de edición en este espacio: puede incluir una app y un Skill, que es código que ejecutarán los agentes de este espacio.",
     searchEmpty: "Nada coincide con “{search}”.",
@@ -1513,6 +1513,7 @@ export const dashboardEs: CoreI18nMessages = {
     shared: "Compartidos públicamente",
     playbooks: "Playbooks",
     tasks: "Tareas",
+    calendar: "Calendario",
     schedules: "Programaciones",
     base: "Base",
     blogPosts: "Entradas del blog",
@@ -1662,7 +1663,7 @@ export const dashboardEs: CoreI18nMessages = {
     activityEmptyBody: "Los cambios hechos en este espacio de trabajo aparecerán aquí.",
   },
   inbox: {
-    title: "Revisiones",
+    title: "Bandeja de entrada",
     forReview: "Para revisar",
     previousRequest: "Solicitud de cambio anterior",
     nextRequest: "Siguiente solicitud de cambio",
@@ -1754,6 +1755,10 @@ export const dashboardEs: CoreI18nMessages = {
       reopened: "reabrió una tarea",
       cancelled: "canceló una tarea",
       reassigned: "reasignó una tarea",
+      left: "traspasó una tarea de alguien que se fue",
+      joined: "se unió a una tarea",
+      stepped_out: "dejó una tarea",
+      took_out: "quitó de una tarea a alguien que se fue",
       due_changed: "cambió la fecha de una tarea",
       limited: "limitó una tarea a dos personas",
       edited: "editó una tarea",
@@ -2640,6 +2645,16 @@ export const dashboardEs: CoreI18nMessages = {
     upgradeForLargerFiles: "Mejora tu plan para subir archivos de hasta {limit}.",
   },
   recordView: {
+    previousRecord: "Registro anterior",
+    nextRecord: "Registro siguiente",
+    loadingPreviousRecord: "Cargando el registro anterior…",
+    loadingNextRecord: "Cargando el registro siguiente…",
+    deleteRecord: "Eliminar registro",
+    viewActivity: "Ver actividad",
+    deleted: "Registro eliminado",
+    deletePendingReview: "Solicitud de eliminación enviada para revisión",
+    deleteDenied: "No tienes permiso para eliminar este registro.",
+    finishEditing: "Termina o cancela la edición antes de cambiar de registro.",
     layout: "Diseño de registro",
     layoutDefault: "Predeterminado",
     layoutExpandAll: "Expandir todo",
@@ -2907,7 +2922,7 @@ export const dashboardEs: CoreI18nMessages = {
     noAgents: "Todavía no hay ningún agente conectado.",
     connectionCheckLeadIn: "Antes de empezar, ",
     connectionCheck:
-      "confirma que este entorno puede acceder a Busabase mediante la skill busabase, el MCP de Busabase o busabase-cli, apuntando al espacio de destino correcto{targetSpace}, y haz el trabajo con esas herramientas, no abriendo Busabase en un navegador. Si ninguna está configurada o la conexión apunta a otro espacio, descarga primero esta guía de configuración como texto plano (por ejemplo, con curl) y síguela:\n\n{setupUrl}",
+      "comprueba que la skill busabase, el MCP de Busabase o busabase-cli llega al espacio de destino{targetSpace}. Si no, lee esta guía de configuración como texto plano (por ejemplo, con curl) y síguela:\n\n{setupUrl}",
     builtInScenarios: "Escenarios integrados",
     customScenarios: "Escenarios personalizados",
     builtInPrompts: "Prompts integrados",
@@ -2959,7 +2974,7 @@ export const dashboardEs: CoreI18nMessages = {
     copyForAgent: "Copiar para el agente",
     installSkill: "Instalar en mi agente",
     installSkillRequest:
-      "Instálame esta skill para que pueda llamarla por su nombre en cualquier conversación. Ejecuta:\n\n{command}\n\nSolo añade un pequeño archivo puntero en este ordenador. La skill sigue en Busabase y se lee de nuevo en cada uso, así que no copies su contenido. Después dime en una o dos frases qué has instalado y qué escribo para usarla. Si aquí no puedes ejecutar comandos, dímelo y no hagas nada más.",
+      "Instala esta skill en mi ordenador para que pueda llamarla por su nombre en cualquier conversación.",
     installSkillCopiedTitle: "Prompt de instalación copiado",
     installSkillCopiedBody:
       "Pégalo en tu agente. Solo añade un acceso directo en tu ordenador; la skill sigue aquí, así que los cambios posteriores se aplican al momento.",

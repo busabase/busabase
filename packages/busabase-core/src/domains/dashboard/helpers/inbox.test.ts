@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   type InboxViewKey,
   inboxNeighborPage,
+  inboxQueueFilter,
+  readInboxPile,
   readInboxQueueContext,
   readInboxView,
   writeInboxQueueContext,
@@ -12,17 +14,17 @@ const tabHref = (tab: InboxViewKey) => `/inbox?view=${tab}&inboxPage=1`;
 const TABS: InboxViewKey[] = ["review", "changes", "created", "approved", "merged", "rejected"];
 
 describe("readInboxView", () => {
-  it("defaults to review for absent or unknown values", () => {
-    expect(readInboxView("")).toBe("review");
-    expect(readInboxView("?view=nonsense")).toBe("review");
+  it("opens on what waits for the reader, also for unknown values", () => {
+    expect(readInboxView("")).toBe("waiting");
+    expect(readInboxView("?view=nonsense")).toBe("waiting");
   });
 
   it("round-trips every tab key", () => {
     for (const tab of TABS) expect(readInboxView(`?view=${tab}`)).toBe(tab);
   });
 
-  it("keeps plain /inbox bookmarks on the review tab", () => {
-    expect(readInboxView("?panel=open")).toBe("review");
+  it("ignores what else is in the address", () => {
+    expect(readInboxView("?panel=open")).toBe("waiting");
   });
 });
 
@@ -60,6 +62,23 @@ describe("inbox queue context", () => {
     expect(readInboxQueueContext(search)).toEqual({ view: "review", page: 3, pageSize: 25 });
     expect(new URLSearchParams(search).get("space")).toBe("remote");
     expect(new URLSearchParams(search).get("lang")).toBe("zh-CN");
+  });
+
+  it("keeps to the pile it was opened from, and forgets it on another tab", () => {
+    const search = writeInboxQueueContext("view=review", {
+      view: "review",
+      page: 1,
+      pageSize: 50,
+      pile: "agent:u1:Codex",
+    });
+    const context = readInboxQueueContext(search);
+    expect(context?.pile).toBe("agent:u1:Codex");
+    expect(inboxQueueFilter(context ?? { view: "review" })).toEqual({
+      status: ["in_review", "approved"],
+      waitingId: "agent:u1:Codex",
+    });
+    expect(readInboxPile(search.replace("view=review", "view=merged"))).toBeUndefined();
+    expect(readInboxPile("view=review&pile=")).toBeUndefined();
   });
 
   it("does not treat a direct link or malformed paging data as a queue", () => {

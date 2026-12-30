@@ -85,32 +85,22 @@ describe("Agent setup prompt", () => {
   const skillUrl = "https://busabase.com/SETUP_SKILL.md";
 
   it("generates localized instructions", () => {
-    expect(createAgentSkillPrompt(skillUrl, "en")).toContain("Reply to me in English");
-    expect(createAgentSkillPrompt(skillUrl, "zh-CN")).toContain("请用简体中文回复我");
-    expect(createAgentSkillPrompt(skillUrl, "ja")).toContain("日本語で返信してください");
+    expect(createAgentSkillPrompt(skillUrl, "en")).toContain("connect me to Busabase");
+    expect(createAgentSkillPrompt(skillUrl, "zh-CN")).toContain("帮我接入 Busabase");
+    expect(createAgentSkillPrompt(skillUrl, "ja")).toContain("Busabase への接続");
   });
 
-  it("includes the selected space without changing the requested language", () => {
-    const prompt = createAgentSkillPrompt(skillUrl, "zh-CN", "space_123");
-
-    expect(prompt).toContain("space_123");
-    expect(prompt).toContain("x-busabase-space");
-    expect(prompt).toContain("请用简体中文回复我");
-  });
-
-  it("builds explicit preference and confirmed setup URLs", () => {
-    const homepageCloud = new URL(createSetupSkillUrl("https://busabase.com", "cloud", false));
-    const dashboardCloud = new URL(
-      createSetupSkillUrl("https://busabase.com", "cloud", true, "space_123"),
-    );
+  it("keeps the Cloud address down to the space, and Desktop's explicit", () => {
     const dashboardDesktop = new URL(
       createSetupSkillUrl("https://busabase.com", "desktop", true, "must_not_leak"),
     );
 
-    expect(homepageCloud.searchParams.get("edition")).toBe("cloud");
-    expect(homepageCloud.searchParams.has("editionConfirmed")).toBe(false);
-    expect(dashboardCloud.searchParams.get("editionConfirmed")).toBe("1");
-    expect(dashboardCloud.searchParams.get("space")).toBe("space_123");
+    // Cloud is what the guide serves without an edition (`setup-skill-route.test.ts`).
+    expect(createSetupSkillUrl("https://busabase.com", "cloud", false)).toBe(skillUrl);
+    expect(createSetupSkillUrl("https://busabase.com", "cloud", true, "space_123")).toBe(
+      `${skillUrl}?space=space_123`,
+    );
+    expect(dashboardDesktop.searchParams.get("edition")).toBe("desktop");
     expect(dashboardDesktop.searchParams.get("editionConfirmed")).toBe("1");
     expect(dashboardDesktop.searchParams.has("space")).toBe(false);
   });

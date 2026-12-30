@@ -1170,7 +1170,7 @@ export const dashboardZhTW: CoreI18nMessages = {
     agentPromptDescription:
       "把這段提示詞貼給你正在用的 Agent（Claude Code、Codex、Cursor 等）。它會先讀範本目錄，問你想做什麼，推薦幾個合適的範本，等你選定後只安裝那一個。",
     agentPromptBody:
-      "幫我挑選一個 Busabase 範本，並安裝到我已連接的空間。\n\n開始前，{connectionCheck}\n\n1. 以純文字方式讀取範本目錄：{catalogUrl}。每個範本都有名稱、顯示名稱、簡介、分類、標籤和所在目錄（subdir）。\n2. 先問我想讓你承擔什麼工作，再推薦兩到三個最合適的範本，各用一兩句話說明它會建立什麼、適合什麼情況。等我選定再繼續，選定前不要安裝任何東西。\n3. 對我選定的範本，依序執行下面兩條指令，把 <subdir> 和 <name> 換成該範本的值：\n\n{command}\n\n第一條指令把範本的資料夾、資料表、應用等資源裝進空間；第二條把範本技能裝進目前 Agent 的本機技能目錄。然後讀取安裝好的本機 SKILL.md 並照著做。\n4. 分別回報兩項安裝的結果、本機技能路徑，以及等我審核的變更請求。任一指令失敗時，說明失敗在哪一步、哪些已經成功，不要回報為已全部完成。",
+      "照這個網址，幫我挑一個 Busabase 範本並裝好，要裝的 Skill 和要跑的指令我都同意：\n{url}",
     browseOnly:
       "所有人均可瀏覽。安裝範本需要本工作區的編輯權限，因為範本可能包含供 Agent 執行的應用和技能程式碼。",
     searchEmpty: "沒有與「{search}」相符的範本。",
@@ -1409,6 +1409,7 @@ export const dashboardZhTW: CoreI18nMessages = {
     shared: "公開分享",
     playbooks: "做事手冊",
     tasks: "任務",
+    calendar: "日曆",
     schedules: "定時",
     base: "資料表",
     blogPosts: "部落格文章",
@@ -1555,7 +1556,7 @@ export const dashboardZhTW: CoreI18nMessages = {
     activityEmptyBody: "這個工作區裡發生的變更會顯示在這裡。",
   },
   inbox: {
-    title: "審核",
+    title: "收件匣",
     forReview: "待審核",
     previousRequest: "上一筆變更請求",
     nextRequest: "下一筆變更請求",
@@ -1640,11 +1641,15 @@ export const dashboardZhTW: CoreI18nMessages = {
     updatedRecord: "更新了一筆記錄",
     archivedRecord: "封存了一筆記錄",
     taskActions: {
-      created: "請人辦一件事",
+      created: "建了一件任務",
       completed: "辦完了一件任務",
       reopened: "說一件任務還沒好",
       cancelled: "取消了一件任務",
-      reassigned: "把一件任務換了人",
+      reassigned: "改了一件任務由誰來辦",
+      left: "轉交了離開的人的任務",
+      joined: "加入了一件任務",
+      stepped_out: "退出了一件任務",
+      took_out: "把離開的人移出了一件任務",
       due_changed: "改了一件任務的日期",
       limited: "把一件任務設為僅相關人可見",
       edited: "改了一件任務的內容",
@@ -2478,6 +2483,16 @@ export const dashboardZhTW: CoreI18nMessages = {
     upgradeForLargerFiles: "升級方案後可上傳最大 {limit} 的檔案。",
   },
   recordView: {
+    previousRecord: "上一筆記錄",
+    nextRecord: "下一筆記錄",
+    loadingPreviousRecord: "正在載入上一筆記錄…",
+    loadingNextRecord: "正在載入下一筆記錄…",
+    deleteRecord: "刪除記錄",
+    viewActivity: "查看動態",
+    deleted: "記錄已刪除",
+    deletePendingReview: "已提交刪除記錄的變更請求，等待審核",
+    deleteDenied: "你沒有刪除此記錄的權限。",
+    finishEditing: "請先完成或取消編輯，再切換記錄。",
     layout: "記錄版面",
     layoutDefault: "預設版面",
     layoutExpandAll: "全部展開",
@@ -2730,7 +2745,7 @@ export const dashboardZhTW: CoreI18nMessages = {
     noAgents: "還沒有連接任何 Agent。",
     connectionCheckLeadIn: "開始前，",
     connectionCheck:
-      "先確認目前環境能透過 busabase 技能、Busabase MCP 或 busabase-cli 存取 Busabase，並且連接的是正確的目標空間{targetSpace}；之後都用這些工具來操作，不要在瀏覽器裡開啟 Busabase 網頁來做。如果它們都還沒設定好，或連接指向其他空間，請先以純文字方式讀取下方的連接指引（例如用 curl）並照著做：\n\n{setupUrl}",
+      "確認 busabase Skill、Busabase MCP 或 busabase-cli 能連到目標空間{targetSpace}。連不上，就用純文字方式（例如 curl）讀取這份設定指南並照做：\n\n{setupUrl}",
     builtInScenarios: "內建場景",
     customScenarios: "自訂場景",
     builtInPrompts: "內建提示詞",
@@ -2774,8 +2789,7 @@ export const dashboardZhTW: CoreI18nMessages = {
     locatorCopyFailed: "定位複製失敗，請重試，或開啟 Agent 提示詞。",
     copyForAgent: "複製給 Agent",
     installSkill: "安裝到我的 Agent",
-    installSkillRequest:
-      "請幫我安裝這個 Skill，讓我以後在任何對話裡都能直接叫它的名字來用。執行：\n\n{command}\n\n它只會在這台電腦上放一個很小的指標檔案，Skill 本身仍在 Busabase，每次使用時即時讀取，所以不要把內容複製下來。裝好後用一兩句話告訴我裝了什麼、以後怎麼叫它。如果你在這裡不能執行命令，直接告訴我，不用做別的。",
+    installSkillRequest: "把這個 Skill 裝到我的電腦上，以後我在任何對話裡都能叫它的名字來用。",
     installSkillCopiedTitle: "已複製安裝提示詞",
     installSkillCopiedBody:
       "貼給你的 Agent 就能安裝。電腦上只會多一個捷徑，Skill 仍在這裡，之後有修改會馬上生效。",

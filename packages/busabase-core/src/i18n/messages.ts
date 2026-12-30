@@ -1295,7 +1295,7 @@ export const coreMessagesEn = {
     agentPromptDescription:
       "Paste this into the agent you already use (Claude Code, Codex, Cursor…). It reads the catalog, asks what you want to get done, recommends a few templates, and installs only the one you choose.",
     agentPromptBody:
-      "Help me choose a Busabase template and install it into my connected space.\n\nBefore starting, {connectionCheck}\n\n1. Read the template catalog as plain text: {catalogUrl}. Each entry has the template's name, display name, description, category, tags and subdir.\n2. Ask me what work I want you to take on. Then recommend two or three templates that fit best, saying in a sentence or two what each one creates and when it is the right choice. Wait for me to pick one; do not install anything before I choose.\n3. For the template I pick, run both commands in order, replacing <subdir> and <name> with that template's values:\n\n{command}\n\nThe first command installs the template's folders, tables, app and other resources in the space; the second installs its skill in this agent's local skills directory. Then read the installed local SKILL.md and follow it.\n4. Report each installation's result, the local skill path and any change requests waiting for my review. If either command fails, say which step failed and what succeeded; do not claim the installation is complete.",
+      "Follow this address to help me pick a Busabase template and install it. I agree to the skills it installs and the commands it runs:\n{url}",
     browseOnly:
       "Browsing is open to everyone. Installing a template needs edit permission in this space — it can carry an app and a skill, which is code this space's agents will run.",
     searchEmpty: "Nothing matches “{search}”.",
@@ -1553,6 +1553,7 @@ export const coreMessagesEn = {
     shared: "Public shares",
     playbooks: "Playbooks",
     tasks: "Tasks",
+    calendar: "Calendar",
     schedules: "Schedules",
     base: "Base",
     blogPosts: "Blog Posts",
@@ -1725,7 +1726,7 @@ export const coreMessagesEn = {
     activityEmptyBody: "Changes made across this workspace will show up here.",
   },
   inbox: {
-    title: "Reviews",
+    title: "Inbox",
     forReview: "For review",
     previousRequest: "Previous change request",
     nextRequest: "Next change request",
@@ -1814,7 +1815,11 @@ export const coreMessagesEn = {
       completed: "finished a task",
       reopened: "reopened a task",
       cancelled: "called off a task",
-      reassigned: "handed over a task",
+      reassigned: "changed who does a task",
+      left: "passed on a task of somebody who left",
+      joined: "joined a task",
+      stepped_out: "left a task",
+      took_out: "took somebody who left out of a task",
       due_changed: "changed the day of a task",
       limited: "limited a task to two people",
       edited: "edited a task",
@@ -2721,6 +2726,16 @@ export const coreMessagesEn = {
     upgradeForLargerFiles: "Upgrade your plan to upload files up to {limit}.",
   },
   recordView: {
+    previousRecord: "Previous record",
+    nextRecord: "Next record",
+    loadingPreviousRecord: "Loading previous record…",
+    loadingNextRecord: "Loading next record…",
+    deleteRecord: "Delete record",
+    viewActivity: "View activity",
+    deleted: "Record deleted",
+    deletePendingReview: "Record deletion submitted for review",
+    deleteDenied: "You don’t have permission to delete this record.",
+    finishEditing: "Finish or cancel your edits before switching records.",
     layout: "Record layout",
     layoutDefault: "Default",
     layoutExpandAll: "Expand all",
@@ -2996,7 +3011,7 @@ export const coreMessagesEn = {
     noAgents: "No agent is connected yet.",
     connectionCheckLeadIn: "Before you begin, ",
     connectionCheck:
-      "make sure this environment can reach Busabase through the busabase skill, the Busabase MCP or busabase-cli, pointed at the correct target space{targetSpace}, and do the work through them — not by opening Busabase in a browser. If none of them is set up, or the connection points to another space, first fetch this setup guide as plain text (for example with curl) and follow it:\n\n{setupUrl}",
+      "make sure the busabase skill, the Busabase MCP or busabase-cli reaches the target space{targetSpace}. If not, read this setup guide as plain text (for example with curl) and follow it:\n\n{setupUrl}",
     builtInScenarios: "Built-in scenarios",
     customScenarios: "Custom scenarios",
     builtInPrompts: "Built-in prompts",
@@ -3046,7 +3061,7 @@ export const coreMessagesEn = {
     copyForAgent: "Copy for Agent",
     installSkill: "Install in my agent",
     installSkillRequest:
-      "Install this skill for me, so I can call it by name in any conversation. Run:\n\n{command}\n\nIt only adds a small pointer file on this computer. The skill stays in Busabase and is read fresh each time, so do not copy its contents. Then tell me in a sentence or two what you installed and what I type to use it. If you cannot run commands here, tell me so and stop.",
+      "Install this skill on my computer, so I can call it by name in any conversation.",
     installSkillCopiedTitle: "Install prompt copied",
     installSkillCopiedBody:
       "Paste it into your agent. It adds a shortcut to this skill on your computer; the skill itself stays here, so later edits take effect right away.",

@@ -895,6 +895,10 @@ const resolveOutputFields = (
  * a number/date `sort` is given it pushes down: LEFT JOINs the field value and
  * orders by that typed column (NULLS LAST, id ASC tiebreak), so a sorted big base
  * paginates server-side instead of loading every page into the browser.
+ *
+ * One query for live and archived records. The trash used to have a copy of it that
+ * read only `baseId` and `cursor`: a filter or a sort was dropped without a word, and
+ * a lookup in the trash answered with records that had nothing to do with it.
  */
 export const listRecordsPaged = async (input?: z.input<typeof listRecordsInputSchema>) => {
   await ensureReady();
@@ -902,7 +906,7 @@ export const listRecordsPaged = async (input?: z.input<typeof listRecordsInputSc
   const parsed = listRecordsInputSchema.parse(input);
   const filters: SQL[] = [
     eq(busabaseRecords.spaceId, getContextSpaceId()),
-    eq(busabaseRecords.status, "active"),
+    eq(busabaseRecords.status, parsed.status),
   ];
   const recordsVisible = buildBaseVisibilityExists(db, busabaseRecords.baseId);
   if (recordsVisible) {
@@ -3069,51 +3073,4 @@ export const listArchivedViews = async (baseId: string) => {
     .orderBy(asc(busabaseViews.position), asc(busabaseViews.createdAt), asc(busabaseViews.id));
   const users = await resolveUserRefs(viewRows.map((view) => view.createdBy));
   return viewRows.map((view) => toViewVO(view, users));
-};
-
-// Keyset-paginated archived records — same (createdAt, id) cursor as the active
-// table, so the "trash" section never loads the whole soft-deleted history.
-/** The `status: "archived"` branch of `records.list`. `baseId` is optional here
- *  for the same reason it is on the active listing: omitting it means the whole
- *  space, not an error. */
-export const listArchivedRecordsPaged = async (input?: z.input<typeof listRecordsInputSchema>) => {
-  await ensureReady();
-  const db = await getDb();
-  const parsed = listRecordsInputSchema.parse(input);
-  const filters: SQL[] = [
-    eq(busabaseRecords.spaceId, getContextSpaceId()),
-    eq(busabaseRecords.status, "archived"),
-  ];
-  const base = parsed.baseId ? await resolveListingBase(parsed.baseId) : null;
-  if (base) {
-    filters.push(eq(busabaseRecords.baseId, base.id));
-  }
-  const outputFields = resolveOutputFields(parsed.fields, base);
-  const archivedVisible = buildBaseVisibilityExists(db, busabaseRecords.baseId);
-  if (archivedVisible) {
-    filters.push(archivedVisible);
-  }
-  if (parsed.cursor) {
-    const decoded = decodeRecordCursor(parsed.cursor);
-    if (decoded) {
-      filters.push(
-        or(
-          lt(busabaseRecords.createdAt, decoded.createdAt),
-          and(eq(busabaseRecords.createdAt, decoded.createdAt), lt(busabaseRecords.id, decoded.id)),
-        ) as SQL,
-      );
-    }
-  }
-  const rows = await db
-    .select()
-    .from(busabaseRecords)
-    .where(and(...filters))
-    .orderBy(desc(busabaseRecords.createdAt), desc(busabaseRecords.id))
-    .limit(parsed.limit + 1);
-  const hasMore = rows.length > parsed.limit;
-  const pageRows = hasMore ? rows.slice(0, parsed.limit) : rows;
-  const last = pageRows[pageRows.length - 1];
-  const nextCursor = hasMore && last ? encodeRecordCursor(last.createdAt, last.id) : null;
-  const records = await hydrateRecords(pageRows, { summary: parsed.summary, outputFields });
-  return { records, nextCursor };
 };

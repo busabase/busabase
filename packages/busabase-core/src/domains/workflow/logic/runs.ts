@@ -2066,6 +2066,58 @@ export const listWaitingWorkflowRuns = async (
   return { items: shown, actorNames };
 };
 
+/** A run that stopped for one person, as "what needs me?" shows it. */
+export interface RunWaitingForPerson {
+  runId: string;
+  workflowNodeId: string;
+  startedBy: string;
+  stepLabel: string;
+  since: Date;
+}
+
+/**
+ * Runs that wait for the caller in person: a step that names them, or one that
+ * names nobody in a run they started. Narrower than `listWaitingWorkflowRuns`
+ * on purpose: a space manager may decide every step, but only these are theirs,
+ * and only these send them a mail.
+ */
+export const listRunsWaitingForPerson = async (
+  deps: WorkflowRuntimeDeps,
+  isNamed: (approvers: readonly string[]) => Promise<boolean>,
+): Promise<RunWaitingForPerson[]> => {
+  const waiting = await deps.store.listWaitingApproval(deps.spaceId, WAITING_APPROVAL_SCAN);
+  const documents = new Map<string, Promise<WorkflowDocument | null>>();
+  const readable = async (workflowNodeId: string): Promise<WorkflowDocument | null> => {
+    try {
+      await deps.authorizeWorkflow(workflowNodeId, "read");
+      return await deps.loadDocument(workflowNodeId);
+    } catch {
+      return null;
+    }
+  };
+  const mine: RunWaitingForPerson[] = [];
+  for (const run of waiting) {
+    const loading = documents.get(run.workflowNodeId) ?? readable(run.workflowNodeId);
+    documents.set(run.workflowNodeId, loading);
+    const step = (await loading)?.nodes.find((node) => node.id === run.pause?.nodeId);
+    if (step?.kind !== "approval") continue;
+    const approvers = parseWorkflowApprovers(step.approver);
+    const isMine =
+      approvers.length > 0
+        ? await isNamed(approvers)
+        : run.startedBy === deps.actorId && (await deps.canDriveWorkflow(run.workflowNodeId));
+    if (!isMine) continue;
+    mine.push({
+      runId: run.id,
+      workflowNodeId: run.workflowNodeId,
+      startedBy: run.startedBy,
+      stepLabel: step.label,
+      since: new Date(run.updatedAt),
+    });
+  }
+  return mine;
+};
+
 const runCursor = (run: WorkflowRun): string => `${run.startedAt}|${run.id}`;
 
 const parseRunCursor = (cursor: string): WorkflowRunPosition => {

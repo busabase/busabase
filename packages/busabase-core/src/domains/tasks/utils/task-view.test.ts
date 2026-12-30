@@ -1,21 +1,30 @@
 import { describe, expect, it, vi } from "vitest";
 import { taskMessages } from "../../../i18n/tasks";
-import { draftFixture, LIN, taskFixture, ZHE } from "./task-fixture";
+import { draftFixture, LIN, person, taskFixture, ZHE } from "./task-fixture";
 import {
+  canFinishToo,
+  canPassOn,
   describeDay,
+  describeDue,
   describeTaskEvent,
   describeTaskState,
+  describeTogether,
   explainTaskRefusal,
   explainTaskState,
   fill,
+  listenersOf,
   mainTaskAction,
+  nextInTask,
+  passesTurnTo,
   sortIntoSections,
+  taskEventWords,
   taskReplyMode,
 } from "./task-view";
 
 const copy = taskMessages.en;
+const MIA = person("mia", "Mia");
 const nameOf = (user: { name?: string | null } | null) => user?.name ?? "nobody";
-const theirs = { assignee: false, requester: true, turn: false, needed: false };
+const theirs = { assignee: false, requester: true, joined: false, turn: false, needed: false };
 const read = (over: Parameters<typeof taskFixture>[0]) => {
   const task = taskFixture(over);
   return [describeTaskState(task, copy, nameOf).label, mainTaskAction(task), taskReplyMode(task)];
@@ -72,6 +81,87 @@ describe("how a task reads", () => {
     ]);
   });
 
+  it("names everybody who does it, and whose turn it is, only when several do", () => {
+    const together = (over: Parameters<typeof taskFixture>[0]) =>
+      describeTogether(taskFixture(over), copy, nameOf, "en");
+    expect(together({})).toBeNull();
+    // An older server does not know that people can join.
+    expect(together({ participants: undefined })).toBeNull();
+    expect(together({ participants: [MIA] })).toBe(
+      "Doing it together: Zhe, Mia · Now it is your turn",
+    );
+    expect(together({ participants: [MIA], you: theirs })).toBe(
+      "Doing it together: Zhe, Mia · Now it is Zhe's turn",
+    );
+    const inChinese = describeTogether(
+      taskFixture({ participants: [MIA] }),
+      taskMessages["zh-CN"] ?? copy,
+      nameOf,
+      "zh-CN",
+    );
+    expect(inChinese).toContain("Zhe、Mia");
+    expect(together({ participants: [MIA], assignee: null, turn: null, you: theirs })).toBe(
+      "Doing it together: Mia",
+    );
+  });
+
+  it("offers the next person to whoever's turn it is, once somebody joined", () => {
+    const participants = [MIA];
+    expect(canPassOn(taskFixture())).toBe(false);
+    expect(canPassOn(taskFixture({ participants }))).toBe(true);
+    expect(canPassOn(taskFixture({ participants, you: theirs }))).toBe(false);
+    // A draft waits for their yes: that comes first.
+    expect(canPassOn(taskFixture({ participants, drafts: [draftFixture()] }))).toBe(false);
+    // "My part is done" must not put a question to whoever asked for it.
+    expect(taskReplyMode(taskFixture({ participants }))).toBe("say");
+  });
+
+  it("offers finishing beside the answer to whoever was named in a relay", () => {
+    const you = { ...theirs, requester: false, joined: true, turn: true, needed: true };
+    const named = taskFixture({ status: "waiting", turn: MIA, participants: [MIA, LIN], you });
+    expect(mainTaskAction(named)).toBe("reply");
+    expect(canFinishToo(named)).toBe(true);
+    expect(canPassOn(named)).toBe(true);
+    expect(nextInTask(named)).toEqual([LIN]);
+    // Somebody asked who is not in it, such as whoever wanted it done, only answers.
+    const asked = { ...named, participants: [LIN], you: { ...you, joined: false } };
+    expect(canFinishToo(asked)).toBe(false);
+    expect(canPassOn(asked)).toBe(false);
+  });
+
+  it("names everybody who hears a message once: the two people, and whoever has it now", () => {
+    const heard = (over: Parameters<typeof taskFixture>[0]) =>
+      listenersOf(taskFixture(over)).map(({ name }) => name);
+    const named = { status: "waiting" as const, turn: MIA };
+    expect(heard({ you: theirs })).toEqual([ZHE.name]);
+    expect(heard({ ...named, you: theirs })).toEqual([ZHE.name, "Mia"]);
+    // Mia herself writes to the two people; whoever only looks on writes to all of them.
+    expect(heard({ ...named, you: { ...theirs, requester: false, turn: true } })).toEqual([
+      LIN.name,
+      ZHE.name,
+    ]);
+    expect(heard({ ...named, you: { ...theirs, requester: false } })).toHaveLength(3);
+    // Asked back, the requester has the turn and is named once.
+    expect(heard({ status: "waiting", turn: LIN })).toEqual([LIN.name]);
+  });
+
+  it("knows whose turn it becomes when somebody is named", () => {
+    const outsider = { ...theirs, requester: false };
+    const asked = { ...outsider, joined: true, turn: true, needed: true };
+    expect(passesTurnTo(taskFixture(), MIA.id)).toBe(true);
+    expect(passesTurnTo(taskFixture({ you: outsider }), MIA.id)).toBe(false);
+    const waiting = taskFixture({
+      status: "waiting",
+      turn: MIA,
+      participants: [MIA],
+      you: asked,
+    });
+    expect(passesTurnTo(waiting, LIN.id)).toBe(true);
+    // Naming whoever has it is the answer they wait for.
+    expect(passesTurnTo(waiting, ZHE.id)).toBe(false);
+    expect(passesTurnTo(taskFixture({ turn: null }), MIA.id)).toBe(false);
+  });
+
   it("has nothing left to press on a closed one, but the result to look at", () => {
     const place = { nodeId: "nod_1", recordId: null, name: "Poster", href: "/doc/poster" };
     expect(read({ status: "done", turn: null, place, you: theirs })).toEqual([
@@ -112,6 +202,15 @@ describe("how a task reads", () => {
     expect(day("2026-12-31", "zh-CN")).toBe("星期四");
   });
 
+  it("names the first and the last day of what takes several", () => {
+    const due = (startDate: string | null, dueDate: string | null, overdue = false) =>
+      describeDue({ startDate, dueDate, overdue }, copy, "en", now);
+    expect(due(null, null)).toBeNull();
+    expect(due(null, "2026-12-28")).toBe("Due tomorrow");
+    expect(due("2026-12-28", "2026-12-31")).toBe("tomorrow – Thursday");
+    expect(due("2026-12-10", "2026-12-12", true)).toBe("Overdue, Dec 10 – Dec 12");
+  });
+
   it("still says today where the engine has no relative times", () => {
     vi.stubGlobal("Intl", { DateTimeFormat: Intl.DateTimeFormat });
     const day = (value: string, locale: string) => describeDay(value, locale, now);
@@ -133,8 +232,58 @@ describe("how a task reads", () => {
       );
     expect(say("task.draft_sent_back", { words: "Bigger" })).toBe("Zhe sent it back");
     expect(say("task.reassigned", { from: LIN, to: ZHE })).toBe("Zhe handed it from Lin to Zhe");
+    // Whoever had it gave it away themselves: their name once is enough.
+    expect(say("task.reassigned", { from: ZHE, to: LIN })).toBe("Zhe handed it to Lin");
+    expect(say("task.reassigned", { from: LIN, to: ZHE, left: "assignee" })).toBe(
+      "Lin left the space. Zhe has it now.",
+    );
+    expect(say("task.reassigned", { from: LIN, to: ZHE, left: "requester" })).toBe(
+      "Lin left the space. It is what Zhe asked for now.",
+    );
+    expect(say("task.joined")).toBe("Zhe joined");
+    expect(say("task.left")).toBe("Zhe is not in it any more");
+    expect(say("task.left", { person: LIN })).toBe("Lin is not in it any more");
     expect(say("task.due_changed", { to: null })).toBe("Zhe removed the day");
+    expect(say("task.due_changed", { from: null, to: "2026-12-28" })).toBe(
+      "Zhe set the day to tomorrow",
+    );
+    expect(say("task.due_changed", { from: "2026-12-28", to: "2026-12-20" })).toBe(
+      "Zhe moved the day from tomorrow to Dec 20",
+    );
+    const moved = { from: "2027-01-12", to: "2026-12-28" };
+    expect(say("task.due_changed", { ...moved, fromStart: "2027-01-10" })).toBe(
+      "Zhe moved the day from Jan 10, 2027 – Jan 12, 2027 to tomorrow",
+    );
+    expect(say("task.due_changed", { ...moved, from: null, toStart: "2026-12-27" })).toBe(
+      "Zhe set the day to today – tomorrow",
+    );
     expect(say("task.something_new")).toBeNull();
+  });
+
+  it("shows an edit as it was and as it is", () => {
+    const words = (detail: Record<string, unknown>) =>
+      taskEventWords({ action: "task.edited", detail }, copy);
+    expect(
+      words({
+        from: { title: "Poster", why: null },
+        to: { title: "Two posters", why: "New\n\nprices" },
+      }),
+    ).toBe("What needs doing: Poster → Two posters\nWhy: (empty) → New prices");
+    expect(words({ from: { why: "x".repeat(500) }, to: { why: null } })).toBe(
+      `Why: ${"x".repeat(160)}… → (empty)`,
+    );
+    expect(
+      words({
+        from: { why: "## Now\n\n| Pot | Price |\n| --- | ---: |\n| Big | **39** |" },
+        to: { why: "- [the list](/a)\n- ![the shelf](/api/assets/ast_1/raw)" },
+      }),
+    ).toBe("Why: Now Pot | Price Big | 39 → the list [the shelf]");
+    expect(words({ from: { why: "[list](/a)" }, to: { why: "[list](/b)" } })).toBe(
+      "Why: [list](/a) → [list](/b)",
+    );
+    expect(words({})).toBeNull();
+    const back = { action: "task.draft_sent_back", detail: { words: "Bigger" } };
+    expect(taskEventWords(back, copy)).toBe("Bigger");
   });
 
   it("puts a space between Latin and Chinese, and never two", () => {

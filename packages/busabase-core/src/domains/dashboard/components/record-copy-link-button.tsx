@@ -10,7 +10,7 @@ import { useRecordLayout } from "./record-layout";
 
 /**
  * One-click copy of the record's own page address — the same link the Share
- * dialog shows — from the record dialog header and the full record toolbar.
+ * dialog shows — from the full record toolbar.
  * A quiet icon (named by its tooltip) so it does not crowd those toolbars.
  * Members only: a public visitor's address is the share URL already in the bar.
  */

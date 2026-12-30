@@ -13,9 +13,11 @@ export type TaskState = Pick<
   | "requesterId"
   | "assigneeId"
   | "waitingOnId"
+  | "participantIds"
   | "turnSince"
   | "turnKnownAt"
   | "closedAt"
+  | "closedById"
   | "claimedBy"
   | "claimId"
   | "claimExpiresAt"
@@ -44,6 +46,36 @@ export const isParty = (
   task: Pick<TaskState, "requesterId" | "assigneeId">,
   personId: string,
 ): boolean => task.requesterId === personId || task.assigneeId === personId;
+
+type People = Pick<TaskState, "requesterId" | "assigneeId" | "waitingOnId" | "participantIds">;
+
+/** Whoever has a part in it besides the two people, in the order they joined. */
+export const joinedIds = (task: People): string[] =>
+  [...new Set([...task.participantIds, ...(task.waitingOnId ? [task.waitingOnId] : [])])].filter(
+    (personId) => !isParty(task, personId),
+  );
+
+/** The two people, or somebody who joined: they may finish it. */
+export const isInTask = (task: People, personId: string): boolean =>
+  isParty(task, personId) || joinedIds(task).includes(personId);
+
+/** They stay in it, whoever has it next. Whoever asked for it always is. */
+const keepIn = (
+  task: Pick<TaskState, "requesterId" | "participantIds">,
+  personId: string | null,
+): Pick<TaskPatch, "participantIds"> =>
+  personId === null || personId === task.requesterId || task.participantIds.includes(personId)
+    ? {}
+    : { participantIds: [...task.participantIds, personId] };
+
+export const join = keepIn;
+
+export const leave = (
+  task: Pick<TaskState, "participantIds">,
+  personId: string,
+): Pick<TaskPatch, "participantIds"> => ({
+  participantIds: task.participantIds.filter((id) => id !== personId),
+});
 
 /** A claim counts only while it has not run out and the agent is not waiting for somebody. */
 export const activeClaim = (
@@ -79,7 +111,7 @@ const pass = (
 };
 
 export type CommentEffect =
-  /** The assignee asked `askedId`; it is their turn now. */
+  /** Whoever's turn it was asked `askedId`; it is theirs now. */
   | "asked"
   /** Whoever it waited for answered; back to the assignee. */
   | "answered"
@@ -93,10 +125,11 @@ export interface CommentOutcome {
 }
 
 /**
- * Mentioning somebody makes it their turn; their answer gives it back.
+ * Mentioning somebody makes it their turn; their answer gives it back, unless
+ * they mention the next person. So several people can pass a task on in it.
  *
- * Only the assignee can pass it on: anybody else who mentions a person just asks
- * that person something, and the task stays where it is.
+ * Only the assignee and whoever's turn it is can do that: anybody else who
+ * mentions a person just asks that person something, and the task stays where it is.
  */
 export const turnAfterComment = (
   task: TaskState,
@@ -107,7 +140,17 @@ export const turnAfterComment = (
   // What an agent wrote does not mean that its person knows.
   const author = byAgent ? null : authorId;
   if (isClosed(task)) return { patch: {}, effect: "said", askedId: null };
+  const [firstNamed = null] = mentionedIds.filter((id) => id !== authorId);
+  const askNext = (askedId: string): CommentOutcome => ({
+    patch: {
+      ...pass(task, { status: "waiting", waitingOnId: askedId }, at, author),
+      ...keepIn(task, askedId),
+    },
+    effect: "asked",
+    askedId,
+  });
   if (task.status === "waiting" && task.waitingOnId === authorId) {
+    if (firstNamed && firstNamed !== task.assigneeId) return askNext(firstNamed);
     return {
       patch: pass(task, { status: "in_progress", waitingOnId: null }, at, author),
       effect: "answered",
@@ -119,16 +162,7 @@ export const turnAfterComment = (
     return { patch: { turnKnownAt: null }, effect: "said", askedId: null };
   }
   // With a reviewer, a question is only a question: the review goes on meanwhile.
-  const askedId = waitsForReview(task)
-    ? null
-    : (mentionedIds.find((id) => id !== authorId) ?? null);
-  if (askedId) {
-    return {
-      patch: pass(task, { status: "waiting", waitingOnId: askedId }, at, author),
-      effect: "asked",
-      askedId,
-    };
-  }
+  if (firstNamed && !waitsForReview(task)) return askNext(firstNamed);
   return {
     patch: {
       ...(task.status === "open" ? { status: "in_progress" as const } : {}),
@@ -139,27 +173,67 @@ export const turnAfterComment = (
   };
 };
 
-/** The assignee deleted the question it waited on: back to them. */
+/** The question it waited on was deleted: back to whoever asked it. */
 export const questionWithdrawn = (
   task: TaskState,
-  comment: { authorId: string; createdAt: Date },
+  comment: { authorId: string; createdAt: Date; mentionedIds: readonly string[] },
   at: Date,
-): TaskPatch =>
-  task.status === "waiting" &&
-  task.waitingOnId !== null &&
-  comment.authorId === task.assigneeId &&
-  comment.createdAt.getTime() === task.turnSince.getTime()
-    ? pass(task, { status: "in_progress", waitingOnId: null }, at, comment.authorId)
-    : {};
+): TaskPatch => {
+  const { authorId, createdAt, mentionedIds } = comment;
+  if (
+    task.status !== "waiting" ||
+    task.waitingOnId === null ||
+    !mentionedIds.includes(task.waitingOnId) ||
+    createdAt.getTime() !== task.turnSince.getTime()
+  ) {
+    return {};
+  }
+  const before =
+    authorId === task.assigneeId
+      ? { status: "in_progress" as const, waitingOnId: null }
+      : { status: "waiting" as const, waitingOnId: authorId };
+  return pass(task, before, at, authorId);
+};
 
-export const complete = (at: Date): TaskPatch => ({
+/** Finished, by `actorId`. It is news to whoever asked for it, unless they said so themselves. */
+export const complete = (
+  task: Pick<TaskState, "requesterId">,
+  at: Date,
+  actorId: string,
+): TaskPatch => ({
   status: "done",
   waitingOnId: null,
   closedAt: at,
+  closedById: actorId,
+  turnKnownAt: task.requesterId === actorId ? at : null,
   ...NO_CLAIM,
 });
 
-export const cancel = (at: Date): TaskPatch => ({ ...complete(at), status: "cancelled" });
+export const cancel = (at: Date, actorId: string): TaskPatch => ({
+  status: "cancelled",
+  waitingOnId: null,
+  closedAt: at,
+  closedById: actorId,
+  ...NO_CLAIM,
+});
+
+/** Who does not know yet that what they asked for is finished; null when there is no such news. */
+export const isNewsFor = (
+  task: Pick<TaskState, "status" | "requesterId" | "assigneeId" | "turnKnownAt" | "closedById">,
+): string | null =>
+  task.status === "done" &&
+  task.turnKnownAt === null &&
+  (task.closedById ?? task.assigneeId) !== task.requesterId
+    ? task.requesterId
+    : null;
+
+/** Nobody has it, and somebody has to be found or to take it. */
+export const isUnassigned = (task: Pick<TaskState, "status" | "assigneeId">): boolean =>
+  !isClosed(task) && task.assigneeId === null;
+
+/** It is open again who does it. */
+export const putBack = (task: TaskState, at: Date): TaskPatch =>
+  pass(task, { status: "open", waitingOnId: null, assigneeId: null }, at, null);
 
 /** Finished as far as the two are concerned; a reviewer has the last word. */
 export const awaitReview = (task: TaskState, at: Date): TaskPatch =>
@@ -178,14 +252,23 @@ export const draftPrepared = (task: TaskState, at: Date): TaskPatch =>
 export const returnToAssignee = (task: TaskState, at: Date, knownTo: string | null): TaskPatch => ({
   ...pass(task, { status: "open", waitingOnId: null }, at, knownTo),
   closedAt: null,
+  closedById: null,
 });
 
+/** Whoever had it stays in it: they did a part of it. */
 export const reassign = (
   task: TaskState,
   assigneeId: string,
   at: Date,
   knownTo: string | null,
-): TaskPatch => pass(task, { status: "open", waitingOnId: null, assigneeId }, at, knownTo);
+): TaskPatch => ({
+  ...pass(task, { status: "open", waitingOnId: null, assigneeId }, at, knownTo),
+  ...keepIn(task, task.assigneeId),
+});
+
+/** They said that they do it, so they know, and nobody has to remind them before its day. */
+export const takeOn = (task: TaskState, personId: string, at: Date): TaskPatch =>
+  pass(task, { status: "in_progress", waitingOnId: null, assigneeId: personId }, at, personId);
 
 /**
  * Whether the task stops without the person whose turn it is. Once they know it
@@ -201,4 +284,6 @@ export const needsThem = (
 
 /** The person has it in front of them, or was told about it. */
 export const markKnown = (task: TaskState, personId: string, at: Date): TaskPatch =>
-  turnOf(task) === personId && task.turnKnownAt === null ? { turnKnownAt: at } : {};
+  (turnOf(task) ?? isNewsFor(task)) === personId && task.turnKnownAt === null
+    ? { turnKnownAt: at }
+    : {};

@@ -1,3 +1,4 @@
+import { AGENT_BRAND } from "../../../agent-brand";
 import "server-only";
 
 import { createHash } from "node:crypto";
@@ -422,6 +423,8 @@ const isPristineRootOnly = async (
     effectivePublicScope: null,
     effectivePublicRequiresPassword: false,
     createdBy: null,
+    defaultReviewerId: null,
+    defaultReviewerTeamId: null,
     archivedAt: null,
     deletedAt: null,
   };
@@ -1260,8 +1263,8 @@ export const importTableRows = async (input: ImportTablesInput): Promise<ImportT
           "database must never have used those ids before — this works for disaster recovery (restoring " +
           "into a fresh database, or back into the space it came from after that space's data was " +
           "removed) but NOT for cloning a space that is still live elsewhere in the same database. To " +
-          "copy this space's current content into another space, use `busabase-cli export` (writes a " +
-          "readable package) followed by `busabase-cli install` (installs it as reviewable Change " +
+          `copy this space's current content into another space, use \`${AGENT_BRAND.cliPackage} export\` (writes a ` +
+          `readable package) followed by \`${AGENT_BRAND.cliPackage} install\` (installs it as reviewable Change ` +
           "Requests) instead.",
       });
     }

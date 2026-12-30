@@ -95,12 +95,18 @@ describe("AgentIntegrationContent onboarding copy", () => {
 describe("createAgentSkillPrompt", () => {
   const locales = ["en", "zh-CN", "zh-TW", "ja", "ko", "es", "pt", "vi", "fr", "de"] as const;
 
-  it.each(locales)("keeps the URL and space id verbatim in %s", (locale) => {
-    const prompt = createAgentSkillPrompt("https://x.test/SETUP_SKILL.md", locale, "space_1");
-    expect(prompt).toContain("https://x.test/SETUP_SKILL.md");
-    expect(prompt).toContain("space_1");
-    expect(prompt).toContain("BUSABASE_SPACE_ID / x-busabase-space");
-    expect(prompt).toContain(locale === "zh-CN" ? "Busabase 智能体技能" : "Busabase Agent Skill");
+  it.each(locales)("is one sentence and the address in %s", (locale) => {
+    const url = "https://x.test/SETUP_SKILL.md?space=space_1";
+    const lines = createAgentSkillPrompt(url, locale).split("\n");
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain("Busabase");
+    // Nothing may follow the address: a trailing character would become part of the link.
+    expect(lines[1]).toBe(url);
+  });
+
+  it("says the user agrees, which an agent cannot learn from the address", () => {
+    expect(createAgentSkillPrompt("https://x.test/s.md", "en")).toContain("I agree to");
+    expect(createAgentSkillPrompt("https://x.test/s.md", "zh-CN")).toContain("我都同意");
   });
 
   it("gives every locale its own wording and falls back to English for unknown ones", () => {

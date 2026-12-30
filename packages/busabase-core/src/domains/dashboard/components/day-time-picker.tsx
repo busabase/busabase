@@ -70,6 +70,8 @@ interface DayTimePickerProps {
   includeTime: boolean;
   /** `YYYY-MM-DD`; earlier days cannot be picked. */
   minDay?: string;
+  /** `YYYY-MM-DD`; later days cannot be picked. */
+  maxDay?: string;
   /** Shows a Clear action when given and the picker has a value. */
   onClear?: () => void;
   /** Called with the picked day and time (`""` when there is no time box). */
@@ -99,6 +101,7 @@ export function DayTimePicker({
   disabled,
   id,
   includeTime,
+  maxDay,
   minDay,
   onClear,
   note,
@@ -116,6 +119,7 @@ export function DayTimePicker({
   useEffect(() => setTimeDraft(time), [time]);
   const selected = day ? dayKeyToLocalDate(day) : undefined;
   const earliest = minDay ? dayKeyToLocalDate(minDay) : undefined;
+  const latest = maxDay ? dayKeyToLocalDate(maxDay) : undefined;
 
   return (
     <Popover onOpenChange={setOpen} open={open}>
@@ -150,8 +154,11 @@ export function DayTimePicker({
         <Calendar
           autoFocus
           captionLayout="dropdown"
-          defaultMonth={selected}
-          disabled={earliest ? { before: earliest } : undefined}
+          defaultMonth={selected ?? latest}
+          disabled={[
+            ...(earliest ? [{ before: earliest }] : []),
+            ...(latest ? [{ after: latest }] : []),
+          ]}
           endMonth={new Date(new Date().getFullYear() + 50, 11)}
           formatters={{
             formatMonthDropdown: (month) => month.toLocaleString(locale, { month: "short" }),

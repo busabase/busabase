@@ -19,6 +19,7 @@
  * demo router and the tests share it. Matching follows the rest of playbooks:
  * case-insensitive substrings, no language understanding.
  */
+
 import type {
   PlaybookIntegrationMatchField,
   PlaybookIntegrationSearchItemVO,
@@ -33,6 +34,7 @@ import type {
   PlaybookSearchResultVO,
 } from "busabase-contract/contract/playbook-schemas";
 import { PLAYBOOK_SEARCH_LIMITS } from "busabase-contract/contract/playbook-schemas";
+import { AGENT_BRAND } from "../../../agent-brand";
 
 /** What the host could tell us this time. */
 export type IntegrationsRead =
@@ -100,8 +102,8 @@ const connectedHint = (integration: PlaybookIntegrationVO): string => {
 
 const notConnectedHint = (declared: string, knownProvider: boolean): string =>
   knownProvider
-    ? `Not connected for this credential. Before starting this skill, get a connect link (CLI \`busabase-cli integrations connect --provider ${declared}\`, MCP \`integrations_connect\` with provider "${declared}"), give the user the link exactly as returned, and continue once they say it is done.`
-    : `Not connected for this credential, and "${declared}" is not a ready-made integration. If the user connected it under another name, use that one; otherwise ask them for its MCP server URL and connect it (CLI \`busabase-cli integrations connect --server-url <url>\`, MCP \`integrations_connect\` with serverUrl) before starting this skill.`;
+    ? `Not connected for this credential. Before starting this skill, get a connect link (CLI \`${AGENT_BRAND.cliPackage} integrations connect --provider ${declared}\`, MCP \`integrations_connect\` with provider "${declared}"), give the user the link exactly as returned, and continue once they say it is done.`
+    : `Not connected for this credential, and "${declared}" is not a ready-made integration. If the user connected it under another name, use that one; otherwise ask them for its MCP server URL and connect it (CLI \`${AGENT_BRAND.cliPackage} integrations connect --server-url <url>\`, MCP \`integrations_connect\` with serverUrl) before starting this skill.`;
 
 const unknownHint = (declared: string, read: IntegrationsRead): string =>
   read.kind === "error"

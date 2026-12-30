@@ -667,6 +667,12 @@ const commentSchema = z.object({
   updatedAt: z.string(),
   /** What the caller may do to this comment. Absent where a comment is only shown. */
   permissions: commentPermissionsSchema.nullable().optional().default(null),
+  waitsForYou: z
+    .boolean()
+    .optional()
+    .describe(
+      "It names the person you work for, and they have not answered. Absent where a comment is only shown.",
+    ),
 });
 
 const commentIdInputSchema = z.object({ commentId: z.string().min(1) });
@@ -1048,6 +1054,8 @@ const auditActionSchema = z.enum([
   "task.reopened",
   "task.cancelled",
   "task.reassigned",
+  "task.joined",
+  "task.left",
   "task.due_changed",
   "task.limited",
   "task.edited",
@@ -1313,6 +1321,15 @@ const listByStatusInputSchema = z.object({
     ),
 });
 
+const waitingIdSchema = z
+  .string()
+  .min(1)
+  .optional()
+  .describe(
+    "Only the change requests behind one line of `waiting.list`: the `id` of an `agent_changes` " +
+      "entry, or `unassigned` for what `openReviews` counts. Always the caller's own list.",
+  );
+
 // Keyset-paginated change request listing. `status` narrows to specific
 // statuses (e.g. the inbox "rejected" tab passes ["rejected","abandoned"]);
 // `mine` narrows to change requests submitted by the acting user (the
@@ -1355,6 +1372,7 @@ const listChangeRequestsPagedInputSchema = z
           "change request, pass this with `limit: 1` rather than paging the space: an empty " +
           "result is conclusive.",
       ),
+    waitingId: waitingIdSchema,
   })
   .optional()
   .default({ limit: 50 });
@@ -1386,6 +1404,7 @@ const changeRequestPageInputShape = {
     .boolean()
     .optional()
     .describe("Only change requests CREATED by the acting user — not ones awaiting their review."),
+  waitingId: waitingIdSchema,
 };
 
 const listChangeRequestsPageInputSchema = z

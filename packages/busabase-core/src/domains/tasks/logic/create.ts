@@ -9,27 +9,39 @@ import {
   CreateTasksInputSchema,
 } from "busabase-contract/domains/tasks/types";
 import type { UserRefVO } from "busabase-contract/types";
-import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
-import { getContextSpaceId, resolveMemberRoster } from "../../../context";
+import { and, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import {
+  type BusabaseTeam,
+  getContextSpaceId,
+  resolveContextTeamList,
+  resolveMemberRoster,
+} from "../../../context";
 import { insertAuditEvent } from "../../../logic/audit";
 import { assertCanWriteAsPerson, currentAuthorship } from "../../../logic/authorship";
 import { id, now } from "../../../logic/kernel";
 import { assertNodePermission } from "../../../logic/node-acl";
+import { NOTIFICATION_IMMEDIATE_RECIPIENT_CAP } from "../../../logic/notification-recipients";
 import { commentVia } from "../../../logic/vo";
+import { busabasePersonalTasks } from "../../personal-tasks/schema/personal-tasks";
 import { busabaseTasks, type TaskPO } from "../schema/tasks";
+import { tidyDays } from "../utils/task-days";
 import {
   assertTasksAreReachable,
   conflict,
   type Db,
+  listTeamReaders,
   myId,
   nodeOfRecord,
   ready,
   resolvePerson,
+  resolveTeam,
   type Tx,
   whoCannotOpen,
+  whyNotTeam,
 } from "./access";
 import { refreshTaskPages, tellAboutTasks } from "./announce";
 import { assertPersonAgreed } from "./ask-first";
+import { assertDays } from "./due";
 import { toTaskVOs } from "./view";
 
 /** The content a task is on. Whoever asks must be able to open it. */
@@ -65,8 +77,9 @@ const lastTimeZone = async (db: Pick<Db, "select">): Promise<string | null> => {
 
 type NewTask = Pick<
   TaskPO,
-  "title" | "assigneeId" | "brief" | "dueDate" | "visibility" | "nodeId" | "recordId"
->;
+  "title" | "assigneeId" | "brief" | "dueDate" | "startDate" | "visibility" | "nodeId" | "recordId"
+> &
+  Partial<Pick<TaskPO, "assigneeTeamId">>;
 
 /** Writes the rows and their history. All of them or, when one fails, none. */
 export const insertTasks = async (
@@ -117,20 +130,75 @@ export const insertTasks = async (
       action: "task.created",
       actorId: requesterId,
       taskId: task.id,
-      metadata: { assigneeId: task.assigneeId, dueDate: task.dueDate },
+      metadata: {
+        assigneeId: task.assigneeId,
+        dueDate: task.dueDate,
+        ...(task.startDate ? { startDate: task.startDate } : {}),
+        ...(task.assigneeTeamId ? { teamId: task.assigneeTeamId } : {}),
+      },
     });
   }
   return tasks;
 };
 
+/** Tasks for a group: everybody in it who could do them hears of it. */
+export const tellOffered = async (
+  tasks: readonly TaskPO[],
+  note: { body?: string | null; via?: string | null } = {},
+): Promise<void> => {
+  const actorId = myId();
+  const wanted = new Set(
+    tasks.flatMap((task) => (task.assigneeId ? [] : (task.assigneeTeamId ?? []))),
+  );
+  if (wanted.size === 0) return;
+  const teams = (await resolveContextTeamList()).filter(({ id }) => wanted.has(id));
+  for (const team of teams) {
+    const theirs = tasks.filter((task) => task.assigneeTeamId === team.id && !task.assigneeId);
+    // What they could not open would only be a riddle to them.
+    // A large group is not all emailed; the rest find it first among what nobody has.
+    const readers = await Promise.all(
+      theirs.map(async ({ nodeId }) =>
+        (await listTeamReaders(team, nodeId))
+          .filter(({ id: personId }) => personId !== actorId)
+          .slice(0, NOTIFICATION_IMMEDIATE_RECIPIENT_CAP),
+      ),
+    );
+    const all = new Map<string, TaskPO[]>();
+    theirs.forEach((task, index) => {
+      for (const { id: personId } of readers[index] ?? []) {
+        all.set(personId, [...(all.get(personId) ?? []), task]);
+      }
+    });
+    // People who were asked for the same tasks get the same message.
+    const alike = new Map<string, { tasks: TaskPO[]; to: string[] }>();
+    for (const [personId, asked] of all) {
+      const key = asked.map(({ id: taskId }) => taskId).join();
+      const same = alike.get(key);
+      if (same) same.to.push(personId);
+      else alike.set(key, { tasks: asked, to: [personId] });
+    }
+    for (const { tasks: asked, to } of alike.values()) {
+      await tellAboutTasks({
+        what: "offered",
+        tasks: asked,
+        to,
+        actorId,
+        team: team.name,
+        ...note,
+      });
+    }
+  }
+};
+
 /** One message per person, however many tasks they got. */
 export const tellAssigned = async (tasks: readonly TaskPO[]): Promise<void> => {
   const actorId = myId();
-  for (const assigneeId of new Set(tasks.map((task) => task.assigneeId))) {
+  const via = tasks[0] ? commentVia(tasks[0]) : null;
+  for (const assigneeId of new Set(tasks.flatMap((task) => task.assigneeId ?? []))) {
     const theirs = tasks.filter((task) => task.assigneeId === assigneeId);
-    const via = theirs[0] ? commentVia(theirs[0]) : null;
     await tellAboutTasks({ what: "assigned", tasks: theirs, to: [assigneeId], actorId, via });
   }
+  await tellOffered(tasks, { via });
 };
 
 /** What an earlier copy of this request created, in the order it was asked for. */
@@ -150,6 +218,27 @@ const findRepeated = async (db: Db, keys: readonly string[]): Promise<TaskPO[]> 
   return keys.flatMap((key) => byKey.get(key) ?? []);
 };
 
+/** What somebody wrote down for themselves turned out to be for others: it ends as they are asked. */
+const endHandedOver = async (tx: Tx, personalTaskId: string): Promise<void> => {
+  const at = now();
+  const [ended] = await tx
+    .update(busabasePersonalTasks)
+    .set({ doneAt: at, updatedAt: at })
+    .where(
+      and(
+        eq(busabasePersonalTasks.id, personalTaskId),
+        eq(busabasePersonalTasks.userId, myId()),
+        isNull(busabasePersonalTasks.doneAt),
+      ),
+    )
+    .returning();
+  if (ended) return;
+  throw conflict(
+    "This reminder is already finished or handed over, so nobody was asked again. Look at the tasks you asked for",
+    "already_handed_over",
+  );
+};
+
 const loadSourceComment = async (db: Db, commentId: string) => {
   const { loadReadableComment } = await import("../../../logic/comments");
   return (await loadReadableComment(db, commentId)).comment;
@@ -159,8 +248,15 @@ export const createTasks = async (db: Db, input: CreateTasksInput): Promise<Crea
   assertCanWriteAsPerson("tasks");
   assertTasksAreReachable();
   await ready();
-  const { tasks, groupTitle, timeZone, sourceCommentId, idempotencyKey, confirmation } =
-    CreateTasksInputSchema.parse(input);
+  const {
+    tasks,
+    groupTitle,
+    timeZone,
+    sourceCommentId,
+    personalTaskId,
+    idempotencyKey,
+    confirmation,
+  } = CreateTasksInputSchema.parse(input);
   const idempotencyKeys = idempotencyKey
     ? tasks.map((_, index) => `${idempotencyKey}#${index}`)
     : [];
@@ -172,34 +268,42 @@ export const createTasks = async (db: Db, input: CreateTasksInput): Promise<Crea
   const source = sourceCommentId ? await loadSourceComment(db, sourceCommentId) : null;
   const roster = await resolveMemberRoster();
   const items: NewTask[] = [];
-  const people: UserRefVO[] = [];
+  const asked: { assignee: UserRefVO | null; team: BusabaseTeam | null }[] = [];
   for (const task of tasks) {
-    const assignee = await resolvePerson(task.assignee, roster);
+    const assignee = task.assignee ? await resolvePerson(task.assignee, roster) : null;
+    const team = task.team ? await resolveTeam(task.team) : null;
     const elsewhere = task.nodeId || task.recordId;
     const place = await resolvePlace(
       db,
       (elsewhere ? task.nodeId : source?.nodeId) ?? null,
       (elsewhere ? task.recordId : source?.recordId) ?? null,
     );
-    const refused = await whoCannotOpen(place.nodeId, [assignee]);
+    const refused = assignee
+      ? await whoCannotOpen(place.nodeId, [assignee])
+      : team && (await whyNotTeam(team, place.nodeId));
     if (refused) throw refused;
-    people.push(assignee);
+    const days = tidyDays({ dueDate: task.dueDate ?? null, startDate: task.startDate ?? null });
+    assertDays(days);
+    asked.push({ assignee, team });
     items.push({
       ...place,
       title: task.title,
-      assigneeId: assignee.id,
+      assigneeId: assignee?.id ?? null,
+      assigneeTeamId: team?.id ?? null,
       brief: task.brief ?? {},
-      dueDate: task.dueDate ?? null,
+      ...days,
       visibility: task.visibility,
     });
   }
   assertPersonAgreed(
-    items.map((item, index) => ({ ...item, assignee: people[index] as UserRefVO })),
+    items.map((item, index) => ({ ...item, ...(asked[index] as (typeof asked)[number]) })),
     confirmation,
   );
-  const created = await db.transaction((tx) =>
-    insertTasks(tx, items, { groupTitle, timeZone, sourceCommentId, idempotencyKeys }),
-  );
+  const created = await db.transaction(async (tx) => {
+    // First, so that a second copy of this waits here and then finds it handed over.
+    if (personalTaskId) await endHandedOver(tx, personalTaskId);
+    return insertTasks(tx, items, { groupTitle, timeZone, sourceCommentId, idempotencyKeys });
+  });
   await tellAssigned(created);
   await refreshTaskPages(myId());
   return { groupId: created[0]?.groupId ?? null, tasks: await toTaskVOs(db, created) };

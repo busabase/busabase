@@ -2,7 +2,15 @@
 
 import { createTanstackQueryUtils } from "@orpc/tanstack-query";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import type { BusabaseORPCClient } from "busabase-contract/api-client/react-query";
 import type {
   ListTasksInput,
@@ -19,9 +27,16 @@ import { ContentTasks } from "./content-tasks";
 import { YourOk } from "./draft-review";
 import { NewTaskDialog } from "./new-task-dialog";
 import { TaskCard } from "./task-card";
+import { useStayOnPage } from "./task-page-parts";
 import { TasksView } from "./tasks-page";
 
 const ANA = person("ana", "Ana");
+const DESIGN = { id: "team_design", name: "Design", count: 2 };
+const NOBODYS = {
+  assignee: null,
+  turn: null,
+  permissions: { ...taskFixture().permissions, take: true, complete: false, approve: false },
+};
 
 const serve = (tasks: TaskVO[], detail: Partial<TaskDetailVO> = {}) => {
   const server = {
@@ -31,8 +46,10 @@ const serve = (tasks: TaskVO[], detail: Partial<TaskDetailVO> = {}) => {
           const closed = task.status === "done" || task.status === "cancelled";
           if (input.status === "all") return true;
           if (input.status === "closed") return closed;
+          if (input.view === "unassigned") return !closed && !task.assignee;
           const mine = task.you.assignee || task.you.requester;
-          return !closed && (input.view === "others" ? !mine : true);
+          // As the server does: what nobody has is a list of its own.
+          return !closed && (input.view === "others" ? !mine && task.assignee !== null : true);
         });
         return { items, total: items.length, page: 1, pageSize: 50 };
       }),
@@ -49,7 +66,12 @@ const serve = (tasks: TaskVO[], detail: Partial<TaskDetailVO> = {}) => {
       create: vi.fn(async () => ({})),
       mentionable: vi.fn(async () => [LIN, ZHE]),
     },
-    spaces: { members: vi.fn(async () => [LIN, ZHE, ANA]) },
+    spaces: {
+      members: vi.fn(async () => [LIN, ZHE, ANA]),
+      teams: vi.fn(async () => [DESIGN, { id: "team_new", name: "Empty", count: 0 }]),
+    },
+    waiting: { list: vi.fn(async () => ({})) },
+    personalTasks: { list: vi.fn(async () => ({ items: [], total: 0 })) },
     changeRequests: { review: vi.fn(async () => ({ results: [] })) },
   };
   const orpc = createTanstackQueryUtils(server as unknown as BusabaseORPCClient);
@@ -81,12 +103,12 @@ describe("the task page", () => {
         id: "b",
         title: "Asked of Zhe",
         requester: LIN,
-        you: { assignee: false, requester: true, turn: false, needed: false },
+        you: { assignee: false, requester: true, joined: false, turn: false, needed: false },
       }),
       taskFixture({
         id: "c",
         title: "Not my business",
-        you: { assignee: false, requester: false, turn: false, needed: false },
+        you: { assignee: false, requester: false, joined: false, turn: false, needed: false },
       }),
       taskFixture({ id: "d", title: "Long done", status: "done" }),
     ]);
@@ -110,6 +132,37 @@ describe("the task page", () => {
     );
   });
 
+  it("offers what nobody has, and taking it is one press", async () => {
+    const { orpc, server } = serve([
+      taskFixture({
+        ...NOBODYS,
+        id: "free",
+        title: "Refund rules",
+        you: { assignee: false, requester: false, joined: false, turn: false, needed: false },
+      }),
+      taskFixture({
+        ...NOBODYS,
+        id: "asked",
+        title: "Asked by me",
+        team: { id: DESIGN.id, name: DESIGN.name, yours: false },
+        you: { assignee: false, requester: true, joined: false, turn: false, needed: false },
+      }),
+    ]);
+    show(<TasksView id={null} orpc={orpc} />);
+    const free = (await screen.findByText("Refund rules")).closest(
+      "[data-task-section]",
+    ) as HTMLElement;
+    expect(free.dataset.taskSection).toBe("nobody");
+    // The reader asked for this one, and it is still nobody's: here, and nowhere else too.
+    expect(within(free).getByText("Asked by me")).toBeTruthy();
+    expect(screen.getAllByText("Asked by me")).toHaveLength(1);
+    const row = within(free).getByText("Refund rules").closest("li") as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: "I'll do it" }));
+    await waitFor(() =>
+      expect(server.tasks.update).toHaveBeenCalledWith({ taskId: "free", take: true }),
+    );
+  });
+
   it("starts with an invitation when there is nothing at all, and says when one is not there", async () => {
     show(<TasksView id={null} orpc={serve([]).orpc} />);
     expect(await screen.findByText("No tasks yet")).toBeTruthy();
@@ -117,6 +170,22 @@ describe("the task page", () => {
     cleanup();
     show(<TasksView id="tsk_gone" orpc={serve([]).orpc} />);
     expect(await screen.findByText("This task is not here")).toBeTruthy();
+  });
+});
+
+describe("a list with pages", () => {
+  it("goes back a page once the last row of the last one is dealt with", () => {
+    const setPage = vi.fn();
+    const { rerender } = renderHook(({ left }) => useStayOnPage(2, left, setPage), {
+      initialProps: { left: 2 },
+    });
+    expect(setPage).not.toHaveBeenCalled();
+    rerender({ left: 1 });
+    expect(setPage).toHaveBeenCalledWith(1);
+    setPage.mockClear();
+    // Nothing at all has no page to go back to.
+    rerender({ left: 0 });
+    expect(setPage).not.toHaveBeenCalled();
   });
 });
 
@@ -198,11 +267,128 @@ describe("a task", () => {
     );
   });
 
+  it("lets anybody join what somebody else has, and leave it again", async () => {
+    const outsider = {
+      assignee: false,
+      requester: false,
+      joined: false,
+      turn: false,
+      needed: false,
+    };
+    const none = { ...taskFixture().permissions, complete: false, edit: false, reassign: false };
+    const task = taskFixture({
+      you: outsider,
+      permissions: { ...none, approve: false, join: true },
+    });
+    const server = open(task);
+    fireEvent.click(await screen.findByRole("button", { name: "Join in" }));
+    await waitFor(() =>
+      expect(server.tasks.update).toHaveBeenCalledWith({ taskId: "tsk_1", join: true }),
+    );
+    cleanup();
+
+    const joined = open({
+      ...task,
+      participants: [ANA],
+      you: { ...outsider, joined: true },
+      permissions: { ...none, approve: false, complete: true, leave: true },
+    });
+    const doers = (await screen.findByText("Doing it")).nextElementSibling as HTMLElement;
+    expect([...doers.children].map(({ textContent }) => textContent)).toEqual([
+      expect.stringMatching(/Zhe.*Up now/),
+      expect.stringMatching(/Ana$/),
+    ]);
+    expect(screen.queryByRole("button", { name: "Join in" })).toBeNull();
+    // It is not their turn, so finishing it is in the menu.
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+    fireEvent.pointerDown(screen.getByRole("button", { name: "More actions" }), { button: 0 });
+    expect(await screen.findByRole("menuitem", { name: "Done" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Leave" }));
+    await waitFor(() =>
+      expect(joined.tasks.update).toHaveBeenCalledWith({ taskId: "tsk_1", leave: true }),
+    );
+  });
+
+  it("hands it to the next person: the only other one is chosen already", async () => {
+    const server = open(taskFixture({ participants: [ANA] }));
+    fireEvent.click(await screen.findByRole("button", { name: "Hand it to the next person" }));
+    expect(await screen.findByRole("dialog", { name: "Who is next?" })).toBeTruthy();
+    press("Hand it to Ana");
+    await waitFor(() =>
+      expect(server.tasks.update).toHaveBeenCalledWith({ taskId: "tsk_1", assignee: "ana" }),
+    );
+  });
+
+  it("lets whoever was named finish it or hand it on, not only answer", async () => {
+    const you = { assignee: false, requester: false, joined: true, turn: true, needed: true };
+    const task = taskFixture({
+      status: "waiting",
+      turn: ANA,
+      participants: [ANA, LIN],
+      you,
+      permissions: { ...taskFixture().permissions, approve: false, edit: false },
+    });
+    const server = open(task);
+    fireEvent.click(await screen.findByRole("button", { name: "Hand it to the next person" }));
+    // Ana is the one who hands it on, so Lin is the only other one.
+    expect(await screen.findByRole("button", { name: "Hand it to Lin" })).toBeTruthy();
+    press("Cancel");
+    press("Done");
+    await waitFor(() =>
+      expect(server.tasks.update).toHaveBeenCalledWith({ taskId: "tsk_1", status: "done" }),
+    );
+    cleanup();
+
+    // Asked a question about a task they are not in: the answer is all there is to give.
+    open({ ...task, participants: [LIN], you: { ...you, joined: false } });
+    expect(await screen.findByRole("textbox")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Hand it to the next person" })).toBeNull();
+  });
+
+  it("puts whoever joined on top of the people it can go to", async () => {
+    open(taskFixture({ participants: [ANA, LIN] }));
+    fireEvent.click(await screen.findByRole("button", { name: "Hand it to the next person" }));
+    const [first, ...rest] = await screen.findAllByText("In it already");
+    expect(rest).toHaveLength(1);
+    const choices = within(
+      first?.closest("[data-radix-popper-content-wrapper]") as HTMLElement,
+    ).getAllByRole("button");
+    expect(choices.map(({ textContent }) => textContent).slice(0, 2)).toEqual([
+      expect.stringContaining("Lin"),
+      expect.stringContaining("Ana"),
+    ]);
+  });
+
+  it("shows what was written in Markdown formatted, and keeps the lines of plain text", async () => {
+    const task = taskFixture({
+      brief: {
+        why: "Phone: 1\nAddress: 2",
+        materials:
+          "# Where\n\n- [the list](https://example.com/list)\n\n![the shelf](/api/assets/ast_1/raw)",
+        doneWhen: "[click](javascript:alert(1))",
+      },
+    });
+    show(<TaskCard expanded orpc={serve([task]).orpc} task={task} />);
+    const picture = await screen.findByAltText("the shelf", undefined, { timeout: 10_000 });
+    expect(picture.getAttribute("src")).toBe("/api/assets/ast_1/raw");
+    const brief = picture.closest("[data-task-brief]") as HTMLElement;
+    // Smaller than the title of the task, which is a heading itself.
+    expect(within(brief).getByRole("heading", { name: "Where" }).tagName).toBe("H3");
+    const links = within(brief).getAllByRole("link");
+    expect(links.map((link) => link.getAttribute("href"))).toEqual(["https://example.com/list"]);
+    expect(
+      within(brief)
+        .getByText(/Phone: 1/)
+        .querySelector("br"),
+    ).toBeTruthy();
+  });
+
   it("puts the cursor under a question on its page, and shows the question on a closed card", async () => {
     const asked = taskFixture({
       status: "waiting",
       turn: LIN,
-      you: { assignee: false, requester: true, turn: true, needed: true },
+      you: { assignee: false, requester: true, joined: false, turn: true, needed: true },
       lastWords: {
         commentId: "com_1",
         author: ZHE,
@@ -222,6 +408,47 @@ describe("a task", () => {
     expect(screen.getByText("Morning or afternoon?")).toBeTruthy();
     press("Reply");
     expect(onToggle).toHaveBeenCalled();
+  });
+
+  it("says who, when and what it is about once, beside what it says", async () => {
+    const place = { nodeId: "nod_1", recordId: null, name: "Poster", href: "/p/nod_1" };
+    open(
+      taskFixture({
+        place: place as unknown as TaskVO["place"],
+        visibility: "involved",
+        group: { id: "tgr_1", title: "Price change", done: 1, total: 3 },
+      }),
+    );
+    const beside = await screen.findByRole("complementary");
+    const facts = [...beside.querySelectorAll("dt")].map((label) => [
+      label.textContent,
+      label.nextElementSibling?.textContent,
+    ]);
+    expect(facts).toEqual([
+      // One person does it, and the short state names them: nothing to mark.
+      ["Doing it", expect.stringMatching(/Zhe$/)],
+      ["Asked by", expect.stringMatching(/Lin$/)],
+      ["By when", expect.any(String)],
+      ["About", "Poster"],
+      ["Same request", "1 of 3 done"],
+    ]);
+    expect(within(beside).getByText(/Only the two people in it/)).toBeTruthy();
+    expect(within(beside).getByRole("button", { name: "Done" })).toBeTruthy();
+    expect(screen.queryByText("Lin asked you")).toBeNull();
+  });
+
+  it("does not call an answer something that needs none", async () => {
+    const answering = taskFixture({
+      status: "waiting",
+      turn: LIN,
+      you: { assignee: false, requester: true, joined: false, turn: true, needed: true },
+    });
+    open(answering);
+    const box = await screen.findByPlaceholderText("Write an answer. Then it is Zhe's turn again.");
+    expect(screen.queryByText(/No answer needed/)).toBeNull();
+    write(box, "Morning");
+    expect(screen.getByText("Write an answer. Then it is Zhe's turn again.")).toBeTruthy();
+    expect(screen.queryByText(/No answer needed/)).toBeNull();
   });
 
   it("is opened again with a word when it is not finished, and at once when it was called off", async () => {
@@ -303,15 +530,17 @@ describe("a task", () => {
 });
 
 describe("asking somebody", () => {
-  it("needs what and who, and offers only people who can open the content", async () => {
+  it("needs to know what, and offers only people who can open the content", async () => {
     const { orpc, server } = serve([]);
     const onClose = vi.fn();
     const content = { nodeId: "nod_1", recordId: null, name: "Poster" };
     show(<NewTaskDialog content={content} onClose={onClose} orpc={orpc} />);
-    const submit = screen.getByRole("button", { name: "Ask" }) as HTMLButtonElement;
+    const submit = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Create without a person",
+    });
     expect(submit.disabled).toBe(true);
     write(screen.getByLabelText("What needs doing"), "New price");
-    press("Choose a person");
+    fireEvent.click(await screen.findByRole("button", { name: "Choose a person or a group" }));
     fireEvent.click(await screen.findByRole("button", { name: /Zhe/ }));
     expect(server.spaces.members).not.toHaveBeenCalled();
     fireEvent.click(await screen.findByRole("button", { name: "Ask Zhe" }));
@@ -330,6 +559,40 @@ describe("asking somebody", () => {
         ],
       }),
     );
+  });
+
+  it("can ask a group, and nobody in particular", async () => {
+    const { orpc, server } = serve([]);
+    show(<NewTaskDialog onClose={vi.fn()} orpc={orpc} />);
+    write(screen.getByLabelText("What needs doing"), "New price");
+    fireEvent.click(await screen.findByRole("button", { name: "Choose a person or a group" }));
+    // Asking a group without people would be asking nobody without saying so.
+    const empty = await screen.findByRole<HTMLButtonElement>("button", { name: /Empty/ });
+    expect(empty.disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: /Design/ }));
+    press(/More/);
+    // "Only the two of us" takes two people.
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Ask Design" }));
+    await waitFor(() => expect(server.tasks.create).toHaveBeenCalledTimes(1));
+    const sent = (call: number) =>
+      (
+        server.tasks.create.mock.calls[call] as unknown as [
+          { idempotencyKey: string; tasks: Record<string, unknown>[] },
+        ]
+      )[0];
+    expect(sent(0).tasks).toEqual([
+      expect.objectContaining({ title: "New price", team: "team_design", visibility: "public" }),
+    ]);
+    expect(sent(0).tasks[0]).not.toHaveProperty("assignee");
+
+    press("Remove Design");
+    press("Create without a person");
+    await waitFor(() => expect(server.tasks.create).toHaveBeenCalledTimes(2));
+    expect(sent(1).tasks).toHaveLength(1);
+    expect(sent(1).tasks[0]).not.toHaveProperty("assignee");
+    expect(sent(1).tasks[0]).not.toHaveProperty("team");
+    expect(sent(1).idempotencyKey).not.toBe(sent(0).idempotencyKey);
   });
 
   it("starts from the content, where its open tasks are", async () => {

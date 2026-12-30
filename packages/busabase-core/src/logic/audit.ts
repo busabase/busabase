@@ -63,6 +63,8 @@ export const auditEventInputSchema = z.object({
     "task.reopened",
     "task.cancelled",
     "task.reassigned",
+    "task.joined",
+    "task.left",
     "task.due_changed",
     "task.limited",
     "task.edited",
@@ -119,12 +121,15 @@ export const insertAuditEvent = async (
   input: z.input<typeof auditEventInputSchema>,
   /** The moment of the change it belongs to, when that is known. */
   at: Date = now(),
+  /** For what a host does to a space outside a request to that space. */
+  spaceId: string = getContextSpaceId(),
 ) => {
   const parsed = auditEventInputSchema.parse(input);
   const [event] = await db
     .insert(busabaseAuditEvents)
     .values({
       id: id("aud"),
+      spaceId,
       action: parsed.action,
       actorId: resolveActorId(parsed.actorId),
       baseId: parsed.baseId ?? null,
@@ -142,7 +147,7 @@ export const insertAuditEvent = async (
     const { publishBusabaseLiveEvent } = await import("./live-events");
     await publishBusabaseLiveEvent({
       kind: event.action,
-      spaceId: getContextSpaceId(),
+      spaceId,
       actorId: event.actorId,
       changeRequestId: event.changeRequestId,
       baseId: event.baseId,

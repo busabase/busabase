@@ -14,7 +14,8 @@ import { isAgentRequest } from "../../../logic/authorship";
 import type { NormalizedCommentMention } from "../../../logic/comment-mentions";
 import { commentVia } from "../../../logic/vo";
 import type { TaskPO } from "../schema/tasks";
-import { type Db, loadVisibleTask, lockTaskRow, nodeOfRecord, type Tx } from "./access";
+import { toTaskWords } from "../utils/task-words";
+import { type Db, loadVisibleTask, lockTaskRow, nodeOfRecord, type Tx, whoHears } from "./access";
 import { tellAboutTasks } from "./announce";
 import { insertTasks } from "./create";
 import { saveTask } from "./finish";
@@ -55,8 +56,7 @@ export const tellAboutTaskComment = async (
   if (effect === "asked") tell(askedId, "asked");
   if (effect === "answered") tell(task.assigneeId, "answered");
   for (const personId of mentionedIds) tell(personId, "mentioned");
-  tell(task.requesterId, "message");
-  tell(task.assigneeId, "message");
+  for (const personId of await whoHears(task)) tell(personId, "message");
   for (const what of new Set(notices.values())) {
     await tellAboutTasks({
       what,
@@ -86,9 +86,15 @@ export const tellMentionedInTask = async (
 };
 
 /** The question a task waits on was deleted, so nobody has to answer it any more. */
-export const withdrawQuestion = async (tx: Tx, comment: CommentPO, at: Date): Promise<void> => {
+export const withdrawQuestion = async (
+  tx: Tx,
+  comment: CommentPO,
+  mentionedIds: readonly string[],
+  at: Date,
+): Promise<void> => {
   const task = await lockTaskRow(tx, comment.taskId as string);
-  if (task) await saveTask(tx, task.id, questionWithdrawn(task, comment, at), at);
+  if (!task) return;
+  await saveTask(tx, task.id, questionWithdrawn(task, { ...comment, mentionedIds }, at), at);
 };
 
 // ── A comment handed over as a task ───────────────────────────────────────────
@@ -117,37 +123,6 @@ export const assertCanBecomeTask = (
   }
 };
 
-const MAX_TITLE_FROM_COMMENT = 120;
-
-/** What is left of the words without the names they were addressed to. */
-const withoutMentions = (body: string, mentions: readonly NormalizedCommentMention[]): string =>
-  [...mentions]
-    .sort((left, right) => right.start - left.start)
-    .reduce((text, { start, end }) => `${text.slice(0, start)} ${text.slice(end)}`, body)
-    .replace(/[^\S\n]+/g, " ")
-    .replace(/^[\s,，、:：]+|[\s,，、:：]+$/g, "");
-
-/** The first line says what to do. When there is more, all of it goes along. */
-export const toTaskWords = (
-  body: string,
-  mentions: readonly NormalizedCommentMention[],
-): { title: string; why: string | null } => {
-  const text = withoutMentions(body, mentions);
-  if (!text) {
-    throw new ORPCError("BAD_REQUEST", {
-      message: "Say what they should do",
-      data: { reason: "cannot_become_task" },
-    });
-  }
-  const firstLine = text.split("\n", 1)[0]?.trim() ?? text;
-  const letters = [...firstLine];
-  const title =
-    letters.length > MAX_TITLE_FROM_COMMENT
-      ? `${letters.slice(0, MAX_TITLE_FROM_COMMENT - 1).join("")}…`
-      : firstLine;
-  return { title, why: title === text ? null : text };
-};
-
 /** One task for each person the comment mentions. */
 export const createTasksFromComment = async (
   tx: Tx,
@@ -155,7 +130,14 @@ export const createTasksFromComment = async (
   mentions: readonly NormalizedCommentMention[],
   { dueDate, timeZone }: { dueDate?: string | null; timeZone?: string },
 ): Promise<TaskPO[]> => {
-  const { title, why } = toTaskWords(comment.body, mentions);
+  const words = toTaskWords(comment.body, mentions);
+  if (!words) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Say what they should do",
+      data: { reason: "cannot_become_task" },
+    });
+  }
+  const { title, why } = words;
   const nodeId = comment.recordId ? await nodeOfRecord(tx, comment.recordId) : comment.nodeId;
   const people = new Set(
     mentions.filter(({ type }) => type === "member").map(({ targetId }) => targetId),
@@ -167,6 +149,7 @@ export const createTasksFromComment = async (
       assigneeId,
       brief: why ? { why } : {},
       dueDate: dueDate ?? null,
+      startDate: null,
       visibility: "public" as const,
       nodeId,
       recordId: comment.recordId,

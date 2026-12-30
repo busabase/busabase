@@ -117,7 +117,7 @@ describe("Busabase OpenAPI record get route", () => {
     }
   });
 
-  it("keeps the compressed public API at 184 operations", async () => {
+  it("keeps the compressed public API at 192 operations", async () => {
     const spec = await getBusabaseOpenApiSpec();
     const operationCount = Object.values(spec.paths ?? {}).reduce(
       (count, pathItem) =>
@@ -311,6 +311,18 @@ describe("Busabase OpenAPI record get route", () => {
     for (const action of ["claim", "approve"]) {
       expect(spec.paths?.[`/api/v1/tasks/{taskId}/${action}`]?.post).toBeDefined();
     }
-    expect(operationCount).toBe(184);
+    // +4 -> 188: what somebody writes down for themselves.
+    for (const method of ["get", "post"] as const) {
+      expect(spec.paths?.["/api/v1/personal-tasks"]?.[method]).toBeDefined();
+    }
+    for (const method of ["patch", "delete"] as const) {
+      expect(spec.paths?.["/api/v1/personal-tasks/{personalTaskId}"]?.[method]).toBeDefined();
+    }
+    // +4 -> 192: who reviews a change, and what is proposed in some content.
+    for (const place of ["nodes/{nodeId}", "change-requests/{changeRequestId}"]) {
+      expect(spec.paths?.[`/api/v1/${place}/reviewer`]?.get).toBeDefined();
+      expect(spec.paths?.[`/api/v1/${place}/reviewer`]?.put).toBeDefined();
+    }
+    expect(operationCount).toBe(192);
   });
 });

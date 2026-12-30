@@ -97,6 +97,20 @@ const stubOrpc = () =>
           queryFn: async () => [],
         }),
       },
+      getReviewer: {
+        queryOptions: () => ({
+          queryKey: ["reviewer"],
+          queryFn: async () => ({
+            person: null,
+            team: null,
+            by: null,
+            from: null,
+            content: null,
+            canChange: false,
+            canTake: false,
+          }),
+        }),
+      },
       toggleFavorite: { mutationOptions: () => ({ mutationFn: async () => ({ ok: true }) }) },
       get: {
         queryOptions: () => ({
@@ -136,7 +150,7 @@ function renderShell(
     >
       <Router hook={useLocation} searchHook={useStaticSearch}>
         <BusabaseDashboardShell
-          activeChangeRequestCount={0}
+          waitingCount={0}
           chrome={{
             hideUserMenu: true,
             onSignOut: () => undefined,
@@ -269,6 +283,17 @@ describe("BusabaseDashboardShell contextual row for Space Selector destinations"
     cleanup();
     renderShell("read", "/", [INSIGHTS]);
     expect(await screen.findByRole("link", { name: "Insights" })).toBeTruthy();
+  });
+
+  it.each([
+    ["/inbox", "Inbox"],
+    ["/tasks", "Tasks"],
+    ["/schedules", "Schedules"],
+  ])("still has the row of %s after a reload somewhere else", async (path, name) => {
+    renderShell("manage", path);
+    cleanup();
+    renderShell("manage", "/");
+    expect(await screen.findByRole("link", { name })).toBeTruthy();
   });
 
   it("offers no row for a host route the host no longer supplies", () => {

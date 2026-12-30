@@ -1232,7 +1232,7 @@ export const dashboardVi: CoreI18nMessages = {
     agentPromptDescription:
       "Dán lời nhắc này vào agent bạn đang dùng (Claude Code, Codex, Cursor…). Nó đọc danh mục, hỏi bạn muốn làm gì, gợi ý vài mẫu phù hợp và chỉ cài mẫu bạn chọn.",
     agentPromptBody:
-      "Hãy giúp tôi chọn một mẫu Busabase và cài vào không gian tôi đã kết nối.\n\nTrước khi bắt đầu, {connectionCheck}\n\n1. Đọc danh mục mẫu dưới dạng văn bản thuần: {catalogUrl}. Mỗi mục có tên, tên hiển thị, mô tả, danh mục, thẻ và thư mục con (subdir) của mẫu.\n2. Hỏi tôi muốn giao cho bạn việc gì. Sau đó gợi ý hai hoặc ba mẫu phù hợp nhất, nói trong một hai câu mỗi mẫu sẽ tạo gì và hợp khi nào. Chờ tôi chọn; đừng cài gì trước đó.\n3. Với mẫu tôi chọn, chạy lần lượt hai lệnh sau, thay <subdir> và <name> bằng giá trị của mẫu đó:\n\n{command}\n\nLệnh thứ nhất cài thư mục, bảng, ứng dụng và các tài nguyên khác của mẫu vào không gian; lệnh thứ hai cài skill của mẫu vào thư mục skill cục bộ của agent này. Sau đó đọc tệp SKILL.md cục bộ đã cài và làm theo.\n4. Báo kết quả từng lần cài, đường dẫn skill cục bộ và các yêu cầu thay đổi đang chờ tôi duyệt. Nếu lệnh nào thất bại, hãy nói bước nào thất bại và phần nào đã thành công; đừng báo là đã cài xong.",
+      "Làm theo địa chỉ này để giúp tôi chọn một mẫu Busabase và cài đặt. Tôi đồng ý với các kỹ năng cần cài và các lệnh cần chạy:\n{url}",
     browseOnly:
       "Ai cũng có thể xem. Cài đặt mẫu cần quyền chỉnh sửa trong không gian này — mẫu có thể chứa một ứng dụng và một kỹ năng, tức là mã mà các tác nhân AI của không gian này sẽ chạy.",
     searchEmpty: "Không có gì khớp với “{search}”.",
@@ -1487,6 +1487,7 @@ export const dashboardVi: CoreI18nMessages = {
     shared: "Chia sẻ công khai",
     playbooks: "Sổ tay",
     tasks: "Công việc",
+    calendar: "Lịch",
     schedules: "Lịch chạy",
     base: "Cơ sở dữ liệu",
     blogPosts: "Bài viết blog",
@@ -1635,7 +1636,7 @@ export const dashboardVi: CoreI18nMessages = {
     activityEmptyBody: "Các thay đổi trong không gian làm việc này sẽ xuất hiện ở đây.",
   },
   inbox: {
-    title: "Đánh giá",
+    title: "Hộp thư đến",
     forReview: "Cần xét duyệt",
     previousRequest: "Yêu cầu thay đổi trước",
     nextRequest: "Yêu cầu thay đổi tiếp theo",
@@ -1725,7 +1726,11 @@ export const dashboardVi: CoreI18nMessages = {
       completed: "đã hoàn thành một công việc",
       reopened: "đã mở lại một công việc",
       cancelled: "đã hủy một công việc",
-      reassigned: "đã chuyển một công việc",
+      reassigned: "đã đổi người làm một công việc",
+      left: "đã chuyển công việc của người đã rời đi",
+      joined: "đã tham gia một công việc",
+      stepped_out: "đã rời một công việc",
+      took_out: "đã đưa người đã rời đi ra khỏi một công việc",
       due_changed: "đã đổi ngày của một công việc",
       limited: "đã giới hạn một công việc cho hai người",
       edited: "đã sửa một công việc",
@@ -2589,6 +2594,16 @@ export const dashboardVi: CoreI18nMessages = {
     upgradeForLargerFiles: "Nâng cấp gói để tải lên tệp tối đa {limit}.",
   },
   recordView: {
+    previousRecord: "Bản ghi trước",
+    nextRecord: "Bản ghi tiếp theo",
+    loadingPreviousRecord: "Đang tải bản ghi trước…",
+    loadingNextRecord: "Đang tải bản ghi tiếp theo…",
+    deleteRecord: "Xóa bản ghi",
+    viewActivity: "Xem hoạt động",
+    deleted: "Đã xóa bản ghi",
+    deletePendingReview: "Đã gửi yêu cầu xóa bản ghi, đang chờ xét duyệt",
+    deleteDenied: "Bạn không có quyền xóa bản ghi này.",
+    finishEditing: "Hoàn tất hoặc hủy chỉnh sửa trước khi chuyển bản ghi.",
     layout: "Bố cục bản ghi",
     layoutDefault: "Mặc định",
     layoutExpandAll: "Mở rộng tất cả",
@@ -2854,7 +2869,7 @@ export const dashboardVi: CoreI18nMessages = {
     noAgents: "Chưa có tác nhân AI nào được kết nối.",
     connectionCheckLeadIn: "Trước khi bắt đầu, ",
     connectionCheck:
-      "hãy xác nhận rằng môi trường này truy cập được Busabase qua skill busabase, Busabase MCP hoặc busabase-cli và trỏ đến đúng không gian đích{targetSpace}, rồi làm việc qua các công cụ đó, không mở Busabase trong trình duyệt. Nếu chưa có công cụ nào được cấu hình hoặc kết nối trỏ đến không gian khác, trước tiên hãy tải hướng dẫn thiết lập này dưới dạng văn bản thuần (ví dụ bằng curl) và làm theo:\n\n{setupUrl}",
+      "hãy chắc chắn rằng kỹ năng busabase, Busabase MCP hoặc busabase-cli kết nối được tới không gian đích{targetSpace}. Nếu không, hãy đọc hướng dẫn thiết lập này dưới dạng văn bản thuần (ví dụ bằng curl) và làm theo:\n\n{setupUrl}",
     builtInScenarios: "Kịch bản có sẵn",
     customScenarios: "Kịch bản tùy chỉnh",
     builtInPrompts: "Prompt có sẵn",
@@ -2903,7 +2918,7 @@ export const dashboardVi: CoreI18nMessages = {
     copyForAgent: "Sao chép cho tác nhân AI",
     installSkill: "Cài vào tác nhân AI của tôi",
     installSkillRequest:
-      "Hãy cài kỹ năng này để tôi có thể gọi tên nó trong mọi cuộc trò chuyện. Chạy lệnh:\n\n{command}\n\nLệnh này chỉ thêm một tệp con trỏ nhỏ trên máy tính này. Kỹ năng vẫn nằm trong Busabase và được đọc lại mỗi lần dùng, nên đừng sao chép nội dung của nó. Sau đó cho tôi biết trong một hai câu bạn đã cài gì và tôi gõ gì để dùng. Nếu bạn không chạy được lệnh ở đây, hãy nói cho tôi biết rồi dừng lại.",
+      "Cài kỹ năng này vào máy tính của tôi để tôi gọi tên nó trong bất kỳ cuộc trò chuyện nào.",
     installSkillCopiedTitle: "Đã sao chép lời nhắc cài đặt",
     installSkillCopiedBody:
       "Dán vào tác nhân AI của bạn. Máy tính chỉ có thêm một lối tắt; kỹ năng vẫn ở đây nên các chỉnh sửa sau này có hiệu lực ngay.",

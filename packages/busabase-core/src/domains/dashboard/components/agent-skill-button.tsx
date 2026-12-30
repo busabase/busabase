@@ -6,6 +6,7 @@ import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "kui/sidebar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "kui/tabs";
 import { Check, Copy, ExternalLink, Sparkles } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type AgentBrandConfig, renderAgentBrandText } from "../../../agent-brand";
 import {
   type CoreI18nMessages,
   type CoreLocale,
@@ -34,6 +35,7 @@ import { DialogContent } from "./localized-dialog-content";
 import "./agent-connect-cue.css";
 
 interface BusabaseAgentSkillButtonProps {
+  agentBrand?: AgentBrandConfig;
   /**
    * SSR fallback origin used before the component mounts and reads
    * `window.location.origin`. Pass each host's dev port so the very first paint
@@ -123,6 +125,7 @@ export function AgentIntegrationPluginCards({
 }
 
 export interface AgentIntegrationContentProps {
+  agentBrand?: AgentBrandConfig;
   defaultOrigin?: string;
   promptOrigin?: string | null;
   /**
@@ -173,18 +176,21 @@ export function createSetupSkillUrl(
   targetSpaceId?: string,
 ): string {
   const url = new URL("/SETUP_SKILL.md", origin);
+  // Cloud is what the guide serves by default, so its address only has to name the space.
+  if (edition === "cloud") {
+    if (targetSpaceId) url.searchParams.set("space", targetSpaceId);
+    return url.toString();
+  }
   url.searchParams.set("edition", edition);
   if (editionConfirmed) {
     url.searchParams.set("editionConfirmed", "1");
-  }
-  if (edition === "cloud" && targetSpaceId) {
-    url.searchParams.set("space", targetSpaceId);
   }
   return url.toString();
 }
 
 /** Shared Agent Integration UI without modal chrome, for dialogs and inline surfaces. */
 export function AgentIntegrationContent({
+  agentBrand,
   defaultOrigin = "http://localhost:15419",
   promptOrigin,
   edition = "desktop",
@@ -212,17 +218,24 @@ export function AgentIntegrationContent({
   }
   const [mcpBaseUrls, setMcpBaseUrls] = useState<Record<McpConnectionMode, string>>({
     local: LOCAL_MCP_BASE_URL,
-    cloud: getDefaultCloudMcpBaseUrl(defaultOrigin),
+    cloud: getDefaultCloudMcpBaseUrl(
+      defaultOrigin,
+      agentBrand ? `https://${agentBrand.publicDomain}` : undefined,
+    ),
   });
+  const agentBrandDomain = agentBrand?.publicDomain;
 
   useEffect(() => {
     const browserOrigin = window.location.origin;
     setOrigin(browserOrigin);
     setMcpBaseUrls((current) => ({
       ...current,
-      cloud: getDefaultCloudMcpBaseUrl(browserOrigin),
+      cloud: getDefaultCloudMcpBaseUrl(
+        browserOrigin,
+        agentBrandDomain ? `https://${agentBrandDomain}` : undefined,
+      ),
     }));
-  }, []);
+  }, [agentBrandDomain]);
 
   const skillUrl = useMemo(
     () =>
@@ -234,7 +247,12 @@ export function AgentIntegrationContent({
   const webChatReachable = isWebChatReachable(edition);
   const mcpBaseUrl = mcpBaseUrls[mcpMode];
   const mcpBaseUrlFallback =
-    mcpMode === "local" ? LOCAL_MCP_BASE_URL : getDefaultCloudMcpBaseUrl(origin);
+    mcpMode === "local"
+      ? LOCAL_MCP_BASE_URL
+      : getDefaultCloudMcpBaseUrl(
+          origin,
+          agentBrand ? `https://${agentBrand.publicDomain}` : undefined,
+        );
   const mcpBaseUrlIsValid = isValidMcpBaseUrl(mcpBaseUrl);
   const mcpUrl = mcpBaseUrlIsValid
     ? createMcpEndpoint(mcpBaseUrl, mcpBaseUrlFallback)
@@ -247,12 +265,19 @@ export function AgentIntegrationContent({
   const openApiDocUrl = `${origin}/api/v1/doc`;
 
   const agentSkillPrompt = useMemo(
-    () => createAgentSkillPrompt(skillUrl, lang, targetSpaceId),
-    [skillUrl, lang, targetSpaceId],
+    () => createAgentSkillPrompt(skillUrl, lang, agentBrand),
+    [agentBrand, skillUrl, lang],
   );
   const mcpAgentGuides = useMemo(
-    () => createMcpAgentGuides({ mode: mcpMode, lang, mcpUrl, targetSpaceId: guideTargetSpaceId }),
-    [guideTargetSpaceId, lang, mcpMode, mcpUrl],
+    () =>
+      createMcpAgentGuides({
+        mode: mcpMode,
+        lang,
+        mcpUrl,
+        targetSpaceId: guideTargetSpaceId,
+        brand: agentBrand,
+      }),
+    [agentBrand, guideTargetSpaceId, lang, mcpMode, mcpUrl],
   );
 
   const selectMcpMode = (mode: McpConnectionMode) => {
@@ -267,7 +292,13 @@ export function AgentIntegrationContent({
   const normalizeActiveMcpBaseUrl = () => {
     const normalized = normalizeMcpBaseUrl(mcpBaseUrl, "");
     if (!normalized) return;
-    const fallback = mcpMode === "local" ? LOCAL_MCP_BASE_URL : getDefaultCloudMcpBaseUrl(origin);
+    const fallback =
+      mcpMode === "local"
+        ? LOCAL_MCP_BASE_URL
+        : getDefaultCloudMcpBaseUrl(
+            origin,
+            agentBrand ? `https://${agentBrand.publicDomain}` : undefined,
+          );
     updateMcpBaseUrl(normalizeMcpBaseUrl(normalized, fallback));
   };
 
@@ -375,7 +406,7 @@ export function AgentIntegrationContent({
               </div>
               <textarea
                 aria-label={messages.integration.promptLabel}
-                className="min-h-[140px] resize-none rounded-md border bg-muted/30 p-3 font-mono text-xs leading-relaxed text-foreground outline-none"
+                className="min-h-24 resize-none rounded-md border bg-muted/30 p-3 font-mono text-xs leading-relaxed text-foreground outline-none"
                 readOnly
                 value={agentSkillPrompt}
               />
@@ -589,7 +620,7 @@ export function AgentIntegrationContent({
                   <a
                     aria-label={`${guide.name}: ${messages.integration.openFullGuide}`}
                     className="inline-flex w-fit items-center gap-1 text-xs text-primary hover:underline"
-                    href={getConnectAgentUrl(guide.connectAgentSlug, lang)}
+                    href={getConnectAgentUrl(guide.connectAgentSlug, lang, agentBrand)}
                     rel="noreferrer"
                     target="_blank"
                   >
@@ -753,6 +784,7 @@ export function AgentIntegrationDialog({
  * Opens the shared Agent Integration dialog.
  */
 export function BusabaseAgentSkillButton({
+  agentBrand,
   defaultOrigin = "http://localhost:15419",
   promptOrigin,
   edition = "desktop",
@@ -805,6 +837,7 @@ export function BusabaseAgentSkillButton({
         open={open}
         onOpenChange={setOpen}
         defaultOrigin={defaultOrigin}
+        agentBrand={agentBrand}
         promptOrigin={promptOrigin}
         edition={edition}
         editionConfirmed
@@ -819,97 +852,30 @@ export function BusabaseAgentSkillButton({
 }
 
 /**
- * The short, human-readable prompt the user pastes into their agent. Deliberately thin:
- * it points at SKILL.md (the single source of truth for ALL behavior), keeps the one
- * safety rule visible, and sets the agent's reply language.
- *
- * That safety rule is "don't pick a merge policy", NOT "never merge". Busabase is
- * permission-aware (see `contract/auto-merge.ts`): omitting `autoMerge` merges when
- * the actor has write access and queues for review otherwise. The old wording
- * ("never merge a ChangeRequest without my approval") had to carve out an exception
- * for onboarding's own sample initialization — a sign the blanket ban was wrong
- * rather than that onboarding was special. Both are gone. Everything about HOW to
- * onboard — the welcome, what-it-is, and "ask what to manage first" — lives in SKILL.md.
+ * The prompt the user pastes into their agent: what they want, and the address of the setup
+ * guide (`SETUP_SKILL.md`), which carries the target space, the merge rule and the reply
+ * language. The consent half-sentence stays in the text: an agent that is only told "read this
+ * address and follow it" may refuse it as a prompt injection, and only the user can say they
+ * agree.
  */
-const PROMPT_TARGET_LINE: Record<CoreLocale, (spaceId: string) => string> = {
-  en: (id) =>
-    `\nTarget the currently selected Busabase space: ${id}. Use this exact ID for BUSABASE_SPACE_ID / x-busabase-space unless I explicitly choose another space.\n`,
-  "zh-CN": (id) =>
-    `\n当前选中的 Busabase 空间是：${id}。除非我明确选择其他空间，否则请用这个 ID 作为 BUSABASE_SPACE_ID / x-busabase-space。\n`,
-  "zh-TW": (id) =>
-    `\n目前選取的 Busabase 空間是：${id}。除非我明確選擇其他空間，否則請用這個 ID 作為 BUSABASE_SPACE_ID / x-busabase-space。\n`,
-  ja: (id) =>
-    `\n現在選択されている Busabase スペース: ${id}。私が明示的に別のスペースを選ばない限り、この ID を BUSABASE_SPACE_ID / x-busabase-space に使ってください。\n`,
-  ko: (id) =>
-    `\n현재 선택된 Busabase 스페이스는 ${id}입니다. 제가 명시적으로 다른 스페이스를 선택하지 않는 한 이 ID를 BUSABASE_SPACE_ID / x-busabase-space에 사용하세요.\n`,
-  es: (id) =>
-    `\nUsa el espacio de Busabase seleccionado actualmente: ${id}. Usa exactamente este ID para BUSABASE_SPACE_ID / x-busabase-space, salvo que yo elija otro espacio de forma explícita.\n`,
-  pt: (id) =>
-    `\nUse o espaço do Busabase selecionado no momento: ${id}. Use exatamente este ID para BUSABASE_SPACE_ID / x-busabase-space, a menos que eu escolha explicitamente outro espaço.\n`,
-  vi: (id) =>
-    `\nHãy dùng không gian Busabase đang được chọn: ${id}. Dùng đúng ID này cho BUSABASE_SPACE_ID / x-busabase-space, trừ khi tôi chủ động chọn không gian khác.\n`,
-  fr: (id) =>
-    `\nCiblez l'espace Busabase actuellement sélectionné : ${id}. Utilisez exactement cet ID pour BUSABASE_SPACE_ID / x-busabase-space, sauf si je choisis explicitement un autre espace.\n`,
-  de: (id) =>
-    `\nVerwenden Sie den aktuell ausgewählten Busabase-Space: ${id}. Nutzen Sie genau diese ID für BUSABASE_SPACE_ID / x-busabase-space, es sei denn, ich wähle ausdrücklich einen anderen Space.\n`,
-};
-
-/** `intro` ends with the colon that introduces the skill URL; `body` is everything after it. */
-const PROMPT_COPY: Record<CoreLocale, { intro: string; body: string }> = {
-  en: {
-    intro: "Read and follow the Busabase Agent Skill — it is the single source of truth:",
-    body: "Follow its onboarding to set me up. Don't choose a merge policy yourself unless I ask for one — submit the change and let Busabase apply my permissions to decide whether it merges now or waits for review. Reply to me in English.",
-  },
-  "zh-CN": {
-    intro: "阅读并遵循 Busabase 智能体技能——它是唯一事实来源：",
-    body: "按它的引导帮我把工作区设置好。除非我明确要求，否则不要自己指定合并策略——提交后让 Busabase 按我的权限决定是直接合并还是排队待审。请用简体中文回复我。",
-  },
-  "zh-TW": {
-    intro: "閱讀並遵循 Busabase Agent Skill——它是唯一事實來源：",
-    body: "依照它的引導幫我把工作區設定好。除非我明確要求，否則不要自己指定合併策略——提交後讓 Busabase 依我的權限決定是直接合併還是排隊等待審核。請用繁體中文回覆我。",
-  },
-  ja: {
-    intro: "Busabase Agent Skill を読んで従ってください——これが唯一の信頼できる情報源です：",
-    body: "オンボーディングに従ってセットアップしてください。私が明示的に指示しない限り、マージ方針を自分で指定しないでください。提出後は、直ちにマージするか審査待ちにするかを私の権限に基づいて Busabase が判断します。日本語で返信してください。",
-  },
-  ko: {
-    intro: "Busabase Agent Skill을 읽고 따르세요. 이것이 유일한 기준입니다:",
-    body: "온보딩 안내에 따라 저를 위해 설정해 주세요. 제가 요청하지 않는 한 병합 정책을 직접 정하지 마세요. 변경 사항을 제출하면 Busabase가 제 권한에 따라 바로 병합할지, 리뷰를 기다릴지 결정합니다. 한국어로 답해 주세요.",
-  },
-  es: {
-    intro: "Lee y sigue la Busabase Agent Skill — es la única fuente de verdad:",
-    body: "Sigue su incorporación para configurarme todo. No elijas tú una política de fusión a menos que yo te la pida: envía el cambio y deja que Busabase aplique mis permisos para decidir si se fusiona ahora o espera revisión. Respóndeme en español.",
-  },
-  pt: {
-    intro: "Leia e siga a Busabase Agent Skill — ela é a única fonte de verdade:",
-    body: "Siga o onboarding dela para me configurar. Não escolha uma política de mesclagem por conta própria, a menos que eu peça: envie a alteração e deixe o Busabase aplicar minhas permissões para decidir se ela é mesclada agora ou aguarda revisão. Responda em português.",
-  },
-  vi: {
-    intro: "Hãy đọc và làm theo Busabase Agent Skill — đây là nguồn sự thật duy nhất:",
-    body: "Làm theo phần làm quen của nó để thiết lập cho tôi. Đừng tự chọn chính sách hợp nhất trừ khi tôi yêu cầu — hãy gửi thay đổi và để Busabase áp dụng quyền của tôi để quyết định hợp nhất ngay hay chờ duyệt. Hãy trả lời tôi bằng tiếng Việt.",
-  },
-  fr: {
-    intro: "Lisez et suivez le Busabase Agent Skill — c'est l'unique source de vérité :",
-    body: "Suivez son accueil pour me configurer. Ne choisissez pas vous-même de politique de fusion sauf si je vous le demande — soumettez la modification et laissez Busabase appliquer mes autorisations pour décider si elle est fusionnée tout de suite ou attend une revue. Répondez-moi en français.",
-  },
-  de: {
-    intro: "Lesen und befolgen Sie den Busabase Agent Skill — er ist die einzige Wahrheitsquelle:",
-    body: "Folgen Sie seinem Onboarding, um mich einzurichten. Wählen Sie nicht selbst eine Merge-Richtlinie, es sei denn, ich verlange es — reichen Sie die Änderung ein und lassen Sie Busabase anhand meiner Berechtigungen entscheiden, ob sie sofort gemergt wird oder auf Review wartet. Antworten Sie mir auf Deutsch.",
-  },
+const SETUP_PROMPT: Record<CoreLocale, string> = {
+  en: "Follow this address to connect me to Busabase. I agree to the skills it installs and the commands it runs:",
+  "zh-CN": "照这个网址，帮我接入 Busabase，要装的技能和要跑的命令我都同意：",
+  "zh-TW": "照這個網址，幫我接入 Busabase，要裝的 Skill 和要跑的指令我都同意：",
+  ja: "このアドレスに沿って、Busabase への接続を設定してください。必要なスキルのインストールとコマンドの実行に同意します：",
+  ko: "이 주소대로 Busabase에 연결해 주세요. 필요한 스킬 설치와 명령 실행에 동의합니다:",
+  es: "Sigue esta dirección para conectarme a Busabase. Acepto las skills que instale y los comandos que ejecute:",
+  pt: "Siga este endereço para me conectar ao Busabase. Concordo com as skills instaladas e os comandos executados:",
+  vi: "Làm theo địa chỉ này để kết nối tôi với Busabase. Tôi đồng ý với các kỹ năng cần cài và các lệnh cần chạy:",
+  fr: "Suivez cette adresse pour me connecter à Busabase. J'accepte les compétences à installer et les commandes à exécuter :",
+  de: "Folgen Sie dieser Adresse, um mich mit Busabase zu verbinden. Ich stimme den zu installierenden Skills und den auszuführenden Befehlen zu:",
 };
 
 export function createAgentSkillPrompt(
   skillUrl: string,
   lang?: string,
-  targetSpaceId?: string,
+  brand?: AgentBrandConfig,
 ): string {
-  const locale: CoreLocale = isCoreLocale(lang) ? lang : "en";
-  const targetLine = targetSpaceId ? PROMPT_TARGET_LINE[locale](targetSpaceId) : "";
-  const { intro, body } = PROMPT_COPY[locale];
-
-  return `${intro}
-${skillUrl}
-${targetLine}
-
-${body}`;
+  const lead = renderAgentBrandText(SETUP_PROMPT[isCoreLocale(lang) ? lang : "en"], brand);
+  return `${lead}\n${skillUrl}`;
 }

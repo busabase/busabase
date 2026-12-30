@@ -1262,7 +1262,7 @@ export const dashboardFr: CoreI18nMessages = {
     agentPromptDescription:
       "Collez ce prompt dans l’agent que vous utilisez déjà (Claude Code, Codex, Cursor…). Il lit le catalogue, vous demande ce que vous voulez accomplir, recommande quelques modèles et n’installe que celui que vous choisissez.",
     agentPromptBody:
-      "Aide-moi à choisir un modèle Busabase et à l’installer dans mon espace connecté.\n\nAvant de commencer, {connectionCheck}\n\n1. Lis le catalogue des modèles en texte brut : {catalogUrl}. Chaque entrée contient le nom, le nom affiché, la description, la catégorie, les tags et le subdir du modèle.\n2. Demande-moi quel travail je veux te confier. Recommande ensuite deux ou trois modèles adaptés en expliquant en une ou deux phrases ce que chacun crée et quand il convient. Attends mon choix ; n’installe rien avant.\n3. Pour le modèle choisi, exécute ces deux commandes dans l’ordre en remplaçant <subdir> et <name> par ses valeurs :\n\n{command}\n\nLa première installe dans l’espace les dossiers, tables, l’app et les autres ressources du modèle ; la seconde installe son skill dans le répertoire local de skills de cet agent. Lis ensuite le SKILL.md local installé et suis-le.\n4. Indique le résultat de chaque installation, le chemin local du skill et les demandes de modification en attente de ma relecture. Si une commande échoue, dis quelle étape a échoué et ce qui a réussi ; ne déclare pas l’installation terminée.",
+      "Suivez cette adresse pour m'aider à choisir un modèle Busabase et à l'installer. J'accepte les compétences à installer et les commandes à exécuter :\n{url}",
     browseOnly:
       "La navigation est ouverte à tous. Installer un modèle nécessite le droit de modification dans cet espace : il peut inclure une application et une compétence, c'est-à-dire du code que les agents de cet espace exécuteront.",
     searchEmpty: "Aucun résultat pour « {search} ».",
@@ -1521,6 +1521,7 @@ export const dashboardFr: CoreI18nMessages = {
     shared: "Partages publics",
     playbooks: "Playbooks",
     tasks: "Tâches",
+    calendar: "Calendrier",
     schedules: "Planifications",
     base: "Base",
     blogPosts: "Articles de blog",
@@ -1671,7 +1672,7 @@ export const dashboardFr: CoreI18nMessages = {
     activityEmptyBody: "Les modifications effectuées dans cet espace de travail apparaîtront ici.",
   },
   inbox: {
-    title: "Révisions",
+    title: "Boîte de réception",
     forReview: "À réviser",
     previousRequest: "Demande précédente",
     nextRequest: "Demande suivante",
@@ -1762,7 +1763,11 @@ export const dashboardFr: CoreI18nMessages = {
       completed: "a terminé une tâche",
       reopened: "a rouvert une tâche",
       cancelled: "a annulé une tâche",
-      reassigned: "a transmis une tâche",
+      reassigned: "a changé la personne chargée d'une tâche",
+      left: "a transmis la tâche d'une personne partie",
+      joined: "a rejoint une tâche",
+      stepped_out: "a quitté une tâche",
+      took_out: "a retiré d'une tâche une personne partie",
       due_changed: "a changé la date d'une tâche",
       limited: "a limité une tâche à deux personnes",
       edited: "a modifié une tâche",
@@ -2653,6 +2658,16 @@ export const dashboardFr: CoreI18nMessages = {
       "Passez à une offre supérieure pour téléverser des fichiers jusqu’à {limit}.",
   },
   recordView: {
+    previousRecord: "Enregistrement précédent",
+    nextRecord: "Enregistrement suivant",
+    loadingPreviousRecord: "Chargement de l’enregistrement précédent…",
+    loadingNextRecord: "Chargement de l’enregistrement suivant…",
+    deleteRecord: "Supprimer l’enregistrement",
+    viewActivity: "Voir l’activité",
+    deleted: "Enregistrement supprimé",
+    deletePendingReview: "Demande de suppression envoyée pour validation",
+    deleteDenied: "Vous n’avez pas l’autorisation de supprimer cet enregistrement.",
+    finishEditing: "Terminez ou annulez vos modifications avant de changer d’enregistrement.",
     layout: "Disposition de la fiche",
     layoutDefault: "Par défaut",
     layoutExpandAll: "Tout développer",
@@ -2926,7 +2941,7 @@ export const dashboardFr: CoreI18nMessages = {
     noAgents: "Aucun agent n'est encore connecté.",
     connectionCheckLeadIn: "Avant de commencer, ",
     connectionCheck:
-      "vérifiez que cet environnement peut accéder à Busabase via la skill busabase, le MCP Busabase ou busabase-cli, en pointant vers le bon espace cible{targetSpace}, et faites le travail avec ces outils, pas en ouvrant Busabase dans un navigateur. Si aucun n'est configuré ou si la connexion pointe vers un autre espace, récupérez d'abord ce guide de configuration en texte brut (par exemple avec curl) et suivez-le :\n\n{setupUrl}",
+      "vérifiez que la compétence busabase, le MCP Busabase ou busabase-cli atteint l'espace cible{targetSpace}. Sinon, lisez ce guide de configuration en texte brut (par exemple avec curl) et suivez-le :\n\n{setupUrl}",
     builtInScenarios: "Scénarios intégrés",
     customScenarios: "Scénarios personnalisés",
     builtInPrompts: "Prompts intégrés",
@@ -2978,7 +2993,7 @@ export const dashboardFr: CoreI18nMessages = {
     copyForAgent: "Copier pour l'agent",
     installSkill: "Installer dans mon agent",
     installSkillRequest:
-      "Installez cette compétence pour que je puisse l'appeler par son nom dans n'importe quelle conversation. Exécutez :\n\n{command}\n\nCela ajoute seulement un petit fichier pointeur sur cet ordinateur. La compétence reste dans Busabase et est relue à chaque utilisation : ne copiez donc pas son contenu. Dites-moi ensuite en une ou deux phrases ce que vous avez installé et ce que je dois taper pour l'utiliser. Si vous ne pouvez pas exécuter de commandes ici, dites-le-moi et arrêtez-vous.",
+      "Installez cette compétence sur mon ordinateur, pour que je puisse l'appeler par son nom dans n'importe quelle conversation.",
     installSkillCopiedTitle: "Invite d'installation copiée",
     installSkillCopiedBody:
       "Collez-la dans votre agent. Seul un raccourci est ajouté sur votre ordinateur ; la compétence reste ici, donc les modifications ultérieures s'appliquent aussitôt.",

@@ -1274,7 +1274,7 @@ export const dashboardDe: CoreI18nMessages = {
     agentPromptDescription:
       "Füge diesen Prompt in den Agent ein, den du bereits nutzt (Claude Code, Codex, Cursor …). Er liest den Katalog, fragt, was du erledigen willst, empfiehlt einige Vorlagen und installiert nur die, die du auswählst.",
     agentPromptBody:
-      "Hilf mir, eine Busabase-Vorlage auszuwählen und in meinem verbundenen Space zu installieren.\n\nBevor du beginnst, {connectionCheck}\n\n1. Lies den Vorlagenkatalog als reinen Text: {catalogUrl}. Jeder Eintrag enthält Name, Anzeigename, Beschreibung, Kategorie, Tags und subdir der Vorlage.\n2. Frag mich, welche Arbeit du übernehmen sollst. Empfiehl dann zwei oder drei passende Vorlagen und sag in ein, zwei Sätzen, was jede anlegt und wann sie passt. Warte auf meine Wahl und installiere vorher nichts.\n3. Führe für die gewählte Vorlage beide Befehle nacheinander aus und ersetze <subdir> und <name> durch ihre Werte:\n\n{command}\n\nDer erste Befehl installiert Ordner, Tabellen, App und weitere Ressourcen der Vorlage im Space, der zweite ihren Skill im lokalen Skill-Verzeichnis dieses Agents. Lies danach die installierte lokale SKILL.md und folge ihr.\n4. Berichte das Ergebnis jeder Installation, den lokalen Skill-Pfad und alle Änderungsanfragen, die auf meine Prüfung warten. Schlägt ein Befehl fehl, nenne den fehlgeschlagenen Schritt und was gelungen ist; melde die Installation nicht als abgeschlossen.",
+      "Folgen Sie dieser Adresse, um mir bei der Auswahl und Installation einer Busabase-Vorlage zu helfen. Ich stimme den zu installierenden Skills und den auszuführenden Befehlen zu:\n{url}",
     browseOnly:
       "Das Stöbern steht allen offen. Zum Installieren einer Vorlage brauchen Sie Bearbeitungsrechte in diesem Space – sie kann eine App und einen Skill enthalten, also Code, den die Agents dieses Space ausführen.",
     searchEmpty: "Nichts entspricht „{search}“.",
@@ -1533,6 +1533,7 @@ export const dashboardDe: CoreI18nMessages = {
     shared: "Öffentliche Freigaben",
     playbooks: "Playbooks",
     tasks: "Aufgaben",
+    calendar: "Kalender",
     schedules: "Zeitpläne",
     base: "Base",
     blogPosts: "Blogbeiträge",
@@ -1682,7 +1683,7 @@ export const dashboardDe: CoreI18nMessages = {
     activityEmptyBody: "Änderungen in diesem Arbeitsbereich erscheinen hier.",
   },
   inbox: {
-    title: "Reviews",
+    title: "Posteingang",
     forReview: "Zur Review",
     previousRequest: "Vorherige Änderungsanfrage",
     nextRequest: "Nächste Änderungsanfrage",
@@ -1773,7 +1774,11 @@ export const dashboardDe: CoreI18nMessages = {
       completed: "hat eine Aufgabe erledigt",
       reopened: "hat eine Aufgabe wieder geöffnet",
       cancelled: "hat eine Aufgabe abgesagt",
-      reassigned: "hat eine Aufgabe übergeben",
+      reassigned: "hat geändert, wer eine Aufgabe erledigt",
+      left: "hat eine Aufgabe von jemandem weitergegeben, der gegangen ist",
+      joined: "ist einer Aufgabe beigetreten",
+      stepped_out: "hat eine Aufgabe verlassen",
+      took_out: "hat jemanden, der gegangen ist, aus einer Aufgabe genommen",
       due_changed: "hat den Termin einer Aufgabe geändert",
       limited: "hat eine Aufgabe auf zwei Personen beschränkt",
       edited: "hat eine Aufgabe bearbeitet",
@@ -2657,6 +2662,17 @@ export const dashboardDe: CoreI18nMessages = {
     upgradeForLargerFiles: "Führen Sie ein Upgrade durch, um Dateien bis {limit} hochzuladen.",
   },
   recordView: {
+    previousRecord: "Vorheriger Datensatz",
+    nextRecord: "Nächster Datensatz",
+    loadingPreviousRecord: "Vorheriger Datensatz wird geladen…",
+    loadingNextRecord: "Nächster Datensatz wird geladen…",
+    deleteRecord: "Datensatz löschen",
+    viewActivity: "Aktivität anzeigen",
+    deleted: "Datensatz gelöscht",
+    deletePendingReview: "Löschanfrage zur Prüfung eingereicht",
+    deleteDenied: "Du darfst diesen Datensatz nicht löschen.",
+    finishEditing:
+      "Schließe die Bearbeitung ab oder brich sie ab, bevor du den Datensatz wechselst.",
     layout: "Datensatzlayout",
     layoutDefault: "Standard",
     layoutExpandAll: "Alle aufklappen",
@@ -2928,7 +2944,7 @@ export const dashboardDe: CoreI18nMessages = {
     noAgents: "Es ist noch kein Agent verbunden.",
     connectionCheckLeadIn: "Bevor Sie beginnen, ",
     connectionCheck:
-      "prüfen Sie, ob diese Umgebung Busabase über den busabase-Skill, das Busabase-MCP oder busabase-cli erreicht und auf den richtigen Ziel-Space{targetSpace} verweist, und erledigen Sie die Arbeit mit diesen Werkzeugen – nicht, indem Sie Busabase im Browser öffnen. Wenn keines davon eingerichtet ist oder die Verbindung auf einen anderen Space verweist, rufen Sie zuerst diese Einrichtungsanleitung als reinen Text ab (zum Beispiel mit curl) und befolgen Sie sie:\n\n{setupUrl}",
+      "stellen Sie sicher, dass der busabase-Skill, das Busabase-MCP oder busabase-cli den Ziel-Space{targetSpace} erreicht. Falls nicht, lesen Sie diese Einrichtungsanleitung als reinen Text (zum Beispiel mit curl) und folgen Sie ihr:\n\n{setupUrl}",
     builtInScenarios: "Integrierte Szenarien",
     customScenarios: "Eigene Szenarien",
     builtInPrompts: "Integrierte Prompts",
@@ -2983,7 +2999,7 @@ export const dashboardDe: CoreI18nMessages = {
     copyForAgent: "Für den Agenten kopieren",
     installSkill: "In meinem Agenten installieren",
     installSkillRequest:
-      "Installieren Sie diesen Skill für mich, damit ich ihn in jeder Unterhaltung beim Namen aufrufen kann. Führen Sie aus:\n\n{command}\n\nDas legt auf diesem Computer nur eine kleine Verweisdatei an. Der Skill bleibt in Busabase und wird bei jeder Verwendung neu gelesen, kopieren Sie seinen Inhalt also nicht. Sagen Sie mir danach in ein bis zwei Sätzen, was Sie installiert haben und was ich eingebe, um ihn zu verwenden. Wenn Sie hier keine Befehle ausführen können, sagen Sie es mir und hören Sie auf.",
+      "Installieren Sie diesen Skill auf meinem Computer, damit ich ihn in jedem Gespräch beim Namen aufrufen kann.",
     installSkillCopiedTitle: "Installations-Prompt kopiert",
     installSkillCopiedBody:
       "Fügen Sie ihn in Ihren Agenten ein. Auf Ihrem Computer kommt nur eine Verknüpfung hinzu; der Skill bleibt hier, spätere Änderungen gelten daher sofort.",

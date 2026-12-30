@@ -110,8 +110,6 @@ describe("agent install prompt", () => {
     expect(prompt).toContain("kelly-email");
     expect(prompt).toContain("space_target");
     expect(prompt).toContain(setupUrl);
-    expect(prompt).toContain("edition=cloud");
-    expect(prompt).toContain("editionConfirmed=1");
     expect(prompt).toContain("space=space_target");
     expect(prompt).toMatch(/do not create, change or delete anything/i);
     expect(prompt).not.toMatch(/\{[a-zA-Z]+\}/);

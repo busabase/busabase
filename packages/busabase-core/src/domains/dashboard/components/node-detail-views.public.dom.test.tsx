@@ -14,6 +14,8 @@ const prompts = vi.hoisted(() => vi.fn());
 vi.mock("../hooks/use-node-agent-prompts", () => ({ useNodeAgentPrompts: prompts }));
 vi.mock("./field-preview", () => ({
   MarkdownFieldPreview: ({ value }: { value: string }) => <p>{value}</p>,
+  // The task cards on these pages read it as soon as they are imported.
+  mdComponents: {},
 }));
 
 const { DriveDetailView, SkillDetailView } = await import("./node-detail-views");

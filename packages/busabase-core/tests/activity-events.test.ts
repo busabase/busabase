@@ -68,6 +68,19 @@ describe("buildActivityEventFromItem", () => {
     expect(event?.title).not.toBe(messages.activity.changeRequestMerged);
   });
 
+  it("says that a task was passed on because somebody left", () => {
+    const { activity } = coreMessagesByLocale["zh-CN"];
+    const audit = auditItem("a-left", null, null);
+    if (audit.kind !== "audit") throw new Error("Expected audit event");
+    const label = (metadata: Record<string, unknown>) =>
+      buildActivityEventFromItem(
+        { ...audit, auditEvent: { ...audit.auditEvent, action: "task.reassigned", metadata } },
+        coreMessagesByLocale["zh-CN"],
+      )?.actionLabel;
+    expect(label({ from: "a", to: "b" })).toBe(activity.taskActions.reassigned);
+    expect(label({ from: "a", to: "b", left: "assignee" })).toBe(activity.taskActions.left);
+  });
+
   it("translates review verdicts while preserving user-authored record titles", () => {
     const messages = coreMessagesByLocale.ja;
     const audit = auditItem("a-review", null, null);

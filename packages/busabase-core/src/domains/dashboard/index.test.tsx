@@ -18,14 +18,7 @@ describe("BusabaseDashboard chromeless mode", () => {
   it("renders without requiring the sidebar context", () => {
     const markup = renderToStaticMarkup(
       <Router hook={useChromelessLocation} searchHook={useChromelessSearch}>
-        <BusabaseDashboard
-          bases={[]}
-          changeRequests={[]}
-          chromeless
-          nodes={[]}
-          records={[]}
-          views={[]}
-        />
+        <BusabaseDashboard bases={[]} chromeless nodes={[]} records={[]} views={[]} />
       </Router>,
     );
 

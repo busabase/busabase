@@ -23,6 +23,7 @@ import {
   decideWorkflowRun,
   failWorkflowRunFromHost,
   getWorkflowRun,
+  listRunsWaitingForPerson,
   listWaitingWorkflowRuns,
   listWorkflowRuns,
   maskSecretValues,
@@ -2258,6 +2259,40 @@ describe("runs waiting for the caller, across workflows", () => {
     await startIn(open, "nod_sales", "2026-10-29T08:00:00.000Z");
     open.deps.agent = { apiKeyId: "key_1", apiKeyName: "Bot", channel: "mcp", ceiling: "write" };
     expect((await listWaitingWorkflowRuns(open.deps, {})).items).toHaveLength(1);
+  });
+
+  describe("for one person's own list", () => {
+    const stepsFor = async (h: ReturnType<typeof harness>, isNamed = false) =>
+      (await listRunsWaitingForPerson(h.deps, async () => isNamed)).map(
+        ({ stepLabel, workflowNodeId }) => `${workflowNodeId} ${stepLabel}`,
+      );
+
+    it("is about the step that names them, not every step they could decide", async () => {
+      const named = harness(approvalGraph("lead@example.com"));
+      await startIn(named, "nod_sales", "2026-10-29T08:00:00.000Z");
+      named.setGrant("read");
+      expect(await stepsFor(named, true)).toEqual(["nod_sales Sign off"]);
+      expect(await stepsFor(named, false)).toEqual([]);
+    });
+
+    it("goes to whoever started it when it names nobody", async () => {
+      const h = harness(approvalGraph(""));
+      await startIn(h, "nod_sales", "2026-10-29T08:00:00.000Z");
+      expect(await stepsFor(h)).toEqual(["nod_sales Sign off"]);
+      // They may only read it by now, so there is nothing they could do.
+      h.setGrant("read");
+      expect(await stepsFor(h)).toEqual([]);
+      h.setGrant("write");
+      h.deps.actorId = "usr_other";
+      expect(await stepsFor(h)).toEqual([]);
+    });
+
+    it("says nothing of a workflow they cannot open", async () => {
+      const h = harness(approvalGraph("lead@example.com"));
+      await startIn(h, "nod_secret", "2026-10-29T08:00:00.000Z");
+      h.hiddenWorkflows.add("nod_secret");
+      expect(await stepsFor(h, true)).toEqual([]);
+    });
   });
 
   it("keeps to the limit, newest first", async () => {

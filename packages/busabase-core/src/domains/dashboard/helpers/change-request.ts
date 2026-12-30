@@ -15,7 +15,7 @@ import { writtenMessage } from "../../../logic/commit-message";
 import { isFileFieldType } from "../../base/field-types";
 import { getPrimaryField } from "../../base/utils/primary-field";
 import { isListPayloadLongTextOmitted, isListPayloadOmitted } from "../utils/list-payload-preview";
-import { fieldPreviewText } from "./field";
+import { fieldPreviewText, getFieldPreviewText } from "./field";
 import { fieldValueToString, shortIdentifier } from "./format";
 import { nodeTypeLabel } from "./node-type-label";
 
@@ -427,10 +427,11 @@ export const getRecordTitle = (
   // or anything else displays correctly, and relation chips show that value.
   const primaryField = getPrimaryField(record.base);
   const primaryValue = primaryField ? record.headCommit.payload[primaryField.slug] : undefined;
+  if (!primaryField || isListPayloadOmitted(primaryValue)) return shortIdentifier(record.id);
   const primary =
-    primaryField && !isListPayloadOmitted(primaryValue)
-      ? fieldPreviewText(primaryValue, primaryField.type, messages)
-      : "";
+    primaryField.type === "select" || primaryField.type === "multiselect"
+      ? getFieldPreviewText(primaryField, primaryValue, messages)
+      : fieldPreviewText(primaryValue, primaryField.type, messages);
   return primary || shortIdentifier(record.id);
 };
 

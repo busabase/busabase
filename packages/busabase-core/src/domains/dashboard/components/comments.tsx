@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { MAX_TASK_TITLE_CHARS } from "busabase-contract/domains/tasks/types";
 import type {
   CommentMentionVO,
   CommentSubjectType,
@@ -11,15 +12,25 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "kui/dropdown-menu";
-import { AlertTriangle, Bot, CheckCircle2, MoreHorizontal, Reply, Sparkles } from "lucide-react";
+import {
+  AlertTriangle,
+  Bot,
+  Check,
+  CheckCircle2,
+  MoreHorizontal,
+  Reply,
+  Sparkles,
+} from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { fmt, useCoreI18n, useCoreLocale } from "../../../i18n";
 import { presentCoreError } from "../../../i18n/localize-error";
+import { waitingMessages } from "../../../i18n/waiting";
 import {
   type CommentDiscussion,
   groupCommentDiscussions,
   newCommentIdempotencyKey,
 } from "../../../logic/comment-mentions";
+import { toTaskWords } from "../../tasks/utils/task-words";
 import type { CommentsClient } from "../helpers/comments-client";
 import { formatFullTime, formatMoment, formatUserRefLabel } from "../helpers/format";
 import { CommentComposer, type CommentSubmission } from "./comment-composer";
@@ -244,6 +255,9 @@ export function AgentMentionStatus({ mentions }: { mentions: readonly CommentMen
 
 export type ThreadAction = "resolve" | "reopen" | "delete";
 
+/** What can be done with a comment that waits for the reader, other than writing an answer. */
+export type WaitingAnswer = "got-it" | "take";
+
 const TEXT_ACTION_CLASS_NAME =
   "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground disabled:opacity-40";
 
@@ -254,6 +268,7 @@ export function CommentItem({
   highlighted,
   isBusy,
   onAction,
+  onAnswer,
   onEdit,
   onReply,
 }: {
@@ -265,6 +280,8 @@ export function CommentItem({
   highlighted: boolean;
   isBusy: boolean;
   onAction?: (action: ThreadAction, comment: CommentVO) => void;
+  /** Only when this comment waits for the reader. */
+  onAnswer?: Partial<Record<WaitingAnswer, () => void>>;
   onEdit?: (comment: CommentVO) => void;
   onReply?: (comment: CommentVO) => void;
 }) {
@@ -287,6 +304,7 @@ export function CommentItem({
 
   const canEdit = Boolean(onEdit && comment.permissions?.edit);
   const canDelete = Boolean(onAction && comment.permissions?.delete);
+  const waiting = waitingMessages[locale];
   return (
     <div
       className={`flex gap-2.5 rounded-md py-3 ${highlighted ? "bg-muted/60 px-2" : ""}`}
@@ -314,7 +332,7 @@ export function CommentItem({
             {formatMoment(comment.createdAt, locale)}
             {comment.editedAt ? ` · ${messages.comments.edited}` : null}
           </span>
-          {canEdit || canDelete ? (
+          {canEdit || canDelete || onAnswer?.take ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button
@@ -326,6 +344,11 @@ export function CommentItem({
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
+                {onAnswer?.take ? (
+                  <DropdownMenuItem disabled={isBusy} onSelect={onAnswer.take}>
+                    {waiting.take}
+                  </DropdownMenuItem>
+                ) : null}
                 {canEdit ? (
                   <DropdownMenuItem onSelect={() => onEdit?.(comment)}>
                     {messages.common.edit}
@@ -378,6 +401,18 @@ export function CommentItem({
               <Reply size={12} />
               {messages.comments.reply}
             </button>
+            {onAnswer?.["got-it"] ? (
+              <button
+                className={TEXT_ACTION_CLASS_NAME}
+                disabled={isBusy}
+                onClick={onAnswer["got-it"]}
+                title={waiting.gotItHint}
+                type="button"
+              >
+                <Check size={12} />
+                {waiting.gotIt}
+              </button>
+            ) : null}
             {actions}
           </div>
         ) : null}
@@ -472,6 +507,25 @@ export function SubjectCommentThread({
     },
   });
 
+  const takeMutation = useMutation({
+    ...mutationOptions,
+    mutationFn: ({ body, id, mentions }: CommentVO) => {
+      const words = toTaskWords(body, mentions);
+      return client.createTasks({
+        tasks: [
+          {
+            title: words?.title ?? body.trim().slice(0, MAX_TASK_TITLE_CHARS),
+            assignee: "me",
+            brief: words?.why ? { why: words.why } : {},
+          },
+        ],
+        sourceCommentId: id,
+        // Pressed twice, it is still one task.
+        idempotencyKey: `take-${id}`,
+      });
+    },
+  });
+
   const comments = useMemo(() => commentsQuery.data ?? [], [commentsQuery.data]);
   const discussions = useMemo(() => groupCommentDiscussions(comments), [comments]);
   const knownPeople = useMemo(
@@ -517,14 +571,28 @@ export function SubjectCommentThread({
     );
   };
 
+  const canHandOver = subjectType === "node" || subjectType === "record";
   const renderComment = (comment: CommentVO, rootId: string) => (
     <CommentItem
       actions={comment.id === rootId ? renderResolveAction(comment) : undefined}
       comment={comment}
       highlighted={comment.id === highlightCommentId}
-      isBusy={actionMutation.isPending}
+      isBusy={actionMutation.isPending || takeMutation.isPending || createMutation.isPending}
       key={comment.id}
       onAction={readOnly ? undefined : act}
+      onAnswer={
+        comment.waitsForYou && !readOnly
+          ? {
+              "got-it": () =>
+                createMutation.mutate({
+                  body: waitingMessages[locale].gotIt,
+                  mentions: [],
+                  replyToCommentId: rootId,
+                }),
+              ...(canHandOver ? { take: () => takeMutation.mutate(comment) } : {}),
+            }
+          : undefined
+      }
       onEdit={readOnly ? undefined : (target) => setEditing(target.id)}
       onReply={readOnly ? undefined : () => setReplyingTo(rootId)}
     >
@@ -635,7 +703,7 @@ export function SubjectCommentThread({
       {readOnly ? null : (
         <CommentComposer
           {...composerProps}
-          canHandOver={subjectType === "node" || subjectType === "record"}
+          canHandOver={canHandOver}
           isPending={createMutation.isPending && !createMutation.variables?.replyToCommentId}
           onSubmit={(submission) => createMutation.mutateAsync(submission)}
           placeholder={placeholder}

@@ -12,6 +12,23 @@ export const DueDateSchema = z
   .refine(isCalendarDate, "That day does not exist")
   .describe("The day it is due, `YYYY-MM-DD`.");
 
+/** Same kind of day. Never on its own: the last day is the one that is waited for. */
+export const StartDateSchema = DueDateSchema.describe(
+  'The first day, `YYYY-MM-DD`, for something that takes several ("from the 1st to the 3rd"). Needs `dueDate`. The calendar shows it on all of them; the reminder still comes on the last.',
+);
+
+/** What falls on these days, counting everything that takes several. */
+export const dayFilterShape = {
+  from: DueDateSchema.optional().describe(
+    "Only what is still going on this day or later, `YYYY-MM-DD`. With `to`: what falls on those days, both included.",
+  ),
+  to: DueDateSchema.optional().describe("Only what has begun by this day, `YYYY-MM-DD`."),
+  undated: z
+    .boolean()
+    .optional()
+    .describe("`true`: only what has no day yet. `false`: only what has one."),
+};
+
 const isTimeZone = (value: string) => {
   try {
     new Intl.DateTimeFormat("en", { timeZone: value });

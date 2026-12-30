@@ -48,17 +48,12 @@ export function useRecordsPageQuery({
   view: Pick<ViewVO, "type" | "config"> | null | undefined;
 }) {
   const readsOwnRecords = viewReadsOwnRecords(view, base);
+  const pageOptions = (page: number) =>
+    orpc.records.listPage.queryOptions({
+      input: { ...input, baseId: input.baseId ?? "", page },
+    });
   const query = useQuery({
-    ...orpc.records.listPage.queryOptions({
-      input: {
-        baseId: input.baseId ?? "",
-        viewId: input.viewId,
-        listMode: input.listMode,
-        find: input.find,
-        page: input.page,
-        pageSize: input.pageSize,
-      },
-    }),
+    ...pageOptions(input.page),
     enabled: Boolean(input.baseId) && !readsOwnRecords && !blocked,
     retry: input.find ? false : retryRecordRead,
     placeholderData: (previousData, previousQuery) => {
@@ -83,5 +78,5 @@ export function useRecordsPageQuery({
         : undefined;
     },
   });
-  return { query, readsOwnRecords };
+  return { query, readsOwnRecords, pageOptions };
 }

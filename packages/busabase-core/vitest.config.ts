@@ -30,6 +30,7 @@ export default defineConfig({
     // run — it looks green because it never executed. Add the directory when you add the test.
     include: [
       "tests/**/*.test.ts",
+      "src/*.test.ts",
       "src/i18n/locale-copy/**/*.test.ts",
       "src/domains/agents/*.test.ts",
       "src/domains/agents/components/**/*.test.tsx",
@@ -45,6 +46,7 @@ export default defineConfig({
       "src/domains/base/utils/**/*.test.ts",
       "src/domains/dashboard/helpers/**/*.test.ts",
       "src/domains/dashboard/hooks/**/*.test.tsx",
+      "src/domains/dashboard/page-prompts/**/*.test.ts",
       "src/domains/dashboard/*.test.tsx",
       "src/domains/dashboard/utils/**/*.test.ts",
       "src/domains/dashboard/components/**/*.test.tsx",
@@ -60,7 +62,10 @@ export default defineConfig({
       "src/domains/rich-node/components/**/*.test.tsx",
       "src/domains/tasks/logic/**/*.test.ts",
       "src/domains/tasks/components/**/*.test.tsx",
+      "src/domains/tasks/hooks/**/*.test.ts",
       "src/domains/tasks/utils/**/*.test.ts",
+      "src/domains/personal-tasks/**/*.test.{ts,tsx}",
+      "src/domains/waiting/**/*.test.{ts,tsx}",
       "src/domains/templates/components/**/*.test.tsx",
       "src/domains/templates/logic/**/*.test.ts",
       "src/domains/templates/utils/**/*.test.ts",

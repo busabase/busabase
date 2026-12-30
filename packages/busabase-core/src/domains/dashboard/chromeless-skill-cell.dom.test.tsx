@@ -80,7 +80,6 @@ it("opens a Skill value as a skill on a chromeless page", async () => {
           apiBasePath="/api/rpc"
           bases={[record.base]}
           cacheSpaceKey="share"
-          changeRequests={[]}
           chromeless
           locale="en"
           nodes={[]}

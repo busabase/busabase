@@ -20,7 +20,7 @@ import type {
   SetNodeSubscriptionInput,
 } from "busabase-contract/contract/node-subscription-schemas";
 import type { NodeType } from "busabase-contract/domains";
-import { and, asc, eq, inArray, isNull, lt, or } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import {
   ANONYMOUS_ACTOR_ID,
   type BusabaseDatabase,
@@ -42,8 +42,10 @@ import {
   busabaseReviews,
   type CommentPO,
 } from "../db/schema";
+import { loadProposedTitle, loadRecordTitles } from "../domains/base/logic/record-titles";
 import { busabaseBases, busabaseRecords } from "../domains/base/schema";
 import { MAX_ANCESTOR_DEPTH } from "./ancestor-chain";
+import { writtenMessage } from "./commit-message";
 import { id, now, rootNodeIdForSpace } from "./kernel";
 import { assertNodeVisible } from "./node-acl";
 import {
@@ -309,6 +311,77 @@ export const resolveNodeSubscribers = async (
   };
 };
 
+/**
+ * Which of `nodeIds` this person follows, by the same rule: the nearest row on
+ * the way up decides, and a mute there means no. One query per level of folders,
+ * not one per node.
+ */
+export const filterFollowedNodes = async (
+  db: BusabaseDatabase,
+  spaceId: string,
+  nodeIds: readonly string[],
+  actorId: string,
+): Promise<Set<string>> => {
+  if (nodeIds.length === 0 || !isSubscribableActorId(actorId)) return new Set();
+  const rows = await db
+    .select({
+      nodeId: busabaseNodeSubscriptions.nodeId,
+      mutedAt: busabaseNodeSubscriptions.mutedAt,
+    })
+    .from(busabaseNodeSubscriptions)
+    .where(
+      and(
+        eq(busabaseNodeSubscriptions.spaceId, spaceId),
+        eq(busabaseNodeSubscriptions.actorId, actorId),
+      ),
+    );
+  const follows = new Map(rows.map((row) => [row.nodeId, row.mutedAt === null]));
+  const decided = await nearestAbove(db, spaceId, nodeIds, follows);
+  return new Set([...decided].flatMap(([nodeId, isFollowed]) => (isFollowed ? [nodeId] : [])));
+};
+
+/**
+ * For each of `nodeIds`: what `said` holds for it, or for the nearest folder above
+ * it. One query per level of folders, not one per node.
+ */
+export const nearestAbove = async <T>(
+  db: BusabaseDatabase,
+  spaceId: string,
+  nodeIds: readonly string[],
+  said: ReadonlyMap<string, T>,
+): Promise<Map<string, T>> => {
+  const found = new Map<string, T>();
+  if (said.size === 0) return found;
+  /** Where the climb from each node has got to. */
+  let climbing = new Map([...new Set(nodeIds)].map((nodeId) => [nodeId, nodeId]));
+  for (let level = 0; climbing.size > 0 && level <= MAX_ANCESTOR_DEPTH; level += 1) {
+    const undecided = new Map<string, string>();
+    for (const [nodeId, at] of climbing) {
+      const decided = said.get(at);
+      if (decided === undefined) undecided.set(nodeId, at);
+      else found.set(nodeId, decided);
+    }
+    const here = [...new Set(undecided.values())];
+    const parents = new Map(
+      here.length > 0
+        ? (
+            await db
+              .select({ id: busabaseNodes.id, parentId: busabaseNodes.parentId })
+              .from(busabaseNodes)
+              .where(and(eq(busabaseNodes.spaceId, spaceId), inArray(busabaseNodes.id, here)))
+          ).map((node) => [node.id, node.parentId])
+        : [],
+    );
+    climbing = new Map(
+      [...undecided].flatMap(([nodeId, at]) => {
+        const parentId = parents.get(at);
+        return parentId ? [[nodeId, parentId] as const] : [];
+      }),
+    );
+  }
+  return found;
+};
+
 export interface ChangeRequestParticipant extends NotificationCandidate {
   lastInteractedAt: Date;
   roles: Array<"submitter" | "commenter" | "reviewer">;
@@ -452,30 +525,70 @@ export const resolveChangeRequestTarget = async (
   return { ...target, nodeId: null, scope: null };
 };
 
+/** The name of what a change is about, when its submitter wrote nothing about it. */
+const nameOfChange = async (
+  db: BusabaseDatabase,
+  change: { baseId: string | null; commitId: string; recordId: string | null },
+): Promise<string | null> => {
+  const { baseId, commitId, recordId } = change;
+  if (!baseId) return null;
+  const proposed = await loadProposedTitle(db, { baseId, commitId });
+  if (proposed || !recordId) return proposed;
+  return (await loadRecordTitles(db, [recordId])).get(recordId) ?? null;
+};
+
 /**
- * What a Change Request says it does, in the words its submitter wrote for the
+ * What each Change Request says it does, in the words its submitter wrote for the
  * reviewers: the first change's message, and how many more changes come with it.
- * Null when it was submitted without any.
+ * Without any words, the name of the record it is about; else it is left out.
  */
-export const resolveChangeRequestSummary = async (
+export const resolveChangeRequestSummaries = async (
   db: BusabaseDatabase,
   spaceId: string,
-  changeRequestId: string,
-): Promise<{ message: string; moreCount: number } | null> => {
+  changeRequestIds: readonly string[],
+): Promise<Map<string, { message: string; moreCount: number }>> => {
+  if (changeRequestIds.length === 0) return new Map();
+  // One row each: an import can hold thousands of changes.
   const rows = await db
-    .select({ message: busabaseCommits.message })
+    .selectDistinctOn([busabaseOperations.changeRequestId], {
+      changeRequestId: busabaseOperations.changeRequestId,
+      message: busabaseCommits.message,
+      baseId: busabaseOperations.baseId,
+      commitId: busabaseOperations.headCommitId,
+      recordId: busabaseOperations.targetRecordId,
+      count: sql<number>`(count(*) over (partition by ${busabaseOperations.changeRequestId}))::int`,
+    })
     .from(busabaseOperations)
     .innerJoin(busabaseCommits, eq(busabaseCommits.id, busabaseOperations.headCommitId))
     .where(
       and(
-        eq(busabaseOperations.changeRequestId, changeRequestId),
+        inArray(busabaseOperations.changeRequestId, [...changeRequestIds]),
         eq(busabaseOperations.spaceId, spaceId),
       ),
     )
-    .orderBy(asc(busabaseOperations.position), asc(busabaseOperations.createdAt));
-  const message = rows[0]?.message.trim();
-  return message ? { message, moreCount: rows.length - 1 } : null;
+    .orderBy(
+      asc(busabaseOperations.changeRequestId),
+      asc(busabaseOperations.position),
+      asc(busabaseOperations.createdAt),
+    );
+  const summaries = await Promise.all(
+    rows.map(async (first) => {
+      const message = writtenMessage(first.message) ?? (await nameOfChange(db, first));
+      return message
+        ? ([[first.changeRequestId, { message, moreCount: first.count - 1 }]] as const)
+        : [];
+    }),
+  );
+  return new Map(summaries.flat());
 };
+
+export const resolveChangeRequestSummary = async (
+  db: BusabaseDatabase,
+  spaceId: string,
+  changeRequestId: string,
+): Promise<{ message: string; moreCount: number } | null> =>
+  (await resolveChangeRequestSummaries(db, spaceId, [changeRequestId])).get(changeRequestId) ??
+  null;
 
 /**
  * The node a comment belongs to, for auto-subscribing its author: the Change
@@ -674,16 +787,35 @@ export const announceChangeRequestPendingReview = async (args: {
       const { linkChangeToTask } = await import("../domains/tasks/logic/drafts");
       await swallow(() => linkChangeToTask({ ...args, nodeId }));
     }
+    const { whoIsAsked } = await import("./change-reviewers");
     await emitNotificationEvent({
       kind: "change_request.pending_review",
       spaceId,
       changeRequestId: args.changeRequestId,
       nodeId: target?.nodeId ?? null,
       baseId: args.baseId,
+      reviewerIds: (target?.nodeId && (await whoIsAsked(db, args.changeRequestId))) || undefined,
       actorId: args.submittedBy,
     });
   });
 };
+
+/** Somebody was asked to review a change that is open already. */
+export const announceReviewerAsked = (args: {
+  changeRequestId: string;
+  nodeId: string;
+  actorId: string;
+}): Promise<void> =>
+  swallow(async () => {
+    const { whoIsAsked } = await import("./change-reviewers");
+    await emitNotificationEvent({
+      kind: "change_request.pending_review",
+      spaceId: getContextSpaceId(),
+      baseId: null,
+      reviewerIds: (await whoIsAsked(await getDb(), args.changeRequestId)) ?? undefined,
+      ...args,
+    });
+  });
 
 export interface AnnouncedComment {
   comment: CommentPO;

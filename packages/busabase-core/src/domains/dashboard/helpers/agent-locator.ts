@@ -1,7 +1,8 @@
 /**
  * The "locator prompt": just enough for someone's own agent to find a node —
- * the target line (node type, name, nodeId, space; for a record also its
- * recordId) plus the connection check — with no task attached.
+ * one sentence with the node's name and its agent address (`node-guide.ts`) —
+ * with no task attached. Where no address can be built it falls back to the full
+ * target line (ids and space) plus the connection check.
  *
  * It exists because that is what people mostly copy. The full scenario prompts
  * are useful, but the common move is "point my agent at THIS, then I'll type
@@ -10,12 +11,14 @@
  * at the top of the prompts dialog, the sidebar's right-click, the ⓘ in the
  * header, the record's ID, the keyboard shortcut) copies this exact text.
  *
- * The connection check always rides along: a fresh agent may not have the
- * busabase skill yet, and a bare target line would send it to a browser.
+ * The connection check always rides along, at the address or in the text: a fresh
+ * agent may not have the busabase skill yet, and a bare target line would send it
+ * to a browser.
  *
  * Pure: no React, no DOM — the setup URL is resolved by the caller.
  */
 
+import { AGENT_BRAND } from "../../../agent-brand";
 import type { CoreLocale } from "../../../i18n";
 import {
   joinPromptSegments,
@@ -34,6 +37,8 @@ export interface LocatorPromptOptions {
   /** Same contract as `renderPromptSegments`: no URL → no connection segment. */
   setupUrl?: string;
   targetSpaceId?: string;
+  /** `renderAgentGuide`: replaces the target line and the connection check. */
+  guideText?: string;
   /** `messages.agentPrompts.connectionCheckLeadIn`. */
   leadIn: string;
   /** `messages.agentPrompts.connectionCheck`. */
@@ -47,14 +52,15 @@ export const buildLocatorSegments = ({
   request,
   setupUrl,
   targetSpaceId,
+  guideText,
   leadIn,
   connectionCheck,
   fmt,
 }: LocatorPromptOptions): PromptSegment[] => {
-  const segments: PromptSegment[] = [{ kind: "target", text: target }];
+  const segments: PromptSegment[] = [{ kind: "target", text: guideText ?? target }];
   const task = request?.trim();
   if (task) segments.push({ kind: "task", text: task });
-  if (setupUrl) {
+  if (setupUrl && !guideText) {
     const paragraph = renderAgentConnectionCheck({ connectionCheck, fmt, setupUrl, targetSpaceId });
     segments.push({ kind: "connection", text: `${leadIn}${paragraph}` });
   }
@@ -72,7 +78,7 @@ export const buildLocatorPrompt = (options: LocatorPromptOptions): string =>
  * another server to this one.
  */
 export const buildSkillInstallCommand = (nodeId: string, spaceId?: string): string =>
-  `npx --yes busabase-cli@latest skill link --node-id ${nodeId}${spaceId ? ` --space-id ${spaceId}` : ""}`;
+  `npx --yes ${AGENT_BRAND.cliPackage}@latest skill link --node-id ${nodeId}${spaceId ? ` --space-id ${spaceId}` : ""}`;
 
 // ── Example requests for the copy toast ────────────────────────────────────────
 

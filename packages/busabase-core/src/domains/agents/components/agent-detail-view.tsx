@@ -1788,7 +1788,9 @@ function AgentDetailViewContent({
                     : undefined
                 }
                 className="min-w-0 shrink-0 p-3"
-                draft={draft}
+                // A handoff can replace the session while the previous composer is
+                // still mounted. Only its intended session can consume this draft.
+                draft={initialSessionId && active.id !== initialSessionId ? null : draft}
                 onDraftApplied={onDraftApplied}
                 disabled={
                   !availability.canChat ||

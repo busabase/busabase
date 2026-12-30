@@ -14,6 +14,8 @@
 import { useEffect, useRef } from "react";
 import { isEditableShortcutTarget, isLocatorShortcut } from "../helpers/locator-shortcut";
 
+/** A page of the space (Tasks, Inbox): anything opened on top of it is more specific. */
+export const LOCATOR_SHORTCUT_PRIORITY_PAGE = 0;
 /** Whole-node toolbars. */
 export const LOCATOR_SHORTCUT_PRIORITY_NODE = 1;
 /** A record page or record dialog — more specific than the Base around it. */

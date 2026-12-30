@@ -18,20 +18,18 @@ import "server-only";
  * person's unread badge (see `logic/mention-inbox.ts`).
  */
 
-import type { WaitingItemVO } from "busabase-contract/domains/waiting/types";
 import {
   and,
   desc,
   eq,
   exists,
-  gt,
   gte,
   inArray,
   isNotNull,
   isNull,
   lt,
+  lte,
   ne,
-  not,
   notExists,
   or,
   type SQL,
@@ -41,46 +39,73 @@ import { alias } from "drizzle-orm/pg-core";
 import { getContextSpaceId, resolveUserRefs } from "../../../context";
 import {
   busabaseAuditEvents,
-  busabaseChangeRequests,
   busabaseCommentMentions,
   busabaseComments,
   type CommentPO,
 } from "../../../db/schema";
-import { buildCommentAclSql } from "../../../logic/acl-list-sql";
 import { now } from "../../../logic/kernel";
-import { isCommentSubjectReadable, locateComments } from "../../../logic/mention-inbox";
+import { locateComments } from "../../../logic/mention-inbox";
 import { commentVia } from "../../../logic/vo";
 import { busabaseTasks } from "../../tasks/schema/tasks";
+import {
+  answerTarget,
+  closedChangeRequest,
+  discussionKey,
+  discussionOf,
+  rootId,
+  takeReadable,
+  WAITING_DAYS,
+} from "./discussions";
 import { turnIs } from "./tasks";
-import type { Db, WaitingEntry } from "./types";
+import { DAY_MS, type Db, type WaitingEntry, type WaitingLists, type WaitingText } from "./types";
 
-/** Older than this, nobody is waiting any more. The Inbox still lists the mention. */
-const WAITING_DAYS = 30;
 /** Long enough not to miss an answer over a weekend, short enough not to pile up. */
 const ANSWERED_DAYS = 3;
-/** Comments looked at per call; the count is exact up to this many. */
-const MAX_WAITING_COMMENTS = 200;
-const DAY_MS = 24 * 60 * 60_000;
 
-const CLOSED_CHANGE_REQUESTS = ["merged", "rejected", "abandoned"] as const;
+/**
+ * What the caller said, once per discussion. Joined rather than looked up for each
+ * comment: a busy space has thousands of those, and this is read all the time.
+ */
+const whatISaid = (db: Db, actorId: string) => {
+  const mine = alias(busabaseComments, "waiting_mine");
+  const isMine = and(
+    eq(mine.spaceId, getContextSpaceId()),
+    eq(mine.authorId, actorId),
+    isNull(mine.deletedAt),
+  );
+  const discussion = discussionOf(mine);
+  const spoke = db
+    .select({
+      discussion: discussion.as("spoke_in"),
+      at: sql<Date>`max(${mine.createdAt})`.as("spoke_at"),
+    })
+    .from(mine)
+    .where(isMine)
+    .groupBy(discussion)
+    .as("waiting_spoke");
+  /** Whom they asked something, and when first. */
+  const asked = db
+    .select({
+      discussion: discussion.as("asked_in"),
+      personId: busabaseCommentMentions.targetId,
+      at: sql<Date>`min(${mine.createdAt})`.as("asked_at"),
+    })
+    .from(mine)
+    .innerJoin(busabaseCommentMentions, eq(busabaseCommentMentions.commentId, mine.id))
+    .where(and(isMine, eq(busabaseCommentMentions.targetType, "member")))
+    .groupBy(discussion, busabaseCommentMentions.targetId)
+    .as("waiting_asked");
+  return { asked, spoke };
+};
 
-export const loadWaitingComments = async (
+/** The newest comment of each discussion that names or answers the caller, and that they have not dealt with. */
+const findOpenDiscussions = async (
   db: Db,
   actorId: string,
-): Promise<{ needsYou: WaitingEntry[]; answered: WaitingEntry[] }> => {
-  const acl = buildCommentAclSql(db);
+  within?: SQL,
+): Promise<{ comment: CommentPO; mentioned: boolean }[]> => {
   const root = alias(busabaseComments, "waiting_root");
-  const answer = alias(busabaseComments, "waiting_answer");
-  const question = alias(busabaseComments, "waiting_question");
-  const rootId = sql<string>`coalesce(${busabaseComments.rootCommentId}, ${busabaseComments.id})`;
-  // A task is one conversation without a comment that opens it.
-  const sameDiscussion = (other: typeof answer | typeof question) =>
-    or(
-      eq(other.id, rootId),
-      eq(other.rootCommentId, rootId),
-      eq(other.taskId, busabaseComments.taskId),
-    );
-
+  const { asked, spoke } = whatISaid(db, actorId);
   const mentionsMe = inArray(
     busabaseComments.id,
     db
@@ -93,42 +118,10 @@ export const loadWaitingComments = async (
         ),
       ),
   );
-  const iAskedTheAuthor = db
-    .select({ id: question.id })
-    .from(question)
-    .innerJoin(busabaseCommentMentions, eq(busabaseCommentMentions.commentId, question.id))
-    .where(
-      and(
-        eq(question.authorId, actorId),
-        isNull(question.deletedAt),
-        sameDiscussion(question),
-        lt(question.createdAt, busabaseComments.createdAt),
-        eq(busabaseCommentMentions.targetType, "member"),
-        eq(busabaseCommentMentions.targetId, busabaseComments.authorId),
-      ),
-    );
   const answersMe = and(
     ne(root.id, busabaseComments.id),
     ne(busabaseComments.authorId, actorId),
-    or(eq(root.authorId, actorId), exists(iAskedTheAuthor)),
-  ) as SQL;
-  const iSpokeSince = db
-    .select({ id: answer.id })
-    .from(answer)
-    .where(
-      and(
-        eq(answer.authorId, actorId),
-        isNull(answer.deletedAt),
-        sameDiscussion(answer),
-        gt(answer.createdAt, busabaseComments.createdAt),
-      ),
-    );
-  const changeRequestIsClosed = inArray(
-    busabaseComments.changeRequestId,
-    db
-      .select({ id: busabaseChangeRequests.id })
-      .from(busabaseChangeRequests)
-      .where(inArray(busabaseChangeRequests.status, [...CLOSED_CHANGE_REQUESTS])),
+    or(eq(root.authorId, actorId), lt(asked.at, busabaseComments.createdAt)),
   );
 
   const iHandedItOver = db
@@ -158,48 +151,70 @@ export const loadWaitingComments = async (
       ),
     );
 
-  const rows = await db
-    .select({
-      comment: busabaseComments,
-      mentioned: sql<boolean>`${mentionsMe}`,
-      needsScopeCheck: sql<boolean>`${acl.needsScopeCheck}`,
-    })
-    .from(busabaseComments)
-    .innerJoin(root, eq(root.id, rootId))
-    .where(
-      and(
-        eq(busabaseComments.spaceId, getContextSpaceId()),
-        isNull(busabaseComments.deletedAt),
-        gte(busabaseComments.createdAt, new Date(now().getTime() - WAITING_DAYS * DAY_MS)),
-        isNull(root.resolvedAt),
-        or(mentionsMe, answersMe),
-        notExists(iSpokeSince),
-        notExists(handledByTask),
-        or(isNull(busabaseComments.changeRequestId), not(changeRequestIsClosed)),
-        acl.visible,
-      ),
-    )
-    .orderBy(desc(busabaseComments.createdAt), desc(busabaseComments.id))
-    .limit(MAX_WAITING_COMMENTS);
+  const rows = await takeReadable(db, (limit, offset) =>
+    db
+      .select({ comment: busabaseComments, mentioned: sql<boolean>`${mentionsMe}` })
+      .from(busabaseComments)
+      .innerJoin(root, eq(root.id, rootId))
+      .leftJoin(spoke, eq(spoke.discussion, discussionOf()))
+      .leftJoin(
+        asked,
+        and(eq(asked.discussion, discussionOf()), eq(asked.personId, busabaseComments.authorId)),
+      )
+      .where(
+        and(
+          eq(busabaseComments.spaceId, getContextSpaceId()),
+          within,
+          isNull(busabaseComments.deletedAt),
+          gte(busabaseComments.createdAt, new Date(now().getTime() - WAITING_DAYS * DAY_MS)),
+          isNull(root.resolvedAt),
+          or(mentionsMe, answersMe),
+          or(isNull(spoke.at), lte(spoke.at, busabaseComments.createdAt)),
+          notExists(handledByTask),
+          notExists(closedChangeRequest(db)),
+        ),
+      )
+      .orderBy(desc(busabaseComments.createdAt), desc(busabaseComments.id))
+      .limit(limit)
+      .offset(offset),
+  );
 
   // One entry per discussion: its newest comment, waiting if any of them names me.
   const byDiscussion = new Map<string, { comment: CommentPO; mentioned: boolean }>();
-  for (const { comment, mentioned, needsScopeCheck } of rows) {
-    if (needsScopeCheck && !(await isCommentSubjectReadable(comment))) continue;
-    const key = comment.taskId ?? comment.rootCommentId ?? comment.id;
+  for (const { comment, mentioned } of rows) {
+    const key = discussionKey(comment);
     const seen = byDiscussion.get(key);
     if (!seen) byDiscussion.set(key, { comment, mentioned });
     else if (mentioned) seen.mentioned = true;
   }
 
-  const discussions = [...byDiscussion.values()];
+  return [...byDiscussion.values()];
+};
+
+/** Of the comments on one thing, the ones that wait for the caller's answer. */
+export const findCommentsWaitingFor = async (
+  db: Db,
+  actorId: string,
+  subject: SQL,
+): Promise<Set<string>> =>
+  new Set(
+    (await findOpenDiscussions(db, actorId, subject))
+      .filter(({ mentioned }) => mentioned)
+      .map(({ comment }) => comment.id),
+  );
+
+export const loadWaitingComments = async (
+  db: Db,
+  actorId: string,
+): Promise<Pick<WaitingLists, "needsYou" | "answered">> => {
+  const discussions = await findOpenDiscussions(db, actorId);
   const answeredSince = new Date(now().getTime() - ANSWERED_DAYS * DAY_MS);
   const toEntries = (needsYou: boolean, comments: readonly CommentPO[]): WaitingEntry[] => {
-    const describe = describeComments(needsYou, comments);
+    const describe = describeComments(actorId, needsYou, comments);
     return comments.map(({ id, authorId, createdAt }) => ({
       kind: "comment",
       id,
-      authorId,
+      personId: authorId,
       since: createdAt,
       urgent: false,
       describe,
@@ -219,21 +234,60 @@ export const loadWaitingComments = async (
   };
 };
 
+/**
+ * What the caller had said last before each of these answers, by the answer's id.
+ * "OK" alone does not tell anybody what was agreed to.
+ */
+const findAnswered = async (
+  db: Db,
+  actorId: string,
+  answers: readonly CommentPO[],
+): Promise<Map<string, string>> => {
+  if (answers.length === 0) return new Map();
+  const taskIds = answers.flatMap(({ taskId }) => taskId ?? []);
+  const mine = await db
+    .select()
+    .from(busabaseComments)
+    .where(
+      and(
+        eq(busabaseComments.spaceId, getContextSpaceId()),
+        eq(busabaseComments.authorId, actorId),
+        isNull(busabaseComments.deletedAt),
+        or(
+          inArray(
+            rootId,
+            answers.map((answer) => answer.rootCommentId ?? answer.id),
+          ),
+          taskIds.length > 0 ? inArray(busabaseComments.taskId, taskIds) : undefined,
+        ),
+      ),
+    )
+    .orderBy(desc(busabaseComments.createdAt), desc(busabaseComments.id));
+  return new Map(
+    answers.flatMap((answer): [string, string][] => {
+      const said = mine.find(
+        (comment) =>
+          discussionKey(comment) === discussionKey(answer) && comment.createdAt <= answer.createdAt,
+      );
+      return said ? [[answer.id, said.body]] : [];
+    }),
+  );
+};
+
 const describeComments =
-  (needsYou: boolean, comments: readonly CommentPO[]): WaitingEntry["describe"] =>
+  (actorId: string, needsYou: boolean, comments: readonly CommentPO[]): WaitingEntry["describe"] =>
   async (db, ids) => {
     const wanted = new Set(ids);
     const shown = comments.filter(({ id }) => wanted.has(id));
-    const [places, users] = await Promise.all([
+    const [places, users, answered] = await Promise.all([
       locateComments(db, shown),
       resolveUserRefs(shown.map(({ authorId }) => authorId)),
+      findAnswered(db, actorId, needsYou ? [] : shown),
     ]);
     return new Map(
-      shown.map((comment): [string, WaitingItemVO] => [
+      shown.map((comment): [string, WaitingText] => [
         comment.id,
         {
-          kind: "comment",
-          id: comment.id,
           what: needsYou
             ? "Mentioned you in a comment. No answer yet."
             : "Answered you in a comment.",
@@ -241,7 +295,6 @@ const describeComments =
           via: commentVia(comment),
           text: comment.body,
           place: places.get(comment.id)?.name ?? null,
-          since: comment.createdAt.toISOString(),
           dueAt: null,
           href: places.get(comment.id)?.href ?? null,
           agentMay: needsYou
@@ -250,12 +303,7 @@ const describeComments =
           askFirst: needsYou
             ? "Send the answer (comments.create with replyToCommentId = discussionId), or resolve the discussion."
             : "Reply again.",
-          comment: {
-            commentId: comment.id,
-            discussionId: comment.rootCommentId ?? comment.id,
-            subjectType: comment.subjectType,
-            subjectId: comment.subjectId,
-          },
+          comment: answerTarget(comment, answered.get(comment.id)),
           task: null,
         },
       ]),

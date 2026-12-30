@@ -290,6 +290,11 @@ export const busabaseNodes = pgTable(
     // actor id (agents and API keys write commits too, not just seat-holding
     // users), so an FK would reject exactly the rows the backfill produces.
     createdBy: text("created_by"),
+    // Who reviews what is proposed in here, unless a change names somebody
+    // itself: one person or one group. NULL on both = whatever the nearest folder
+    // above says. Says who is asked, never who may approve.
+    defaultReviewerId: text("default_reviewer_id"),
+    defaultReviewerTeamId: text("default_reviewer_team_id"),
     // Soft-archive marker. Set when the owning base is archived (base nodes are
     // kept, not deleted, since commits FK-restrict the base). Partial slug index
     // below frees the slug for reuse while archived.
@@ -311,6 +316,10 @@ export const busabaseNodes = pgTable(
     index("busabase_nodes_parent_position_idx").on(base.parentId, base.position),
     index("busabase_nodes_effective_visibility_idx").on(base.spaceId, base.effectiveVisibility),
     index("busabase_nodes_effective_public_scope_idx").on(base.spaceId, base.effectivePublicScope),
+    // Few nodes have one, and the space menu asks for one person's in all spaces.
+    index("busabase_nodes_default_reviewer_idx")
+      .on(base.defaultReviewerId)
+      .where(sql`${base.defaultReviewerId} is not null`),
     index("busabase_nodes_file_identity_trgm_idx")
       .using("gin", sql`(${fileIdentityText(base.name, base.description, base.slug)}) gin_trgm_ops`)
       .where(sql`${base.type} in ('file', 'drive') and ${base.archivedAt} is null`),
@@ -597,6 +606,8 @@ export const busabaseCommits = pgTable(
     index("busabase_commits_node_created_idx").on(base.nodeId, base.createdAt),
     index("busabase_commits_operation_idx").on(base.operationId),
     index("busabase_commits_created_idx").on(base.createdAt),
+    // A backup reads all commits of one space; without this, those of every space.
+    index("busabase_commits_space_idx").on(base.spaceId),
   ],
 );
 
@@ -637,6 +648,14 @@ export const busabaseChangeRequests = pgTable(
       .references(() => busabaseTasks.id, { onDelete: "set null" })
       .$defaultFn(() => getContextTask()?.id ?? sql`null`),
     heldFor: text("held_for").$defaultFn(() => getContextTask()?.heldFor ?? sql`null`),
+    /**
+     * Who was asked to review it, as on a task: one person, or a group of which
+     * whoever is first takes it (then both are set). Null on both means the default
+     * of its content, see `logic/change-reviewers.ts`. Says who is asked, never who
+     * may approve.
+     */
+    reviewerId: text("reviewer_id"),
+    reviewerTeamId: text("reviewer_team_id"),
     createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
   },
@@ -925,7 +944,10 @@ export type NodePO = typeof busabaseNodes.$inferSelect;
  * built from `logic/search.ts`'s own selects, not from this shape — so carrying
  * it here would add a column to every tree load for no reader.
  */
-export type NodeListPO = Omit<NodePO, "agentPrompts" | "createdBy">;
+export type NodeListPO = Omit<
+  NodePO,
+  "agentPrompts" | "createdBy" | "defaultReviewerId" | "defaultReviewerTeamId"
+>;
 
 /**
  * The column list behind `NodeListPO` — pass to `db.select(nodeListColumns)`.
@@ -1000,6 +1022,8 @@ export {
 } from "../domains/folder-focus/schema/folder-focus";
 // Form-as-Node: a node bound to a Base; submissions become record-create CRs.
 export * from "../domains/form/schema";
+// What somebody wrote down for themselves. Belongs to no space.
+export { busabasePersonalTasks } from "../domains/personal-tasks/schema/personal-tasks";
 // Runtime white-label branding (OSS Settings → Branding, Premium system admin).
 export * from "../domains/settings/schema/app-branding";
 export { busabaseSpaceInstructions } from "../domains/space-instructions/schema/space-instructions";

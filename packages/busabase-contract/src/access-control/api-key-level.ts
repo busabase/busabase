@@ -159,6 +159,8 @@ export const PROCEDURE_PERMISSION_POLICY: Record<string, ProcedurePermissionPoli
   // what a member can already see on any Change Request or comment thread in the
   // space (the same `UserRefVO`, resolved by the same host seam).
   "spaces.members": workspace("read"),
+  // The groups a task can be given to: the same kind of read, for the same picker.
+  "spaces.teams": workspace("read"),
   search: node("read"),
   "searchMetrics.report": node("read"),
   grep: node("read"),
@@ -248,6 +250,8 @@ export const PROCEDURE_PERMISSION_POLICY: Record<string, ProcedurePermissionPoli
   // ---- write: applying/rejecting a proposal (including self-merge — the
   // reported gap), plus every direct-write mutation that bypasses the CR flow. ----
   "changeRequests.review": node("write"),
+  "changeRequests.setReviewer": node("write"),
+  "nodes.setReviewer": node("write"),
   "changeRequests.merge": node("write"),
   "changeRequests.close": node("write"),
   "bases.create": node("write"),
@@ -363,6 +367,13 @@ export const PROCEDURE_PERMISSION_POLICY: Record<string, ProcedurePermissionPoli
   "tasks.update": node("read"),
   "tasks.claim": node("read"),
   "tasks.approve": node("read"),
+  // The caller's own and nobody else's: they belong to no space, so no role in
+  // one has anything to say about them. The handlers refuse a key that acts for
+  // a site's visitors, and a read-only key that would write.
+  "personalTasks.list": node("read"),
+  "personalTasks.create": node("read"),
+  "personalTasks.update": node("read"),
+  "personalTasks.remove": node("read"),
   "comments.markMentionsRead": node("read"),
   "agent.listTasks": node("read"),
   // The SSE payload is space-wide and not yet per-event node filtered.
@@ -548,6 +559,8 @@ export const PROCEDURE_PERMISSION_POLICY: Record<string, ProcedurePermissionPoli
   "changeRequests.counts": node("read"),
   "changeRequests.reviewCount": node("read"),
   "changeRequests.get": node("read"),
+  "changeRequests.getReviewer": node("read"),
+  "nodes.getReviewer": node("read"),
   // CR-only capability: the handler checks active Space, full CR visibility and status.
   // Generic embedLinks.create remains workspace manage (including Node links).
   "changeRequests.createPreviewLink": node("changeRequest"),
@@ -574,11 +587,18 @@ export const PROCEDURE_PERMISSION_POLICY: Record<string, ProcedurePermissionPoli
  * exhaustiveness test pins it there. Those routes gate themselves in Cloud's
  * members API logic — the human must be an owner/admin, then the key needs
  * `write` to invite, mint links and approve as `member`, and `manage` to grant
- * `admin`. Exported so the CLI's help and 403 advice name the levels the server
+ * `admin`. `MEMBERS_API_OPEN_READS` are the exceptions. Exported so the CLI's help and 403 advice name the levels the server
  * enforces instead of the table's fail-closed `manage`.
  */
 export const MEMBERS_API_MIN_KEY_LEVEL: ApiKeyPermissionLevel = "write";
 export const MEMBERS_API_ADMIN_GRANT_KEY_LEVEL: ApiKeyPermissionLevel = "manage";
+/** The two that any member may call with any key: who is here, and which groups there are. */
+export const MEMBERS_API_OPEN_READS: ReadonlySet<string> = new Set([
+  "members.list",
+  "members.listGroups",
+]);
+/** What an owner's or admin's key needs before the list also shows emails and roles. */
+export const MEMBERS_API_CONTACT_KEY_LEVEL: ApiKeyPermissionLevel = "manage";
 
 /** Backward-compatible level-only export used by older tests/callers. */
 export const PROCEDURE_LEVEL_OVERRIDES: Record<string, ApiKeyPermissionLevel> = Object.fromEntries(

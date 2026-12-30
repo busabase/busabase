@@ -18,8 +18,7 @@ const catalogs = {
   ja: dashboardJa,
 } as const;
 
-const SETUP_URL =
-  "https://app.busabase.com/SETUP_SKILL.md?edition=cloud&editionConfirmed=1&space=spc_acme";
+const SETUP_URL = "https://app.busabase.com/SETUP_SKILL.md?space=spc_acme";
 
 const TARGET =
   'Target: the Busabase Folder "Coder" (nodeId: nod_coder), in space "Acme" (spaceId: spc_acme).';
@@ -44,7 +43,7 @@ describe("renderPromptForDispatch", () => {
     // only wants the target line must still be able to select it off the top.
     expect(text.startsWith(`${BODY}\n\n`)).toBe(true);
     expect(text.slice(BODY.length)).toBe(
-      "\n\nBefore you begin, make sure this environment can reach Busabase through the busabase skill, the Busabase MCP or busabase-cli, pointed at the correct target space (spc_acme), and do the work through them — not by opening Busabase in a browser. If none of them is set up, or the connection points to another space, first fetch this setup guide as plain text (for example with curl) and follow it:\n\n" +
+      "\n\nBefore you begin, make sure the busabase skill, the Busabase MCP or busabase-cli reaches the target space (spc_acme). If not, read this setup guide as plain text (for example with curl) and follow it:\n\n" +
         SETUP_URL,
     );
   });
@@ -77,14 +76,20 @@ describe("renderPromptForDispatch", () => {
       setupUrl: "http://localhost:15419/SETUP_SKILL.md?edition=desktop&editionConfirmed=1",
     });
 
-    expect(text).toContain("pointed at the correct target space, and do the work");
+    expect(text).toContain("reaches the target space. If not");
     expect(text).not.toContain("(undefined)");
   });
 });
 
 describe("renderPromptSegments", () => {
   const segments = (
-    overrides: { body?: string; target?: string; footer?: string; setupUrl?: string } = {},
+    overrides: {
+      body?: string;
+      target?: string;
+      footer?: string;
+      setupUrl?: string;
+      guideText?: string;
+    } = {},
   ) =>
     renderPromptSegments({
       body: BODY,
@@ -111,13 +116,29 @@ describe("renderPromptSegments", () => {
     expect(joinPromptSegments(segments())).toBe(dispatch("en", SETUP_URL));
   });
 
-  it("names the agent-side tools and rules out the browser in every locale", () => {
+  it("names the agent-side tools in every locale", () => {
     for (const locale of Object.keys(catalogs) as (keyof typeof catalogs)[]) {
       const check = catalogs[locale].agentPrompts.connectionCheck;
       expect(check).toContain("busabase-cli");
       expect(check).toContain("MCP");
       expect(check).toContain("curl");
     }
+  });
+
+  it("replaces target, footer and connection check with the agent address", () => {
+    const guideText =
+      "Follow this address:\nhttps://app.busabase.com/dashboard/spc_acme/folder/nod_coder.skill";
+    expect(segments({ guideText })).toEqual([
+      { kind: "target", text: guideText },
+      { kind: "task", text: "Summarize what is in this folder." },
+    ]);
+    // A body that does not open with its target would otherwise name it twice.
+    const body = `Please review ${TARGET} carefully.\n\n${FOOTER}`;
+    expect(segments({ body, guideText }).map((segment) => segment.kind)).toEqual([
+      "task",
+      "footer",
+      "connection",
+    ]);
   });
 
   it("keeps a custom prompt whole when {target} sits mid-sentence", () => {
@@ -162,25 +183,25 @@ describe("buildAgentInstallPrompt", () => {
 
   it("renders English exactly", () => {
     expect(render("en")).toBe(
-      'Install the Busabase app skill "kelly-email" so you can operate it later.\n\nBefore installing, make sure this environment can reach Busabase through the busabase skill, the Busabase MCP or busabase-cli, pointed at the correct target space (spc_acme), and do the work through them — not by opening Busabase in a browser. If none of them is set up, or the connection points to another space, first fetch this setup guide as plain text (for example with curl) and follow it:\n\nhttps://app.busabase.com/SETUP_SKILL.md?edition=cloud&editionConfirmed=1&space=spc_acme\n\nOnce the connection is ready, run:\n\nnpx skills add busabase/skills --skill kelly-email\n\nInstall the skill only — do not create, change or delete anything in my Busabase space yet. Once it is installed, tell me in a few lines what this app does and what it would create if I asked you to set it up.',
+      'Install the Busabase app skill "kelly-email" so you can operate it later.\n\nBefore installing, make sure the busabase skill, the Busabase MCP or busabase-cli reaches the target space (spc_acme). If not, read this setup guide as plain text (for example with curl) and follow it:\n\nhttps://app.busabase.com/SETUP_SKILL.md?space=spc_acme\n\nOnce the connection is ready, run:\n\nnpx skills add busabase/skills --skill kelly-email\n\nInstall the skill only — do not create, change or delete anything in my Busabase space yet. Once it is installed, tell me in a few lines what this app does and what it would create if I asked you to set it up.',
     );
   });
 
   it("renders Simplified Chinese exactly", () => {
     expect(render("zh-CN")).toBe(
-      "安装 Busabase 应用技能「kelly-email」，以便你之后可以操作它。\n\n安装前，先确认当前环境能通过 busabase 技能、Busabase MCP 或 busabase-cli 访问 Busabase，并且连接的是正确的目标空间 (spc_acme)；之后都用这些工具来操作，不要在浏览器里打开 Busabase 网页来做。如果它们都还没配置好，或连接指向其他空间，请先以纯文本方式读取下面的连接引导（例如用 curl）并照着做：\n\nhttps://app.busabase.com/SETUP_SKILL.md?edition=cloud&editionConfirmed=1&space=spc_acme\n\n连接就绪后，执行：\n\nnpx skills add busabase/skills --skill kelly-email\n\n只安装技能——先不要在我的 Busabase 空间里创建、修改或删除任何东西。装好之后，用几句话告诉我这个 App 是做什么的，以及如果我让你去搭建它，会创建些什么。",
+      "安装 Busabase 应用技能「kelly-email」，以便你之后可以操作它。\n\n安装前，确认 busabase 技能、Busabase MCP 或 busabase-cli 能连到目标空间 (spc_acme)。连不上，就用纯文本方式（例如 curl）读取这份设置指南并照做：\n\nhttps://app.busabase.com/SETUP_SKILL.md?space=spc_acme\n\n连接就绪后，执行：\n\nnpx skills add busabase/skills --skill kelly-email\n\n只安装技能——先不要在我的 Busabase 空间里创建、修改或删除任何东西。装好之后，用几句话告诉我这个 App 是做什么的，以及如果我让你去搭建它，会创建些什么。",
     );
   });
 
   it("renders Traditional Chinese exactly", () => {
     expect(render("zh-TW")).toBe(
-      "安裝 Busabase 應用技能「kelly-email」，以便你之後可以操作它。\n\n安裝前，先確認目前環境能透過 busabase 技能、Busabase MCP 或 busabase-cli 存取 Busabase，並且連接的是正確的目標空間 (spc_acme)；之後都用這些工具來操作，不要在瀏覽器裡開啟 Busabase 網頁來做。如果它們都還沒設定好，或連接指向其他空間，請先以純文字方式讀取下方的連接指引（例如用 curl）並照著做：\n\nhttps://app.busabase.com/SETUP_SKILL.md?edition=cloud&editionConfirmed=1&space=spc_acme\n\n連接就緒後，執行：\n\nnpx skills add busabase/skills --skill kelly-email\n\n只安裝技能——先不要在我的 Busabase 空間裡建立、修改或刪除任何東西。裝好之後，用幾句話告訴我這個 App 是做什麼的，以及如果我讓你去建置它，會建立些什麼。",
+      "安裝 Busabase 應用技能「kelly-email」，以便你之後可以操作它。\n\n安裝前，確認 busabase Skill、Busabase MCP 或 busabase-cli 能連到目標空間 (spc_acme)。連不上，就用純文字方式（例如 curl）讀取這份設定指南並照做：\n\nhttps://app.busabase.com/SETUP_SKILL.md?space=spc_acme\n\n連接就緒後，執行：\n\nnpx skills add busabase/skills --skill kelly-email\n\n只安裝技能——先不要在我的 Busabase 空間裡建立、修改或刪除任何東西。裝好之後，用幾句話告訴我這個 App 是做什麼的，以及如果我讓你去建置它，會建立些什麼。",
     );
   });
 
   it("renders Japanese exactly", () => {
     expect(render("ja")).toBe(
-      "Busabase アプリスキル「kelly-email」を導入して、後で操作できるようにしてください。\n\n導入前に、この環境から busabase スキル、Busabase MCP、または busabase-cli で Busabase にアクセスでき、正しい対象スペース (spc_acme)に接続されていることを確認し、作業はそれらのツールで行ってください。ブラウザで Busabase の画面を開いて操作しないでください。どれも未設定、または別のスペースを参照している場合は、先に次の接続ガイドをプレーンテキストとして取得し（例：curl）、その手順に従ってください：\n\nhttps://app.busabase.com/SETUP_SKILL.md?edition=cloud&editionConfirmed=1&space=spc_acme\n\n接続の準備ができたら、次を実行してください：\n\nnpx skills add busabase/skills --skill kelly-email\n\nスキルの導入だけを行い、私の Busabase スペースにはまだ何も作成・変更・削除しないでください。導入できたら、このアプリが何をするものか、セットアップを頼んだら何が作られるかを数行で教えてください。",
+      "Busabase アプリスキル「kelly-email」を導入して、後で操作できるようにしてください。\n\n導入前に、busabase スキル、Busabase MCP、busabase-cli のいずれかで対象スペース (spc_acme)に接続できることを確認してください。接続できない場合は、次のセットアップガイドをプレーンテキストで（例：curl）読み、それに従ってください：\n\nhttps://app.busabase.com/SETUP_SKILL.md?space=spc_acme\n\n接続の準備ができたら、次を実行してください：\n\nnpx skills add busabase/skills --skill kelly-email\n\nスキルの導入だけを行い、私の Busabase スペースにはまだ何も作成・変更・削除しないでください。導入できたら、このアプリが何をするものか、セットアップを頼んだら何が作られるかを数行で教えてください。",
     );
   });
 

@@ -63,7 +63,12 @@ const record = {
       {
         ...field("status", "Status", 1),
         type: "select",
-        options: { choices: [{ id: "open", name: "Open" }] },
+        options: {
+          choices: [
+            { id: "open", name: "Open" },
+            { id: "done", name: "Done" },
+          ],
+        },
       },
     ],
   },
@@ -84,6 +89,7 @@ const record = {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   toastError.mockReset();
   toastSuccess.mockReset();
 });
@@ -99,6 +105,7 @@ const renderDetail = (options: {
     options: { baseCommitId: string; mergeImmediately: boolean },
   ) => Promise<{ materialized: boolean }>;
   required?: boolean;
+  multiple?: boolean;
   primarySelect?: boolean;
   archived?: boolean;
 }) => {
@@ -107,31 +114,28 @@ const renderDetail = (options: {
     listComments: vi.fn(async () => []),
   };
   const location = memoryLocation({ path: "/base/deals/rec_deal" });
-  const selectedRecord = options.primarySelect
-    ? {
-        ...record,
-        base: {
-          ...record.base,
-          fields: record.base.fields
-            .slice()
-            .reverse()
-            .map((item, position) => ({ ...item, position })),
-        },
-      }
-    : options.required
-      ? {
-          ...record,
-          base: {
-            ...record.base,
-            fields: record.base.fields.map((item) =>
-              item.slug === "status" ? { ...item, required: true } : item,
-            ),
-          },
-        }
-      : record;
-  const displayedRecord = options.archived
-    ? { ...selectedRecord, status: "archived" as const }
-    : selectedRecord;
+  const fields = [...record.base.fields];
+  if (options.primarySelect) fields.reverse();
+  const displayedRecord: RecordVO = {
+    ...record,
+    status: options.archived ? "archived" : "active",
+    base: {
+      ...record.base,
+      fields: fields.map((item, position): BaseFieldVO => {
+        if (item.slug !== "status") return { ...item, position };
+        return {
+          ...item,
+          position,
+          type: options.multiple ? "multiselect" : "select",
+          required: Boolean(options.required),
+        };
+      }),
+    },
+    headCommit: {
+      ...record.headCommit,
+      payload: { ...record.headCommit.payload, status: options.multiple ? ["open"] : "open" },
+    },
+  };
   render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
@@ -162,80 +166,187 @@ const deleteItems = () => [
   screen.queryByRole("button", { name: "Delete & merge" }),
 ];
 
-describe("record page delete actions", () => {
-  it.each(["write", "changeRequest"] as const)(
-    "does not offer choice removal on archived records for %s access",
-    (workspaceLevel) => {
+const statusPicker = () => screen.getByRole("button", { name: "Status" });
+const clearSelection = () => screen.queryByRole("button", { name: "Clear selection" });
+const chooseDone = () => {
+  fireEvent.click(statusPicker());
+  fireEvent.click(screen.getByRole("option", { name: "Done" }));
+};
+
+describe("record detail choice permissions", () => {
+  it.each([false, true])(
+    "keeps read-only and archived choices static (primary: %s)",
+    (primarySelect) => {
       const update = vi.fn(async () => ({ materialized: true }));
-      for (const primarySelect of [false, true]) {
-        renderDetail({ workspaceLevel, primarySelect, archived: true, onUpdateRecordCell: update });
+      for (const access of [
+        { workspaceLevel: "read" },
+        { workspaceLevel: "write", basePermissionLevel: "read" },
+        { workspaceLevel: "write", archived: true },
+        { workspaceLevel: "changeRequest", archived: true },
+      ] as const) {
+        renderDetail({ ...access, primarySelect, onUpdateRecordCell: update });
+        expect(screen.queryByRole("button", { name: "Status" })).toBeNull();
         expect(screen.queryByRole("button", { name: "Remove choice “Open”" })).toBeNull();
-        expect(update).not.toHaveBeenCalled();
         cleanup();
       }
+      expect(update).not.toHaveBeenCalled();
     },
   );
-  it("offers removal on an optional primary single select for an authorized viewer", async () => {
+
+  it.each([false, true])(
+    "only clears from inside the picker (primary: %s)",
+    async (primarySelect) => {
+      const update = vi.fn(async () => ({ materialized: true }));
+      renderDetail({ workspaceLevel: "write", primarySelect, onUpdateRecordCell: update });
+      expect(screen.queryByRole("button", { name: "Remove choice “Open”" })).toBeNull();
+      expect(clearSelection()).toBeNull();
+      fireEvent.click(statusPicker());
+      fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
+      await waitFor(() =>
+        expect(update).toHaveBeenCalledWith(expect.anything(), "status", "", {
+          baseCommitId: "cmt_head",
+          mergeImmediately: true,
+        }),
+      );
+      expect(screen.queryByRole("listbox")).toBeNull();
+    },
+  );
+
+  it("changes a required value in one request without offering clear", async () => {
     const update = vi.fn(async () => ({ materialized: true }));
-    renderDetail({ workspaceLevel: "read", primarySelect: true, onUpdateRecordCell: update });
-    expect(screen.queryByRole("button", { name: "Remove choice “Open”" })).toBeNull();
-    cleanup();
-    renderDetail({ workspaceLevel: "write", primarySelect: true, onUpdateRecordCell: update });
-    fireEvent.click(screen.getByRole("button", { name: "Remove choice “Open”" }));
-    await waitFor(() =>
-      expect(update).toHaveBeenCalledWith(expect.anything(), "status", "", {
-        baseCommitId: "cmt_head",
-        mergeImmediately: true,
-      }),
-    );
-  });
-  it("only lets an authorized viewer remove the single selection", async () => {
-    const update = vi.fn(async () => ({ materialized: true }));
-    renderDetail({ workspaceLevel: "read", onUpdateRecordCell: update });
-    expect(screen.queryByRole("button", { name: "Remove choice “Open”" })).toBeNull();
-    cleanup();
-    renderDetail({ workspaceLevel: "write", onUpdateRecordCell: update });
-    fireEvent.click(screen.getByRole("button", { name: "Remove choice “Open”" }));
-    await waitFor(() =>
-      expect(update).toHaveBeenCalledWith(record, "status", "", {
-        baseCommitId: "cmt_head",
-        mergeImmediately: true,
-      }),
-    );
+    renderDetail({ workspaceLevel: "write", onUpdateRecordCell: update, required: true });
+    fireEvent.click(statusPicker());
+    expect(clearSelection()).toBeNull();
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+    fireEvent.click(screen.getByRole("option", { name: "Done" }));
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    expect(update).toHaveBeenCalledWith(expect.anything(), "status", "done", {
+      baseCommitId: "cmt_head",
+      mergeImmediately: true,
+    });
   });
 
-  it("submits a change request when the viewer cannot merge", async () => {
+  it("keeps the original value after proposing a change", async () => {
     const update = vi.fn(async () => ({ materialized: false }));
     renderDetail({ workspaceLevel: "changeRequest", onUpdateRecordCell: update });
-    fireEvent.click(screen.getByRole("button", { name: "Remove choice “Open”" }));
-    await waitFor(() =>
-      expect(update).toHaveBeenCalledWith(record, "status", "", {
-        baseCommitId: "cmt_head",
-        mergeImmediately: false,
-      }),
-    );
+    chooseDone();
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
+    expect(update).toHaveBeenCalledWith(record, "status", "done", {
+      baseCommitId: "cmt_head",
+      mergeImmediately: false,
+    });
+    expect(statusPicker().textContent).toContain("Open");
   });
 
-  it("keeps required selections and reports pending or failed requests", async () => {
-    const update = vi.fn(async () => ({ materialized: false }));
-    renderDetail({ workspaceLevel: "write", onUpdateRecordCell: update, required: true });
-    expect(screen.queryByRole("button", { name: "Remove choice “Open”" })).toBeNull();
-    cleanup();
-    renderDetail({ workspaceLevel: "write", onUpdateRecordCell: update });
-    fireEvent.click(screen.getByRole("button", { name: "Remove choice “Open”" }));
-    await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
-    cleanup();
+  it("discards a multiselect draft on Escape and submits once on close", async () => {
+    const update = vi.fn(async () => ({ materialized: true }));
+    renderDetail({ workspaceLevel: "write", multiple: true, onUpdateRecordCell: update });
+    chooseDone();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+    expect(update).not.toHaveBeenCalled();
+    fireEvent.click(statusPicker());
+    expect(screen.getByRole("option", { name: "Done" }).getAttribute("aria-selected")).toBe(
+      "false",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Remove Open" }));
+    fireEvent.click(screen.getByRole("option", { name: "Done" }));
+    expect(update).not.toHaveBeenCalled();
+    fireEvent.click(statusPicker());
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    expect(update).toHaveBeenCalledWith(expect.anything(), "status", ["done"], {
+      baseCommitId: "cmt_head",
+      mergeImmediately: true,
+    });
+  });
+
+  it.each(["desktop", "mobile"])(
+    "submits a multiselect draft once with the only Done button on %s",
+    async (device) => {
+      vi.stubGlobal("matchMedia", () => ({
+        matches: device === "mobile",
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }));
+      const update = vi.fn(async () => ({ materialized: true }));
+      renderDetail({ workspaceLevel: "write", multiple: true, onUpdateRecordCell: update });
+      chooseDone();
+      expect(update).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+      expect(update).toHaveBeenCalledTimes(1);
+      expect(update).toHaveBeenCalledWith(expect.anything(), "status", ["open", "done"], {
+        baseCommitId: "cmt_head",
+        mergeImmediately: true,
+      });
+    },
+  );
+
+  it("names the heading from the visible draft, placeholder and restored selection", () => {
+    const update = vi.fn(async () => ({ materialized: true }));
     renderDetail({
       workspaceLevel: "write",
-      onUpdateRecordCell: async () => {
-        throw new Error("Save failed");
-      },
+      multiple: true,
+      primarySelect: true,
+      onUpdateRecordCell: update,
     });
-    fireEvent.click(screen.getByRole("button", { name: "Remove choice “Open”" }));
-    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Save failed"));
+    chooseDone();
+    expect(screen.getByRole("heading", { level: 1, name: "Open, Done" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
+    expect(screen.getByRole("heading", { level: 1, name: "Select options…" })).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.getByRole("heading", { level: 1, name: "Open" })).toBeTruthy();
+    expect(update).not.toHaveBeenCalled();
   });
 
-  it("disables removal while a request is pending", async () => {
+  it("keeps the last required tag in a multiselect title", () => {
+    const update = vi.fn(async () => ({ materialized: true }));
+    renderDetail({
+      workspaceLevel: "write",
+      multiple: true,
+      primarySelect: true,
+      required: true,
+      onUpdateRecordCell: update,
+    });
+    expect(screen.getByRole("heading", { level: 1, name: "Open" })).toBeTruthy();
+    fireEvent.click(statusPicker());
+    expect(clearSelection()).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove Open" })).toBeNull();
+    fireEvent.click(screen.getByRole("option", { name: "Open" }));
+    fireEvent.click(statusPicker());
+    expect(update).not.toHaveBeenCalled();
+    expect(statusPicker().textContent).toContain("Open");
+  });
+
+  it("uses the saved version for another edit before the record refreshes", async () => {
+    const update = vi.fn(async () => ({ materialized: true, headCommitId: "cmt_new" }));
+    renderDetail({ workspaceLevel: "write", onUpdateRecordCell: update });
+    chooseDone();
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
+    fireEvent.click(statusPicker());
+    fireEvent.click(screen.getByRole("option", { name: "Open" }));
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+    expect(update).toHaveBeenLastCalledWith(record, "status", "open", {
+      baseCommitId: "cmt_new",
+      mergeImmediately: true,
+    });
+  });
+
+  it("allows retrying after a failed save", async () => {
+    const update = vi
+      .fn(async () => ({ materialized: true }))
+      .mockRejectedValueOnce(new Error("Save failed"));
+    renderDetail({ workspaceLevel: "write", primarySelect: true, onUpdateRecordCell: update });
+    chooseDone();
+    expect(screen.getByRole("heading", { level: 1, name: "Done" })).toBeTruthy();
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Save failed"));
+    expect(screen.getByRole("heading", { level: 1, name: "Open" })).toBeTruthy();
+    chooseDone();
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
+    expect(screen.getByRole("heading", { level: 1, name: "Done" })).toBeTruthy();
+  });
+
+  it("disables the picker while a request is pending", async () => {
     let finish: (value: { materialized: boolean }) => void = () => {};
     const update = vi.fn(
       () =>
@@ -244,14 +355,17 @@ describe("record page delete actions", () => {
         }),
     );
     renderDetail({ workspaceLevel: "write", onUpdateRecordCell: update });
-    const button = screen.getByRole("button", { name: "Remove choice “Open”" });
-    fireEvent.click(button);
-    expect((button as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(button);
+    chooseDone();
+    expect((statusPicker() as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(statusPicker());
+    expect(screen.queryByRole("listbox")).toBeNull();
     expect(update).toHaveBeenCalledTimes(1);
     finish({ materialized: true });
     await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
   });
+});
+
+describe("record page delete actions", () => {
   it("are not offered to a read-only workspace viewer", () => {
     renderDetail({ workspaceLevel: "read" });
     expect(deleteItems()).toEqual([null, null]);

@@ -17,7 +17,7 @@ type Client = ReturnType<typeof createRouterClient<typeof busabaseRouter, Record
 const MIGRATIONS_CWD = path.resolve(__dirname, "../../../apps/busabase");
 const TOTAL = 25;
 
-describe("listArchivedRecordsPaged — keyset pagination", () => {
+describe('records.list({ status: "archived" }) — keyset pagination', () => {
   let dataDir = "";
   let storageDir = "";
   let originalCwd = "";
@@ -72,8 +72,7 @@ describe("listArchivedRecordsPaged — keyset pagination", () => {
   });
 
   const pageAll = async (limit: number) => {
-    const collected: Awaited<ReturnType<Client["bases"]["listArchivedRecordsPaged"]>>["records"] =
-      [];
+    const collected: Awaited<ReturnType<Client["records"]["list"]>>["records"] = [];
     let cursor: string | undefined;
     for (let guard = 0; guard < 50; guard++) {
       const page = await client.records.list({ baseId, limit, cursor, status: "archived" });

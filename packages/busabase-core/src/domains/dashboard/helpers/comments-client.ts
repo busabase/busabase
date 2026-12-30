@@ -5,6 +5,7 @@ import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-quer
 export type CommentsClient = Pick<
   BusabaseDashboardApiClient,
   | "createComment"
+  | "createTasks"
   | "deleteComment"
   | "listAgentCatalog"
   | "listComments"
@@ -17,6 +18,7 @@ export type CommentsClient = Pick<
 /** For surfaces that are handed query utils only, such as a side-panel tab. */
 export const commentsClientFromOrpc = (orpc: BusabaseQueryUtils): CommentsClient => ({
   createComment: (payload) => orpc.comments.create.call(payload),
+  createTasks: (payload) => orpc.tasks.create.call(payload),
   deleteComment: (commentId) => orpc.comments.delete.call({ commentId }),
   listAgentCatalog: () => orpc.agents.catalog.call({}),
   listComments: (subject) => orpc.comments.list.call(subject),

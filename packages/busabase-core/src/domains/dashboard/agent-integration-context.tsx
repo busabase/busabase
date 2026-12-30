@@ -40,3 +40,6 @@ export function AgentIntegrationProvider({
 /** The active host's edition/space, or `undefined` when no host wired one. */
 export const useAgentIntegrationTarget = (): AgentIntegrationTarget | undefined =>
   useContext(AgentIntegrationContext);
+
+/** A modal hosting an agent prompt can yield focus once the chat panel takes over. */
+export const AgentPanelHandoffContext = createContext<(() => void) | undefined>(undefined);

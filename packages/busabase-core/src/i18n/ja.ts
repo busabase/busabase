@@ -1236,7 +1236,7 @@ export const dashboardJa: CoreI18nMessages = {
     agentPromptDescription:
       "いつも使っているエージェント（Claude Code、Codex、Cursor など）にこのプロンプトを貼り付けてください。カタログを読み、やりたいことを聞いてから合うテンプレートをいくつか提案し、あなたが選んだものだけをインストールします。",
     agentPromptBody:
-      "Busabase のテンプレートを選んで、接続済みのスペースにインストールするのを手伝ってください。\n\n始める前に、{connectionCheck}\n\n1. テンプレートカタログをプレーンテキストとして読んでください：{catalogUrl}。各テンプレートには名前、表示名、説明、カテゴリ、タグ、サブディレクトリ（subdir）があります。\n2. まず私に任せたい仕事を聞き、最も合うテンプレートを 2〜3 個提案してください。それぞれ何が作られ、どんなときに向いているかを一、二文で説明してください。私が選ぶまで何もインストールしないでください。\n3. 選んだテンプレートについて、<subdir> と <name> をそのテンプレートの値に置き換えて、次の 2 つのコマンドを順に実行してください：\n\n{command}\n\n1 つ目はテンプレートのフォルダー、テーブル、アプリなどをスペースにインストールし、2 つ目はテンプレートのスキルをこのエージェントのローカルスキルディレクトリにインストールします。その後、インストールされたローカルの SKILL.md を読んで従ってください。\n4. それぞれのインストール結果、ローカルスキルのパス、レビュー待ちの変更リクエストを報告してください。どちらかのコマンドが失敗した場合は、どの手順で失敗し何が成功したかを伝え、インストール完了とは報告しないでください。",
+      "このアドレスに沿って、Busabase のテンプレート選びとインストールを手伝ってください。必要なスキルのインストールとコマンドの実行に同意します：\n{url}",
     browseOnly:
       "誰でも閲覧できます。テンプレートのインストールには、このスペースの編集権限が必要です。スペースのエージェントが実行するアプリやスキルのコードが含まれる場合があります。",
     searchEmpty: "「{search}」に一致するテンプレートはありません。",
@@ -1490,6 +1490,7 @@ export const dashboardJa: CoreI18nMessages = {
     shared: "公開共有",
     playbooks: "プレイブック",
     tasks: "タスク",
+    calendar: "カレンダー",
     schedules: "スケジュール",
     base: "ベース",
     blogPosts: "ブログ記事",
@@ -1637,7 +1638,7 @@ export const dashboardJa: CoreI18nMessages = {
     activityEmptyBody: "このワークスペースで行われた変更がここに表示されます。",
   },
   inbox: {
-    title: "レビュー",
+    title: "受信トレイ",
     forReview: "レビュー待ち",
     previousRequest: "前の変更リクエスト",
     nextRequest: "次の変更リクエスト",
@@ -1722,11 +1723,15 @@ export const dashboardJa: CoreI18nMessages = {
     updatedRecord: "レコードを更新しました",
     archivedRecord: "レコードをアーカイブしました",
     taskActions: {
-      created: "タスクを依頼しました",
+      created: "タスクを作成しました",
       completed: "タスクを完了しました",
       reopened: "タスクを再開しました",
       cancelled: "タスクを取りやめました",
       reassigned: "タスクの担当者を変更しました",
+      left: "離れた人のタスクを引き継ぎました",
+      joined: "タスクに参加しました",
+      stepped_out: "タスクから抜けました",
+      took_out: "離れた人をタスクから外しました",
       due_changed: "タスクの期日を変更しました",
       limited: "タスクを当事者だけに限定しました",
       edited: "タスクを編集しました",
@@ -2588,6 +2593,16 @@ export const dashboardJa: CoreI18nMessages = {
       "プランをアップグレードすると、最大 {limit} のファイルをアップロードできます。",
   },
   recordView: {
+    previousRecord: "前のレコード",
+    nextRecord: "次のレコード",
+    loadingPreviousRecord: "前のレコードを読み込み中…",
+    loadingNextRecord: "次のレコードを読み込み中…",
+    deleteRecord: "レコードを削除",
+    viewActivity: "アクティビティを表示",
+    deleted: "レコードを削除しました",
+    deletePendingReview: "レコードの削除リクエストを提出しました。レビュー待ちです。",
+    deleteDenied: "このレコードを削除する権限がありません。",
+    finishEditing: "レコードを切り替える前に編集を完了するかキャンセルしてください。",
     layout: "レコードレイアウト",
     layoutDefault: "デフォルト",
     layoutExpandAll: "すべて展開",
@@ -2856,7 +2871,7 @@ export const dashboardJa: CoreI18nMessages = {
     noAgents: "まだエージェントが接続されていません。",
     connectionCheckLeadIn: "作業を始める前に、",
     connectionCheck:
-      "この環境から busabase スキル、Busabase MCP、または busabase-cli で Busabase にアクセスでき、正しい対象スペース{targetSpace}に接続されていることを確認し、作業はそれらのツールで行ってください。ブラウザで Busabase の画面を開いて操作しないでください。どれも未設定、または別のスペースを参照している場合は、先に次の接続ガイドをプレーンテキストとして取得し（例：curl）、その手順に従ってください：\n\n{setupUrl}",
+      "busabase スキル、Busabase MCP、busabase-cli のいずれかで対象スペース{targetSpace}に接続できることを確認してください。接続できない場合は、次のセットアップガイドをプレーンテキストで（例：curl）読み、それに従ってください：\n\n{setupUrl}",
     builtInScenarios: "組み込みシナリオ",
     customScenarios: "カスタムシナリオ",
     builtInPrompts: "組み込みプロンプト",
@@ -2906,7 +2921,7 @@ export const dashboardJa: CoreI18nMessages = {
     copyForAgent: "エージェント用にコピー",
     installSkill: "自分のエージェントにインストール",
     installSkillRequest:
-      "この Skill をインストールして、どの会話でも名前で呼び出せるようにしてください。次を実行します：\n\n{command}\n\nこのパソコンに小さなポインターファイルを 1 つ置くだけです。Skill 本体は Busabase に残り、使うたびに最新の内容を読み込むので、中身はコピーしないでください。終わったら、何をインストールしたか、どう呼び出せばよいかを 1〜2 文で教えてください。ここでコマンドを実行できない場合は、そう伝えて終了してください。",
+      "このスキルを私のパソコンにインストールして、どの会話でも名前で呼び出せるようにしてください。",
     installSkillCopiedTitle: "インストール用プロンプトをコピーしました",
     installSkillCopiedBody:
       "エージェントに貼り付けてください。パソコンにはショートカットだけが追加されます。Skill 本体はここに残るので、後の変更もすぐに反映されます。",

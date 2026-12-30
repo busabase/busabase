@@ -5,7 +5,13 @@ import { Lock } from "lucide-react";
 import { SPALink as Link } from "openlib/ui/dashboard";
 import type { ReactNode } from "react";
 import { useTaskCopy } from "../hooks/use-task-copy";
-import { describeTaskPeople, describeTaskState, fill, type TaskTone } from "../utils/task-view";
+import {
+  describeTaskPeople,
+  describeTaskState,
+  fill,
+  type TaskState,
+  type TaskTone,
+} from "../utils/task-view";
 
 const TONES: Record<TaskTone, string> = {
   attention: "bg-review/17 text-review-strong dark:text-review-soft",
@@ -16,9 +22,12 @@ const TONES: Record<TaskTone, string> = {
 
 export function TaskStateChip({ heading, task }: { heading?: string; task: TaskVO }) {
   const { copy, nameOf } = useTaskCopy();
-  const { label, tone } = describeTaskState(task, copy, nameOf);
+  const state = describeTaskState(task, copy, nameOf);
   // The heading above it says the same already.
-  if (label === heading) return null;
+  return state.label === heading ? null : <StateChip state={state} />;
+}
+
+export function StateChip({ state: { label, tone } }: { state: TaskState }) {
   return (
     <span
       className={`inline-flex max-w-full rounded-full px-2 py-0.5 font-medium text-xs ${TONES[tone]}`}

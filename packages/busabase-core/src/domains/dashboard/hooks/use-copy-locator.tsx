@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Copy a node's locator prompt (target line + connection check) and show the
+ * Copy a node's locator prompt (one sentence + the node's agent address) and show the
  * one shared feedback toast every "copy locator" entry point uses: what was
  * copied, what to do next, and two example requests that copy "locator + this
  * sentence" in one click.
@@ -17,6 +17,7 @@ import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { type CoreLocale, fmt, useCoreI18n, useCoreLocale } from "../../../i18n";
 import type { CoreI18nMessages } from "../../../i18n/messages";
+import { NODE_SKILL_SUFFIX } from "../../../node-skill-url";
 import { useAgentIntegrationTarget } from "../agent-integration-context";
 import type { AgentIntegrationTarget } from "../components/agent-install-panel";
 import { createSetupSkillUrl } from "../components/agent-skill-button";
@@ -29,16 +30,25 @@ import {
 } from "../helpers/agent-locator";
 import { copyAgentPromptSnapshot } from "../helpers/agent-prompt-clipboard";
 import { isApplePlatform, locatorShortcutLabel } from "../helpers/locator-shortcut";
-import type { NodePromptScope } from "../helpers/node-agent-prompts";
+import type {
+  CreateNodePromptContext,
+  NodePromptContext,
+  NodePromptScope,
+} from "../helpers/node-agent-prompts";
+import { type AgentGuide, createGuide, nodeGuide, renderAgentGuide } from "../helpers/node-guide";
 import { renderCreateTargetLine, renderNodeLocatorTarget } from "../helpers/node-prompt-target";
 
 /** What a "copy locator" entry point needs to know about where it points. */
 export interface AgentLocator {
   /** The target line — `renderNodeLocatorTarget` / `renderCreateTargetLine`. */
   target: string;
+  /** The short opening copied instead of `target` when the node's address is known. */
+  guide?: AgentGuide;
   /** A concise label for the card; copying always uses the full target. */
   displayTarget?: string;
   exampleKind: LocatorExampleKind;
+  /** Shown instead of the examples for `exampleKind`. */
+  examples?: readonly string[];
 }
 
 /**
@@ -76,8 +86,8 @@ export const useNodeLocator = ({
   const resolvedSpaceId = spaceId ?? integration?.targetSpaceId;
   const resolvedSpaceName = spaceName ?? (spaceId ? undefined : integration?.targetSpaceName);
   return useMemo(
-    () => ({
-      target: renderNodeLocatorTarget(
+    () =>
+      nodeLocator(
         {
           nodeId,
           nodeName,
@@ -88,16 +98,25 @@ export const useNodeLocator = ({
         },
         locale,
       ),
-      exampleKind: locatorExampleKind(nodeType, scope?.kind),
-    }),
     [locale, nodeId, nodeName, nodeType, resolvedSpaceId, scope, resolvedSpaceName],
   );
 };
 
+/** What a sidebar row or a node page points an agent at. */
+export const nodeLocator = (context: NodePromptContext, locale: CoreLocale): AgentLocator => ({
+  target: renderNodeLocatorTarget(context, locale),
+  guide: nodeGuide(context, locale),
+  exampleKind: locatorExampleKind(context.nodeType, context.scope?.kind),
+});
+
 export const createLocator = (
-  context: Parameters<typeof renderCreateTargetLine>[0],
-  locale: Parameters<typeof renderCreateTargetLine>[1],
-): AgentLocator => ({ target: renderCreateTargetLine(context, locale), exampleKind: "create" });
+  context: CreateNodePromptContext,
+  locale: CoreLocale,
+): AgentLocator => ({
+  target: renderCreateTargetLine(context, locale),
+  guide: createGuide(context, locale),
+  exampleKind: "create",
+});
 
 function LocatorToastBody({
   body,
@@ -105,7 +124,7 @@ function LocatorToastBody({
   onPick,
 }: {
   body: string;
-  examples: string[];
+  examples: readonly string[];
   onPick: (request: string) => void;
 }) {
   return (
@@ -158,6 +177,7 @@ export const renderAgentLocator = (
     setupUrl:
       edition && origin ? createSetupSkillUrl(origin, edition, true, targetSpaceId) : undefined,
     targetSpaceId,
+    guideText: renderAgentGuide(locator.guide, { edition, origin, spaceId: targetSpaceId }),
     leadIn: messages.agentPrompts.connectionCheckLeadIn,
     connectionCheck: messages.agentPrompts.connectionCheck,
     fmt,
@@ -198,7 +218,7 @@ export const copyAgentLocator = async (
     description: (
       <LocatorToastBody
         body={messages.agentPrompts.locatorCopiedBody}
-        examples={locatorExamples(locator.exampleKind, locale)}
+        examples={locator.examples ?? locatorExamples(locator.exampleKind, locale)}
         onPick={(example) => void copyAgentLocator(env, locator, example)}
       />
     ),
@@ -219,9 +239,12 @@ export const copySkillInstallPrompt = async (
   const { messages, integration } = env;
   const feedback = { className: TOAST_CLASS, id: LOCATOR_TOAST_ID };
   const spaceId = integration?.edition === "cloud" ? integration.targetSpaceId : undefined;
-  const request = fmt(messages.agentPrompts.installSkillRequest, {
-    command: buildSkillInstallCommand(nodeId, spaceId),
-  });
+  const target = renderAgentLocator(env, locator);
+  // The node's agent address carries the command; without an address the text has to.
+  const command = target.includes(NODE_SKILL_SUFFIX)
+    ? ""
+    : `\n\n${buildSkillInstallCommand(nodeId, spaceId)}`;
+  const request = `${messages.agentPrompts.installSkillRequest}${command}`;
   try {
     await copyAgentPromptSnapshot({ text: renderAgentLocator(env, locator, request) });
   } catch {

@@ -110,8 +110,7 @@ describe("AgentIntegrationContent stable prompt origin", () => {
         />
       </CoreI18nProvider>,
     );
-    const expected =
-      "https://app.preview.example:8443/SETUP_SKILL.md?edition=cloud&editionConfirmed=1&space=space_original";
+    const expected = "https://app.preview.example:8443/SETUP_SKILL.md?space=space_original";
     expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toContain(expected);
     fireEvent.click(screen.getByRole("button", { name: "Copy prompt" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining(expected)));

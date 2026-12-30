@@ -196,7 +196,7 @@ export function CommentComposer({
   };
 
   return (
-    <div className="relative mt-2">
+    <div className="relative mt-2" data-unsaved-comment={initial || !isBlank ? true : undefined}>
       <textarea
         aria-label={label ?? messages.comments.addComment}
         className="max-h-64 min-h-16 w-full resize-none field-sizing-content rounded-md border border-border/70 bg-card px-2.5 py-2 text-sm leading-6 outline-none transition-colors focus:border-primary"

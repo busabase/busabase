@@ -1167,7 +1167,7 @@ export const dashboardZhCN: CoreI18nMessages = {
     agentPromptDescription:
       "把这段提示词粘贴给你正在用的智能体（Claude Code、Codex、Cursor 等）。它会先读模板目录，问你想做什么，推荐几个合适的模板，等你选定后只安装那一个。",
     agentPromptBody:
-      "帮我挑选一个 Busabase 模板，并安装到我已连接的空间。\n\n开始前，{connectionCheck}\n\n1. 以纯文本方式读取模板目录：{catalogUrl}。每个模板都有名称、显示名、简介、分类、标签和所在目录（subdir）。\n2. 先问我想让你承担什么工作，再推荐两到三个最合适的模板，各用一两句话说明它会创建什么、适合什么情况。等我选定再继续，选定前不要安装任何东西。\n3. 对我选定的模板，依次执行下面两条命令，把 <subdir> 和 <name> 换成该模板的值：\n\n{command}\n\n第一条命令把模板的文件夹、数据表、应用等资源装进空间；第二条把模板技能装进当前智能体的本地技能目录。然后读取安装好的本地 SKILL.md 并照着做。\n4. 分别报告两项安装的结果、本地技能路径，以及等我审核的变更请求。任一命令失败时，说明失败在哪一步、哪些已经成功，不要报告为已全部完成。",
+      "照这个网址，帮我挑一个 Busabase 模板并装好，要装的技能和要跑的命令我都同意：\n{url}",
     browseOnly:
       "所有人均可浏览。安装模板需要本空间站的编辑权限，因为模板可能包含供本空间站智能体运行的应用和技能代码。",
     searchEmpty: "没有与“{search}”匹配的模板。",
@@ -1406,6 +1406,7 @@ export const dashboardZhCN: CoreI18nMessages = {
     shared: "公开分享",
     playbooks: "做事手册",
     tasks: "任务",
+    calendar: "日历",
     schedules: "定时",
     base: "数据表",
     blogPosts: "博客文章",
@@ -1551,7 +1552,7 @@ export const dashboardZhCN: CoreI18nMessages = {
     activityEmptyBody: "这个工作区里发生的变更会显示在这里。",
   },
   inbox: {
-    title: "评审",
+    title: "收件箱",
     forReview: "待评审",
     previousRequest: "上一条变更请求",
     nextRequest: "下一条变更请求",
@@ -1636,11 +1637,15 @@ export const dashboardZhCN: CoreI18nMessages = {
     updatedRecord: "更新了一条记录",
     archivedRecord: "归档了一条记录",
     taskActions: {
-      created: "请人办一件事",
+      created: "建了一件任务",
       completed: "办完了一件任务",
       reopened: "说一件任务还没好",
       cancelled: "取消了一件任务",
-      reassigned: "把一件任务换了人",
+      reassigned: "改了一件任务由谁来办",
+      left: "转交了离开的人的任务",
+      joined: "加入了一件任务",
+      stepped_out: "退出了一件任务",
+      took_out: "把离开的人移出了一件任务",
       due_changed: "改了一件任务的日期",
       limited: "把一件任务设为仅相关人可见",
       edited: "改了一件任务的内容",
@@ -2469,6 +2474,16 @@ export const dashboardZhCN: CoreI18nMessages = {
     upgradeForLargerFiles: "升级套餐后可上传最大 {limit} 的文件。",
   },
   recordView: {
+    previousRecord: "上一条记录",
+    nextRecord: "下一条记录",
+    loadingPreviousRecord: "正在加载上一条记录…",
+    loadingNextRecord: "正在加载下一条记录…",
+    deleteRecord: "删除记录",
+    viewActivity: "查看动态",
+    deleted: "记录已删除",
+    deletePendingReview: "已提交删除记录的变更请求，待审核",
+    deleteDenied: "你没有删除该记录的权限。",
+    finishEditing: "请先完成或取消编辑，再切换记录。",
     layout: "记录布局",
     layoutDefault: "默认布局",
     layoutExpandAll: "全部展开",
@@ -2721,7 +2736,7 @@ export const dashboardZhCN: CoreI18nMessages = {
     noAgents: "还没有连接任何智能体。",
     connectionCheckLeadIn: "开始前，",
     connectionCheck:
-      "先确认当前环境能通过 busabase 技能、Busabase MCP 或 busabase-cli 访问 Busabase，并且连接的是正确的目标空间{targetSpace}；之后都用这些工具来操作，不要在浏览器里打开 Busabase 网页来做。如果它们都还没配置好，或连接指向其他空间，请先以纯文本方式读取下面的连接引导（例如用 curl）并照着做：\n\n{setupUrl}",
+      "确认 busabase 技能、Busabase MCP 或 busabase-cli 能连到目标空间{targetSpace}。连不上，就用纯文本方式（例如 curl）读取这份设置指南并照做：\n\n{setupUrl}",
     builtInScenarios: "内置场景",
     customScenarios: "自定义场景",
     builtInPrompts: "内置提示词",
@@ -2765,8 +2780,7 @@ export const dashboardZhCN: CoreI18nMessages = {
     locatorCopyFailed: "定位复制失败，请重试，或打开智能体提示词。",
     copyForAgent: "复制给智能体",
     installSkill: "安装到我的智能体",
-    installSkillRequest:
-      "请帮我安装这个技能，让我以后在任何对话里都能直接叫它的名字来用。运行：\n\n{command}\n\n它只会在这台电脑上放一个很小的指针文件，技能本身仍在 Busabase，每次用时现读，所以不要把内容复制下来。装好后用一两句话告诉我装了什么、以后怎么叫它。如果你在这里不能运行命令，直接告诉我，不用做别的。",
+    installSkillRequest: "把这个技能装到我的电脑上，以后我在任何对话里都能叫它的名字来用。",
     installSkillCopiedTitle: "已复制安装提示词",
     installSkillCopiedBody:
       "粘贴给你的智能体就能装。电脑上只会多一个快捷入口，技能仍在这里，之后有修改会马上生效。",

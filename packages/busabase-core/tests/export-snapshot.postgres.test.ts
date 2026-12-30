@@ -32,7 +32,8 @@ describe.skipIf(!adminUrl)("consistent SQL snapshot — real PostgreSQL writers"
   let directory: string;
   let host: Awaited<ReturnType<typeof snapshotHttpHost>>;
   const spaceId = "snapshot-pg";
-  const application = `snapshot-reader-${database}`;
+  // PostgreSQL keeps 63 bytes of the name: a longer one is never found again.
+  const application = `snapshot-reader-${database}`.slice(0, 63);
   beforeAll(async () => {
     if (!adminUrl) throw new Error("BUSABASE_SNAPSHOT_PG_TEST_URL is required");
     admin = postgres(adminUrl, { max: 1, prepare: false });
@@ -414,6 +415,61 @@ describe.skipIf(!adminUrl)("consistent SQL snapshot — real PostgreSQL writers"
     expect((await readerSql`SELECT 1 AS reusable`)[0].reusable).toBe(1);
     expect(host.errors).toEqual([]);
   });
+
+  it("stops the statement PostgreSQL is still running once the consumer is gone", async () => {
+    // A scan of a big table takes minutes. Without a cancel it ran on for nobody, and
+    // held one of the few connections of the server until its time limit.
+    let release = () => {};
+    const letGo = new Promise<void>((done) => {
+      release = done;
+    });
+    let locked = () => {};
+    const isLocked = new Promise<void>((done) => {
+      locked = done;
+    });
+    // Nothing can read the table while this holds it: a statement that never ends by itself.
+    const holder = writerSql.begin(async (tx) => {
+      await tx`LOCK TABLE busabase_commits IN ACCESS EXCLUSIVE MODE`;
+      locked();
+      await letGo;
+    });
+    const running = async () =>
+      (
+        await admin`SELECT query FROM pg_stat_activity WHERE datname=${database} AND application_name=${application} AND xact_start IS NOT NULL`
+      ).map((row) => String(row.query));
+    const until = async (isDone: () => Promise<boolean>, ms: number) => {
+      const end = Date.now() + ms;
+      while (Date.now() < end) {
+        if (await isDone()) return true;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      return false;
+    };
+    try {
+      await isLocked;
+      const controller = new AbortController();
+      const sdk = createBusabaseClient({ baseUrl: host.origin, spaceId });
+      const stream = await sdk.dump.exportSnapshot({ limit: 1 }, { signal: controller.signal });
+      const reading = (async () => {
+        for await (const _event of stream) {
+          /* up to the table that is held */
+        }
+      })().catch(() => undefined);
+      const waits = async () => (await running()).some((query) => /busabase_commits/.test(query));
+      expect(await until(waits, 10_000)).toBe(true);
+      controller.abort();
+      await reading;
+      // The table is still held, so only a cancel can have ended it.
+      expect(await until(async () => (await running()).length === 0, 3_000)).toBe(true);
+      // And the cancel hit nobody else: the pool has one connection, so this uses the same one.
+      for (let turn = 0; turn < 20; turn++)
+        expect((await readerSql`SELECT ${turn}::int AS turn`)[0].turn).toBe(turn);
+      expect(host.errors).toEqual([]);
+    } finally {
+      release();
+      await holder;
+    }
+  }, 30_000);
 
   it("uses an actual READ ONLY PostgreSQL transaction that rejects an injected write", async () => {
     const instrumented = new Proxy(db, {

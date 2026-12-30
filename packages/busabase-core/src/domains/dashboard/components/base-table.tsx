@@ -1616,6 +1616,33 @@ function BusaBaseTableContent({
     },
     [bodyItems, grouping, rowVirtualizer, shouldVirtualize, tableRecords],
   );
+  useLayoutEffect(() => {
+    if (!viewState || grouping) return;
+    viewState.focusRecord = (id) => {
+      const index = tableRecords.findIndex((record) => record.id === id);
+      if (index < 0) return;
+      ensureRowVisible(index);
+      // Give the virtualizer time to mount an offscreen row after the dialog exits.
+      let attempts = 0;
+      const focus = () => {
+        const grid = gridRef.current;
+        if (!grid) return;
+        const trigger = Array.from(grid.querySelectorAll<HTMLElement>("[data-expand-record]")).find(
+          (button) => button.dataset.expandRecord === id,
+        );
+        if (trigger) {
+          trigger.scrollIntoView?.({ block: "center", inline: "nearest" });
+          trigger.focus({ preventScroll: true });
+        } else if (attempts++ < 6) {
+          requestAnimationFrame(focus);
+        }
+      };
+      requestAnimationFrame(focus);
+    };
+    return () => {
+      delete viewState.focusRecord;
+    };
+  }, [ensureRowVisible, grouping, tableRecords, viewState]);
   const formatCellSaveError = useCallback(
     (error: unknown) => presentCoreError(messages, locale, error, messages.shell.operationFailed),
     [locale, messages],

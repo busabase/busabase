@@ -16,11 +16,12 @@ import {
   DropdownMenuTrigger,
 } from "kui/dropdown-menu";
 import { Bot, ChevronDown, Loader2, Sparkles } from "lucide-react";
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { useCoreI18n } from "../../../i18n";
 import { useAskAgent } from "../../agents/hooks/use-ask-agent";
 import type { AgentTarget } from "../../agents/utils/agent-targets";
+import { AgentPanelHandoffContext } from "../agent-integration-context";
 
 const toAgentTarget = (connection: AgentConnectionVO): AgentTarget => ({
   slug: connection.slug,
@@ -61,9 +62,14 @@ export function AgentPromptAskAction({
     onHandedOff();
     setLocation("/agents/new");
   }, [onHandedOff, setLocation]);
+  const onPanelHandoff = useContext(AgentPanelHandoffContext);
+  const finishHandoff = useCallback(() => {
+    onHandedOff();
+    onPanelHandoff?.();
+  }, [onHandedOff, onPanelHandoff]);
   const ask = useAskAgent({
     nodeId: sessionScopeId,
-    onHandedOff,
+    onHandedOff: finishHandoff,
     onNoAgents: openSetup,
     orpc,
   });

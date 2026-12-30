@@ -20,6 +20,7 @@ const toNoticeItem = (task: TaskPO): BusabaseTaskNoticeItem => ({
   id: task.id,
   title: task.title,
   dueDate: task.dueDate,
+  startDate: task.startDate,
   requesterId: task.requesterId,
   assigneeId: task.assigneeId,
   involved: task.visibility === "involved",
@@ -36,6 +37,7 @@ export const toTaskNotice = (args: {
   actorId: string | null;
   body?: string | null;
   via?: string | null;
+  team?: string | null;
 }): TaskNoticeEvent => {
   const [first] = args.tasks;
   const { groupId } = first;
@@ -49,6 +51,7 @@ export const toTaskNotice = (args: {
     recipientIds: args.recipientIds,
     body: args.body ?? null,
     via: args.via ?? null,
+    team: args.team ?? null,
     path: args.tasks.length === 1 ? taskHref(first.id) : inOneGroup ? taskHref(groupId) : "/tasks",
     actorId: args.actorId,
   };
@@ -61,6 +64,7 @@ export const tellAboutTasks = async (args: {
   actorId: string | null;
   body?: string | null;
   via?: string | null;
+  team?: string | null;
 }): Promise<void> => {
   const recipientIds = [...new Set(args.to)].filter(
     (id): id is string => id !== null && id !== args.actorId,

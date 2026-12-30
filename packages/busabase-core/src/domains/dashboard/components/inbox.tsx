@@ -1,12 +1,16 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
+import type { WaitingVO } from "busabase-contract/domains/waiting/types";
 import type { ChangeRequestVO, MentionInboxItemVO } from "busabase-contract/types";
-import { ChevronDown, Loader2 } from "lucide-react";
+import { ChevronDown, Inbox, Loader2 } from "lucide-react";
 import { SPALink as Link } from "openlib/ui/dashboard";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useLocation, useSearch } from "wouter";
 import { fmt, useCoreI18n, useCoreLocale } from "../../../i18n";
 import { presentCoreError } from "../../../i18n/localize-error";
+import { NeedRow, OpenReviews, Partly, useWaitingCopy } from "../../waiting/components/waiting-row";
+import { useWaiting } from "../../waiting/hooks/use-waiting";
+import { UNASSIGNED_REVIEWS } from "../../waiting/utils/waiting-view";
 import { type ActivityEvent, buildActivityEventFromItem } from "../helpers/activity-events";
 import {
   changeRequestStatusLabel,
@@ -27,14 +31,16 @@ import {
   type InboxPageSize,
   type InboxQueueContext,
   type InboxViewKey,
-  inboxTabFilter,
+  inboxQueueFilter,
   inboxTabLabel,
+  readInboxPile,
   readInboxQueueContext,
   writeInboxQueueContext,
 } from "../helpers/inbox";
 import { useHrefWithCurrentSearch } from "../helpers/link-search";
 import { resolveSubmissionIdentity } from "../helpers/source-attribution";
 import type { BusabaseListGroup } from "../helpers/view-types";
+import { useKeepFocus } from "../hooks/use-keep-focus";
 import { ActivityRow } from "./activity";
 import { PlaybookChip } from "./playbook-chip";
 import { EmptyState } from "./primitives";
@@ -45,6 +51,7 @@ import { SourceAttributionInline } from "./source-attribution";
 function BusabaseList({
   empty,
   groups,
+  header,
   toolbar,
   pagination,
   isLoading,
@@ -54,6 +61,8 @@ function BusabaseList({
 }: {
   empty: ReactNode;
   groups: BusabaseListGroup[];
+  /** Above the first row, also when there is none. */
+  header?: ReactNode;
   toolbar?: ReactNode;
   /** Rendered in a sticky footer under the list — the shared paginator bar. */
   pagination?: ReactNode;
@@ -65,6 +74,7 @@ function BusabaseList({
   errorBody?: string;
 }) {
   const messages = useCoreI18n();
+  const keepFocus = useKeepFocus<HTMLDivElement>();
   const visibleGroups = groups.filter((group) =>
     typeof group.count === "number" ? group.count > 0 : Boolean(group.items),
   );
@@ -79,7 +89,12 @@ function BusabaseList({
           {toolbar}
         </div>
       ) : null}
-      <div className="min-h-0 flex-1 overflow-auto px-5 py-3">
+      <div
+        className="min-h-0 flex-1 overflow-auto px-5 py-3 outline-none"
+        ref={keepFocus}
+        tabIndex={-1}
+      >
+        {isLoading || isError ? null : header}
         {isLoading ? (
           <InboxListSkeleton />
         ) : isError ? (
@@ -133,19 +148,100 @@ export function InboxView({
   activeView: InboxViewKey;
   emptyGuide?: ReactNode;
   orpc: BusabaseQueryUtils;
-  onBatchReview: (action: "approveMerge" | "reject", ids: string[], reason?: string) => void;
+  onBatchReview: (action: "approveMerge" | "reject", ids: string[], approvedIds?: string[]) => void;
   isBatchPending: boolean;
 }) {
+  const isWaitingUnavailable = useWaiting(orpc).data === null;
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">
-      <InboxList
-        activeView={activeView}
-        emptyGuide={emptyGuide}
-        orpc={orpc}
-        onBatchReview={onBatchReview}
-        isBatchPending={isBatchPending}
-      />
+      {activeView === "waiting" && !isWaitingUnavailable ? (
+        <WaitingList orpc={orpc} />
+      ) : (
+        <InboxList
+          // On a server older than the first tab, what is in review is the next best thing.
+          activeView={activeView === "waiting" ? "review" : activeView}
+          emptyGuide={emptyGuide}
+          orpc={orpc}
+          onBatchReview={onBatchReview}
+          isBatchPending={isBatchPending}
+        />
+      )}
     </div>
+  );
+}
+
+const useUnreadMentions = (orpc: BusabaseQueryUtils, enabled = true): number =>
+  useQuery({
+    ...orpc.comments.listMentions.queryOptions({ input: { page: 1, pageSize: 1 } }),
+    enabled,
+  }).data?.unreadCount ?? 0;
+
+/** The tab's number. None while it is not known: a 0 would say that nothing waits. */
+const waitingNumber = (waiting: WaitingVO | null | undefined): number | undefined =>
+  waiting && !(waiting.incomplete && waiting.needsYou.count === 0)
+    ? waiting.needsYou.count
+    : undefined;
+
+/** The first tab: everything that stops without the reader, the urgent things on top. */
+function WaitingList({ orpc }: { orpc: BusabaseQueryUtils }) {
+  const { copy, whyFailed } = useWaitingCopy();
+  const waiting = useWaiting(orpc);
+  const counts = useQuery(orpc.changeRequests.counts.queryOptions({})).data;
+  const mentions = useUnreadMentions(orpc);
+  const { count = 0, items = [] } = waiting.data?.needsYou ?? {};
+  const left = count - items.length;
+  const isPartly = waiting.data?.incomplete === true;
+  // What could be read holds nothing, so "nothing waits" would be a guess.
+  const isUnknown = isPartly && count === 0;
+  return (
+    <BusabaseList
+      empty={
+        <>
+          <EmptyState body={copy.emptyBody} icon={Inbox} title={copy.empty} />
+          <OpenReviews count={waiting.data?.openReviews?.count} />
+        </>
+      }
+      errorBody={isUnknown ? copy.incomplete : whyFailed(waiting.error, copy.loadFailed)}
+      groups={[
+        {
+          count,
+          items: (
+            <div className="grid gap-2">
+              <ul className="grid gap-2" data-testid="inbox-waiting">
+                {items.map((item) => (
+                  <NeedRow item={item} key={`${item.kind}:${item.id}`} orpc={orpc} />
+                ))}
+              </ul>
+              {left > 0 ? (
+                <p className="px-1 text-muted-foreground text-xs">
+                  {fmt(copy.more, { count: left })}
+                </p>
+              ) : null}
+              <OpenReviews count={waiting.data?.openReviews?.count} />
+              {isPartly ? <Partly onRetry={() => void waiting.refetch()} /> : null}
+            </div>
+          ),
+        },
+      ]}
+      isError={isUnknown || (waiting.isError && !waiting.data)}
+      isLoading={waiting.isPending}
+      onRetry={() => void waiting.refetch()}
+      toolbar={
+        <BusabaseListToolbar
+          activeView="waiting"
+          counts={{
+            waiting: waitingNumber(waiting.data),
+            approved: counts?.approved ?? 0,
+            changes: counts?.changes ?? 0,
+            created: counts?.created ?? 0,
+            mentions,
+            merged: counts?.merged ?? 0,
+            rejected: counts?.rejected ?? 0,
+            review: counts?.review ?? 0,
+          }}
+        />
+      }
+    />
   );
 }
 
@@ -159,10 +255,11 @@ function InboxList({
   activeView: InboxViewKey;
   emptyGuide?: ReactNode;
   orpc: BusabaseQueryUtils;
-  onBatchReview: (action: "approveMerge" | "reject", ids: string[], reason?: string) => void;
+  onBatchReview: (action: "approveMerge" | "reject", ids: string[], approvedIds?: string[]) => void;
   isBatchPending: boolean;
 }) {
   const messages = useCoreI18n();
+  const { copy: waitingCopy } = useWaitingCopy();
   const queryClient = useQueryClient();
   const [location, setLocation] = useLocation();
   const search = useSearch();
@@ -173,23 +270,25 @@ function InboxList({
   const urlContext = readInboxQueueContext(search);
   const page = urlContext?.view === activeView ? urlContext.page : 1;
   const pageSize: InboxPageSize = urlContext?.pageSize ?? INBOX_PAGE_SIZE;
+  const pile = activeView === "review" ? readInboxPile(search) : undefined;
+  const queueContext: InboxQueueContext = { view: activeView, page, pageSize, pile };
   const setPagination = (nextPage: number, nextPageSize: InboxPageSize = pageSize) => {
     const nextSearch = writeInboxQueueContext(search, {
-      view: activeView,
+      ...queueContext,
       page: nextPage,
       pageSize: nextPageSize,
     });
     setLocation(`${getLocationPath(location)}?${nextSearch}`, { replace: true });
   };
-  // Selection is scoped to the visible tab.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: clear on tab change only
+  // Selection is scoped to the visible list.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: clear when the list changes only
   useEffect(() => {
     setSelectedIds(new Set());
-  }, [activeView]);
+  }, [activeView, pile]);
 
   const snapshotQuery = useQuery(
     orpc.changeRequests.inboxSnapshot.queryOptions({
-      input: { ...inboxTabFilter(activeView), page, pageSize },
+      input: { ...inboxQueueFilter(queueContext), page, pageSize },
     }),
   );
   // Seed both the public counts cache and the lightweight global review badge
@@ -214,14 +313,10 @@ function InboxList({
     ...orpc.comments.listMentions.queryOptions({ input: { page, pageSize } }),
     enabled: activeView === "mentions",
   });
-  const mentionCountQuery = useQuery({
-    ...orpc.comments.listMentions.queryOptions({ input: { page: 1, pageSize: 1 } }),
-    enabled: activeView !== "mentions",
-  });
+  const unreadElsewhere = useUnreadMentions(orpc, activeView !== "mentions");
   const unreadMentions =
-    activeView === "mentions"
-      ? (mentionsQuery.data?.unreadCount ?? 0)
-      : (mentionCountQuery.data?.unreadCount ?? 0);
+    activeView === "mentions" ? (mentionsQuery.data?.unreadCount ?? 0) : unreadElsewhere;
+  const waitingCount = waitingNumber(useWaiting(orpc).data);
 
   const markRead = useMutation({
     ...orpc.comments.markMentionsRead.mutationOptions(),
@@ -233,7 +328,7 @@ function InboxList({
   });
 
   const counts = snapshotQuery.data?.counts;
-  const inboxCounts: Record<InboxViewKey, number> = {
+  const inboxCounts: InboxCounts = {
     approved: counts?.approved ?? 0,
     changes: counts?.changes ?? 0,
     created: counts?.created ?? 0,
@@ -241,6 +336,7 @@ function InboxList({
     merged: counts?.merged ?? 0,
     rejected: counts?.rejected ?? 0,
     review: counts?.review ?? 0,
+    waiting: waitingCount,
   };
   const activeChangeRequests = useMemo(
     () => snapshotQuery.data?.changeRequests ?? [],
@@ -272,14 +368,14 @@ function InboxList({
         changeRequest={changeRequest}
         key={changeRequest.id}
         onToggle={() => toggleSelected(changeRequest.id)}
-        queueContext={{ view: activeView, page, pageSize }}
+        queueContext={queueContext}
         selected={selectedIds.has(changeRequest.id)}
       />
     ) : (
       <ReviewChangeRequestRow
         changeRequest={changeRequest}
         key={changeRequest.id}
-        queueContext={{ view: activeView, page, pageSize }}
+        queueContext={queueContext}
       />
     );
 
@@ -338,13 +434,26 @@ function InboxList({
           title={
             isMentions
               ? messages.inbox.mentionsEmpty
-              : fmt(messages.inbox.empty, { label: inboxTabLabel(messages, activeView) })
+              : fmt(messages.inbox.empty, {
+                  label: inboxTabLabel(messages, waitingCopy, activeView),
+                })
           }
           body={isMentions ? messages.inbox.mentionsEmptyBody : messages.inbox.emptyBody}
           action={isMentions ? undefined : emptyGuide}
         />
       }
       groups={groups}
+      header={
+        <ListHeader
+          onSelectAll={(all) =>
+            setSelectedIds(new Set(all ? activeChangeRequests.map(({ id }) => id) : []))
+          }
+          pile={pile}
+          selectable={selectable ? activeChangeRequests.length : 0}
+          selected={selected.length}
+          total={snapshotQuery.data?.total ?? 0}
+        />
+      }
       pagination={
         <RecordsPaginationBar
           isFetching={isMentions ? mentionsQuery.isFetching : snapshotQuery.isFetching}
@@ -389,7 +498,13 @@ function InboxList({
                 className="inline-flex h-7 items-center rounded-md bg-foreground px-2.5 font-medium text-background text-xs transition-colors hover:bg-foreground/85 disabled:opacity-60"
                 disabled={isBatchPending}
                 onClick={() => {
-                  onBatchReview("approveMerge", selected);
+                  onBatchReview(
+                    "approveMerge",
+                    selected,
+                    activeChangeRequests
+                      .filter(({ id, status }) => status === "approved" && selectedIds.has(id))
+                      .map(({ id }) => id),
+                  );
                   clearSelection();
                 }}
                 type="button"
@@ -422,6 +537,58 @@ function InboxList({
   );
 }
 
+/** Which part of the list this is, the way to all of it, and one tick for the page. */
+function ListHeader({
+  onSelectAll,
+  pile,
+  selectable,
+  selected,
+  total,
+}: {
+  onSelectAll: (all: boolean) => void;
+  pile: string | undefined;
+  /** How many rows of this page can be ticked. */
+  selectable: number;
+  selected: number;
+  total: number;
+}) {
+  const messages = useCoreI18n();
+  const { copy } = useWaitingCopy();
+  if (!pile && selectable === 0) return null;
+  const isAll = selectable > 0 && selected === selectable;
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pb-2 pl-3 text-muted-foreground text-xs">
+      {selectable > 0 ? (
+        <label className="flex cursor-pointer items-center gap-2">
+          <input
+            checked={isAll}
+            className="size-4 accent-foreground"
+            onChange={() => onSelectAll(!isAll)}
+            ref={(box) => {
+              if (box) box.indeterminate = selected > 0 && !isAll;
+            }}
+            type="checkbox"
+          />
+          {messages.base.selectAll}
+        </label>
+      ) : null}
+      {pile ? (
+        <span data-pile={pile}>
+          {total > 0
+            ? `${fmt(pile === UNASSIGNED_REVIEWS ? copy.openReviews : copy.changesCount, { count: total })} `
+            : null}
+          <Link
+            className="underline underline-offset-2"
+            href="/inbox?view=review&inboxPage=1&pile="
+          >
+            {copy.viewAll}
+          </Link>
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 function SelectableChangeRequestRow({
   changeRequest,
   onToggle,
@@ -450,14 +617,17 @@ function SelectableChangeRequestRow({
   );
 }
 
+type InboxCounts = Record<InboxViewKey, number | undefined>;
+
 function BusabaseListToolbar({
   activeView,
   counts,
 }: {
   activeView: InboxViewKey;
-  counts: Record<InboxViewKey, number>;
+  counts: InboxCounts;
 }) {
   const messages = useCoreI18n();
+  const { copy: waitingCopy } = useWaitingCopy();
   const tabs = INBOX_VIEW_KEYS;
 
   return (
@@ -477,17 +647,19 @@ function BusabaseListToolbar({
                 : "border-transparent text-muted-foreground hover:bg-accent/60 hover:text-foreground"
             }`}
             // Every tab must state its own `view` explicitly — including
-            // "review", which is the default. `SPALink` merges the CURRENT
+            // "waiting", which is the default. `SPALink` merges the CURRENT
             // query string into the href (so unrelated params survive
             // navigation), and a bare `/inbox` therefore carries the existing
-            // `?view=changes` straight back in: clicking "For review" from any
-            // other tab navigated to the URL it was already on and looked
-            // completely dead. Only a literal `view=review` overrides it.
-            href={`/inbox?view=${tab}&inboxPage=1`}
+            // `?view=changes` straight back in: clicking the first tab from any
+            // other one navigated to the URL it was already on and looked
+            // completely dead. Only a literal `view=waiting` overrides it.
+            href={`/inbox?view=${tab}&inboxPage=1&pile=`}
             key={tab}
           >
-            <span>{inboxTabLabel(messages, tab)}</span>
-            <span className="font-mono text-[11px] text-muted-foreground">{counts[tab]}</span>
+            <span>{inboxTabLabel(messages, waitingCopy, tab)}</span>
+            {counts[tab] === undefined ? null : (
+              <span className="font-mono text-[11px] text-muted-foreground">{counts[tab]}</span>
+            )}
           </Link>
         );
       })}

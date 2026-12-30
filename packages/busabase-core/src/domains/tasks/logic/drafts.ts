@@ -28,6 +28,7 @@ import {
   loadVisibleTask,
   lockTaskRow,
   myId,
+  nobodyHasIt,
   ready,
   taskNotFound,
   whoCannotOpen,
@@ -65,6 +66,7 @@ const refusalFor = (task: TaskPO, personId: string) => {
       data: { reason: "task_closed", status: task.status },
     });
   }
+  if (task.assigneeId === null) return nobodyHasIt();
   if (task.assigneeId !== personId) {
     return new ORPCError("FORBIDDEN", {
       message: "Somebody else has this task. Only their own agent prepares changes for it",

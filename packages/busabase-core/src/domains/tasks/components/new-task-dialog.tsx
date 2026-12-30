@@ -3,7 +3,6 @@
 import { useMutation } from "@tanstack/react-query";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import { MAX_TASK_TITLE_CHARS, type TaskBrief } from "busabase-contract/domains/tasks/types";
-import type { UserRefVO } from "busabase-contract/types";
 import { Button } from "kui/button";
 import { Dialog, DialogContent, DialogTitle } from "kui/dialog";
 import { Input } from "kui/input";
@@ -11,17 +10,24 @@ import { ChevronDown } from "lucide-react";
 import { type FormEvent, useId, useRef, useState } from "react";
 import { useCoreI18n } from "../../../i18n";
 import { newCommentIdempotencyKey } from "../../../logic/comment-mentions";
-import { DayTimePicker } from "../../dashboard/components/day-time-picker";
 import { localTimeZone, useRefreshTasks } from "../hooks/use-task-actions";
 import { useTaskCopy } from "../hooks/use-task-copy";
-import { describeDay, fill, localDay } from "../utils/task-view";
-import { PersonPicker, type TaskContent } from "./person-picker";
+import type { TaskDays } from "../utils/task-days";
+import { fill } from "../utils/task-view";
+import { DaysPicker, useAddFirstDay } from "./days-picker";
+import { type Asked, PersonPicker, type TaskContent } from "./person-picker";
 import { TaskProblem } from "./task-parts";
 
 interface Props {
   orpc: BusabaseQueryUtils;
   /** What it is about, when asked from beside something. */
   content?: TaskContent | null;
+  /** What was written down somewhere else before. */
+  initial?: { title: string; materials: string } & TaskDays;
+  /** Said on top, when it is not the ordinary new task. */
+  hint?: string;
+  /** What they had written down for themselves, which ends as others are asked. */
+  personalTaskId?: string;
   onClose: () => void;
 }
 
@@ -29,17 +35,35 @@ const LABEL_CLASS_NAME = "font-medium text-sm";
 const DETAILS = ["why", "materials", "doneWhen"] as const satisfies readonly (keyof TaskBrief)[];
 
 /** Asking somebody: what, who and by when. The rest is folded away. */
-export function NewTaskDialog({ content = null, onClose, orpc }: Props) {
+export function NewTaskDialog({
+  content = null,
+  hint,
+  initial,
+  onClose,
+  orpc,
+  personalTaskId,
+}: Props) {
   const messages = useCoreI18n();
-  const { copy, locale, nameOf, whyFailed } = useTaskCopy();
+  const { copy, nameOf, whyFailed } = useTaskCopy();
   const refresh = useRefreshTasks(orpc);
   const fieldId = useId();
-  const [title, setTitle] = useState("");
-  const [people, setPeople] = useState<UserRefVO[]>([]);
-  const [dueDate, setDueDate] = useState<string | null>(null);
-  const [showDetails, setShowDetails] = useState(false);
-  const [brief, setBrief] = useState({ why: "", materials: "", doneWhen: "" });
+  const [title, setTitle] = useState(initial?.title ?? "");
+  const [asked, setAsked] = useState<Asked[]>([]);
+  const [days, setDays] = useState<TaskDays>({
+    startDate: initial?.startDate ?? null,
+    dueDate: initial?.dueDate ?? null,
+  });
+  const firstDay = useAddFirstDay(days);
+  // What others are about to read must be in sight before it is sent.
+  const [showDetails, setShowDetails] = useState(Boolean(initial?.materials));
+  const [brief, setBrief] = useState({
+    why: "",
+    materials: initial?.materials ?? "",
+    doneWhen: "",
+  });
   const [involved, setInvolved] = useState(false);
+  // Two people is what "only the two of us" takes.
+  const canLimit = asked.length > 0 && asked.every(({ person }) => person);
   // The same request sent again must not ask anybody twice.
   const attempt = useRef<{ content: string; key: string } | null>(null);
 
@@ -48,12 +72,16 @@ export function NewTaskDialog({ content = null, onClose, orpc }: Props) {
       const written = Object.fromEntries(
         DETAILS.flatMap((part) => (brief[part].trim() ? [[part, brief[part].trim()]] : [])),
       );
-      const tasks = people.map((person) => ({
+      const whom = asked.map(({ person, team }) =>
+        person ? { assignee: person.id } : { team: team.id },
+      );
+      // Nobody chosen is one task that waits for whoever has time.
+      const tasks = (whom.length > 0 ? whom : [{}]).map((one) => ({
+        ...one,
         title: title.trim(),
-        assignee: person.id,
         brief: written,
-        dueDate,
-        visibility: involved ? ("involved" as const) : ("public" as const),
+        ...days,
+        visibility: involved && canLimit ? ("involved" as const) : ("public" as const),
         nodeId: content?.nodeId,
         recordId: content?.recordId,
       }));
@@ -65,6 +93,7 @@ export function NewTaskDialog({ content = null, onClose, orpc }: Props) {
         tasks,
         timeZone: localTimeZone(),
         idempotencyKey: attempt.current.key,
+        personalTaskId,
       });
     },
     onSuccess: async () => {
@@ -73,8 +102,22 @@ export function NewTaskDialog({ content = null, onClose, orpc }: Props) {
     },
   });
 
-  const [first] = people;
-  const canSubmit = title.trim().length > 0 && first !== undefined && !create.isPending;
+  const [first, second] = asked;
+  const canSubmit = title.trim().length > 0 && !create.isPending;
+  const whoHint = !first
+    ? copy.nobodyHint
+    : second
+      ? copy.eachOne
+      : first.team
+        ? copy.groupHint
+        : null;
+  const submitLabel = !first
+    ? copy.createOpen
+    : !second
+      ? fill(copy.create, { name: first.person ? nameOf(first.person) : first.team.name })
+      : canLimit
+        ? fill(copy.createMany, { count: asked.length })
+        : copy.createPlain;
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (canSubmit) create.mutate();
@@ -94,6 +137,7 @@ export function NewTaskDialog({ content = null, onClose, orpc }: Props) {
       >
         <DialogTitle className="text-base">{copy.newTask}</DialogTitle>
         <form className="grid gap-4" onSubmit={submit}>
+          {hint ? <p className="text-muted-foreground text-sm">{hint}</p> : null}
           {content?.name ? (
             <p className="text-muted-foreground text-sm">
               {fill(copy.on, { place: content.name })}
@@ -115,27 +159,32 @@ export function NewTaskDialog({ content = null, onClose, orpc }: Props) {
           </div>
           <div className="grid gap-1.5">
             <span className={LABEL_CLASS_NAME}>{copy.who}</span>
-            <PersonPicker content={content} onChange={setPeople} orpc={orpc} value={people} />
-            {people.length > 1 ? (
-              <p className="text-muted-foreground text-xs">{copy.eachOne}</p>
-            ) : null}
+            <PersonPicker content={content} onChange={setAsked} orpc={orpc} value={asked} />
+            {whoHint ? <p className="text-muted-foreground text-xs">{whoHint}</p> : null}
           </div>
           <div className="grid gap-1.5">
             <label className={LABEL_CLASS_NAME} htmlFor={`${fieldId}-day`}>
               {copy.day}
             </label>
-            <DayTimePicker
-              ariaLabel={copy.day}
-              className="h-9 w-48 rounded-md border border-border/70 px-3 text-sm"
-              day={dueDate ?? ""}
-              id={`${fieldId}-day`}
-              includeTime={false}
-              minDay={localDay(new Date())}
-              onClear={() => setDueDate(null)}
-              onPick={setDueDate}
-              text={dueDate ? describeDay(dueDate, locale, new Date()) : null}
-              time=""
-            />
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <DaysPicker
+                adding={firstDay.adding}
+                className="h-9 w-44 rounded-md border border-border/70 px-3 text-sm"
+                days={days}
+                id={`${fieldId}-day`}
+                label={copy.day}
+                onChange={setDays}
+              />
+              {firstDay.canAdd && !firstDay.adding ? (
+                <button
+                  className="text-muted-foreground text-sm hover:text-foreground"
+                  onClick={firstDay.add}
+                  type="button"
+                >
+                  {copy.addFirstDay}
+                </button>
+              ) : null}
+            </div>
           </div>
           {showDetails ? (
             <div className="grid gap-4">
@@ -155,14 +204,16 @@ export function NewTaskDialog({ content = null, onClose, orpc }: Props) {
                   />
                 </div>
               ))}
-              <label className="flex cursor-pointer items-center gap-2 text-sm">
-                <input
-                  checked={involved}
-                  onChange={(event) => setInvolved(event.target.checked)}
-                  type="checkbox"
-                />
-                {copy.lockLabel}
-              </label>
+              {canLimit ? (
+                <label className="flex cursor-pointer items-center gap-2 text-sm">
+                  <input
+                    checked={involved}
+                    onChange={(event) => setInvolved(event.target.checked)}
+                    type="checkbox"
+                  />
+                  {copy.lockLabel}
+                </label>
+              ) : null}
             </div>
           ) : (
             <button
@@ -181,13 +232,7 @@ export function NewTaskDialog({ content = null, onClose, orpc }: Props) {
               {messages.common.cancel}
             </Button>
             <Button disabled={!canSubmit} type="submit">
-              {create.isPending
-                ? copy.creating
-                : people.length > 1
-                  ? fill(copy.createMany, { count: people.length })
-                  : first
-                    ? fill(copy.create, { name: nameOf(first) })
-                    : copy.createPlain}
+              {create.isPending ? copy.creating : submitLabel}
             </Button>
           </div>
         </form>

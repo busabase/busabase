@@ -221,7 +221,7 @@ export function RichNodeReviewLink({ requestId }: { requestId: string }) {
   const href = useHrefWithCurrentSearch(`/inbox/${requestId}`);
   return (
     <Link className="text-primary text-xs underline-offset-2 hover:underline" href={href}>
-      {messages.inbox.title}
+      {messages.base.viewSubmittedRequest}
     </Link>
   );
 }

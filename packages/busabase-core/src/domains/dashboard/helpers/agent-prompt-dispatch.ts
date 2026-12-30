@@ -1,12 +1,18 @@
 /**
  * The last thing that happens to a prompt before it leaves Busabase.
  *
- * A node prompt has four parts: the target line, the task, the merge/reply
- * footer, and — only when the host knows which Busabase this is — a paragraph
- * telling the agent to reach this space through the busabase skill, MCP or CLI,
- * with a link to the credential-free setup guide.
+ * When the host knows which Busabase this is, a node prompt is short: one
+ * sentence naming the target with the node's agent address (`node-guide.ts`),
+ * then the task. Ids, connection check, merge rule and reply language are read
+ * at that address.
  *
- * All four are in the preview. The connection check used to be appended only on
+ * Where the address cannot be built (no edition, SSR, the chromeless mobile
+ * WebView) and for prompts that are not about a node, the text carries all of it:
+ * the target line, the task, the merge/reply footer, and a paragraph telling the
+ * agent to reach this space through the busabase skill, MCP or CLI, with a link
+ * to the credential-free setup guide.
+ *
+ * Every part is in the preview. The connection check used to be appended only on
  * the way out, which meant the text people saw was not the text their agent got,
  * and a hand-selected copy silently lost it. Instead the preview now renders the
  * same segments this module returns and turns the framing down (target, footer,
@@ -74,6 +80,8 @@ export interface AgentPromptDispatchOptions {
    */
   setupUrl?: string;
   targetSpaceId?: string;
+  /** `renderAgentGuide`: replaces target, footer and connection check when present. */
+  guideText?: string;
   /** `messages.agentPrompts.connectionCheckLeadIn`. */
   leadIn: string;
   /** `messages.agentPrompts.connectionCheck`. */
@@ -137,11 +145,20 @@ export const renderPromptSegments = ({
   footer,
   setupUrl,
   targetSpaceId,
+  guideText,
   leadIn,
   connectionCheck,
   fmt,
 }: AgentPromptDispatchOptions): PromptSegment[] => {
   const segments = splitBody(body, target, footer);
+  // Only a body that split cleanly can drop its old opening; otherwise it would name
+  // its target twice.
+  if (guideText && segments[0]?.kind === "target") {
+    return [
+      { kind: "target", text: guideText },
+      ...segments.filter((segment) => segment.kind === "task"),
+    ];
+  }
   if (!setupUrl) return segments;
   const paragraph = renderAgentConnectionCheck({ connectionCheck, fmt, setupUrl, targetSpaceId });
   return [...segments, { kind: "connection", text: `${leadIn}${paragraph}` }];

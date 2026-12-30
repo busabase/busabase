@@ -8,6 +8,10 @@ import { taskMessages } from "../../../i18n/tasks";
 import { formatUserRefLabel } from "../../dashboard/helpers/format";
 import { explainTaskRefusal } from "../utils/task-view";
 
+/** The server broke: its own words for that are English and say nothing. */
+const isServerFault = (error: unknown): boolean =>
+  (error as { code?: unknown } | null)?.code === "INTERNAL_SERVER_ERROR";
+
 /** The words about tasks, and the two things every task screen says with them. */
 export function useTaskCopy() {
   const messages = useCoreI18n();
@@ -19,7 +23,8 @@ export function useTaskCopy() {
       locale,
       nameOf: (user: UserRefVO | null) => formatUserRefLabel(user, user?.id, messages),
       whyFailed: (error: unknown, otherwise: string = copy.failed) =>
-        explainTaskRefusal(error, copy) ?? presentCoreError(messages, locale, error, otherwise),
+        explainTaskRefusal(error, copy) ??
+        (isServerFault(error) ? otherwise : presentCoreError(messages, locale, error, otherwise)),
     };
   }, [locale, messages]);
 }

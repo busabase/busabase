@@ -89,7 +89,6 @@ import {
 } from "../helpers/known-node-cache";
 import { buildNavItems, type NavTreeOptions, nodeHref } from "../helpers/nav-tree";
 import { nodeIconGlyph, resolveNodeIcon } from "../helpers/node-icons";
-import { renderNodeLocatorTarget } from "../helpers/node-prompt-target";
 import { isNotFoundError, retryUnlessNotFound } from "../helpers/query-state";
 import { buildAgentNavItems } from "../helpers/sidebar-agent-nav-items";
 import {
@@ -110,6 +109,7 @@ import {
   type CopyLocatorEnv,
   copyAgentLocator,
   copySkillInstallPrompt,
+  nodeLocator,
 } from "../hooks/use-copy-locator";
 import { useLoadNodePath } from "../hooks/use-load-node-path";
 import type { MoveNodePayload } from "../hooks/use-move-node";
@@ -267,26 +267,29 @@ const WORKSPACE_SKELETON_ROWS = [
 /**
  * Top-level destinations that no longer sit permanently in the sidebar — hosts
  * expose them in the Space Selector menu instead, so the resting sidebar is
- * just Home + Search + the node tree.
+ * just the pinned rows + the node tree.
  *
  * Entering one of these surfaces it as a SINGLE contextual sidebar row (never
  * the whole set), which then *lingers* as "the last functional area you were
- * in" — so the round trip "review an inbox item → go check a Base → back to
- * Inbox" costs one click instead of another trip through the menu.
+ * in" — so the round trip "look at the activity → go check a Base → back to
+ * Activity" costs one click instead of another trip through the menu.
  */
-type ContextualNavKey =
-  | "inbox"
-  | "activity"
-  | "schedules"
-  | "archived"
-  | "assets"
-  | "embed-links"
-  | "shared"
-  | "playbooks"
-  | "agents"
-  | "apps"
-  | "templates"
-  | "graph";
+const CONTEXTUAL_NAV_KEYS = [
+  "inbox",
+  "tasks",
+  "activity",
+  "schedules",
+  "archived",
+  "assets",
+  "embed-links",
+  "shared",
+  "playbooks",
+  "agents",
+  "apps",
+  "templates",
+  "graph",
+] as const;
+type ContextualNavKey = (typeof CONTEXTUAL_NAV_KEYS)[number];
 
 /**
  * A host-only destination that should behave exactly like the built-in ones
@@ -307,6 +310,7 @@ export interface HostContextualNavItem {
 const contextualNavKeyForPath = (location: string): ContextualNavKey | null => {
   const path = location.split("?")[0] ?? location;
   if (path === "/inbox" || path.startsWith("/inbox/")) return "inbox";
+  if (path === "/tasks" || path.startsWith("/tasks/")) return "tasks";
   if (path === "/activity") return "activity";
   if (path === "/schedules") return "schedules";
   if (path === "/archived") return "archived";
@@ -349,18 +353,7 @@ const contextualKeyForPath = (
 const CONTEXTUAL_NAV_STORAGE_KEY = "busabase.dashboard.lastContextualNav.v1";
 
 const isContextualNavKey = (value: string | null): value is ContextualNavKey =>
-  value === "inbox" ||
-  value === "activity" ||
-  value === "schedules" ||
-  value === "archived" ||
-  value === "assets" ||
-  value === "embed-links" ||
-  value === "shared" ||
-  value === "playbooks" ||
-  value === "agents" ||
-  value === "apps" ||
-  value === "templates" ||
-  value === "graph";
+  CONTEXTUAL_NAV_KEYS.some((key) => key === value);
 
 const readStoredContextualNavKey = (hostItems: readonly HostContextualNavItem[]): string | null => {
   try {
@@ -406,7 +399,8 @@ interface BusabaseDashboardShellProps {
   showNodePreviews?: boolean;
   children: ReactNode;
   nodes: NodeVO[];
-  activeChangeRequestCount?: number;
+  /** How many things need the reader: the number on the Inbox (`useWaitingCount`). */
+  waitingCount?: number;
   onSearchClick: () => void;
   onCreateClick: (parent?: { id: string; name: string }) => void;
   /** Identity + presentation forwarded to the shared `DashboardLayout`. */
@@ -540,7 +534,7 @@ interface BusabaseDashboardShellProps {
   canManageShares?: boolean;
   /**
    * Host-only pages reachable from the host's Space Selector menu that should
-   * surface as the contextual sidebar row like Inbox/Activity do — see
+   * surface as the contextual sidebar row like Activity does — see
    * `HostContextualNavItem`. Keep it referentially stable (memoize it); it
    * feeds the row's memo.
    */
@@ -589,7 +583,7 @@ function DashboardShellInner({
   showNodePreviews,
   children,
   nodes,
-  activeChangeRequestCount,
+  waitingCount,
   onSearchClick,
   onCreateClick,
   chrome,
@@ -1198,8 +1192,11 @@ function DashboardShellInner({
     if (!target) return;
     // Opening the default is not the person's choice: it must not be saved as one.
     if (!ownChoice) landedDefaultFolderIdRef.current = target.id;
-    navigate(folderModeEnterHref(folderRoute, target.slug), { replace: true });
+    // Links such as "your key expires soon" open a settings tab with the query of this URL.
+    const query = currentSearch ? `?${currentSearch}` : "";
+    navigate(`${folderModeEnterHref(folderRoute, target.slug)}${query}`, { replace: true });
   }, [
+    currentSearch,
     focusSlug,
     location,
     folderFocusQuery.isError,
@@ -1666,17 +1663,13 @@ function DashboardShellInner({
 
   // The one transient row for the functional area last visited (see
   // `contextualNavKeyForPath`) — at most ONE, so the sidebar never regrows into
-  // the shortcut list this design replaced. Only Inbox carries a count; the
-  // others have no equivalent "needs you" number.
+  // the shortcut list this design replaced.
   const contextualNavItem: NavItem | null = useMemo(() => {
     switch (lastContextualKey) {
       case "inbox":
-        return {
-          title: nav.inbox,
-          url: "/inbox",
-          icon: Inbox,
-          badge: activeChangeRequestCount || undefined,
-        };
+        return { title: nav.inbox, url: "/inbox", icon: Inbox };
+      case "tasks":
+        return { title: nav.tasks, url: "/tasks", icon: ListTodo };
       case "activity":
         return { title: nav.activity, url: "/activity", icon: Activity };
       case "schedules":
@@ -1713,6 +1706,7 @@ function DashboardShellInner({
     lastContextualKey,
     hostContextualNavItems,
     nav.inbox,
+    nav.tasks,
     nav.activity,
     nav.schedules,
     nav.archive,
@@ -1724,21 +1718,19 @@ function DashboardShellInner({
     nav.templates,
     nav.graph,
     assetsLabel,
-    activeChangeRequestCount,
     canManageShareSettings,
     canUseSharedFilter,
   ]);
 
-  // Pinned nav (fixed at the top, never scrolls): Home, Search, Tasks. Home is
-  // the landing page and carries the aggregate "needs your attention" badge;
-  // Inbox/Activity/Archive/Assets moved into the Space Selector menu so the
-  // resting sidebar stays at a few rows plus the node tree. Tasks is one of them
-  // because what a teammate asks of you is not something to go looking for.
+  // Pinned nav (fixed at the top, never scrolls): Home and Search. Inbox, Tasks,
+  // Activity and the rest are in the Space Selector menu, and stand here as the
+  // one contextual row after somebody went there. What stops without the reader
+  // is not something to go looking for: the number is on Home, which opens with
+  // exactly those and leads on to the Inbox, the tasks and the calendar.
   //
-  // In folder mode Home is the folder's own page, Search searches the folder,
-  // and Tasks and Inbox are pinned beside them UNscoped: what waits on you is never
-  // hidden just because it is about something outside the folder.
-  const tasksNavItem: NavItem = { title: nav.tasks, url: "/tasks", icon: ListTodo };
+  // In folder mode Home is the folder's own page and Search searches the folder.
+  // What waits stays UNscoped: it is never hidden just because it is about
+  // something outside the folder.
   const pinnedNav: NavGroup[] = [
     {
       label: "",
@@ -1746,39 +1738,25 @@ function DashboardShellInner({
       // the pinned Search row and the first scroll item equals the 4px gap
       // between menu items — the split must be invisible.
       className: "pb-1",
-      items: focusSlug
-        ? [
-            { title: folderCopy.folderHome, url: folderHomePath(focusSlug), icon: House },
-            { title: nav.search, url: "", icon: Search, onClick: "search" },
-            tasksNavItem,
-            {
-              title: nav.inbox,
-              url: "/inbox",
-              icon: Inbox,
-              badge: activeChangeRequestCount || undefined,
-            },
-          ]
-        : [
-            {
-              title: nav.home,
-              url: "/home",
-              icon: House,
-              badge: activeChangeRequestCount || undefined,
-            },
-            { title: nav.search, url: "", icon: Search, onClick: "search" },
-            tasksNavItem,
-          ],
+      items: [
+        focusSlug
+          ? { title: folderCopy.folderHome, url: folderHomePath(focusSlug), icon: House }
+          : { title: nav.home, url: "/home", icon: House, badge: waitingCount || undefined },
+        { title: nav.search, url: "", icon: Search, onClick: "search" },
+        // A folder's own page does not say what waits, so there the Inbox does.
+        ...(focusSlug && waitingCount
+          ? [{ title: nav.inbox, url: "/inbox", icon: Inbox, badge: waitingCount }]
+          : []),
+      ],
     },
   ];
-  // Never show a destination twice. Inbox is already pinned in folder mode; and
-  // with the Agents filter on, the group below IS the agent list — an "Agents"
+  // Never show a destination twice: with the Agents filter on, the group below IS the agent list — an "Agents"
   // row above it would repeat it, and light up together with the agent row
   // whenever an agent's page is open.
-  const visibleContextualNavItem =
-    (focusSlug && lastContextualKey === "inbox") ||
-    (activeWorkspaceFilter === "agents" && lastContextualKey === "agents")
-      ? null
-      : contextualNavItem;
+  const isShownAlready =
+    (activeWorkspaceFilter === "agents" && lastContextualKey === "agents") ||
+    (Boolean(focusSlug && waitingCount) && lastContextualKey === "inbox");
+  const visibleContextualNavItem = isShownAlready ? null : contextualNavItem;
 
   // Scrollable nav (everything below the pinned header): the contextual row (when
   // any) + Favorites (only when non-empty) + Workspace node tree.
@@ -2293,8 +2271,8 @@ interface DefaultFolderActionContext {
 }
 
 /** What a sidebar row's agent-facing copy actions point at. */
-const rowLocator = (node: NodeVO, { locale, integration }: CopyLocatorEnv): AgentLocator => ({
-  target: renderNodeLocatorTarget(
+const rowLocator = (node: NodeVO, { locale, integration }: CopyLocatorEnv): AgentLocator =>
+  nodeLocator(
     {
       nodeId: node.id,
       nodeName: node.name,
@@ -2303,9 +2281,7 @@ const rowLocator = (node: NodeVO, { locale, integration }: CopyLocatorEnv): Agen
       spaceName: integration?.targetSpaceName,
     },
     locale,
-  ),
-  exampleKind: locatorExampleKind(node.type),
-});
+  );
 
 /**
  * Everything the recursive nav build needs, in one object. Passed unchanged

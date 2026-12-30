@@ -35,6 +35,8 @@ export interface BaseTableViewState {
   selectedRecordIds: string[];
   scrollTop: number;
   scrollLeft: number;
+  /** Reveal the last previewed row, including rows outside the virtual window. */
+  focusRecord?: (recordId: string) => void;
 }
 
 // Table pagination controls threaded from the dashboard down to BusaBaseTable.

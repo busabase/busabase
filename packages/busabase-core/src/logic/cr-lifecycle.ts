@@ -25,6 +25,7 @@ import {
   exists,
   getTableColumns,
   gt,
+  gte,
   inArray,
   isNull,
   lt,
@@ -1969,6 +1970,19 @@ type ChangeRequestListFilters = {
   status?: ChangeRequestPO["status"][];
   mine?: boolean;
   affectsNodeId?: string;
+  /** Resolved from `waitingId`; null when it was not asked for. */
+  waitingIds?: string[] | null;
+};
+
+/** The change requests behind one line of what waits for the caller. */
+const resolveWaitingIds = async (
+  db: Awaited<ReturnType<typeof getDb>>,
+  waitingId: string | undefined,
+): Promise<string[] | null> => {
+  if (!waitingId) return null;
+  // Reviewers are resolved on top of this file.
+  const { listWaitingChangeIds } = await import("../domains/waiting/logic/changes");
+  return listWaitingChangeIds(db, resolveActorId("local-user"), waitingId);
 };
 
 /**
@@ -1993,6 +2007,7 @@ const buildChangeRequestListFilters = (
       ? eq(busabaseChangeRequests.submittedBy, mineActorId())
       : isNull(busabaseChangeRequests.heldFor),
   );
+  if (input.waitingIds) filters.push(inArray(busabaseChangeRequests.id, input.waitingIds));
   if (!input.affectsNodeId) return filters;
 
   const nodeId = input.affectsNodeId;
@@ -2010,7 +2025,6 @@ const buildChangeRequestListFilters = (
     .select({ one: sql`1` })
     .from(busabaseOperations)
     .leftJoin(busabaseBases, eq(busabaseBases.id, busabaseOperations.baseId))
-    .leftJoin(busabaseCommits, eq(busabaseCommits.id, busabaseOperations.headCommitId))
     .where(
       and(
         eq(busabaseOperations.spaceId, spaceId),
@@ -2018,17 +2032,29 @@ const buildChangeRequestListFilters = (
         or(
           eq(busabaseOperations.nodeId, nodeId),
           and(eq(busabaseBases.spaceId, spaceId), eq(busabaseBases.nodeId, nodeId)),
-          // Node creates carry their target only as the parent in the commit
-          // payload (the CR row and the operation both have a null nodeId until
-          // the merge materializes one). Gated on the operation kind because a
-          // record commit's payload IS the caller's field map — an unfiltered
-          // `->>'parentNodeId'` would match a Base whose own field happens to be
-          // slugged `parentNodeId` and hold this node's id.
-          and(
-            eq(busabaseOperations.operation, "node_create"),
-            sql<boolean>`${busabaseCommits.payload}->>'parentNodeId' = ${nodeId}`,
-          ),
         ),
+      ),
+    );
+  // Node creates carry their target only as the parent in the commit
+  // payload (the CR row and the operation both have a null nodeId until
+  // the merge materializes one). Gated on the operation kind because a
+  // record commit's payload IS the caller's field map — an unfiltered
+  // `->>'parentNodeId'` would match a Base whose own field happens to be
+  // slugged `parentNodeId` and hold this node's id.
+  //
+  // Its own EXISTS, not a third branch above: there the commits had to be joined
+  // for every operation, and PostgreSQL read the whole table, every tenant's
+  // included, to do it (23-31 s per call on busabase.com on 2026-12-29).
+  const parentMatches = db
+    .select({ one: sql`1` })
+    .from(busabaseOperations)
+    .innerJoin(busabaseCommits, eq(busabaseCommits.id, busabaseOperations.headCommitId))
+    .where(
+      and(
+        eq(busabaseOperations.spaceId, spaceId),
+        eq(busabaseOperations.changeRequestId, busabaseChangeRequests.id),
+        eq(busabaseOperations.operation, "node_create"),
+        sql<boolean>`${busabaseCommits.payload}->>'parentNodeId' = ${nodeId}`,
       ),
     );
   filters.push(
@@ -2036,6 +2062,7 @@ const buildChangeRequestListFilters = (
       eq(busabaseChangeRequests.nodeId, nodeId),
       exists(mainBaseMatches),
       exists(operationMatches),
+      exists(parentMatches),
     ) as SQL,
   );
   return filters;
@@ -2062,7 +2089,8 @@ export const listChangeRequestsPaged = async (
   await ensureReady();
   const db = await getDb();
   const parsed = listChangeRequestsPagedInputSchema.parse(input);
-  const filters = buildChangeRequestListFilters(db, parsed);
+  const waitingIds = await resolveWaitingIds(db, parsed.waitingId);
+  const filters = buildChangeRequestListFilters(db, { ...parsed, waitingIds });
   if (parsed.cursor) {
     const decoded = decodeChangeRequestCursor(parsed.cursor);
     if (decoded) {
@@ -2142,7 +2170,8 @@ export const listChangeRequestsPage = async (
   await ensureReady();
   const db = await getDb();
   const parsed = listChangeRequestsPageInputSchema.parse(input);
-  const filters = buildChangeRequestListFilters(db, parsed);
+  const waitingIds = await resolveWaitingIds(db, parsed.waitingId);
+  const filters = buildChangeRequestListFilters(db, { ...parsed, waitingIds });
 
   const isManager = getContextIsSpaceManager();
   const visibleIds = isManager ? null : await listVisibleChangeRequestIds(filters);
@@ -2228,7 +2257,9 @@ export const CHANGE_REQUEST_ACL_BATCH_SIZE = 5_000;
 const matchesInboxFilter = (
   row: InboxCandidateRow,
   input: z.output<typeof inboxSnapshotInputSchema>,
+  waitingIds: ReadonlySet<string> | null,
 ) => {
+  if (waitingIds && !waitingIds.has(row.id)) return false;
   if (input.status && input.status.length > 0 && !input.status.includes(row.status)) return false;
   return input.mine ? row.submittedBy === mineActorId() : row.heldFor === null;
 };
@@ -2257,7 +2288,8 @@ export const getInboxSnapshot = async (input?: z.input<typeof inboxSnapshotInput
   const db = await getDb();
   const parsed = inboxSnapshotInputSchema.parse(input);
   const spaceId = getContextSpaceId();
-  const filters = buildChangeRequestListFilters(db, parsed);
+  const waitingIds = await resolveWaitingIds(db, parsed.waitingId);
+  const filters = buildChangeRequestListFilters(db, { ...parsed, waitingIds });
   const managerPath = getContextIsSpaceManager();
   let candidateRows = 0;
   let visibleRows = 0;
@@ -2303,7 +2335,10 @@ export const getInboxSnapshot = async (input?: z.input<typeof inboxSnapshotInput
     const allRows = await keepVisibleChangeRequestCandidates(rows);
     visibleRows = allRows.length;
     counts = countInboxCandidateRows(allRows);
-    matchingIds = allRows.filter((row) => matchesInboxFilter(row, parsed)).map((row) => row.id);
+    const wanted = waitingIds && new Set(waitingIds);
+    matchingIds = allRows
+      .filter((row) => matchesInboxFilter(row, parsed, wanted))
+      .map((row) => row.id);
   }
 
   const [countRow] = matchingIds
@@ -3240,6 +3275,46 @@ const assertCanApproveChangeRequest = async (changeRequestId: string): Promise<v
 };
 
 /**
+ * Which of these the caller could approve, by the rule above. For lists: each
+ * node is judged once, however many of the changes touch it.
+ */
+export const filterApprovableChangeRequests = async (
+  changeRequestIds: readonly string[],
+): Promise<Set<string>> => {
+  if (changeRequestIds.length === 0 || hasWorkspacePermission("manage")) {
+    return new Set(changeRequestIds);
+  }
+  const db = await getDb();
+  const rows = await db
+    .select({
+      id: busabaseChangeRequests.id,
+      status: busabaseChangeRequests.status,
+      updatedAt: busabaseChangeRequests.updatedAt,
+    })
+    .from(busabaseChangeRequests)
+    .where(
+      and(
+        inArray(busabaseChangeRequests.id, [...changeRequestIds]),
+        eq(busabaseChangeRequests.spaceId, getContextSpaceId()),
+      ),
+    );
+  const scopes = await loadCachedChangeRequestScopes(db, rows);
+  const verdicts = new Map<string, Promise<boolean>>();
+  const mayWrite = (nodeId: string) => {
+    const known = verdicts.get(nodeId) ?? hasNodePermission(nodeId, "write");
+    verdicts.set(nodeId, known);
+    return known;
+  };
+  const approvable = new Set<string>();
+  for (const [changeRequestId, scope] of scopes) {
+    if (scope.unresolved) continue;
+    const mayWriteAll = (await Promise.all([...scope.nodeIds].map(mayWrite))).every(Boolean);
+    if (mayWriteAll) approvable.add(changeRequestId);
+  }
+  return approvable;
+};
+
+/**
  * A draft prepared for a task waits for the person who has the task. Until they
  * say yes nobody else decides about it, whatever their role, nor does their agent.
  */
@@ -3449,10 +3524,9 @@ export const reviewChangeRequest = async (
         rejectedReason: null,
         reviewedAt: timestamp,
         ...(parsed.verdict === "approved" ? { heldFor: null } : {}),
-        ...(options.automatic &&
-        current.idempotencyKey &&
-        current.sourceMeta.operation === "record_update" &&
-        current.sourceMeta.bulk === true
+        // Nobody voted: this is one half of a direct write. A draft for a task is not,
+        // even here: the person who has the task said yes to it.
+        ...(options.automatic && !current.taskId
           ? { sourceMeta: { ...current.sourceMeta, autoApproved: true } }
           : {}),
         updatedAt: timestamp,
@@ -3589,6 +3663,7 @@ export const autoApproveAndMerge = async (
     .set({
       status: "approved",
       rejectedReason: null,
+      sourceMeta: { ...changeRequest.sourceMeta, autoApproved: true },
       reviewedAt: timestamp,
       updatedAt: timestamp,
     })
@@ -4297,6 +4372,108 @@ const isUsageLimitError = (err: unknown) =>
   err instanceof ORPCError &&
   (err.data as { code?: unknown } | undefined)?.code === "USAGE_LIMIT_EXCEEDED";
 
+/** The Base was busy, and the caller was told to try this very Change Request again. */
+const isRetryableError = (err: unknown) =>
+  err instanceof ORPCError && (err.data as { retryable?: unknown } | undefined)?.retryable === true;
+
+/** A database error carries its whole query, so only what was meant for the caller is kept. */
+const notSavedReason = (err: unknown) =>
+  err instanceof ORPCError && err.status < 500
+    ? `Not saved: ${err.message}`
+    : "Not saved: the server could not finish it";
+
+/** Not a Form response: that one is somebody's answer, kept until it is saved. */
+const isNotFormResponse = sql`${busabaseChangeRequests.sourceMeta} ->> 'formSubmissionOrigin' is null`;
+
+/**
+ * Approved by itself on the way to being merged: nobody voted, and nobody is asked
+ * to merge it. `is not distinct from` keeps this a yes or no, so it can be negated.
+ */
+export const isDirectWriteSql = sql<boolean>`(${busabaseChangeRequests.sourceMeta} ->> 'autoApproved' is not distinct from 'true' and ${busabaseChangeRequests.taskId} is null and ${isNotFormResponse})`;
+
+/**
+ * A direct write failed after approving itself. Whoever made it has the error and
+ * writes again, so this one must not stay "approved": it would wait in people's
+ * Inbox for nothing, and merged weeks later it would undo newer work. Its key is
+ * given back, so the same request sent again starts over.
+ *
+ * Not for {@link isRetryableError}: that one is tried again by its id or its key. If
+ * nobody does, {@link abandonInterruptedWrites} closes it.
+ *
+ * Only while it is still `approved`: when just the answer got lost, it is merged.
+ * Best-effort like the branches around its call, whose original error is re-thrown.
+ */
+const abandonDirectWrite = async (changeRequestId: string, err: unknown): Promise<void> => {
+  try {
+    const db = await getDb();
+    await db
+      .update(busabaseChangeRequests)
+      .set({
+        status: "abandoned",
+        rejectedReason: notSavedReason(err),
+        idempotencyKey: null,
+        updatedAt: now(),
+      })
+      .where(
+        and(
+          eq(busabaseChangeRequests.id, changeRequestId),
+          eq(busabaseChangeRequests.spaceId, getContextSpaceId()),
+          eq(busabaseChangeRequests.status, "approved"),
+          isUsageLimitError(err) ? undefined : isNotFormResponse,
+        ),
+      );
+  } catch {
+    // `abandonInterruptedWrites` picks it up.
+  }
+};
+
+/** Far longer than any merge takes, and than anybody waits to send a write again. */
+const INTERRUPTED_WRITE_MS = 60 * 60_000;
+/** Bounds the scan; the job runs far more often than this. */
+const INTERRUPTED_WRITE_LOOKBACK_MS = 7 * 24 * 60 * 60_000;
+
+/**
+ * Direct writes whose process stopped between approving and merging them, in every
+ * Space: a restart or a lost connection leaves nobody to run {@link abandonDirectWrite}.
+ * Also those told to try again that nobody tried again.
+ * The host calls this from its periodic job. Returns how many there were.
+ */
+export const abandonInterruptedWrites = async (
+  db: Awaited<ReturnType<typeof getDb>>,
+  { at = now(), limit = 200 }: { at?: Date; limit?: number } = {},
+): Promise<number> => {
+  const interrupted = and(
+    eq(busabaseChangeRequests.status, "approved"),
+    gte(busabaseChangeRequests.createdAt, new Date(at.getTime() - INTERRUPTED_WRITE_LOOKBACK_MS)),
+    lt(busabaseChangeRequests.reviewedAt, new Date(at.getTime() - INTERRUPTED_WRITE_MS)),
+    isDirectWriteSql,
+  );
+  const abandoned = await db
+    .update(busabaseChangeRequests)
+    .set({
+      status: "abandoned",
+      rejectedReason: "Not saved: it was interrupted",
+      idempotencyKey: null,
+      updatedAt: at,
+    })
+    .where(
+      and(
+        inArray(
+          busabaseChangeRequests.id,
+          db
+            .select({ id: busabaseChangeRequests.id })
+            .from(busabaseChangeRequests)
+            .where(interrupted)
+            .orderBy(asc(busabaseChangeRequests.createdAt))
+            .limit(limit),
+        ),
+        interrupted,
+      ),
+    )
+    .returning();
+  return abandoned.length;
+};
+
 export const mergeChangeRequest = async (
   changeRequestId: string,
   /**
@@ -4463,23 +4640,8 @@ export const mergeChangeRequest = async (
       } catch {
         // Ignore status update failure — re-throw the original CONFLICT error below.
       }
-    } else if (options.automatic && !options.isDraft && isUsageLimitError(err)) {
-      // A direct write the plan refused. Nobody is waiting on this Change Request, and
-      // leaving it approved would have it land later, after the caller has moved on.
-      try {
-        const db = await getDb();
-        await db
-          .update(busabaseChangeRequests)
-          .set({ status: "abandoned", updatedAt: now() })
-          .where(
-            and(
-              eq(busabaseChangeRequests.id, changeRequestId),
-              eq(busabaseChangeRequests.spaceId, getContextSpaceId()),
-            ),
-          );
-      } catch {
-        // Best-effort, same as the branches around it — re-throw the original.
-      }
+    } else if (options.automatic && !options.isDraft && !isRetryableError(err)) {
+      await abandonDirectWrite(changeRequestId, err);
     }
     await settleTaskOf(changeRequestId);
     throw err;

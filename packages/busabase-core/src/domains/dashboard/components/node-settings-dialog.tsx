@@ -56,6 +56,7 @@ import { NodeIconPicker } from "./node-icon-picker";
 import { NodeInfoPanel } from "./node-info-panel";
 import { NodeSettingsAppSignInSlotContext } from "./node-settings-app-sign-in-slot";
 import { NodeSettingsPermissionsSlotContext } from "./node-settings-permissions-slot";
+import { DefaultReviewer } from "./reviewer-field";
 import { SplitSubmitButton, useWorkspacePermissionLevel } from "./split-submit-button";
 
 export type NodeSettingsTab =
@@ -577,6 +578,8 @@ function GeneralTabContent({
           value={description}
         />
       </div>
+
+      <DefaultReviewer content={{ nodeId, name: nodeName }} orpc={orpc} />
 
       {nodeType === "airapp" ? (
         <AirAppEngineSetting

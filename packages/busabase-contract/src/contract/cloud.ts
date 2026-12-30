@@ -123,6 +123,20 @@ export const MemberGroupSchema = z.object({
 });
 export type MemberGroup = z.infer<typeof MemberGroupSchema>;
 
+/**
+ * One person in the space. `id` is what a mention, a task's assignee and a node
+ * grant take. `email` and `role` are for whoever runs the space; everybody else
+ * gets null there and names people by `id` or `name`.
+ */
+export const SpaceMemberSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  groups: z.array(z.object({ id: z.string(), name: z.string() })),
+  email: z.string().nullable(),
+  role: z.enum(["owner", "admin", "member"]).nullable(),
+});
+export type SpaceMember = z.infer<typeof SpaceMemberSchema>;
+
 export const MemberJoinRequestSchema = z.object({
   id: z.string(),
   userId: z.string(),
@@ -185,6 +199,20 @@ const MEMBERS_PERMISSION_NOTE =
  * routes the CLI calls and the routes Cloud serves cannot drift apart.
  */
 export const cloudMembersRoutes = {
+  list: oc
+    .route({
+      method: "GET",
+      path: "/members",
+      tags: ["Members"],
+      summary: "List the space's members",
+      description:
+        "Every member of the space may read this, with any key level: names, ids and groups. `email` and `role` are filled in only for an owner or admin with a `manage`-level key, and null for everybody else. A website's own key is refused.",
+      successDescription:
+        "Everybody in the space, by name. Use `id` to mention a person, to give them a task or to grant them a node.",
+      spec: securedOperation,
+    })
+    .errors({ ...authenticatedErrors, ...forbiddenErrors })
+    .output(z.array(SpaceMemberSchema)),
   listGroups: oc
     .route({
       method: "GET",

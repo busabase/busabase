@@ -1,5 +1,6 @@
 "use client";
 
+import { ORPCError } from "@orpc/client";
 import {
   QueryClient,
   QueryClientProvider,
@@ -22,6 +23,7 @@ import type { AirAppRunnerKind } from "busabase-contract/domains/airapp/contract
 import type {
   AuditEventVO,
   BaseVO,
+  ChangeRequestStatus,
   ChangeRequestVO,
   FieldType,
   NodeVO,
@@ -98,6 +100,7 @@ import { HomeView } from "./components/home";
 import { ActivityView, InboxView } from "./components/inbox";
 import { NodeRouteStateView } from "./components/node-route-state";
 import { PlaybooksView } from "./components/playbooks-view";
+import type { RecordChoiceUpdate } from "./components/record-choice-field";
 import { RecordDetailDialog } from "./components/record-detail-dialog";
 import { RecordLayoutProvider } from "./components/record-layout";
 import { RecordDetailView, RecordEditorView, RecordTopbarActions } from "./components/record-views";
@@ -116,6 +119,7 @@ import {
   useWorkspacePermissionLevel,
 } from "./components/split-submit-button";
 import { BusabaseTopbar, TopbarNodeActionsSlot } from "./components/topbar";
+import { TopbarPagePrompts } from "./components/topbar-page-prompts";
 import { type AgentEntryContextState, nextAgentEntryContext } from "./helpers/agent-entry-context";
 import {
   ancestorFoldersFromTree,
@@ -123,17 +127,15 @@ import {
   scopeBreadcrumbToFolder,
   withAncestorFolders,
 } from "./helpers/breadcrumbs";
-import { shouldQueryGlobalChangeRequests } from "./helpers/change-request-data-source";
 import { createChangeRequestQueryKeys } from "./helpers/change-request-query-keys";
 import { resolveDashboardDocumentTitle } from "./helpers/document-title";
 import { getLinkedRecordIds } from "./helpers/field";
 import { agentContextNodeWithFolderFallback } from "./helpers/folder-agent-context";
-import { homePendingListInput } from "./helpers/home";
 import {
   getLocationPath,
   type InboxQueueContext,
   inboxNeighborPage,
-  inboxTabFilter,
+  inboxQueueFilter,
   readInboxQueueContext,
   readInboxView,
   writeInboxQueueContext,
@@ -193,6 +195,7 @@ import { useLinkedRecords } from "./hooks/use-linked-records";
 import { useBusabaseLiveSync } from "./hooks/use-live-sync";
 import { useLocalViewGrouping } from "./hooks/use-local-view-grouping";
 import { useRecordFind } from "./hooks/use-record-find";
+import { useRecordNavigation } from "./hooks/use-record-navigation";
 import { useRecordsPageQuery } from "./hooks/use-records-page-query";
 import { useReorderView } from "./hooks/use-reorder-view";
 import { UploadLimitsProvider } from "./hooks/use-upload-limits";
@@ -236,6 +239,7 @@ export {
   type WorkbenchLinkResolver,
 } from "./utils/workbench-link";
 
+const EMPTY_CHANGE_REQUESTS: ChangeRequestVO[] = [];
 const EMPTY_BASES: BaseVO[] = [];
 const NO_PAGE_RECORDS: RecordVO[] = [];
 
@@ -300,7 +304,8 @@ interface BusabaseDashboardProps {
    * loads every other Base it needs itself.
    */
   bases?: BaseVO[];
-  changeRequests: ChangeRequestVO[];
+  /** The one a public share or embed may show: it never asks the server for another. */
+  changeRequests?: ChangeRequestVO[];
   records: RecordVO[];
   views?: ViewVO[];
   auditEvents?: AuditEventVO[];
@@ -490,7 +495,6 @@ function BusabaseDashboardContent({
   apiClient,
   agentIntegration,
   auditEvents: initialAuditEvents = [],
-  changeRequests: initialChangeRequests,
   currentUserId = null,
   emptyGuide,
   onCreateNode,
@@ -508,6 +512,7 @@ function BusabaseDashboardContent({
   readOnlyRecordPreview = false,
   // Normal Base views still load records per page. A read-only record embed is
   // the narrow exception: its one server-authorized record is seeded here.
+  changeRequests: seededChangeRequests = EMPTY_CHANGE_REQUESTS,
   records: initialRecords,
   onSearchOpenChange,
   searchOpen,
@@ -610,26 +615,9 @@ function BusabaseDashboardContent({
     [cacheSpaceKey, nodeCache],
   );
   // Reads run through oRPC + React Query, seeded by the SSR props as initialData.
-  // Home's "waiting for your review" preview, not the newest page of every
-  // change request (see `homePendingListInput`).
-  const changeRequestsList = orpc.changeRequests.list.queryOptions({
-    input: homePendingListInput(),
-  });
   const archivedBasesList = orpc.bases.list.queryOptions({ input: { status: "archived" } });
   const archivedNodesList = orpc.nodes.list.queryOptions({ input: { status: "archived" } });
   const auditEventsList = orpc.auditEvents.list.queryOptions({ input: {} });
-  const changeRequestsQuery = useQuery({
-    ...changeRequestsList,
-    // The endpoint is paginated now; this screen wants the first page's rows and
-    // the SSR prop is already just that array. The cast is the pre-existing
-    // `ChangeRequestVO` vs inferred-output mismatch on `submittedByUser`'s
-    // optionality, which used to be absorbed by passing the array straight in.
-    initialData: { changeRequests: initialChangeRequests, nextCursor: null } as {
-      changeRequests: typeof initialChangeRequests;
-      nextCursor: string | null;
-    } & Awaited<ReturnType<typeof changeRequestsList.queryFn>>,
-    enabled: !isAnon && shouldQueryGlobalChangeRequests(locationPath),
-  });
   // The open Base is ONE `bases.get` for the Base the route names. Every page
   // used to load every Base in the space with all its fields instead (1.4MB and
   // ~290ms for 880 Bases, `scripts/bench-sidebar.ts`), and with no Base in the
@@ -677,9 +665,6 @@ function BusabaseDashboardContent({
     initialData: initialAuditEvents,
     enabled: !isAnon,
   });
-  const allChangeRequests = changeRequestsQuery.data?.changeRequests ?? [];
-  const isChangeRequestsLoaded =
-    changeRequestsQuery.isFetchedAfterMount || !changeRequestsQuery.isFetching;
   // Anonymous mode reads the seeded prop directly, NOT the disabled query's
   // cache: a query freezes `initialData` at first mount, but the public host
   // resolves the shared base asynchronously (`bases.get`) and passes it in a
@@ -786,7 +771,7 @@ function BusabaseDashboardContent({
   const inboxQueueQuery = useQuery({
     ...orpc.changeRequests.inboxSnapshot.queryOptions({
       input: {
-        ...inboxTabFilter(inboxQueueContext?.view ?? "review"),
+        ...inboxQueueFilter(inboxQueueContext ?? { view: "review" }),
         page: inboxQueueContext?.page ?? 1,
         pageSize: inboxQueueContext?.pageSize ?? 50,
       },
@@ -1073,7 +1058,7 @@ function BusabaseDashboardContent({
   });
   // Kanban columns, grouped tables, and date views read their own records, so
   // the parent page read stays off for them (`recordsLoadedByView`).
-  const { query: recordsPageQuery, readsOwnRecords: recordsLoadedByView } = useRecordsPageQuery({
+  const recordPages = useRecordsPageQuery({
     orpc,
     base: activeBase,
     view: effectiveBaseView,
@@ -1087,6 +1072,7 @@ function BusabaseDashboardContent({
       pageSize: recordPaginationUrl.pageSize,
     },
   });
+  const { query: recordsPageQuery, readsOwnRecords: recordsLoadedByView } = recordPages;
   // A disabled query can still hold the page cached before the view was
   // grouped (same key); it is not what the screen shows, so it never feeds
   // linked-record loads, previews or the record list.
@@ -1182,7 +1168,16 @@ function BusabaseDashboardContent({
 
   // Calendar range reads can contain records outside the Base's first page.
   // Keep the clicked snapshot while the normal detail query hydrates it.
-  const recordPreviewScope = `${cacheSpaceKey}:${currentUserId ?? "anonymous"}:${location}`;
+  // Remember submitted proposals across dialog closes for this signed-in workspace.
+  const [pendingPreviewDeletes, setPendingPreviewDeletes] = useState<ReadonlyMap<string, string>>(
+    () => new Map(),
+  );
+  const previewDeleteKey = (id: string) => JSON.stringify([cacheSpaceKey, currentUserId, id]);
+  const pendingDeleteStatuses = useMemo<ReadonlySet<ChangeRequestStatus>>(
+    () => new Set(["in_review", "changes_requested", "approved"]),
+    [],
+  );
+  const recordPreviewScope = `${cacheSpaceKey}:${currentUserId ?? "anonymous"}:${locationPath}`;
   const [recordPreview, setRecordPreview] = useState<{
     recordId: string;
     /** The clicked snapshot; null when the dialog was opened from the URL. */
@@ -1190,10 +1185,47 @@ function BusabaseDashboardContent({
     scope: string;
     openedAt: number;
     trigger: HTMLElement | null;
+    navigated?: boolean;
   } | null>(null);
   const previewRecordId =
     recordPreview?.scope === recordPreviewScope ? recordPreview.recordId : null;
   const previewRecord = recordPreview?.scope === recordPreviewScope ? recordPreview.record : null;
+  const pendingPreviewDeleteKey = previewRecordId ? previewDeleteKey(previewRecordId) : null;
+  const pendingPreviewDeleteId = pendingPreviewDeleteKey
+    ? pendingPreviewDeletes.get(pendingPreviewDeleteKey)
+    : undefined;
+  const pendingPreviewDeleteQuery = useQuery({
+    ...orpc.changeRequests.get.queryOptions({
+      input: { changeRequestId: pendingPreviewDeleteId ?? "" },
+    }),
+    enabled: Boolean(pendingPreviewDeleteId),
+  });
+  const deletePending = Boolean(
+    pendingPreviewDeleteId &&
+      (!pendingPreviewDeleteQuery.data ||
+        pendingDeleteStatuses.has(pendingPreviewDeleteQuery.data.status)),
+  );
+  useEffect(() => {
+    if (
+      !pendingPreviewDeleteKey ||
+      !pendingPreviewDeleteId ||
+      !pendingPreviewDeleteQuery.data ||
+      pendingDeleteStatuses.has(pendingPreviewDeleteQuery.data.status)
+    ) {
+      return;
+    }
+    setPendingPreviewDeletes((current) => {
+      if (current.get(pendingPreviewDeleteKey) !== pendingPreviewDeleteId) return current;
+      const next = new Map(current);
+      next.delete(pendingPreviewDeleteKey);
+      return next;
+    });
+  }, [
+    pendingDeleteStatuses,
+    pendingPreviewDeleteId,
+    pendingPreviewDeleteKey,
+    pendingPreviewDeleteQuery.data,
+  ]);
   // The open dialog is mirrored into `?record=` with replace, so the address
   // bar can be copied and reopened without adding a history entry per preview.
   // Hosts on a locked location ignore the write and keep the state alone.
@@ -1218,10 +1250,14 @@ function BusabaseDashboardContent({
     },
     [recordPreviewScope, writeRecordPreviewUrl],
   );
-  const closeRecordPreview = useCallback(() => {
+  const dismissRecordPreview = useCallback(() => {
     setRecordPreview(null);
     writeRecordPreviewUrl(null);
   }, [writeRecordPreviewUrl]);
+  const closeRecordPreview = useCallback(() => {
+    dismissRecordPreview();
+    if (recordPreview?.navigated) baseTableViewState?.focusRecord?.(recordPreview.recordId);
+  }, [baseTableViewState, recordPreview, dismissRecordPreview]);
   // A different route/workspace closes the preview permanently, including when
   // returning with Back. The underlying calendar stays mounted while it is open.
   useEffect(() => {
@@ -1282,7 +1318,8 @@ function BusabaseDashboardContent({
     retry: retryUnlessNotFound,
     // Hosts can keep ordinary reads fresh for tens of seconds. A reopened
     // preview must still re-read the record, even when its cache is that young.
-    ...(previewRecordId ? { staleTime: 0 } : {}),
+    // Arrow navigation already fetched a fresh detail to make the transition atomic.
+    ...(previewRecordId ? { staleTime: recordPreview?.navigated ? 1000 : 0 } : {}),
     // A previewed table row is bounded, so it never seeds the detail read. Host
     // seeds are full records, and read-only embeds have nothing else to render.
     initialData:
@@ -1382,6 +1419,34 @@ function BusabaseDashboardContent({
   useEffect(() => {
     shownRecordRef.current = activeRecord;
   }, [activeRecord]);
+  const recordNavigation = useRecordNavigation({
+    scope: `${recordPreviewScope}?${search}`,
+    recordId:
+      usesCompactRecordList &&
+      activeRecord &&
+      activeRecord.base.id === activeBase?.id &&
+      !fallbackRecordQuery.error
+        ? previewRecordId
+        : null,
+    orpc,
+    pages: recordPages,
+    onNavigate: (record, page) => {
+      const nextSearch = writeRecordPreviewId(search, record.id);
+      const query =
+        page === recordPaginationUrl.page
+          ? nextSearch
+          : writeRecordPagination(nextSearch, { page, pageSize: recordPaginationUrl.pageSize });
+      setRecordPreview({
+        recordId: record.id,
+        record,
+        scope: recordPreviewScope,
+        openedAt: Date.now(),
+        trigger: null,
+        navigated: true,
+      });
+      rawSetLocation(`${locationPath}?${query}`, { replace: true });
+    },
+  });
   // The row exists but its full read failed: say so instead of "not found".
   const recordRouteError =
     shouldReadFullRecordForRoute && !activeRecord && fallbackRecordQuery.error
@@ -1410,9 +1475,9 @@ function BusabaseDashboardContent({
   const selectedChangeRequest = useMemo(
     () =>
       fallbackChangeRequestQuery.data ??
-      allChangeRequests.find((changeRequest) => changeRequest.id === selectedChangeRequestId) ??
+      seededChangeRequests.find((changeRequest) => changeRequest.id === selectedChangeRequestId) ??
       null,
-    [allChangeRequests, selectedChangeRequestId, fallbackChangeRequestQuery.data],
+    [seededChangeRequests, selectedChangeRequestId, fallbackChangeRequestQuery.data],
   );
   const selectedOperation = useMemo(
     () =>
@@ -1862,7 +1927,7 @@ function BusabaseDashboardContent({
     [folderScope, locationPath, routeNodeRef, unscopedBreadcrumbItems],
   );
 
-  const refresh = useCallback(
+  const refreshChangeRequests = useCallback(
     async (historyRecordIds?: readonly string[]) => {
       await Promise.all([
         invalidateRecordHistory(queryClient, orpc, historyRecordIds),
@@ -1870,7 +1935,17 @@ function BusabaseDashboardContent({
         queryClient.invalidateQueries({ queryKey: listKeys.changeRequestsPaged }),
         queryClient.invalidateQueries({ queryKey: listKeys.inboxSnapshot }),
         queryClient.invalidateQueries({ queryKey: listKeys.changeRequestCounts }),
+        queryClient.invalidateQueries({ queryKey: orpc.waiting.key() }),
         queryClient.invalidateQueries({ queryKey: listKeys.changeRequestDetail }),
+      ]);
+    },
+    [listKeys, orpc, queryClient],
+  );
+
+  const refresh = useCallback(
+    async (historyRecordIds?: readonly string[]) => {
+      await Promise.all([
+        refreshChangeRequests(historyRecordIds),
         queryClient.invalidateQueries({ queryKey: listKeys.records }),
         queryClient.invalidateQueries({ queryKey: listKeys.recordsPage }),
         queryClient.invalidateQueries({ queryKey: listKeys.recordDetail }),
@@ -1904,14 +1979,14 @@ function BusabaseDashboardContent({
         }),
       ]);
     },
-    [activeBase?.id, listKeys, orpc, queryClient],
+    [activeBase?.id, listKeys, orpc, queryClient, refreshChangeRequests],
   );
 
   const fetchInboxQueuePage = useCallback(
     (context: InboxQueueContext, page: number) =>
       queryClient.fetchQuery(
         orpc.changeRequests.inboxSnapshot.queryOptions({
-          input: { ...inboxTabFilter(context.view), page, pageSize: context.pageSize },
+          input: { ...inboxQueueFilter(context), page, pageSize: context.pageSize },
         }),
       ),
     [orpc, queryClient],
@@ -2147,6 +2222,8 @@ function BusabaseDashboardContent({
     mutationFn: async (variables: {
       action: "approveMerge" | "reject";
       changeRequestIds: string[];
+      /** Those of them that are approved already and only have to be merged. */
+      approvedIds?: string[];
       reason?: string;
     }) => {
       if (variables.action === "reject") {
@@ -2156,13 +2233,15 @@ function BusabaseDashboardContent({
           variables.reason,
         );
       }
-      const approveResult = await client.reviewChangeRequestsMany(
-        variables.changeRequestIds,
-        "approved",
-      );
-      const approvedIds = approveResult.results
-        .filter((item) => item.ok)
-        .map((item) => item.changeRequestId);
+      const already = variables.approvedIds ?? [];
+      const toApprove = variables.changeRequestIds.filter((id) => !already.includes(id));
+      const approveResult = toApprove.length
+        ? await client.reviewChangeRequestsMany(toApprove, "approved")
+        : { results: [] };
+      const approvedIds = [
+        ...already,
+        ...approveResult.results.filter((item) => item.ok).map((item) => item.changeRequestId),
+      ];
       const mergeResult = approvedIds.length
         ? await client.mergeChangeRequestsMany(approvedIds)
         : { results: [] };
@@ -2171,9 +2250,10 @@ function BusabaseDashboardContent({
       );
       // A change request counts as done only if it both approved and merged.
       return {
-        results: approveResult.results.map((item) =>
-          item.ok ? { ...item, ok: mergedOk.has(item.changeRequestId) } : item,
-        ),
+        results: [
+          ...already.map((changeRequestId) => ({ changeRequestId, ok: true })),
+          ...approveResult.results,
+        ].map((item) => (item.ok ? { ...item, ok: mergedOk.has(item.changeRequestId) } : item)),
       };
     },
     onMutate: () => setError(null),
@@ -2193,8 +2273,8 @@ function BusabaseDashboardContent({
   });
   const isBatchPending = batchMutation.isPending;
   const runBatchReview = useCallback(
-    (action: "approveMerge" | "reject", changeRequestIds: string[], reason?: string) =>
-      batchMutation.mutate({ action, changeRequestIds, reason }),
+    (action: "approveMerge" | "reject", changeRequestIds: string[], approvedIds?: string[]) =>
+      batchMutation.mutate({ action, changeRequestIds, approvedIds }),
     [batchMutation],
   );
 
@@ -2345,6 +2425,24 @@ function BusabaseDashboardContent({
         : { materialized: false as const, changeRequestId: result.id };
     },
     [refresh, requestRecordUpdate],
+  );
+
+  const submitRecordChoice = useCallback<RecordChoiceUpdate>(
+    async (record, fieldSlug, value, options) => {
+      try {
+        return await submitCellEdit(record, fieldSlug, value, options);
+      } catch (error) {
+        if (!(error instanceof ORPCError) || error.code !== "CONFLICT") throw error;
+        // Reopen on the winning version, even when live sync hasn't caught up.
+        await refresh([record.id]);
+        const conflicts = error.data?.conflicts;
+        if (Array.isArray(conflicts) && conflicts.includes(fieldSlug)) {
+          throw new Error(messages.review.mergeConflictTitle, { cause: error });
+        }
+        throw error;
+      }
+    },
+    [messages.review.mergeConflictTitle, refresh, submitCellEdit],
   );
 
   const submitDeleteRecord = useCallback(
@@ -3379,9 +3477,7 @@ function BusabaseDashboardContent({
     if (locationPath === "/" || locationPath === "/home") {
       return (
         <HomeView
-          changeRequests={allChangeRequests}
           emptyGuide={emptyGuide}
-          isChangeRequestsLoaded={isChangeRequestsLoaded}
           nodeCache={nodeCache}
           onOpenSearch={openSearch}
           orpc={orpc}
@@ -3484,7 +3580,7 @@ function BusabaseDashboardContent({
           selectedName={isTemplateDetailRoute ? (templateDetailParams?.templateName ?? null) : null}
           onSelect={(template) => setLocation(`/templates/${template.name}`)}
           onBack={() => setLocation("/templates")}
-          onReviewChangeRequests={() => setLocation("/inbox")}
+          onReviewChangeRequests={() => setLocation("/inbox?view=review")}
           onInstalled={() => {
             // Structure is created immediately, so the tree on screen is
             // already out of date by the time this fires.
@@ -3733,7 +3829,7 @@ function BusabaseDashboardContent({
           baseSlug={activeBase?.slug ?? activeBase?.nodeId ?? activeBase?.id ?? ""}
           client={client}
           onDeleteChangeRequest={submitDeleteRecord}
-          onUpdateRecordCell={submitCellEdit}
+          onUpdateRecordCell={submitRecordChoice}
           onReverted={refresh}
           records={records}
           record={activeRecord}
@@ -3866,7 +3962,6 @@ function BusabaseDashboardContent({
     fieldCreationOriginView,
     pendingReviewAction,
     isBatchPending,
-    isChangeRequestsLoaded,
     runBatchReview,
     locationPath,
     inboxView,
@@ -3897,6 +3992,7 @@ function BusabaseDashboardContent({
     openRecordPreview,
     submitPatchRecord,
     submitCellEdit,
+    submitRecordChoice,
     submitUpdateField,
     submitUpdateRecord,
     submitUpdateView,
@@ -3930,7 +4026,6 @@ function BusabaseDashboardContent({
     submitConvertFieldType,
     submitDeleteField,
     submitCreateReverseField,
-    allChangeRequests,
     nodeCache,
     openSearch,
     cacheSpaceKey,
@@ -3968,7 +4063,10 @@ function BusabaseDashboardContent({
             basePermissionLevel={
               activeRecord && activeRecord.base.id === activeBase?.id
                 ? activeBase.viewerPermissionLevel
-                : undefined
+                : (baseCatalog.find((base) => base.id === activeRecord?.base.id)
+                    ?.viewerPermissionLevel ??
+                  activeRecord?.base.viewerPermissionLevel ??
+                  "read")
             }
             // A pasted `?record=` can name a record from another Base; its own
             // links (full page, edit, activity) must follow the record.
@@ -3991,10 +4089,21 @@ function BusabaseDashboardContent({
                 : null
             }
             isLoading={isRecordReadPending}
-            key={previewRecordId}
+            key={recordPreviewScope}
+            navigation={recordNavigation}
+            onArchived={dismissRecordPreview}
+            deletePending={deletePending}
+            onDeleteSubmitted={async (id, changeRequestId) => {
+              setPendingPreviewDeletes((current) => {
+                const next = new Map(current);
+                next.set(previewDeleteKey(id), changeRequestId);
+                return next;
+              });
+              await refreshChangeRequests([id]);
+            }}
             onClose={closeRecordPreview}
             onDeleteChangeRequest={submitDeleteRecord}
-            onUpdateRecordCell={submitCellEdit}
+            onUpdateRecordCell={submitRecordChoice}
             onReverted={refresh}
             record={fallbackRecordQuery.error ? null : activeRecord}
             records={records}
@@ -4065,6 +4174,15 @@ function BusabaseDashboardContent({
           {titlebar.badge ? <div className="ml-1 shrink-0">{titlebar.badge}</div> : null}
           {topbarActions ? <div className="shrink-0">{topbarActions}</div> : null}
           {showNodeTopbarSlots ? <TopbarNodeActionsSlot /> : null}
+          <TopbarPagePrompts
+            changeRequestTitle={
+              selectedChangeRequest
+                ? getChangeRequestTitle(selectedChangeRequest, messages)
+                : undefined
+            }
+            orpc={orpc}
+            path={locationPath}
+          />
           <SidePanelToggle />
         </BusabaseTopbar>
         {error ? (

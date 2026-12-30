@@ -95,15 +95,19 @@ const one = sql`1`;
  *   every change request and operation of the space before answering for the
  *   first 50 rows. `OFFSET 0` is the standard fence: an EXISTS with an OFFSET
  *   is never turned into a hashed subplan or a join.
+ * - `few`: for rows that are already found, by id. As `probe`, and each node is
+ *   looked up as well.
  *
- * The reachable-node set is small and stays hashed in both.
+ * The reachable-node set is small and stays hashed in the first two. PostgreSQL
+ * prices reading it once per examined row, though it does so once per query, and
+ * a price that high makes it compile the plan: seconds, to check a dozen rows.
  */
-export type AclPlan = "scan" | "probe";
+export type AclPlan = "scan" | "probe" | "few";
 
 // Hand-written rather than `.offset(0)`: drizzle drops a zero offset, and the
 // fence has to sit inside the EXISTS, after the parenthesised subquery.
 const existsFor = (plan: AclPlan, query: SQLWrapper): SQL =>
-  plan === "probe" ? sql`exists (${query} offset 0)` : exists(query);
+  plan === "scan" ? exists(query) : sql`exists (${query} offset 0)`;
 
 /**
  * True when the node id `nodeId` is reachable for the caller under `mode`.
@@ -113,14 +117,22 @@ const existsFor = (plan: AclPlan, query: SQLWrapper): SQL =>
  * operations costs 70,000 hash probes instead of 70,000 index lookups each with
  * its own grant subquery. Node ids are never NULL, so `IN` has no NULL trap.
  */
-const nodeReachable = (db: Db, nodeId: Ref, mode: AclMode): SQL => {
+const nodeReachable = (db: Db, nodeId: Ref, mode: AclMode, plan: AclPlan): SQL => {
   const spaceId = getContextSpaceId();
   const rootId = rootNodeIdForSpace(spaceId);
   const inNodes = (extra?: SQL) =>
-    sql`${nodeId} in (${db
-      .select({ id: busabaseNodes.id })
-      .from(busabaseNodes)
-      .where(and(eq(busabaseNodes.spaceId, spaceId), extra))})`;
+    plan === "few"
+      ? existsFor(
+          plan,
+          db
+            .select({ one })
+            .from(busabaseNodes)
+            .where(and(eq(busabaseNodes.id, nodeId), eq(busabaseNodes.spaceId, spaceId), extra)),
+        )
+      : sql`${nodeId} in (${db
+          .select({ id: busabaseNodes.id })
+          .from(busabaseNodes)
+          .where(and(eq(busabaseNodes.spaceId, spaceId), extra))})`;
   if (mode === "permission" && getContextIsSpaceManager()) return inNodes();
   // `buildNodeVisibilityCondition` correlates on the unaliased `busabase_nodes`,
   // which is the table `inNodes` selects from.
@@ -197,7 +209,7 @@ export const buildChangeRequestAclSql = (
           eq(operation.changeRequestId, changeRequestId),
           // Operations that name a node or a Base; the rest are flagged below.
           sql`(${operation.nodeId} is not null or ${operation.baseId} is not null)`,
-          or(isNull(scopeNodeId), not(nodeReachable(db, scopeNodeId, mode))),
+          or(isNull(scopeNodeId), not(nodeReachable(db, scopeNodeId, mode, plan))),
         ),
       ),
   );
@@ -241,7 +253,7 @@ const recordReachable = (db: Db, recordId: Ref, plan: AclPlan): SQL => {
         and(
           eq(record.id, recordId),
           eq(record.spaceId, getContextSpaceId()),
-          nodeReachable(db, base.nodeId, "permission"),
+          nodeReachable(db, base.nodeId, "permission", plan),
         ),
       ),
   );
@@ -259,7 +271,7 @@ const baseReachable = (db: Db, baseId: Ref, plan: AclPlan): SQL => {
         and(
           eq(base.id, baseId),
           eq(base.spaceId, getContextSpaceId()),
-          nodeReachable(db, base.nodeId, "permission"),
+          nodeReachable(db, base.nodeId, "permission", plan),
         ),
       ),
   );
@@ -434,7 +446,7 @@ export const buildTaskAclSql = (
   const node = alias(busabaseNodes, "acl_task_node");
   const record = alias(busabaseRecords, "acl_task_record");
   const contentReachable = and(
-    nodeReachable(db, task.nodeId, "permission"),
+    nodeReachable(db, task.nodeId, "permission", plan),
     existsFor(
       plan,
       db
@@ -527,7 +539,10 @@ export const buildCommentAclSql = (db: Db, plan: AclPlan = "probe"): AuditSubjec
   return {
     visible: caseWhen(
       [
-        [isNode, and(nodeOpen, nodeReachable(db, busabaseComments.nodeId, "permission")) as SQL],
+        [
+          isNode,
+          and(nodeOpen, nodeReachable(db, busabaseComments.nodeId, "permission", plan)) as SQL,
+        ],
         [isRecord, recordReachable(db, busabaseComments.recordId, plan)],
         [isTask, taskReachable(db, busabaseComments.taskId, {}, plan)],
       ],
@@ -556,7 +571,10 @@ export const buildRecordRowAclSql = (db: Db): SQL => {
       .select({ one })
       .from(base)
       .where(
-        and(eq(base.id, busabaseRecords.baseId), nodeReachable(db, base.nodeId, "permission")),
+        and(
+          eq(base.id, busabaseRecords.baseId),
+          nodeReachable(db, base.nodeId, "permission", "scan"),
+        ),
       ),
   );
 };
