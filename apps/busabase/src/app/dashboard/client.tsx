@@ -7,18 +7,18 @@ import type { AirAppRunnerKind } from "busabase-contract/domains/airapp/contract
 import { BusabaseDashboard, resolveWorkbenchLinkUnderBase } from "busabase-core/dashboard";
 import { CreateNodeModal } from "busabase-core/dashboard/create-node-modal";
 import { EmptyAgentGuide } from "busabase-core/dashboard/empty-agent-guide";
-import { keepFolderMode, withoutFolderMode } from "busabase-core/dashboard/folder-mode-route";
+import { keepFolderMode } from "busabase-core/dashboard/folder-mode-route";
 import { InstallFromGithubModal } from "busabase-core/dashboard/install-from-github-modal";
 import { BusabaseDashboardRouteRenderer } from "busabase-core/dashboard/route-renderer";
 import { getBusabaseDashboardRoutes as getDashboardRoutes } from "busabase-core/dashboard/routes";
 import { useNodeTree } from "busabase-core/dashboard/use-node-tree";
+import { useWaitingCount } from "busabase-core/domains/waiting/hooks/use-waiting";
 import { CoreI18nProvider, useCoreMessages } from "busabase-core/i18n";
 import { Skeleton } from "kui/skeleton";
 import { useSearchParams } from "next/navigation";
 import type { Locale } from "openlib/i18n";
 import { addDemoParam, resolveDemoMode } from "openlib/ui/dashboard";
 import { Suspense, startTransition, useCallback, useEffect, useMemo, useState } from "react";
-import { useLocation } from "wouter";
 import { navigate } from "wouter/use-browser-location";
 import { BusabaseDashboardShell } from "~/components/dashboard/busabase-dashboard-shell";
 import { DashboardNotFound } from "~/components/spa/not-found";
@@ -85,24 +85,6 @@ const DASHBOARD_SKELETON_ACTIVITY_ROWS = [
   "dashboard-activity-row-2",
   "dashboard-activity-row-3",
 ] as const;
-
-const isInboxLocation = (location: string): boolean =>
-  /^\/inbox(?:\/|$)/.test(withoutFolderMode(location.split("?")[0] ?? ""));
-
-function DashboardRouteObserver({
-  onInboxRouteChange,
-}: {
-  onInboxRouteChange: (isInboxRoute: boolean) => void;
-}) {
-  const [location] = useLocation();
-  const isInboxRoute = isInboxLocation(location);
-
-  useEffect(() => {
-    onInboxRouteChange(isInboxRoute);
-  }, [isInboxRoute, onInboxRouteChange]);
-
-  return null;
-}
 
 /**
  * Route-agnostic content placeholder shown inside the real dashboard shell
@@ -227,7 +209,6 @@ function DashboardClientContent({
   // `initialPath` is available during SSR, so a direct Inbox load never mounts
   // the redundant counts request. DashboardRouteObserver runs inside Wouter's
   // SPAWrapper below and keeps this gate current for later client navigation.
-  const [isInboxRoute, setIsInboxRoute] = useState(() => isInboxLocation(initialPath));
   // `?chromeless=1` renders just the current node's detail pane with no
   // sidebar/topbar — used by busabase-mobile's WebView embed of a single
   // AirApp's Run/Files/Logs UI (see BusabaseDashboard's `chromeless` prop).
@@ -305,15 +286,9 @@ function DashboardClientContent({
       queryClient,
       onMoveError: LL.shell.nodeMoveFailed(),
     });
-  // ChangeRequest rows are route-owned inside BusabaseDashboard: Home uses
-  // the cursor list, Inbox uses listPage, and detail uses get. The shell needs
-  // only the whole-space review count for its badge.
-  const changeRequestCountsQuery = useQuery({
-    ...orpc.changeRequests.reviewCount.queryOptions({}),
-    enabled: !isInboxRoute,
-  });
+  // What needs this person, the number on the sidebar's Inbox.
+  const waitingCount = useWaitingCount(orpc);
   const auditEventsQuery = useQuery(orpc.auditEvents.list.queryOptions({ input: {} }));
-  const changeRequests = useMemo<never[]>(() => [], []);
   // The core dashboard loads records itself via records.list and ignores
   // this prop, so we don't fetch the whole records table just to hand it over.
   const records = useMemo<never[]>(() => [], []);
@@ -343,7 +318,6 @@ function DashboardClientContent({
         apiBasePath="/api/rpc"
         auditEvents={auditEvents}
         cacheSpaceKey={CACHE_SPACE_KEY}
-        changeRequests={changeRequests}
         embedded
         chromeless={chromeless}
         emptyGuide={
@@ -363,7 +337,6 @@ function DashboardClientContent({
     [
       apiClient,
       auditEvents,
-      changeRequests,
       records,
       nodes,
       isSearchOpen,
@@ -426,7 +399,6 @@ function DashboardClientContent({
       initialPath={initialPath}
       lockInitialPath={readOnlyChangeRequestPreview}
     >
-      <DashboardRouteObserver onInboxRouteChange={setIsInboxRoute} />
       <CoreI18nProvider locale={locale}>
         {chromeless ? (
           // No sidebar, no topbar, no navigation — just the current node's
@@ -439,11 +411,7 @@ function DashboardClientContent({
             // Same guidance the dashboard itself gets, so the sidebar row's
             // Agent prompts name the same local endpoint the node toolbars do.
             agentIntegration={AGENT_INTEGRATION}
-            activeChangeRequestCount={
-              changeRequestCountsQuery.isPending
-                ? undefined
-                : (changeRequestCountsQuery.data?.review ?? 0)
-            }
+            waitingCount={waitingCount}
             availableAirAppEngines={availableAirAppEngines}
             notConfiguredAirAppEngines={notConfiguredAirAppEngines}
             nodes={nodes}
@@ -521,7 +489,9 @@ function DashboardClientContent({
           }}
           onReviewChangeRequests={() =>
             navigate(
-              addDemoParam(buildDashboardUrl(keepFolderMode(currentDashboardPath(), "/inbox"))),
+              addDemoParam(
+                buildDashboardUrl(keepFolderMode(currentDashboardPath(), "/inbox?view=review")),
+              ),
             )
           }
         />

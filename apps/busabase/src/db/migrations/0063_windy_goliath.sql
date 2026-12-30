@@ -1,0 +1,1 @@
+CREATE INDEX "busabase_nodes_default_reviewer_idx" ON "busabase_nodes" USING btree ("default_reviewer_id") WHERE "busabase_nodes"."default_reviewer_id" is not null;

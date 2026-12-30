@@ -33,9 +33,9 @@ test("a new user tours the approval-first knowledge base", async ({ page }) => {
     await page.goto("/");
     await expect(page).toHaveURL(/\/dashboard\/local\/home/);
     await expect(page.getByRole("link", { exact: true, name: "Home" })).toBeVisible();
-    // The resting sidebar is Home + Search + the node tree. Inbox/Activity/
-    // Archive/Assets are workspace-menu destinations now, and only reappear as
-    // a single contextual sidebar row once you're actually inside one of them.
+    // The resting sidebar is Home, Search and the node tree. The Inbox, the tasks,
+    // Activity/Archive/Assets are workspace-menu destinations, and only appear
+    // as a single contextual row once you're actually inside one of them.
     await expect(page.getByRole("link", { exact: true, name: "Inbox" })).toHaveCount(0);
     await expect(page.getByRole("link", { exact: true, name: "Activity" })).toHaveCount(0);
     await expect(page.getByRole("link", { exact: true, name: "Assets" })).toHaveCount(0);

@@ -33,13 +33,16 @@ test("dashboard routes render the review-first seeded experience", async ({ page
   await expect(page).toHaveURL(/\/dashboard\/local\/home$/);
   await expect(page.getByRole("button", { name: /Local Busabase.*Local/ })).toBeVisible();
   await expect(page.getByRole("link", { exact: true, name: "Home" })).toBeVisible();
-  // Inbox/Activity/Archive/Assets are workspace-menu destinations now, not
-  // permanent sidebar rows — the resting sidebar is Home + Search + the tree.
+  // What needs the reader is on Home itself. The pages behind it are
+  // workspace-menu destinations, not permanent sidebar rows.
   await expect(page.getByRole("link", { exact: true, name: "Inbox" })).toHaveCount(0);
+  await expect(page.getByRole("link", { exact: true, name: "Tasks" })).toHaveCount(0);
   await expect(page.getByRole("link", { exact: true, name: "Activity" })).toHaveCount(0);
   await expect(page.getByRole("link", { exact: true, name: "Assets" })).toHaveCount(0);
   await page.getByRole("button", { name: /Local Busabase.*Local/ }).click();
   await expect(page.getByRole("menuitem", { name: "Inbox" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Tasks" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Calendar" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Activity" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Archive" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Assets" })).toBeVisible();

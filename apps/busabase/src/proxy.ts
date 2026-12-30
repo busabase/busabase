@@ -1,4 +1,5 @@
 import { nodepodProxy } from "@r1ck404/nodepod/next";
+import { respondToWorkspaceAddress } from "busabase-core/agent-guide-response";
 import {
   decodeEmbedCapability,
   type EmbedFramePolicy,
@@ -17,6 +18,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { DEMO_LOCALE_HEADER, resolveDemoMode } from "openlib/ui/dashboard/demo";
 import { normalizeBusabaseAppLocale } from "~/i18n/app-locale";
 import { getLegacyDashboardRedirect } from "~/lib/dashboard-routes";
+import { resolveOrigin } from "~/lib/request-origin";
 
 /** A page query param from the request's own URL or, for SPA calls, the `Referer`. */
 const readParam = (request: NextRequest, key: string): string | null => {
@@ -112,6 +114,17 @@ export async function proxy(request: NextRequest) {
     demo: readParam(request, "demo") ?? undefined,
     lang: readParam(request, "lang") ?? undefined,
   });
+  // A workspace page opened by an agent, or any page address + `.skill`: how to work on it.
+  if (!useCase) {
+    const forAgent = respondToWorkspaceAddress(request, {
+      pathname: request.nextUrl.pathname,
+      searchParams: request.nextUrl.searchParams,
+      site: resolveOrigin(request),
+      mode: "local",
+    });
+    if (forAgent) return forAgent;
+  }
+
   const headers = new Headers(request.headers);
   headers.delete("x-demo-mode");
   headers.delete(DEMO_LOCALE_HEADER);

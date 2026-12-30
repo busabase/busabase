@@ -11,7 +11,7 @@ test("Inbox dates follow the application locale instead of the browser locale", 
     await request.get("/api/v1/change-requests/crq_seed_newsletter_html_brief?demo=1"),
   );
   await page.addInitScript(() => window.localStorage.setItem("busabaseLocale", "en"));
-  await page.goto("/dashboard/local/inbox?demo=1");
+  await page.goto("/dashboard/local/inbox?view=review&demo=1");
 
   const row = page.locator('a[href*="/inbox/crq_seed_newsletter_html_brief"]');
   await expect(row).toBeVisible();

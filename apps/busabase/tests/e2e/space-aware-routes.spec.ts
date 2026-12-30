@@ -13,10 +13,8 @@ test("legacy dashboard paths redirect to the local-space canonical URL", async (
   await page.goto("/dashboard/inbox?demo=1&source=legacy");
 
   await expect(page).toHaveURL(/\/dashboard\/local\/inbox\?demo=1&source=legacy$/);
-  // Inbox isn't a permanent sidebar row anymore — it's the *contextual* row the
-  // shell surfaces while you're inside Inbox, so seeing it here doubles as proof
-  // the redirect landed on Inbox rather than the Home digest.
-  await expect(page.getByRole("link", { name: "Inbox" })).toBeVisible();
+  // The page's own name, as proof that it is the Inbox and not the Home digest.
+  await expect(page.locator("[data-topbar-current-item]")).toHaveText("Inbox");
 });
 
 test("canonical local-space dashboard path renders directly", async ({ page }) => {

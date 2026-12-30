@@ -70,3 +70,75 @@ test("Record Detail renders schema fields once and in order after the primary fi
     "A field named subject is still a regular field",
   );
 });
+
+test("a conflicting detail edit shows the saved choice and retries from that version", async ({
+  page,
+  request,
+}) => {
+  const base = await json<BaseVO>(
+    await request.post("/api/v1/bases", {
+      data: {
+        name: unique("Review tasks"),
+        slug: unique("choice-conflict").replaceAll(" ", "-"),
+        autoMerge: true,
+        fields: [
+          { name: "Task", slug: "task", type: "text", required: true },
+          {
+            name: "Status",
+            slug: "status",
+            type: "select",
+            options: {
+              choices: [
+                { id: "chc_review", name: "Review" },
+                { id: "chc_approved", name: "Approved" },
+                { id: "chc_revise", name: "Revise" },
+              ],
+            },
+          },
+        ],
+      },
+    }),
+  );
+  const record = await json<RecordVO>(
+    await request.post(`/api/v1/bases/${base.id}/change-requests`, {
+      data: {
+        autoMerge: true,
+        message: "Start review",
+        fields: { task: "Review export", status: "chc_review" },
+      },
+    }),
+  );
+
+  // The failed save itself must recover the latest value even without a live event.
+  await page.route("**/api/rpc/live/subscribe", (route) => route.abort());
+  await page.goto(`/dashboard/base/${base.slug}/${record.id}`);
+  const status = page.getByRole("button", { name: "Status", exact: true });
+  await expect(status).toHaveText("Review", { timeout: 45_000 });
+  await status.click();
+  const revise = page.getByRole("option", { name: "Revise" });
+  await expect(revise).toBeVisible();
+  const approved = await json<RecordVO>(
+    await request.post(`/api/v1/records/${record.id}/change-requests`, {
+      data: {
+        operation: "update",
+        autoMerge: true,
+        baseCommitId: record.headCommitId,
+        fields: { status: "chc_approved" },
+        message: "Another reviewer approves while the picker is open",
+      },
+    }),
+  );
+  const save = () => page.waitForResponse("**/api/rpc/records/changeRequest");
+  const conflict = save();
+  await revise.click();
+  expect((await conflict).status()).toBe(409);
+  await expect(status).toHaveText("Approved");
+  await status.click();
+  const retry = save();
+  await revise.click();
+  const response = await retry;
+  expect(response.request().postDataJSON().json.baseCommitId).toBe(approved.headCommitId);
+  expect(response.ok()).toBe(true);
+  await page.reload();
+  await expect(status).toHaveText("Revise");
+});

@@ -1,6 +1,6 @@
 import type { Browser } from "@playwright/test";
 import type { BaseVO } from "busabase-contract/types";
-import { expect, json, test } from "./_fixtures";
+import { type APIRequestContext, expect, json, test } from "./_fixtures";
 
 // A team spread across Beijing, London and San Francisco plans deliveries in one
 // Base. Two promises are under test, each read in a real browser pinned to a
@@ -39,6 +39,15 @@ const openIn = async (
 test.describe.configure({ mode: "serial" });
 
 let base: BaseVO;
+
+const storedDeadlines = async (request: APIRequestContext) => {
+  const { records } = await json<{
+    records: Array<{ baseId: string; headCommit: { payload: Record<string, unknown> } }>;
+  }>(await request.get(`/api/v1/records?baseSlug=${baseSlug}&pageSize=100`));
+  return records
+    .filter((record) => record.baseId === base.id)
+    .map((record) => record.headCommit.payload.deadline);
+};
 
 test.beforeAll(async ({ request }) => {
   base = await json<BaseVO>(
@@ -123,7 +132,10 @@ test("a picked day is the same day in San Francisco, on the grid and the calenda
   await page.context().close();
 });
 
-test("Beijing turns on Include time and sets a Friday 18:00 deadline", async ({ browser }) => {
+test("Beijing turns on Include time and sets a Friday 18:00 deadline", async ({
+  browser,
+  request,
+}) => {
   const page = await openIn(browser, "Asia/Shanghai", `/dashboard/local/base/${baseSlug}/design`);
   await page
     .getByRole("button", { name: "Rename Deadline", exact: true })
@@ -145,7 +157,11 @@ test("Beijing turns on Include time and sets a Friday 18:00 deadline", async ({ 
       .getByTestId("base-records-grid")
       .getByRole("button", { name: `Open: ${title}`, exact: true })
       .click({ timeout: 60_000 });
-    await page.getByText("Edit", { exact: true }).first().click();
+    // An icon in the dialog's toolbar: it has a name, but no text.
+    await page
+      .getByRole("dialog", { name: title })
+      .getByRole("link", { name: "Edit", exact: true })
+      .click();
     // The picker opens on the value's month (or today's), so steer it to the target day.
     const [day, time] = wallTime.split("T") as [string, string];
     const [year, month] = day.split("-").map(Number) as [number, number];
@@ -167,6 +183,8 @@ test("Beijing turns on Include time and sets a Friday 18:00 deadline", async ({ 
     }
     await page.getByRole("button", { name: "Update Now", exact: true }).click();
     await expect(page.getByRole("button", { name: "Update Now", exact: true })).toHaveCount(0);
+    // The button is gone while it still saves, and closing the browser would cut that off.
+    await expect.poll(() => storedDeadlines(request)).toContain(`${wallTime}:00+08:00`);
   }
   await page.context().close();
 });
@@ -175,12 +193,7 @@ test("London reads the same deadlines in its own time, and is told when the day 
   browser,
   request,
 }) => {
-  const { records } = await json<{
-    records: Array<{ baseId: string; headCommit: { payload: Record<string, unknown> } }>;
-  }>(await request.get(`/api/v1/records?baseSlug=${baseSlug}&pageSize=100`));
-  const stored = records
-    .filter((record) => record.baseId === base.id)
-    .map((record) => record.headCommit.payload.deadline);
+  const stored = await storedDeadlines(request);
   // Stored with the writer's offset, so a reader can be told what was typed.
   expect(stored).toContain("2026-10-02T18:00:00+08:00");
   expect(stored).toContain("2026-10-03T01:00:00+08:00");
@@ -431,7 +444,7 @@ test("a review-first date change stays on its old day and opens the pending requ
   expect(intercepted).toBe(true);
   await expect(source.getByRole("link", { name: "Review schedule" })).toBeVisible();
   await expect(target).not.toContainText("Review schedule");
-  const reviewLink = notice.getByRole("link", { name: "Reviews" });
+  const reviewLink = notice.getByRole("link", { name: "View request" });
   const reviewHref = await reviewLink.getAttribute("href");
   if (!reviewHref) throw new Error("Review request link is missing its destination");
   const reviewUrl = new URL(reviewHref, page.url());

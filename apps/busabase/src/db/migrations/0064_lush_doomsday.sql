@@ -1,0 +1,1 @@
+CREATE INDEX IF NOT EXISTS "busabase_commits_space_idx" ON "busabase_commits" USING btree ("space_id");

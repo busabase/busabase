@@ -1,12 +1,4 @@
-import {
-  type APIRequestContext,
-  cmsPostFields,
-  expect,
-  json,
-  reviewOne,
-  test,
-  unique,
-} from "./_fixtures";
+import { type APIRequestContext, cmsPostFields, expect, json, test, unique } from "./_fixtures";
 
 interface BaseVO {
   id: string;
@@ -24,8 +16,6 @@ const legacyInboxRequest = (url: string) =>
 
 const reviewCountRequest = (url: string) =>
   /changeRequests(?:%2F|\/|\.)reviewCount(?:\?|%3F|$)/i.test(url);
-const fullCountsRequest = (url: string) =>
-  /changeRequests(?:%2F|\/|\.)counts(?:\?|%3F|$)/i.test(url);
 
 const logicalRpcUrls = (url: string, postData: string | null): string[] => {
   if (!url.includes("/api/rpc")) return [];
@@ -50,7 +40,7 @@ const getBlogBase = async (request: APIRequestContext) => {
 const flattenNodes = (nodes: NodeVO[]): NodeVO[] =>
   nodes.flatMap((node) => [node, ...flattenNodes(node.children ?? [])]);
 
-test("Home uses the review-only count and keeps the Inbox badge current", async ({
+test("Home and the Inbox read one list, and follow what is decided elsewhere", async ({
   page,
   request,
 }, testInfo) => {
@@ -59,20 +49,31 @@ test("Home uses the review-only count and keeps the Inbox badge current", async 
   page.on("request", (browserRequest) => {
     calls.push(...logicalRpcUrls(browserRequest.url(), browserRequest.postData()));
   });
+  const waitingNow = async () =>
+    (await json<{ needsYou: { count: number } }>(await request.get("/api/v1/waiting?scope=space")))
+      .needsYou.count;
+  const needsYou = page.locator('[data-home-section="needs-you"]');
+  const badge = page
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("link", { exact: true, name: "Home" }) })
+    .locator('[data-sidebar="menu-badge"]');
+  const showsEverywhere = async (count: number) => {
+    if (count > 0) {
+      await expect(badge).toHaveText(String(count));
+      await expect(needsYou).toContainText(new RegExp(`Waiting for you\\s*${count}`));
+    } else {
+      await expect(badge).toHaveCount(0);
+      await expect(needsYou).toHaveCount(0);
+    }
+  };
 
   await page.goto("/");
   await expect(page).toHaveURL(/\/dashboard\/local\/home$/);
-  const baseline = await json<{ review: number }>(
-    await request.get("/api/v1/change-requests/counts"),
-  );
-  await expect.poll(() => calls.filter(reviewCountRequest).length).toBeGreaterThan(0);
-  if (baseline.review > 0) {
-    await expect(page.getByText(`${baseline.review} pending`, { exact: true })).toBeVisible();
-  } else {
-    await expect(page.getByRole("heading", { name: "Waiting for your review" })).toHaveCount(0);
-  }
-  expect(calls.filter(fullCountsRequest)).toHaveLength(0);
-  await page.screenshot({ path: testInfo.outputPath("01-home-review-only.png"), fullPage: true });
+  const baseline = await waitingNow();
+  await showsEverywhere(baseline);
+  // None of the older lists and counts beside it.
+  expect(calls.filter((url) => snapshotRequest(url) || legacyInboxRequest(url))).toHaveLength(0);
+  await page.screenshot({ path: testInfo.outputPath("01-home-waiting.png"), fullPage: true });
 
   const blog = await getBlogBase(request);
   const proposal = await json<{ id: string }>(
@@ -85,42 +86,24 @@ test("Home uses the review-only count and keeps the Inbox badge current", async 
     }),
   );
   try {
-    await expect(page.getByText(`${baseline.review + 1} pending`, { exact: true })).toBeVisible();
+    await showsEverywhere(baseline + 1);
     await page.screenshot({ path: testInfo.outputPath("02-home-new-review.png"), fullPage: true });
 
     calls.length = 0;
-    await page.getByRole("link", { name: /Review all/ }).click();
+    await needsYou.getByRole("link", { name: "Open Inbox" }).click();
     await expect(page.getByTestId("inbox-view-tabs")).toBeVisible();
     await expect(
-      page.getByRole("link", { name: `For review ${baseline.review + 1}`, exact: true }),
+      page.getByRole("link", { name: `Waiting for you ${baseline + 1}`, exact: true }),
     ).toBeVisible();
-    const badge = page
-      .getByRole("link", { name: "Inbox", exact: true })
-      .locator("..")
-      .locator('[data-sidebar="menu-badge"]');
-    await expect(badge).toHaveText(String(baseline.review + 1));
     expect(calls.filter(reviewCountRequest)).toHaveLength(0);
-    expect(calls.filter(fullCountsRequest)).toHaveLength(0);
-    await page.screenshot({
-      path: testInfo.outputPath("03-inbox-shared-count.png"),
-      fullPage: true,
-    });
+    await page.screenshot({ path: testInfo.outputPath("03-inbox-same-count.png"), fullPage: true });
 
     await page.getByRole("link", { name: "Home", exact: true }).click();
     await expect(page).toHaveURL(/\/dashboard\/local\/home/);
-    await reviewOne(request, proposal.id, "approved");
-    if (baseline.review > 0) {
-      await expect(page.getByText(`${baseline.review} pending`, { exact: true })).toBeVisible();
-      await expect(badge).toHaveText(String(baseline.review));
-    } else {
-      await expect(page.getByRole("heading", { name: "Waiting for your review" })).toHaveCount(0);
-      await expect(badge).toHaveCount(0);
-    }
-    expect(calls.filter(fullCountsRequest)).toHaveLength(0);
-    await page.screenshot({
-      path: testInfo.outputPath("04-home-review-resolved.png"),
-      fullPage: true,
-    });
+    // Decided by somebody else, somewhere else: it goes away here too.
+    await json(await request.post(`/api/v1/change-requests/${proposal.id}/close`, { data: {} }));
+    await showsEverywhere(baseline);
+    await page.screenshot({ path: testInfo.outputPath("04-home-decided.png"), fullPage: true });
   } finally {
     await request.post(`/api/v1/change-requests/${proposal.id}/close`, { data: {} });
   }
@@ -133,7 +116,7 @@ test("Inbox refreshes one snapshot per user-visible reconciliation", async ({ pa
     calls.push(...logicalRpcUrls(browserRequest.url(), browserRequest.postData()));
   });
 
-  await page.goto("/dashboard/local/inbox");
+  await page.goto("/dashboard/local/inbox?view=review");
   await expect(page.getByTestId("inbox-view-tabs")).toBeVisible({ timeout: 45_000 });
   await expect.poll(() => calls.filter(snapshotRequest).length).toBe(1);
   expect(calls.filter(legacyInboxRequest)).toHaveLength(0);
@@ -204,11 +187,12 @@ test("Inbox refreshes one snapshot per user-visible reconciliation", async ({ pa
   // Wouter's client navigation explicitly. Home may own the standalone counts
   // query; navigating back to Inbox must disable it before the snapshot mounts.
   await page.getByRole("link", { exact: true, name: "Home" }).click();
-  await expect(page).toHaveURL(/\/dashboard\/local\/home$/);
+  await expect(page).toHaveURL(/\/dashboard\/local\/home(\?|$)/);
   await page.waitForTimeout(1_000);
   calls.length = 0;
   await page.getByRole("link", { exact: true, name: "Inbox" }).click();
   await expect(page.getByTestId("inbox-view-tabs")).toBeVisible();
+  await page.getByRole("link", { name: /^For review/ }).click();
   await expect.poll(() => calls.filter(snapshotRequest).length).toBe(1);
   expect(calls.filter(legacyInboxRequest)).toHaveLength(0);
 });

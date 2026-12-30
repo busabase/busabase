@@ -194,8 +194,8 @@ test("a 360-operation proposal keeps comments, approval, merge and refreshed rec
   expect(cr.operations).toHaveLength(360);
   const operationId = cr.operations[0]?.id;
   if (!operationId) throw new Error("Missing proposal operation");
-  await page.goto("/dashboard/local/home");
-  await page.locator(`a[href*="/inbox/${cr.id}"]`).first().click();
+  // On its own: opened from the review queue, an approval moves on to the next one.
+  await page.goto(`/dashboard/local/inbox/${cr.id}`);
   await expect(page.getByText("Waiting for your review")).toBeVisible();
   await shot(page, info, "08-bulk-proposal");
   const operation = page.locator(`#op-${operationId}`);
