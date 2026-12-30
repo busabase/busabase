@@ -381,6 +381,17 @@ interface NavMainProps {
    * already covers that case.
    */
   activeAncestorIds?: ReadonlySet<string>;
+  /**
+   * Set when this nav sits directly under the sidebar header: the first group's
+   * top padding drops from 8px to 4px. With the header's own 4px bottom padding
+   * the first row then starts 8px below the header — the same inset the header
+   * has on its other sides.
+   *
+   * Split 4 + 4 rather than taking all 8px off one side: the header's half keeps
+   * scrolled rows from touching it, and the group's half leaves room for the
+   * first row's focus ring, which the scroll container would otherwise clip.
+   */
+  underHeader?: boolean;
 }
 
 function NavMainComponent({
@@ -394,6 +405,7 @@ function NavMainComponent({
   isDropAllowed,
   onExpand,
   activeAncestorIds,
+  underHeader = false,
 }: NavMainProps) {
   const [location, setLocation] = useLocation();
   const currentSearch = useSearch();
@@ -1447,6 +1459,7 @@ function NavMainComponent({
         const GroupIcon = group.icon;
         const groupKey = group.label || `group-${groupIndex}`;
         const isCollapsed = collapsedGroups[groupKey] ?? false;
+        const isUnderHeader = underHeader && groupIndex === 0;
 
         // For dynamic groups (task lists), use external expand state if provided
         const effectiveIsExpanded = group.isDynamic
@@ -1459,7 +1472,7 @@ function NavMainComponent({
         return (
           <SidebarGroup
             key={groupKey}
-            className={`${group.className ?? ""} ${group.isDynamic ? "flex-1 min-h-0 flex flex-col" : ""} relative`}
+            className={`${isUnderHeader ? "pt-1" : ""} ${group.className ?? ""} ${group.isDynamic ? "flex-1 min-h-0 flex flex-col" : ""} relative`}
           >
             {group.label && (
               <div className="flex items-center shrink-0 px-2">
@@ -1501,7 +1514,8 @@ function NavMainComponent({
               <SidebarGroupAction
                 title={group.headerActionTitle}
                 onClick={() => onHeaderActionClick?.(group.label)}
-                className="top-2"
+                // Tracks the group's top padding, so the button stays level with the label.
+                className={isUnderHeader ? "top-1" : "top-2"}
               >
                 <HeaderActionIcon className="size-4" />
                 {group.headerActionTitle && (

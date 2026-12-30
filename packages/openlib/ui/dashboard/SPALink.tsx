@@ -14,6 +14,8 @@ import { useAddDemoParam } from "./demo-client";
  */
 export const PAGE_LOCAL_SEARCH_PARAMS: readonly string[] = ["record", "fromView"];
 
+const TASK_SEARCH_PARAMS: readonly string[] = ["taskLayout", "taskWeek"];
+
 /**
  * Merge the current page's query string into a same-app navigation `href`, so
  * any state carried only in the URL (a host app's active-workspace selector,
@@ -26,19 +28,23 @@ export const PAGE_LOCAL_SEARCH_PARAMS: readonly string[] = ["record", "fromView"
  */
 export function mergeSearchIntoHref(href: string, currentSearch: string, currentPath = ""): string {
   if (!currentSearch) return href;
-  const [path, hrefQuery] = href.split("?");
+  // The place on the page comes last, or it would take the whole query for its name.
+  const [address, hash] = href.split("#", 2);
+  const [path, hrefQuery] = address.split("?");
   const merged = new URLSearchParams(currentSearch);
   // Record layouts belong to the open Base. Other dashboards use layout for
   // their persistent workspace mode, which must follow their own navigation.
   if (merged.has("record") || currentPath.startsWith("/base/")) merged.delete("layout");
   for (const key of PAGE_LOCAL_SEARCH_PARAMS) merged.delete(key);
+  // How Busabase shows its tasks goes from one task page to the next, and no further.
+  if (!/^\/tasks(\/|$)/.test(path)) for (const key of TASK_SEARCH_PARAMS) merged.delete(key);
   if (hrefQuery) {
     for (const [key, value] of new URLSearchParams(hrefQuery)) {
       merged.set(key, value);
     }
   }
   const mergedQuery = merged.toString();
-  return mergedQuery ? `${path}?${mergedQuery}` : path;
+  return `${path}${mergedQuery ? `?${mergedQuery}` : ""}${hash ? `#${hash}` : ""}`;
 }
 
 /**

@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { AcpToolContentView } from "./content-view";
+import { extractAcpSearchPresentation } from "./search-results";
 import type { AcpToolCallViewProps } from "./slots";
 import { parentToolCallId } from "./tool-parent";
 import { type KuiToolState, kuiToolState } from "./tool-status";
@@ -48,6 +49,7 @@ export interface AcpToolDetailLabels {
   raw: string;
   title: string;
   content: string;
+  searchResults: string;
   structuredResult: string;
 }
 const defaultDetailLabels: AcpToolDetailLabels = {
@@ -62,6 +64,7 @@ const defaultDetailLabels: AcpToolDetailLabels = {
   raw: "Raw",
   title: "Title",
   content: "Content",
+  searchResults: "Search results",
   structuredResult: "Structured result — expand Raw to inspect.",
 };
 const previewLength = 240;
@@ -207,6 +210,8 @@ function ToolDetails({
   const isError = block.status === "failed";
   const input = inputDetail(block.rawInput, block.toolKind === "execute", labels);
   const output = outputText(block.rawOutput);
+  const search = extractAcpSearchPresentation(block);
+  const hasSearchResults = search.results.length > 0;
   return (
     <>
       {Boolean(block.locations?.length) && (
@@ -223,31 +228,59 @@ function ToolDetails({
         </ul>
       )}
       {input && <TextDetail label={input.label} testId="acp-tool-input" value={input.value} />}
-      {(hasContent || hasOutput) && (
-        <section data-testid="acp-tool-output" className="min-w-0 space-y-1">
+      {hasSearchResults ? (
+        <section data-testid="acp-search-results" className="min-w-0 space-y-2">
           <h4 className="font-medium text-[10px] text-muted-foreground uppercase tracking-wide">
-            {isError ? labels.error : labels.output}
+            {labels.searchResults}
           </h4>
-          {hasContent ? (
-            <div className="min-w-0 space-y-2">
-              {block.content?.map((content, index) => (
-                <AcpToolContentView
-                  key={`${block.id}:${index}`}
-                  content={content}
-                  plainText={block.toolKind === "execute"}
-                  resolveResource={resolveResource}
-                  resourceLabels={resourceLabels}
-                />
-              ))}
-            </div>
-          ) : output !== undefined ? (
-            <pre className={`${surfaceClass}${isError ? " text-destructive" : ""}`}>
-              {output === "" ? '""' : output}
-            </pre>
-          ) : (
-            <p className="text-xs text-muted-foreground">{labels.structuredResult}</p>
-          )}
+          {search?.query ? (
+            <p className="break-words text-xs text-muted-foreground">{search.query}</p>
+          ) : null}
+          <ul className="min-w-0 space-y-3">
+            {search?.results.map((result, index) => (
+              <li key={`${result.url}:${index}`} className="min-w-0 space-y-0.5">
+                <a
+                  href={result.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="break-words font-medium text-primary underline"
+                >
+                  {result.title}
+                </a>
+                <p className="break-all font-mono text-[11px] text-muted-foreground">
+                  {result.url}
+                </p>
+              </li>
+            ))}
+          </ul>
         </section>
+      ) : (
+        (hasContent || hasOutput) && (
+          <section data-testid="acp-tool-output" className="min-w-0 space-y-1">
+            <h4 className="font-medium text-[10px] text-muted-foreground uppercase tracking-wide">
+              {isError ? labels.error : labels.output}
+            </h4>
+            {hasContent ? (
+              <div className="min-w-0 space-y-2">
+                {block.content?.map((content, index) => (
+                  <AcpToolContentView
+                    key={`${block.id}:${index}`}
+                    content={content}
+                    plainText={block.toolKind === "execute"}
+                    resolveResource={resolveResource}
+                    resourceLabels={resourceLabels}
+                  />
+                ))}
+              </div>
+            ) : output !== undefined ? (
+              <pre className={`${surfaceClass}${isError ? " text-destructive" : ""}`}>
+                {output === "" ? '""' : output}
+              </pre>
+            ) : (
+              <p className="text-xs text-muted-foreground">{labels.structuredResult}</p>
+            )}
+          </section>
+        )
       )}
       {(hasInput || hasOutput || hasContent || block.title) && (
         <details

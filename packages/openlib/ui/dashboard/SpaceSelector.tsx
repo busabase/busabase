@@ -168,6 +168,8 @@ export interface SpaceSelectorProps {
     focusMode?: string;
     /** Row that opens the full list once the menu is capped (`maxVisibleSpaces`). */
     viewAllSpaces?: string;
+    /** What a number in `spaceBadges` counts, with `{count}` for the number. */
+    badge?: string;
   };
   /** Use compact button size (md:h-8 md:p-0) */
   compact?: boolean;
@@ -191,6 +193,28 @@ export interface SpaceSelectorProps {
    * counts, and the "view all" row whenever spaces are left out.
    */
   totalSpaces?: number;
+  /**
+   * How many things wait in a space, by its id. Shown in its row; the "view all"
+   * row adds up the spaces that are left out. While the menu is closed a dot says
+   * that some space other than the open one has any. Omit it for no numbers.
+   */
+  spaceBadges?: ReadonlyMap<string, number>;
+  /** Called when the menu opens and closes, e.g. to load `spaceBadges` only then. */
+  onOpenChange?: (open: boolean) => void;
+}
+
+/** The number at the end of a row. */
+function CountBadge({ count, label }: { count: number; label?: string }) {
+  if (count <= 0) return null;
+  return (
+    <span
+      className="ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-md bg-primary/10 px-1 font-medium text-primary text-xs tabular-nums"
+      data-space-badge=""
+      title={label?.replace("{count}", String(count))}
+    >
+      {count > 99 ? "99+" : count}
+    </span>
+  );
 }
 
 const defaultLabels = {
@@ -216,6 +240,8 @@ export function SpaceSelector({
   maxVisibleSpaces,
   onViewAllSpaces,
   totalSpaces,
+  spaceBadges,
+  onOpenChange,
 }: SpaceSelectorProps) {
   const { isMobile, state } = useSidebar();
   const isCollapsed = state === "collapsed";
@@ -296,19 +322,24 @@ export function SpaceSelector({
     };
   }, [isOpen, scrollRegion, updateScrollAffordances]);
 
+  const changeOpen = (open: boolean) => {
+    setIsOpen(open);
+    onOpenChange?.(open);
+  };
+
   const handleSpaceChange = (space: (typeof spaces)[0]) => {
     setInternalActiveSpace(space);
     onSpaceChange?.(space);
-    setIsOpen(false); // Close dropdown after space change
+    changeOpen(false); // Close dropdown after space change
   };
 
   const handleModalAction = (action: (() => void) | undefined) => {
     pendingModalActionRef.current = action;
-    setIsOpen(false);
+    changeOpen(false);
   };
 
   const handleViewAllSpaces = () => {
-    setIsOpen(false);
+    changeOpen(false);
     onViewAllSpaces?.();
   };
 
@@ -320,6 +351,12 @@ export function SpaceSelector({
     : orderedSpaces;
   const spaceCount = Math.max(totalSpaces ?? 0, spaces.length);
   const hasHiddenSpaces = listedSpaces.length < spaceCount;
+  const badges = [...(spaceBadges ?? [])].filter(([id]) => id !== currentSpace.id);
+  const addUp = (counts: typeof badges) => counts.reduce((sum, [, count]) => sum + count, 0);
+  const hasBadgeElsewhere = addUp(badges) > 0;
+  const hiddenBadge = addUp(
+    badges.filter(([id]) => !listedSpaces.some((space) => space.id === id)),
+  );
 
   if (readonly) {
     const logoSrc = currentSpace.logo || appLogo;
@@ -367,7 +404,7 @@ export function SpaceSelector({
           open={isOpen}
           onOpenChange={(open) => {
             if (open) pendingModalActionRef.current = undefined;
-            setIsOpen(open);
+            changeOpen(open);
           }}
         >
           <DropdownMenuTrigger asChild>
@@ -398,7 +435,19 @@ export function SpaceSelector({
                   badgeClassName="inline-flex w-fit rounded-md px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide"
                 />
               </div>
-              <ChevronsUpDown className="ml-auto shrink-0 group-data-[collapsible=icon]:hidden" />
+              {hasBadgeElsewhere ? (
+                <span
+                  aria-hidden="true"
+                  className="ml-auto size-2 shrink-0 rounded-full bg-primary group-data-[collapsible=icon]:hidden"
+                  data-space-badge-dot=""
+                />
+              ) : null}
+              <ChevronsUpDown
+                className={cn(
+                  "shrink-0 group-data-[collapsible=icon]:hidden",
+                  hasBadgeElsewhere ? null : "ml-auto",
+                )}
+              />
             </SidebarMenuButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent
@@ -447,7 +496,7 @@ export function SpaceSelector({
                           <button
                             type="button"
                             onClick={() => {
-                              setIsOpen(false);
+                              changeOpen(false);
                               onFocusMode();
                             }}
                             className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
@@ -543,7 +592,14 @@ export function SpaceSelector({
                             {space.plan ?? "Free"}
                           </span>
                         </div>
-                        {isActive && <Check className="size-4 shrink-0 text-muted-foreground" />}
+                        {isActive ? (
+                          <Check className="size-4 shrink-0 text-muted-foreground" />
+                        ) : (
+                          <CountBadge
+                            count={spaceBadges?.get(space.id ?? "") ?? 0}
+                            label={labels.badge}
+                          />
+                        )}
                       </DropdownMenuItem>
                     );
                   })}
@@ -559,6 +615,7 @@ export function SpaceSelector({
                       <span className="text-muted-foreground">
                         {labels.viewAllSpaces ?? "View all spaces"} · {spaceCount}
                       </span>
+                      <CountBadge count={hiddenBadge} label={labels.badge} />
                     </DropdownMenuItem>
                   )}
 

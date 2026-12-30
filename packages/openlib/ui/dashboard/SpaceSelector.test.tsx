@@ -110,6 +110,45 @@ describe("pickVisibleSpaces", () => {
   });
 });
 
+describe("SpaceSelector numbers", () => {
+  const numbers = (counts: Record<string, number>, props = {}) => {
+    const { container } = render(
+      <SpaceSelector
+        activeSpace={manySpaces[0]}
+        labels={{ badge: "{count} waiting", viewAllSpaces: "View all spaces" }}
+        maxVisibleSpaces={3}
+        onViewAllSpaces={() => undefined}
+        spaceBadges={new Map(Object.entries(counts))}
+        spaces={manySpaces}
+        {...props}
+      />,
+    );
+    return {
+      badges: [...container.querySelectorAll<HTMLElement>("[data-space-badge]")].map((badge) => [
+        badge.textContent,
+        badge.title,
+      ]),
+      hasDot: container.querySelector("[data-space-badge-dot]") !== null,
+    };
+  };
+
+  it("shows them in their rows and adds up what is left out", () => {
+    expect(numbers({ "space-2": 2, "space-8": 120, "space-9": 1 })).toEqual({
+      badges: [
+        ["2", "2 waiting"],
+        ["99+", "121 waiting"],
+      ],
+      hasDot: true,
+    });
+  });
+
+  it("says nothing about the open space, whose own number is in the Inbox", () => {
+    expect(numbers({ "space-1": 5 })).toEqual({ badges: [], hasDot: false });
+    cleanup();
+    expect(numbers({ "space-2": 0 })).toEqual({ badges: [], hasDot: false });
+  });
+});
+
 describe("SpaceSelector space cap", () => {
   const capped = {
     spaces: manySpaces,

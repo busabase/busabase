@@ -46,6 +46,10 @@ interface AppSidebarProps extends React.ComponentProps<typeof Sidebar> {
   onViewAllSpaces?: () => void;
   /** See `SpaceSelectorProps.totalSpaces`. */
   spaceSelectorTotalSpaces?: number;
+  /** See `SpaceSelectorProps.spaceBadges`. */
+  spaceSelectorBadges?: ReadonlyMap<string, number>;
+  /** See `SpaceSelectorProps.onOpenChange`. */
+  onSpaceSelectorOpenChange?: (open: boolean) => void;
   isLoadingSpaces?: boolean;
   /**
    * App branding configuration displayed when no spaces are available
@@ -88,6 +92,7 @@ interface AppSidebarProps extends React.ComponentProps<typeof Sidebar> {
     addSpace?: string;
     focusMode?: string;
     viewAllSpaces?: string;
+    badge?: string;
   };
   /**
    * Called when the user clicks the "enter agent focus mode" button in the SpaceSelector dropdown.
@@ -168,6 +173,8 @@ export function AppSidebar({
   spaceSelectorMaxVisibleSpaces,
   onViewAllSpaces,
   spaceSelectorTotalSpaces,
+  spaceSelectorBadges,
+  onSpaceSelectorOpenChange,
   isLoadingSpaces,
   branding,
   appLogo,
@@ -194,7 +201,8 @@ export function AppSidebar({
 
   return (
     <SidebarFrame collapsible="icon" mobileSidebarLabels={mobileSidebarLabels} {...props}>
-      <SidebarHeader className="py-2">
+      {/* pb-1 pairs with `underHeader` below — see NavMainProps.underHeader. */}
+      <SidebarHeader className="pt-2 pb-1">
         {sidebarHeader ? (
           sidebarHeader
         ) : branding ? (
@@ -247,6 +255,8 @@ export function AppSidebar({
             maxVisibleSpaces={spaceSelectorMaxVisibleSpaces}
             onViewAllSpaces={onViewAllSpaces}
             totalSpaces={spaceSelectorTotalSpaces}
+            spaceBadges={spaceSelectorBadges}
+            onOpenChange={onSpaceSelectorOpenChange}
           />
         ) : null}
       </SidebarHeader>
@@ -265,6 +275,7 @@ export function AppSidebar({
             onNavItemAction={onNavItemAction}
             isTaskListExpanded={isTaskListExpanded}
             onTaskListExpandToggle={onTaskListExpandToggle}
+            underHeader
           />
         )}
         {extraContent}

@@ -469,6 +469,12 @@ export interface PageMetadataHelpers extends PageAlternatesHelpers {
    */
   brandedTitle(title: string): string;
   /**
+   * The `title` for a page that builds its own metadata and keeps the root layout's template: as
+   * written when it already names the brand, otherwise left for the template to complete. For titles
+   * people type (a Community question), which name the brand often and cannot be edited.
+   */
+  documentTitle(title: string, locale: string): PageMetadata["title"];
+  /**
    * CONTENT route: identical output shape, but `availableLocales` is required so
    * the hreflang set can only come from the content source, never from a default.
    */
@@ -544,7 +550,7 @@ export function createPageMetadataHelpers<T extends string>(
   const documentTitle = (
     title: string,
     locale: string,
-    absolute: boolean,
+    absolute = false,
   ): PageMetadata["title"] => {
     if (absolute) return { absolute: title };
     if (!titleBrandNames) return namesBrand(title) ? { absolute: title } : title;
@@ -696,6 +702,7 @@ export function createPageMetadataHelpers<T extends string>(
     generateContentPageMetadata,
     generateTranslatedPageMetadata,
     brandedTitle,
+    documentTitle,
     withSiteIdentity,
     getOpenGraphLocale,
     getOpenGraphAlternateLocales,
