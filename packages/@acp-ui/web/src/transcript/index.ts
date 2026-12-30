@@ -16,6 +16,8 @@ export type { AcpProcessLabels } from "./process-view";
 export { AcpPlanView, AcpProcessView, AcpStepView } from "./process-view";
 export type { AcpResourceLabels, AcpResourceResolver } from "./resource-view";
 export { AcpResourceView, safeResourceUrl } from "./resource-view";
+export type { AcpSearchPresentation, AcpSearchResult } from "./search-results";
+export { extractAcpSearchPresentation } from "./search-results";
 export type {
   AcpCitationLabels,
   AcpMarkdownComponent,

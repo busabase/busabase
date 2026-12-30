@@ -194,6 +194,48 @@ describe("falsy but present raw output is not dropped (KUI ToolOutput follow-up)
 });
 
 describe("structured output rendering contract", () => {
+  it("renders structured web-search titles and safe URLs", async () => {
+    render(
+      <AcpToolCallView
+        block={block({
+          toolKind: "other",
+          rawInput: { query: "ACP" },
+          _meta: {
+            "codebuddy.ai/rawResponse": {
+              type: "web_search_tool_result",
+              query: "ACP",
+              results: [{ title: "ACP docs", url: "https://example.com/acp" }],
+            },
+          },
+        })}
+        detailLabels={{ searchResults: "Search results" }}
+      />,
+    );
+    await userEvent.click(screen.getByTestId("acp-tool-call-trigger"));
+    expect(screen.getByTestId("acp-search-results")).toHaveTextContent("ACP docs");
+    const link = screen.getByRole("link", { name: "ACP docs" });
+    expect(link).toHaveAttribute("href", "https://example.com/acp");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(screen.getByTestId("acp-search-results")).toHaveTextContent("https://example.com/acp");
+    expect(screen.queryByTestId("acp-tool-output")).not.toBeInTheDocument();
+  });
+
+  it("falls back to generic output when search metadata has no valid result", async () => {
+    render(
+      <AcpToolCallView
+        block={block({
+          toolKind: "search",
+          content: [{ type: "content", content: { type: "text", text: "No results" } }],
+          _meta: { "codebuddy.ai/rawResponse": { type: "web_search_tool_result", results: [] } },
+        })}
+      />,
+    );
+    await userEvent.click(screen.getByTestId("acp-tool-call-trigger"));
+    expect(screen.queryByTestId("acp-search-results")).not.toBeInTheDocument();
+    expect(screen.getByTestId("acp-tool-output")).toHaveTextContent("No results");
+  });
+
   it("uses the same discoverable output region as the raw fallback exactly once", async () => {
     render(
       <AcpToolCallView

@@ -449,6 +449,41 @@ describe("registerOpenApiMcpTools", () => {
     expect([...prioritized].sort()).toEqual([...defaultNames].sort());
   });
 
+  it("renders every published title and description, and leaves names and data alone", async () => {
+    const { server, listTools } = createTestServer();
+    registerOpenApiMcpTools({
+      server,
+      contract: {},
+      createClient: () => ({}),
+      additionalTools: [
+        {
+          name: "acme_find",
+          title: "Find in Acme",
+          description: "Searches Acme.",
+          inputSchema: z.object({
+            description: z.string().describe("An Acme text"),
+            kind: z.enum(["Acme"]).default("Acme"),
+          }),
+          keyPath: ["find"],
+          execute: vi.fn(),
+        },
+      ],
+      renderText: (text) => text.replaceAll("Acme", "Zenith"),
+    });
+    const [tool] = await listTools();
+    expect(tool).toMatchObject({
+      name: "acme_find",
+      title: "Find in Zenith",
+      description: "Searches Zenith.",
+      inputSchema: {
+        properties: {
+          description: { type: "string", description: "An Zenith text" },
+          kind: { enum: ["Acme"], default: "Acme" },
+        },
+      },
+    });
+  });
+
   it("maps an input alias onto the contract argument instead of dropping it", async () => {
     const { server, listTools, callTool } = createTestServer();
     const write = vi.fn(async (input: unknown) => ({ input }));

@@ -87,8 +87,7 @@ export function NavUser({
   isAccountsFull: isAccountsFullProp,
   labels,
 }: NavUserProps) {
-  const { isMobile, state } = useSidebar();
-  const isCollapsed = !isMobile && state === "collapsed";
+  const { isMobile } = useSidebar();
 
   // NavUser renders from several sidebars per app; the context lets the app
   // provide the switcher once instead of threading it through each of them.
@@ -122,7 +121,7 @@ export function NavUser({
               <AvatarLogo
                 src={user.avatar}
                 fallback={identity.name}
-                size={isCollapsed ? "xs" : "sm"}
+                size="xs"
                 className="shrink-0"
               />
               <div className="grid min-w-0 flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:!hidden">

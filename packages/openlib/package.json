@@ -109,6 +109,10 @@
       "types": "./auth/client-ip.ts",
       "default": "./auth/client-ip.ts"
     },
+    "./auth/forwarded-client-ip": {
+      "types": "./auth/forwarded-client-ip.ts",
+      "default": "./auth/forwarded-client-ip.ts"
+    },
     "./auth/placeholder-email": {
       "types": "./auth/placeholder-email.ts",
       "default": "./auth/placeholder-email.ts"
@@ -124,6 +128,10 @@
     "./storage/types": {
       "types": "./storage/types.ts",
       "default": "./storage/types.ts"
+    },
+    "./storage/storage-key": {
+      "types": "./storage/storage-key.ts",
+      "default": "./storage/storage-key.ts"
     },
     "./storage/user-content-headers": {
       "types": "./storage/user-content-headers.ts",

@@ -37,6 +37,10 @@ interface DashboardLayoutProps {
   onViewAllSpaces?: () => void;
   /** See `SpaceSelectorProps.totalSpaces`. */
   spaceSelectorTotalSpaces?: number;
+  /** See `SpaceSelectorProps.spaceBadges`. */
+  spaceSelectorBadges?: ReadonlyMap<string, number>;
+  /** See `SpaceSelectorProps.onOpenChange`. */
+  onSpaceSelectorOpenChange?: (open: boolean) => void;
   isLoadingSpaces?: boolean;
   /**
    * App branding configuration displayed when no spaces are available
@@ -97,6 +101,7 @@ interface DashboardLayoutProps {
     addSpace?: string;
     focusMode?: string;
     viewAllSpaces?: string;
+    badge?: string;
   };
   /**
    * Called when the user clicks the "enter agent focus mode" button in the SpaceSelector dropdown.
@@ -139,6 +144,8 @@ export function DashboardLayout({
   spaceSelectorMaxVisibleSpaces,
   onViewAllSpaces,
   spaceSelectorTotalSpaces,
+  spaceSelectorBadges,
+  onSpaceSelectorOpenChange,
   isLoadingSpaces,
   branding,
   appLogo,
@@ -197,6 +204,8 @@ export function DashboardLayout({
         spaceSelectorMaxVisibleSpaces={spaceSelectorMaxVisibleSpaces}
         onViewAllSpaces={onViewAllSpaces}
         spaceSelectorTotalSpaces={spaceSelectorTotalSpaces}
+        spaceSelectorBadges={spaceSelectorBadges}
+        onSpaceSelectorOpenChange={onSpaceSelectorOpenChange}
         isLoadingSpaces={isLoadingSpaces}
         branding={branding}
         appLogo={appLogo}

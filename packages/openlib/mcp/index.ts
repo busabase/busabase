@@ -336,6 +336,11 @@ interface OpenApiMcpToolCustomizationOptions {
    * alias themselves. A mapped value replaces the argument it stands for.
    */
   inputAliases?: Readonly<Record<string, McpInputAlias>>;
+  /**
+   * Rewrites every title and description `tools/list` publishes, down to the ones on
+   * single arguments, for a host that serves the same catalog under another name.
+   */
+  renderText?: (text: string) => string;
   securitySchemes?: (tool: DiscoveredOpenApiTool) => McpSecurityScheme[] | undefined;
 }
 
@@ -623,7 +628,10 @@ export const registerOpenApiMcpTools = <TClient>(
     ],
     options.priorityToolNames,
   );
-  options.server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: listedTools }));
+  const { renderText } = options;
+  options.server.setRequestHandler(ListToolsRequestSchema, async () => ({
+    tools: renderText ? listedTools.map((tool) => renderToolText(tool, renderText)) : listedTools,
+  }));
   options.server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     try {
       const custom = customTools.get(request.params.name);
@@ -701,6 +709,20 @@ export const registerOpenApiMcpTools = <TClient>(
       return asMcpError(error);
     }
   });
+};
+
+/** Only strings under `title` and `description`: names, enum values and defaults are data. */
+const renderToolText = <T>(value: T, renderText: (text: string) => string): T => {
+  if (Array.isArray(value)) return value.map((item) => renderToolText(item, renderText)) as T;
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [
+      key,
+      typeof item === "string" && (key === "title" || key === "description")
+        ? renderText(item)
+        : renderToolText(item, renderText),
+    ]),
+  ) as T;
 };
 
 const emptyMcpInputSchema = (): Tool["inputSchema"] => ({
@@ -916,6 +938,7 @@ export const createOpenApiMcpHandler = <TClient>(
       inputAliases: options.inputAliases,
       name: options.name,
       priorityToolNames: options.priorityToolNames,
+      renderText: options.renderText,
       securitySchemes: options.securitySchemes,
     });
 

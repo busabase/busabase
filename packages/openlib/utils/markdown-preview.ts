@@ -24,3 +24,32 @@ export const markdownPreviewSource = (text: string): string => {
   const fence = "`".repeat(longestRun + 1);
   return `${fence}yaml\n${yaml}\n${fence}\n\n${rest}`;
 };
+
+/** What may stand before a fence: quotes and list items. */
+const BLOCK_PREFIX = "[ \\t]*(?:(?:>|[-*+]|\\d{1,9}[.)])[ \\t]*)*";
+const OPENING_FENCE = new RegExp(`^${BLOCK_PREFIX}(\`{3,}(?=[^\`]*$)|~{3,})`);
+const CLOSING_FENCE = new RegExp(`^${BLOCK_PREFIX}(\`{3,}|~{3,})[ \\t]*$`);
+
+/**
+ * Markdown as somebody types it into a box: a new line stays a new line.
+ *
+ * Markdown joins lines that follow each other into one paragraph, so what was
+ * written as plain text ("Phone: 1" / "Address: 2") would run together once it
+ * is shown formatted. Code keeps its lines anyway and is left alone.
+ */
+export const keepMarkdownLineBreaks = (text: string): string => {
+  const lines = text.split(/\r?\n/);
+  let fence: string | null = null;
+  return lines
+    .map((line, index) => {
+      if (fence) {
+        const closing = CLOSING_FENCE.exec(line)?.[1];
+        if (closing?.startsWith(fence)) fence = null;
+        return line;
+      }
+      fence = OPENING_FENCE.exec(line)?.[1] ?? null;
+      if (fence || !line.trim() || !lines[index + 1]?.trim() || line.endsWith("\\")) return line;
+      return `${line.trimEnd()}  `;
+    })
+    .join("\n");
+};
