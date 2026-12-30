@@ -1,0 +1,210 @@
+diff --git a/cjs/src/connection.js b/cjs/src/connection.js
+index 07f6716702ac888215c86ad6e0071aaf55ae519c..688217dbeb40eee71739a5c5496e13f280a410be 100644
+--- a/cjs/src/connection.js
++++ b/cjs/src/connection.js
+@@ -438,6 +438,9 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+     remaining = 0
+     incomings = null
+     clearImmediate(nextWriteTimer)
++    // A timer that is cleared but still set would stop every later write, starting
++    // with the startup message: the connection could never be used again.
++    chunk = nextWriteTimer = null
+     socket.removeListener('data', data)
+     socket.removeListener('connect', connected)
+     idleTimer.cancel()
+@@ -450,7 +453,15 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+     if (initial)
+       return reconnect()
+ 
+-    !hadError && (query || sent.length) && error(Errors.connection('CONNECTION_CLOSED', options, socket))
++    // Also after an error: a query can still be given to the connection between the two.
++    if (query || sent.length)
++      error(Errors.connection('CONNECTION_CLOSED', options, socket))
++
++    // An error or rows that were still coming in belong to whoever lost them, not to
++    // the first query on the next connection.
++    errorResponse = results = null
++    result = new Result()
++    rows = 0
+     closedTime = performance.now()
+     hadError && options.shared.retries++
+     delay = (typeof backoff === 'function' ? backoff(options.shared.retries) : backoff) * 1000
+diff --git a/cjs/src/index.js b/cjs/src/index.js
+index f09c61c7e998f411560b95c9a8e1ed6a97972c11..dbdb7fa750b38842cfeebb2ce134ea766e22cbc6 100644
+--- a/cjs/src/index.js
++++ b/cjs/src/index.js
+@@ -202,6 +202,7 @@ function Postgres(a, b) {
+ 
+   async function reserve() {
+     const queue = Queue()
++    let lost = null
+     const c = open.length
+       ? open.shift()
+       : await new Promise((resolve, reject) => {
+@@ -215,16 +216,28 @@ function Postgres(a, b) {
+       ? c.execute(queue.shift())
+       : move(c, reserved)
+     c.reserved.release = true
++    c.onclose = e => {
++      lost = e
++      while (queue.length)
++        queue.shift().reject(e)
++    }
+ 
+     const sql = Sql(handler)
+     sql.release = () => {
+-      c.reserved = null
++      // It went back to the pool when it closed, and may be somebody else's by now.
++      if (lost)
++        return
++
++      c.reserved = c.onclose = null
+       onopen(c)
+     }
+ 
+     return sql
+ 
+     function handler(q) {
++      if (lost)
++        return q.reject(lost)
++
+       c.queue === full
+         ? queue.push(q)
+         : c.execute(q) || move(c, full)
+@@ -237,12 +250,18 @@ function Postgres(a, b) {
+     let savepoints = 0
+       , connection
+       , prepare = null
++      , lost = null
+ 
+     try {
+       await sql.unsafe('begin ' + options.replace(/[^a-z ]/ig, ''), [], { onexecute }).execute()
+       return await Promise.race([
+         scope(connection, fn),
+-        new Promise((_, reject) => connection.onclose = reject)
++        new Promise((_, reject) => connection.onclose = e => {
++          lost = e
++          while (queries.length)
++            queries.shift().reject(e)
++          reject(e)
++        })
+       ])
+     } catch (error) {
+       throw error
+@@ -290,6 +309,11 @@ function Postgres(a, b) {
+ 
+       function handler(q) {
+         q.catch(e => uncaughtError || (uncaughtError = e))
++        // The connection belongs to the pool again. What is left of this transaction
++        // must not run on it: by now somebody else may be in the middle of theirs.
++        if (lost)
++          return q.reject(lost)
++
+         c.queue === full
+           ? queries.push(q)
+           : c.execute(q) || move(c, full)
+diff --git a/src/connection.js b/src/connection.js
+index 1b1cccde43b4570d5d071d6ffaab2669b3c2065a..0904271fede67b34d1181dbb9725c135410f1872 100644
+--- a/src/connection.js
++++ b/src/connection.js
+@@ -438,6 +438,9 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+     remaining = 0
+     incomings = null
+     clearImmediate(nextWriteTimer)
++    // A timer that is cleared but still set would stop every later write, starting
++    // with the startup message: the connection could never be used again.
++    chunk = nextWriteTimer = null
+     socket.removeListener('data', data)
+     socket.removeListener('connect', connected)
+     idleTimer.cancel()
+@@ -450,7 +453,15 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+     if (initial)
+       return reconnect()
+ 
+-    !hadError && (query || sent.length) && error(Errors.connection('CONNECTION_CLOSED', options, socket))
++    // Also after an error: a query can still be given to the connection between the two.
++    if (query || sent.length)
++      error(Errors.connection('CONNECTION_CLOSED', options, socket))
++
++    // An error or rows that were still coming in belong to whoever lost them, not to
++    // the first query on the next connection.
++    errorResponse = results = null
++    result = new Result()
++    rows = 0
+     closedTime = performance.now()
+     hadError && options.shared.retries++
+     delay = (typeof backoff === 'function' ? backoff(options.shared.retries) : backoff) * 1000
+diff --git a/src/index.js b/src/index.js
+index c7fba3dace20173f4cb13f3f138bb6d213b43683..aaa2617792014cabd4170e87b9b9ad6325762788 100644
+--- a/src/index.js
++++ b/src/index.js
+@@ -202,6 +202,7 @@ function Postgres(a, b) {
+ 
+   async function reserve() {
+     const queue = Queue()
++    let lost = null
+     const c = open.length
+       ? open.shift()
+       : await new Promise((resolve, reject) => {
+@@ -215,16 +216,28 @@ function Postgres(a, b) {
+       ? c.execute(queue.shift())
+       : move(c, reserved)
+     c.reserved.release = true
++    c.onclose = e => {
++      lost = e
++      while (queue.length)
++        queue.shift().reject(e)
++    }
+ 
+     const sql = Sql(handler)
+     sql.release = () => {
+-      c.reserved = null
++      // It went back to the pool when it closed, and may be somebody else's by now.
++      if (lost)
++        return
++
++      c.reserved = c.onclose = null
+       onopen(c)
+     }
+ 
+     return sql
+ 
+     function handler(q) {
++      if (lost)
++        return q.reject(lost)
++
+       c.queue === full
+         ? queue.push(q)
+         : c.execute(q) || move(c, full)
+@@ -237,12 +250,18 @@ function Postgres(a, b) {
+     let savepoints = 0
+       , connection
+       , prepare = null
++      , lost = null
+ 
+     try {
+       await sql.unsafe('begin ' + options.replace(/[^a-z ]/ig, ''), [], { onexecute }).execute()
+       return await Promise.race([
+         scope(connection, fn),
+-        new Promise((_, reject) => connection.onclose = reject)
++        new Promise((_, reject) => connection.onclose = e => {
++          lost = e
++          while (queries.length)
++            queries.shift().reject(e)
++          reject(e)
++        })
+       ])
+     } catch (error) {
+       throw error
+@@ -290,6 +309,11 @@ function Postgres(a, b) {
+ 
+       function handler(q) {
+         q.catch(e => uncaughtError || (uncaughtError = e))
++        // The connection belongs to the pool again. What is left of this transaction
++        // must not run on it: by now somebody else may be in the middle of theirs.
++        if (lost)
++          return q.reject(lost)
++
+         c.queue === full
+           ? queries.push(q)
+           : c.execute(q) || move(c, full)

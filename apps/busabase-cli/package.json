@@ -1,6 +1,6 @@
 {
   "name": "busabase-cli",
-  "version": "1.20.0",
+  "version": "1.21.0",
   "description": "CLI for Busabase, the open-source database and workspace for AI agents: a database, a knowledge base, an apps library and a skills hub in one place. Works with a local or remote server. Agent setup: https://busabase.com/SETUP_SKILL.md",
   "keywords": [
     "busabase",

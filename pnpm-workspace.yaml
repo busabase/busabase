@@ -40,3 +40,4 @@ patchedDependencies:
   '@r1ck404/nodepod@1.12.0': patches/@r1ck404__nodepod@1.12.0.patch
   '@react-native-cookies/cookies@6.2.1': patches/@react-native-cookies__cookies@6.2.1.patch
   'next@16.4.5': patches/next@16.4.5.patch
+  'postgres@3.4.8': patches/postgres@3.4.8.patch
