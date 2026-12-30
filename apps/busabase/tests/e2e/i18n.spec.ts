@@ -5,9 +5,7 @@ import { expect, openSettingsDialog, test } from "./_fixtures";
 // (follow the browser language via detectBrowserLocale).
 
 test("sidebar nav localizes on language switch (zh-CN)", async ({ page }) => {
-  // Two localized rows are assertable from /inbox: the pinned Home row, and the
-  // contextual Inbox row that being *on* Inbox surfaces (Activity/Archive/Assets
-  // are workspace-menu entries now, so they have no resting sidebar row).
+  // Home is always there; the Inbox has a row while somebody is in it.
   await page.goto("/dashboard/local/inbox");
   await page.evaluate(() => window.localStorage.setItem("busabaseLocale", "zh-CN"));
   await page.reload();

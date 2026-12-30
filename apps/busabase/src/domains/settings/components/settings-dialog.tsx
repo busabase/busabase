@@ -1,6 +1,7 @@
 "use client";
 
 import { createBusabaseQueryUtils } from "busabase-contract/api-client/react-query";
+import { PageAgentPromptsButton } from "busabase-core/dashboard/page-agent-prompts-button";
 import type { AppBrandingSettingsLabels } from "busabase-core/domains/settings/components/app-branding-settings-tab";
 import { AppBrandingSettingsTab } from "busabase-core/domains/settings/components/app-branding-settings-tab";
 import { SpaceInstructionsSettings } from "busabase-core/domains/space-instructions/components/space-instructions-settings";
@@ -36,6 +37,9 @@ import { VaultSettingsTab } from "~/domains/vault/components/vault-settings-tab"
 import type { WebhookSettingsLabels } from "~/domains/webhook/components/webhook-settings-tab";
 import { WebhookSettingsTab } from "~/domains/webhook/components/webhook-settings-tab";
 import type { TranslationFunctions } from "~/i18n/i18n-types";
+
+/** One local server, no account and a single space: nothing to pin a prompt to. */
+const AGENT_INTEGRATION = { edition: "desktop" } as const;
 
 export type SettingsDialogLabels = TranslationFunctions["settingsDialog"];
 
@@ -181,6 +185,13 @@ export function SettingsDialog({
             ) : null}
             {activeTab === "spaceInstructions" ? (
               <div className="space-y-8">
+                <div className="-mb-5 flex justify-end">
+                  <PageAgentPromptsButton
+                    agentIntegration={AGENT_INTEGRATION}
+                    page="settings-space-instructions"
+                    path="/home"
+                  />
+                </div>
                 <SpaceInstructionsSettings canManage orpc={instructionsOrpc} spaceId="local" />
                 {/* The other piece of space configuration a customer meets first:
                     which Doc/HTML page Home opens with. */}
@@ -206,7 +217,16 @@ export function SettingsDialog({
               <VaultSettingsTab labels={vaultLabels} active={activeTab === "vault"} />
             ) : null}
             {activeTab === "webhook" ? (
-              <WebhookSettingsTab labels={webhookLabels} active={activeTab === "webhook"} />
+              <>
+                <div className="mb-3 flex justify-end">
+                  <PageAgentPromptsButton
+                    agentIntegration={AGENT_INTEGRATION}
+                    page="settings-webhooks"
+                    path="/home"
+                  />
+                </div>
+                <WebhookSettingsTab labels={webhookLabels} active={activeTab === "webhook"} />
+              </>
             ) : null}
             {activeTab === "cloudConnect" ? (
               <CloudConnectSettingsTab

@@ -421,6 +421,48 @@
       "when": 1798350648470,
       "tag": "0059_simple_marvex",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1798429699206,
+      "tag": "0060_colossal_scream",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1798467873030,
+      "tag": "0061_heavy_tigra",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1798513245573,
+      "tag": "0062_blue_firebird",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1798539065857,
+      "tag": "0063_windy_goliath",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1798563409153,
+      "tag": "0064_lush_doomsday",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1798575929789,
+      "tag": "0065_flippant_giant_man",
+      "breakpoints": true
     }
   ]
 }

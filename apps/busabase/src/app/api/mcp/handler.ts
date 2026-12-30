@@ -79,7 +79,8 @@ export const LOCAL_MCP_WRITE_SCHEMA = z.object({
  * (harmless on a read: the header only matters on a request that opens a CR).
  */
 export const getLocalMcpAdditionalInputSchema = (tool: DiscoveredOpenApiTool) =>
-  getBusabaseMcpToolAnnotations(tool).readOnlyHint || tool.keyPath[0] === "tasks"
+  getBusabaseMcpToolAnnotations(tool).readOnlyHint ||
+  ["tasks", "personalTasks"].includes(tool.keyPath[0] ?? "")
     ? undefined
     : LOCAL_MCP_WRITE_SCHEMA;
 

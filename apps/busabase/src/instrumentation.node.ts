@@ -16,6 +16,9 @@
  *   Daily as well as on boot because a desktop install can stay up for weeks —
  *   boot-only retention on a long-lived process is retention in name only.
  *
+ * With that sweep it also gives up direct writes that a crash cut off between
+ * approving and merging, so they do not wait in the Inbox forever.
+ *
  * And it is the workflow scheduler for this single-user host: every few
  * seconds it starts runs queued by record events and resumes Waits whose time
  * has passed. Busabase Cloud does the same from `/api/scheduler/tick`.
@@ -28,6 +31,7 @@ import {
   pruneExpiredSessions,
 } from "busabase-core/domains/agents/logic/agent-session-store";
 import { processDueWorkflowRuns } from "busabase-core/domains/workflow/run-service";
+import { abandonInterruptedWrites } from "busabase-core/logic/cr-lifecycle";
 import { resumeCloudTunnelOnBoot } from "~/domains/settings/logic/cloud-tunnel-client";
 import { readBuiltinVaultRuntimeEnv } from "~/domains/vault/logic/vault";
 
@@ -60,6 +64,11 @@ async function sweep(): Promise<void> {
   if (pruned > 0) console.info(`[agents] pruned ${pruned} expired session(s)`);
 }
 
+async function sweepInterruptedWrites(): Promise<void> {
+  const abandoned = await abandonInterruptedWrites(await getDb());
+  if (abandoned > 0) console.info(`[change-requests] gave up ${abandoned} interrupted write(s)`);
+}
+
 // Boot-time housekeeping must not take the process's unhandled-rejection path
 // when the database cannot start (e.g. a migration failed): the database layer
 // already reports why, and every request surfaces the error on its own.
@@ -77,17 +86,22 @@ void endOrphanedLocalSessions()
   })
   .catch(reportSkipped("ending sessions orphaned by the restart"));
 
-void sweep().catch(reportSkipped("pruning expired sessions"));
+const sweepAll = () => {
+  void sweep().catch(reportSkipped("pruning expired sessions"));
+  void sweepInterruptedWrites().catch((error: unknown) => {
+    console.error(
+      `[change-requests] interrupted write cleanup skipped: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  });
+};
+sweepAll();
 
 // `globalThis`-guarded for the same reason the live-session map is: Next's
 // dev-mode re-evaluation would otherwise stack a new timer per reload. `unref`
 // so a pending sweep never keeps the process alive on shutdown.
 const globalWithSweep = globalThis as GlobalWithSweep;
 if (!globalWithSweep.__busabaseAgentSweepTimer) {
-  globalWithSweep.__busabaseAgentSweepTimer = setInterval(
-    () => void sweep().catch(reportSkipped("pruning expired sessions")),
-    SWEEP_INTERVAL_MS,
-  );
+  globalWithSweep.__busabaseAgentSweepTimer = setInterval(sweepAll, SWEEP_INTERVAL_MS);
   globalWithSweep.__busabaseAgentSweepTimer.unref();
 }
 

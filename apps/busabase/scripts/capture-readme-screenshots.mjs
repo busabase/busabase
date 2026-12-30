@@ -524,7 +524,7 @@ const shots = [
   },
   {
     file: "busabase-inbox-review.png",
-    url: `${BASE}/dashboard/local/inbox?demo=1`,
+    url: `${BASE}/dashboard/local/inbox?view=review&demo=1`,
     waitFor: "text=For review",
   },
   {

@@ -12,6 +12,10 @@ import {
 } from "busabase-core/dashboard/dashboard-shell";
 import type { MoveNodePayload } from "busabase-core/dashboard/use-move-node";
 import { useAppBranding } from "busabase-core/domains/settings/hooks/use-app-branding";
+import {
+  openCalendarHref,
+  taskLayoutHref,
+} from "busabase-core/domains/tasks/hooks/use-task-layout";
 import { useCoreI18n } from "busabase-core/i18n";
 import { DropdownMenuItem, DropdownMenuSeparator } from "kui/dropdown-menu";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "kui/sidebar";
@@ -21,12 +25,14 @@ import {
   BookOpen,
   Bot,
   CalendarClock,
+  CalendarDays,
   ExternalLink,
   Globe,
   Images,
   Inbox,
   LayoutGrid,
   Link2,
+  ListTodo,
   MessagesSquare,
   Network,
   Shapes,
@@ -54,7 +60,7 @@ interface BusabaseDashboardShellProps {
   availableAirAppEngines?: AirAppRunnerKind[];
   /** Engines an operator could turn on here. Shown disabled, with that reason. */
   notConfiguredAirAppEngines?: AirAppRunnerKind[];
-  activeChangeRequestCount?: number;
+  waitingCount?: number;
   nodes: NodeVO[];
   onSearchClick: () => void;
   onCreateClick: (parent?: { id: string; name: string }) => void;
@@ -103,7 +109,7 @@ interface BusabaseDashboardShellProps {
  * only account and multi-workspace actions are inert.
  */
 export function BusabaseDashboardShell({
-  activeChangeRequestCount,
+  waitingCount,
   availableAirAppEngines,
   notConfiguredAirAppEngines,
   children,
@@ -209,8 +215,8 @@ export function BusabaseDashboardShell({
       setSettingsInitialTab(undefined);
       setSettingsDialogOpen(true);
     },
-    // The workspace-wide destinations. Inbox/Activity live here rather than in
-    // the sidebar so the resting sidebar is just Home + Search + the node tree;
+    // The workspace-wide destinations. Activity and the rest live here rather than in
+    // the sidebar so the resting sidebar is its pinned rows and the node tree;
     // opening one surfaces it as the shell's single contextual sidebar row.
     spaceSelectorExtraMenuItems: (
       <>
@@ -220,6 +226,17 @@ export function BusabaseDashboardShell({
         >
           <Inbox />
           <span>{coreMessages.nav.inbox}</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => navigateInWorkspace(taskLayoutHref("/tasks", "list"))}
+          className={currentPath.startsWith("/tasks") ? "bg-accent" : undefined}
+        >
+          <ListTodo />
+          <span>{coreMessages.nav.tasks}</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => navigateInWorkspace(openCalendarHref)}>
+          <CalendarDays />
+          <span>{coreMessages.nav.calendar}</span>
         </DropdownMenuItem>
         <DropdownMenuItem
           onSelect={() => navigateInWorkspace("/activity")}
@@ -326,7 +343,7 @@ export function BusabaseDashboardShell({
   return (
     <>
       <CoreDashboardShell
-        activeChangeRequestCount={activeChangeRequestCount}
+        waitingCount={waitingCount}
         agentIntegration={agentIntegration}
         availableAirAppEngines={availableAirAppEngines}
         notConfiguredAirAppEngines={notConfiguredAirAppEngines}

@@ -168,6 +168,62 @@ test("sends a PDF to a remote agent and restores its transcript after reload", a
   }
 });
 
+test("record dialog hands direct chat and a record prompt to a usable side panel", async ({
+  page,
+  request,
+}, testInfo) => {
+  await connectBudaAgent(page);
+  const slug = `record-handoff-${Date.now()}`;
+  const base = await json<{ id: string }>(
+    await request.post("/api/v1/bases", {
+      data: {
+        autoMerge: true,
+        slug,
+        name: "Partner review",
+        fields: [{ name: "Company", slug: "company", type: "text", required: true }],
+      },
+    }),
+  );
+  await json(
+    await request.post(`/api/v1/bases/${base.id}/change-requests`, {
+      data: {
+        autoMerge: true,
+        fields: { company: "Orchard Studio" },
+        message: "Create a sample partner",
+      },
+    }),
+  );
+  await page.goto(`/dashboard/local/base/${slug}`);
+  const dialog = page.getByTestId("record-detail-dialog");
+  const openPrompts = async () => {
+    await page.locator("[data-expand-record]").first().click();
+    await dialog.getByTestId("node-agent-prompts-button").click();
+    await expect(page.getByTestId("agent-prompts-locator-card")).toContainText("Orchard Studio");
+  };
+  await openPrompts();
+  await page
+    .getByRole("dialog", { name: /Agent prompts/ })
+    .getByTestId("node-agent-actions-trigger")
+    .click();
+  await page.getByRole("menuitem", { name: "Buda AI Agent", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  const composer = page
+    .getByRole("region", { name: "Side panel" })
+    .getByPlaceholder("Message Buda AI Agent…");
+  await composer.click();
+  await expect(composer).toBeFocused();
+  await capture(page, testInfo, "record-direct-chat");
+
+  // The existing tab can still be displaying a different session when the draft arrives.
+  await openPrompts();
+  await page.getByRole("button", { name: "Ask Agent", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(composer.locator("xpath=ancestor::form")).toContainText("Read this record");
+  await composer.click();
+  await expect(composer).toBeFocused();
+  await capture(page, testInfo, "record-prompt-in-composer");
+});
+
 test("previews staged attachments in the agent side panel without sending or removing them", async ({
   page,
   request,
