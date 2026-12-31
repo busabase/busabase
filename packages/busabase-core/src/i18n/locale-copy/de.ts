@@ -4,19 +4,23 @@
 
 import type { copy as agentPromptContextCopy_copy } from "../agent-prompt-context-copy";
 import type { airAppToolbarMessages as airappToolbar_airAppToolbarMessages } from "../airapp-toolbar";
+import type { attachedFileMessages } from "../attached-files";
 import type { translations as budaAcpCopy_translations } from "../buda-acp-copy";
 import type { translations as budaOauthCopy_translations } from "../buda-oauth-copy";
 import type { choiceFieldMessages as choiceField_choiceFieldMessages } from "../choice-field";
 import type { detailValuesMessages as detailValues_detailValuesMessages } from "../detail-values";
+import type { discussionMessages } from "../discussions";
 import type { fieldVisibilityMessages as fieldVisibility_fieldVisibilityMessages } from "../field-visibility";
 import type { fileVersionsMessages as fileVersions_fileVersionsMessages } from "../file-versions";
 import type { folderModeMessages as folderMode_folderModeMessages } from "../folder-mode";
 import type { gridGroupSummaryMessages as gridGroupSummary_gridGroupSummaryMessages } from "../grid-group-summary";
 import type { gridRowHeightMessages as gridRowHeight_gridRowHeightMessages } from "../grid-row-height";
 import type { inlineCellEditMessages as inlineCellEdit_inlineCellEditMessages } from "../inline-cell-edit";
+import type { recordEditMessages } from "../record-edit";
 import type { recordFindMessages as recordFind_recordFindMessages } from "../record-find";
 import type { recordReadingMessages } from "../record-reading";
 import type { recordRevertMessages as recordRevert_recordRevertMessages } from "../record-revert";
+import type { recordToolbarMessages } from "../record-toolbar";
 import type { relationFieldMessages as relationField_relationFieldMessages } from "../relation-field";
 import type { reviewerMessages } from "../reviewers";
 import type {
@@ -30,9 +34,12 @@ import type { waitingMessages } from "../waiting";
 
 export const localeCopyDe: {
   "site-environment:siteEnvironmentMessages": (typeof siteEnvironment_siteEnvironmentMessages)["en"];
+  "record-edit:recordEditMessages": (typeof recordEditMessages)["en"];
   "record-reading:recordReadingMessages": (typeof recordReadingMessages)["en"];
   "tasks:taskMessages": (typeof taskMessages)["en"];
   "waiting:waitingMessages": (typeof waitingMessages)["en"];
+  "attached-files:attachedFileMessages": (typeof attachedFileMessages)["en"];
+  "discussions:discussionMessages": (typeof discussionMessages)["en"];
   "reviewers:reviewerMessages": (typeof reviewerMessages)["en"];
   "record-revert:recordRevertMessages": (typeof recordRevert_recordRevertMessages)["en"];
   "grid-group-summary:gridGroupSummaryMessages": (typeof gridGroupSummary_gridGroupSummaryMessages)["en"];
@@ -44,6 +51,7 @@ export const localeCopyDe: {
   "file-versions:fileVersionsMessages": (typeof fileVersions_fileVersionsMessages)["en"];
   "airapp-toolbar:airAppToolbarMessages": (typeof airappToolbar_airAppToolbarMessages)["en"];
   "buda-oauth-copy:translations": (typeof budaOauthCopy_translations)["en"];
+  "record-toolbar:recordToolbarMessages": (typeof recordToolbarMessages)["en"];
   "choice-field:choiceFieldMessages": (typeof choiceField_choiceFieldMessages)["en"];
   "buda-acp-copy:translations": (typeof budaAcpCopy_translations)["en"];
   "field-visibility:fieldVisibilityMessages": (typeof fieldVisibility_fieldVisibilityMessages)["en"];
@@ -132,6 +140,21 @@ export const localeCopyDe: {
     invalid:
       "Verwenden Sie einen eindeutigen Namen aus Buchstaben, Ziffern und Unterstrichen. Er darf nicht mit einer Ziffer beginnen oder einen reservierten Plattformnamen verwenden.",
     limit: "Du kannst bis zu 100 Einträge konfigurieren.",
+  },
+  "record-edit:recordEditMessages": {
+    save: "Änderungen speichern",
+    submit: "Zur Prüfung senden",
+    request: "Änderungsanfrage senden",
+    saved: "Datensatz gespeichert",
+    submitted: "Änderungsanfrage zur Prüfung gesendet.",
+    viewRequest: "Anfrage ansehen",
+    refreshFailed:
+      "Änderungen übermittelt. Lade die Seite neu, um den aktuellen Datensatz zu sehen.",
+    uploading: "Warte, bis der Upload abgeschlossen ist.",
+    discardTitle: "Ungespeicherte Änderungen verwerfen?",
+    discardBody: "Deine Änderungen an diesem Datensatz wurden noch nicht gespeichert.",
+    keep: "Weiter bearbeiten",
+    discard: "Verwerfen",
   },
   "record-reading:recordReadingMessages": {
     grid: "Raster",
@@ -446,6 +469,16 @@ export const localeCopyDe: {
     "Das Autorisierungsfenster wurde geschlossen. Prüfen Sie gespeicherte Verbindungen oder versuchen Sie es erneut.",
     "Schließen Sie die Buda-Autorisierung im neuen Fenster ab…",
   ],
+  "record-toolbar:recordToolbarMessages": {
+    back: "Zurück zu {name}",
+    minimize: "Als Dialog öffnen",
+    location: "Speicherort",
+    baseInfo: "Base-Informationen",
+    openDetails: "Datensatz-Seitenleiste öffnen",
+    collapseDetails: "Datensatz-Seitenleiste einklappen",
+    finishEditing:
+      "Schließe die Bearbeitung ab oder brich sie ab, bevor du diesen Datensatz verlässt.",
+  },
   "choice-field:choiceFieldMessages": {
     select: "Option auswählen…",
     selectMultiple: "Optionen auswählen…",
@@ -525,7 +558,7 @@ export const localeCopyDe: {
     emptyBody:
       "Bitten Sie jemanden im Team um eine Sache: Die Person wird benachrichtigt, ihr Agent kann sie vorbereiten, und Sie erfahren, wenn sie erledigt ist.",
     noMatch: "Keine passende Aufgabe.",
-    needsYou: "Wartet auf Sie",
+    needsYou: "Sie sind dran",
     yours: "Sie sind dran",
     youWait: "Sie warten auf",
     others: "Aufgaben der anderen",
@@ -563,12 +596,14 @@ export const localeCopyDe: {
     locked: "Nur die beiden Beteiligten und die Space-Admins können das sehen.",
     look: "Ansehen",
     complete: "Erledigt",
+    finishWithout: "Abschließen, ohne auf die Änderung zu warten",
     reply: "Antworten",
     notDone: "Noch nicht fertig",
     stillNeeded: "Doch noch nötig",
     more: "Weitere Aktionen",
     changeDay: "Tag ändern",
     handOver: "An jemand anderen geben",
+    changeDoer: "Ändern",
     callOff: "Absagen",
     limit: "Auf die beiden Beteiligten beschränken",
     limitBody:
@@ -701,6 +736,9 @@ export const localeCopyDe: {
     eventAssigned: "{who} hat {name} gebeten",
     eventToGroup: "{who} hat die Gruppe {group} gebeten",
     eventPutBack: "{who} hat sie zurückgelegt. Jetzt hat sie niemand.",
+    eventClaimed: "{who} hat damit begonnen",
+    eventReleased: "{who} arbeitet nicht mehr daran",
+    eventHandedIn: "{who} ist fertig. Die Änderung wartet auf eine Prüfung.",
     addPersonOrGroup: "Person oder Gruppe auswählen",
     findPersonOrGroup: "Person oder Gruppe suchen",
     groupCount: "Gruppe, {count} Personen",
@@ -775,7 +813,39 @@ export const localeCopyDe: {
       "Änderungen hier und am Inhalt warten auf diese Person. Wer freigeben darf, kann das weiterhin.",
     failed: "Das hat nicht geklappt. Versuche es noch einmal.",
   },
+  "discussions:discussionMessages": {
+    mentions: "Erwähnen Sie",
+    joined: "Sie haben mitgeredet",
+    open: "Ungelöst",
+    joinedEmpty: "Sie haben noch nirgends kommentiert",
+    joinedEmptyBody:
+      "Hier stehen die Diskussionen, in denen Sie schreiben, egal auf welcher Seite.",
+    openEmpty: "Keine Diskussion ist offen",
+    openEmptyBody:
+      "Hier steht, was noch niemand als gelöst markiert hat, egal wer es geschrieben hat.",
+    loadFailed: "Kommentare konnten nicht geladen werden.",
+    ended: "Beendet",
+  },
+  "attached-files:attachedFileMessages": {
+    attach: "Dateien anhängen",
+    attachHint: "Hänge Dateien an. Du kannst sie auch hierher ziehen oder einfügen.",
+    drop: "Loslassen, um die Dateien anzuhängen",
+    uploading: "Wird hochgeladen …",
+    uploadingPercent: "Wird hochgeladen … {percent} %",
+    failed: "Nicht hochgeladen. Versuche es noch einmal.",
+    retry: "{name} erneut hochladen",
+    remove: "{name} entfernen",
+    inTask: "Aufgabe",
+    inComment: "Kommentar",
+    outOfSight:
+      "Sie wird in einer Aufgabe oder einem Kommentar verwendet, den du nicht öffnen kannst.",
+  },
   "waiting:waitingMessages": {
+    all: "Alle",
+    other: "Sonstiges",
+    yourTurn: "Sie sind dran",
+    yourTurnEmpty: "Hier wartet nichts auf Sie",
+    yourTurnEmptyBody: "Was auf dieser Seite an Ihnen liegt, steht hier und auch im Posteingang.",
     title: "Wartet auf Sie",
     empty: "Nichts wartet auf Sie",
     emptyBody:
@@ -785,6 +855,9 @@ export const localeCopyDe: {
     viewAll: "Alle anzeigen",
     toInbox: "Posteingang öffnen",
     toTasks: "Aufgaben öffnen",
+    allTasks: "Alle Aufgaben",
+    allChanges: "Alle Change Requests",
+    allComments: "Alle Kommentare",
     allClear: "Nichts wartet auf Sie",
     more: "{count} weitere",
     youWait: "Sie warten auf",

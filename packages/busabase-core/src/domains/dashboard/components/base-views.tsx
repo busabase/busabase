@@ -85,6 +85,7 @@ import { EmptyState, PropertyRow, SidebarPanel } from "./primitives";
 import { RecordTitleBadge } from "./record-title-badge";
 import { RecordsPaginationBar } from "./records-pagination-bar";
 import { findReverseColumn, RelationReverseSettings } from "./relation-reverse-settings";
+import { RichText } from "./rich-text";
 import { SelectChoicesEditor } from "./select-choices-editor";
 import { NodeDetailSkeleton } from "./skeletons";
 import {
@@ -1217,9 +1218,9 @@ export function BaseSetupView({
                   <span className="text-muted-foreground text-xs">
                     {messages.common.description}
                   </span>
-                  <div className="mt-1 whitespace-pre-wrap text-muted-foreground text-sm">
+                  <RichText className="mt-1 text-muted-foreground text-sm">
                     {base.description || messages.common.none}
-                  </div>
+                  </RichText>
                 </div>
               </div>
               {isBaseSettingsOpen && (
@@ -2334,7 +2335,7 @@ function BaseSidePanelPreview({ orpc, payload }: SidePanelTabProps) {
     <div className="flex h-full flex-col overflow-auto p-4">
       <h2 className="truncate font-medium text-sm">{base.name}</h2>
       {base.description ? (
-        <p className="mt-1 text-muted-foreground text-xs">{base.description}</p>
+        <RichText className="mt-1 text-muted-foreground text-xs">{base.description}</RichText>
       ) : null}
       <dl className="mt-4 flex flex-col gap-2">
         <PropertyRow label={messages.common.fields} value={String(base.fields.length)} />

@@ -288,6 +288,7 @@ export const nodeFilesChangeRequestTask: TaskDefinition<FileTreeChangeRequestInp
     {
       name: "operations",
       kind: "json",
+      jsonType: "array",
       required: true,
       description:
         'File operations, e.g. [{"kind":"update","path":"SKILL.md","content":"...","baseContentHash":"..."}].',

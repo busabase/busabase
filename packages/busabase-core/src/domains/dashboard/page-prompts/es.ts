@@ -63,6 +63,42 @@ export const copy: PagePromptCopy = {
         "Mira las automatizaciones que fallaron o se pararon. Dime qué debía hacer cada una, por qué se paró y cómo arreglarla. No cambies nada todavía.",
       ],
     },
+    "change-requests": {
+      sort: [
+        "Clasificar lo que está abierto",
+        "Separa las solicitudes de cambio abiertas en tres grupos: se pueden aprobar sin riesgo, hay que mirarlas mejor, ya no están al día. Una frase sencilla para cada una. No apruebes ni rechaces ninguna.",
+      ],
+      together: [
+        "Revisarlas conmigo",
+        "Repasa conmigo las solicitudes de cambio abiertas, de una en una: qué sería distinto, qué harías y por qué. Espera mi respuesta antes de la siguiente y haz solo lo que yo responda.",
+      ],
+      stuck: [
+        "Encontrar lo que está parado",
+        "Busca las solicitudes de cambio que llevan más tiempo esperando o que nadie revisa. Di para qué es cada una, quién debería decidir y si todavía encaja con el contenido actual. Solo lectura.",
+      ],
+      recent: [
+        "Contarme qué se fusionó",
+        "Enumera lo que se fusionó en los últimos {{slot:Periodo|7 días|3 días,7 días,30 días}}: qué es distinto ahora, quién lo propuso y quién lo aprobó. Señala lo que parezca raro. Solo lectura.",
+      ],
+    },
+    comments: {
+      answer: [
+        "Responder lo que me espera",
+        "Para cada comentario que espera mi respuesta, lee el contenido del que trata y escribe un borrador corto. Enséñame todos los borradores y publica solo los que yo acepte.",
+      ],
+      open: [
+        "Ver lo que falta resolver",
+        "Enumera las conversaciones sin resolver, primero las más antiguas: cuál es la pregunta, quién tiene que responder y desde cuándo. Solo lectura.",
+      ],
+      decided: [
+        "Reunir lo que se decidió",
+        "Lee las conversaciones de los últimos {{slot:Periodo|7 días|3 días,7 días,30 días}} y enumera qué se decidió y quién lo decidió, con un enlace a cada una. Pon aparte lo que sigue sin decidirse. Solo lectura.",
+      ],
+      close: [
+        "Cerrar lo que ya está claro",
+        "Busca las conversaciones sin resolver cuya pregunta ya tiene respuesta. Di por qué crees que cada una está cerrada y márcala como resuelta solo cuando diga que sí.",
+      ],
+    },
     "change-request": {
       explain: [
         "Explicar este cambio",

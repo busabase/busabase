@@ -1,5 +1,6 @@
 "use client";
 
+import { dropOtherLists } from "openlib/ui/dashboard/list-search";
 import { useSearch } from "wouter";
 import { COMMENT_QUERY_PARAM } from "../../../logic/comment-mentions";
 import { RECORD_PREVIEW_PARAM } from "./record-preview-url";
@@ -16,9 +17,10 @@ import { SOURCE_VIEW_PARAM } from "./source-view-url";
  *
  * `href`'s own explicit query params (if any) win over `currentSearch`'s for
  * the same key; everything else from the current page is preserved as-is,
- * except page-local `record`, `layout` and `fromView`: none describes an arbitrary
- * destination. Same-record navigation opts into `fromView` explicitly, which
- * wins below (openlib's `SPALink` follows the same rule).
+ * except page-local `record`, `layout` and `fromView`, and how the list of
+ * another page was shown: none describes an arbitrary destination. Same-record
+ * navigation opts into `fromView` explicitly, which wins below (openlib's
+ * `SPALink` follows the same rule).
  * Plain function (no hook) so callers building several hrefs in a loop (e.g.
  * mapping linked-record chips) can call `useSearch()` once outside the loop
  * and reuse it here — hooks can't be called per-iteration.
@@ -32,6 +34,7 @@ export function mergeSearchIntoHref(href: string, currentSearch: string): string
   merged.delete(SOURCE_VIEW_PARAM);
   merged.delete("layout");
   merged.delete(COMMENT_QUERY_PARAM);
+  dropOtherLists(merged, path);
   if (hrefQuery) {
     for (const [key, value] of new URLSearchParams(hrefQuery)) {
       merged.set(key, value);

@@ -4,19 +4,23 @@
 
 import type { copy as agentPromptContextCopy_copy } from "../agent-prompt-context-copy";
 import type { airAppToolbarMessages as airappToolbar_airAppToolbarMessages } from "../airapp-toolbar";
+import type { attachedFileMessages } from "../attached-files";
 import type { translations as budaAcpCopy_translations } from "../buda-acp-copy";
 import type { translations as budaOauthCopy_translations } from "../buda-oauth-copy";
 import type { choiceFieldMessages as choiceField_choiceFieldMessages } from "../choice-field";
 import type { detailValuesMessages as detailValues_detailValuesMessages } from "../detail-values";
+import type { discussionMessages } from "../discussions";
 import type { fieldVisibilityMessages as fieldVisibility_fieldVisibilityMessages } from "../field-visibility";
 import type { fileVersionsMessages as fileVersions_fileVersionsMessages } from "../file-versions";
 import type { folderModeMessages as folderMode_folderModeMessages } from "../folder-mode";
 import type { gridGroupSummaryMessages as gridGroupSummary_gridGroupSummaryMessages } from "../grid-group-summary";
 import type { gridRowHeightMessages as gridRowHeight_gridRowHeightMessages } from "../grid-row-height";
 import type { inlineCellEditMessages as inlineCellEdit_inlineCellEditMessages } from "../inline-cell-edit";
+import type { recordEditMessages } from "../record-edit";
 import type { recordFindMessages as recordFind_recordFindMessages } from "../record-find";
 import type { recordReadingMessages } from "../record-reading";
 import type { recordRevertMessages as recordRevert_recordRevertMessages } from "../record-revert";
+import type { recordToolbarMessages } from "../record-toolbar";
 import type { relationFieldMessages as relationField_relationFieldMessages } from "../relation-field";
 import type { reviewerMessages } from "../reviewers";
 import type {
@@ -30,9 +34,12 @@ import type { waitingMessages } from "../waiting";
 
 export const localeCopyVi: {
   "site-environment:siteEnvironmentMessages": (typeof siteEnvironment_siteEnvironmentMessages)["en"];
+  "record-edit:recordEditMessages": (typeof recordEditMessages)["en"];
   "record-reading:recordReadingMessages": (typeof recordReadingMessages)["en"];
   "tasks:taskMessages": (typeof taskMessages)["en"];
   "waiting:waitingMessages": (typeof waitingMessages)["en"];
+  "attached-files:attachedFileMessages": (typeof attachedFileMessages)["en"];
+  "discussions:discussionMessages": (typeof discussionMessages)["en"];
   "reviewers:reviewerMessages": (typeof reviewerMessages)["en"];
   "record-revert:recordRevertMessages": (typeof recordRevert_recordRevertMessages)["en"];
   "grid-group-summary:gridGroupSummaryMessages": (typeof gridGroupSummary_gridGroupSummaryMessages)["en"];
@@ -44,6 +51,7 @@ export const localeCopyVi: {
   "file-versions:fileVersionsMessages": (typeof fileVersions_fileVersionsMessages)["en"];
   "airapp-toolbar:airAppToolbarMessages": (typeof airappToolbar_airAppToolbarMessages)["en"];
   "buda-oauth-copy:translations": (typeof budaOauthCopy_translations)["en"];
+  "record-toolbar:recordToolbarMessages": (typeof recordToolbarMessages)["en"];
   "choice-field:choiceFieldMessages": (typeof choiceField_choiceFieldMessages)["en"];
   "buda-acp-copy:translations": (typeof budaAcpCopy_translations)["en"];
   "field-visibility:fieldVisibilityMessages": (typeof fieldVisibility_fieldVisibilityMessages)["en"];
@@ -125,6 +133,20 @@ export const localeCopyVi: {
     invalid:
       "Dùng tên duy nhất gồm chữ cái, chữ số và dấu gạch dưới. Không bắt đầu bằng chữ số hoặc dùng tên dành riêng cho nền tảng.",
     limit: "Bạn có thể cấu hình tối đa 100 mục.",
+  },
+  "record-edit:recordEditMessages": {
+    save: "Lưu thay đổi",
+    submit: "Gửi duyệt",
+    request: "Gửi yêu cầu thay đổi",
+    saved: "Đã lưu bản ghi",
+    submitted: "Đã gửi yêu cầu thay đổi để xét duyệt.",
+    viewRequest: "Xem yêu cầu",
+    refreshFailed: "Đã gửi thay đổi. Tải lại trang để xem bản ghi mới nhất.",
+    uploading: "Vui lòng đợi tệp tải lên xong.",
+    discardTitle: "Bỏ các thay đổi chưa lưu?",
+    discardBody: "Các thay đổi của bạn với bản ghi này chưa được lưu.",
+    keep: "Tiếp tục chỉnh sửa",
+    discard: "Bỏ thay đổi",
   },
   "record-reading:recordReadingMessages": {
     grid: "Lưới",
@@ -429,6 +451,15 @@ export const localeCopyVi: {
     "Cửa sổ ủy quyền đã đóng. Kiểm tra kết nối đã lưu hoặc thử lại.",
     "Hoàn tất ủy quyền Buda trong cửa sổ mới…",
   ],
+  "record-toolbar:recordToolbarMessages": {
+    back: "Quay lại {name}",
+    minimize: "Mở trong hộp thoại",
+    location: "Vị trí",
+    baseInfo: "Thông tin Base",
+    openDetails: "Mở thanh bên chi tiết bản ghi",
+    collapseDetails: "Thu gọn thanh bên chi tiết bản ghi",
+    finishEditing: "Hoàn tất hoặc hủy chỉnh sửa trước khi rời khỏi bản ghi này.",
+  },
   "choice-field:choiceFieldMessages": {
     select: "Chọn một tùy chọn…",
     selectMultiple: "Chọn nhiều tùy chọn…",
@@ -505,7 +536,7 @@ export const localeCopyVi: {
     emptyBody:
       "Nhờ đồng đội một việc: họ được báo, tác nhân AI của họ có thể chuẩn bị trước, và bạn được báo khi xong.",
     noMatch: "Không có công việc nào khớp.",
-    needsYou: "Đang chờ bạn",
+    needsYou: "Đến lượt bạn",
     yours: "Bạn đang làm",
     youWait: "Bạn đang chờ",
     others: "Của người khác",
@@ -542,12 +573,14 @@ export const localeCopyVi: {
     locked: "Chỉ hai người liên quan và quản trị viên không gian xem được.",
     look: "Xem qua",
     complete: "Xong",
+    finishWithout: "Kết thúc mà không chờ thay đổi",
     reply: "Trả lời",
     notDone: "Chưa xong",
     stillNeeded: "Vẫn cần làm",
     more: "Thao tác khác",
     changeDay: "Đổi ngày",
     handOver: "Giao cho người khác",
+    changeDoer: "Đổi người",
     callOff: "Hủy việc này",
     limit: "Chỉ cho hai người liên quan xem",
     limitBody:
@@ -673,6 +706,9 @@ export const localeCopyVi: {
     eventAssigned: "{who} đã nhờ {name}",
     eventToGroup: "{who} đã nhờ nhóm {group}",
     eventPutBack: "{who} đã trả lại. Hiện chưa ai nhận.",
+    eventClaimed: "{who} đã bắt đầu làm",
+    eventReleased: "{who} đã ngừng làm",
+    eventHandedIn: "{who} đã làm xong. Thay đổi đang chờ duyệt.",
     addPersonOrGroup: "Chọn người hoặc nhóm",
     findPersonOrGroup: "Tìm người hoặc nhóm",
     groupCount: "Nhóm, {count} người",
@@ -744,7 +780,36 @@ export const localeCopyVi: {
       "Thay đổi ở đây và bên trong sẽ chờ người này. Người khác có quyền vẫn duyệt được.",
     failed: "Không thành công. Hãy thử lại.",
   },
+  "discussions:discussionMessages": {
+    mentions: "Nhắc đến bạn",
+    joined: "Bạn tham gia",
+    open: "Chưa giải quyết",
+    joinedEmpty: "Bạn chưa bình luận ở đâu cả",
+    joinedEmptyBody: "Các thảo luận bạn đã viết đều được liệt kê ở đây, dù chúng nằm ở trang nào.",
+    openEmpty: "Không có thảo luận nào chưa giải quyết",
+    openEmptyBody: "Những gì chưa ai đánh dấu là đã giải quyết sẽ hiện ở đây, bất kể ai viết.",
+    loadFailed: "Không tải được bình luận.",
+    ended: "Đã kết thúc",
+  },
+  "attached-files:attachedFileMessages": {
+    attach: "Đính kèm tệp",
+    attachHint: "Đính kèm tệp. Bạn cũng có thể kéo thả hoặc dán tệp vào đây.",
+    drop: "Thả tệp để đính kèm",
+    uploading: "Đang tải lên…",
+    uploadingPercent: "Đang tải lên… {percent}%",
+    failed: "Chưa tải lên được. Hãy thử lại.",
+    retry: "Tải lại {name}",
+    remove: "Bỏ {name}",
+    inTask: "Công việc",
+    inComment: "Bình luận",
+    outOfSight: "Tệp được dùng trong một công việc hoặc bình luận mà bạn không mở được.",
+  },
   "waiting:waitingMessages": {
+    all: "Tất cả",
+    other: "Khác",
+    yourTurn: "Đến lượt bạn",
+    yourTurnEmpty: "Ở đây không có gì chờ bạn",
+    yourTurnEmptyBody: "Việc đến lượt bạn trên trang này hiện ở đây và cả trong hộp thư đến.",
     title: "Đang chờ bạn",
     empty: "Không có gì chờ bạn",
     emptyBody:
@@ -754,6 +819,9 @@ export const localeCopyVi: {
     viewAll: "Xem tất cả",
     toInbox: "Mở hộp thư đến",
     toTasks: "Mở công việc",
+    allTasks: "Tất cả công việc",
+    allChanges: "Tất cả yêu cầu thay đổi",
+    allComments: "Tất cả bình luận",
     allClear: "Không có gì đang chờ bạn",
     more: "còn {count} việc",
     youWait: "Bạn đang chờ",

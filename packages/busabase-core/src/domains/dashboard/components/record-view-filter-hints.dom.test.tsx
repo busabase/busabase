@@ -265,7 +265,6 @@ function openRecord(
       <RecordDetailView
         baseSlug="articles"
         client={client}
-        onDeleteChangeRequest={async () => undefined}
         record={current}
         records={[current]}
         sourceView={sourceView}

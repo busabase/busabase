@@ -445,6 +445,12 @@ describe("ready-state refresh and preview actions", () => {
     const orpc = {
       nodes: { get: { queryOptions: detailOptions } },
       airapps: {
+        siteAddress: {
+          queryOptions: () => ({
+            queryKey: ["site-address"],
+            queryFn: async () => ({ available: false, suffix: null, slug: null }),
+          }),
+        },
         siteDomains: {
           queryOptions: () => ({ queryKey: ["domains", "release-node"] }),
         },

@@ -60,6 +60,10 @@ const UNBATCHABLE_PROCEDURES = new Set([
   // These read a whole app's files and, for two of them, upload it. Seconds of
   // work that must not hold unrelated dashboard reads in the same batch.
   "airapps.siteState",
+  "airapps.siteAddress",
+  "airapps.siteCheckAddress",
+  "airapps.siteSetAddress",
+  "airapps.siteClearAddress",
   "airapps.siteDomains",
   "airapps.siteBindDomain",
   "airapps.siteUnbindDomain",

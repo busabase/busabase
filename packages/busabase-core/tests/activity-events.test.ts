@@ -62,7 +62,8 @@ describe("buildActivityEventFromItem", () => {
       messages,
     );
 
-    expect(event?.title).toBe(messages.activity.auditActions.nodePurged);
+    expect(event?.actionLabel).toBe(messages.activity.actions["node.purged"]);
+    expect(event?.title).toBe(messages.activity.deletedContent);
     expect(event?.body).toBe("");
     expect(event?.title).not.toContain("node.purged");
     expect(event?.title).not.toBe(messages.activity.changeRequestMerged);
@@ -117,6 +118,49 @@ describe("buildActivityEventFromItem", () => {
   it("routes an audit row with no record to its change request", () => {
     const event = buildActivityEventFromItem(auditItem("a3", null, null, "cr9"));
     expect(event?.href).toBe("/inbox/cr9");
+  });
+
+  it.each([
+    ["node.visibility_updated", { to: "private" }, "受限 · 仅被授权的成员可见"],
+    ["node.visibility_updated", { to: "workspace" }, "本空间所有成员"],
+    ["node.visibility_updated", { from: "private", to: null }, "跟随所在文件夹"],
+    ["node.access_granted", { principalName: "Mia", role: "write" }, "Mia · 可写入"],
+    ["node.access_granted", { principalName: "Mia", role: "manage" }, "Mia · 可管理"],
+    ["node.share_updated", { capability: "read" }, "只读"],
+    // A name nobody translated is left out rather than shown as code.
+    ["node.access_granted", { principalName: "Mia", role: "toString" }, "Mia"],
+  ])("says what %s with %o set", (action, metadata, body) => {
+    const item = auditItem("level", null, null);
+    if (item.kind !== "audit") throw new Error("expected an audit item");
+    const event = buildActivityEventFromItem(
+      {
+        ...item,
+        auditEvent: { ...item.auditEvent, action: action as never, metadata },
+        node: { id: "nod1", type: "doc", slug: "plan", name: "Plan" },
+      },
+      coreMessagesByLocale["zh-CN"],
+    );
+    expect(event).toMatchObject({ title: "Plan", body, href: "/doc/plan" });
+  });
+
+  it("names the new role of a member, and opens nothing for a change of the whole space", () => {
+    const item = auditItem("role", null, null);
+    if (item.kind !== "audit") throw new Error("expected an audit item");
+    const of = (action: string, metadata: Record<string, unknown>) =>
+      buildActivityEventFromItem(
+        { ...item, auditEvent: { ...item.auditEvent, action: action as never, metadata } },
+        coreMessagesByLocale["zh-CN"],
+      );
+    expect(of("member.role_updated", { principalName: "Mia", role: "admin" })).toMatchObject({
+      title: "Mia",
+      body: "管理员",
+      href: null,
+    });
+    expect(of("space.instructions_updated", {})).toMatchObject({
+      title: "整个空间",
+      body: "",
+      href: null,
+    });
   });
 
   it("builds a record row from the descriptor's own record", () => {

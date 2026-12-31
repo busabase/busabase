@@ -157,6 +157,7 @@ describe("merged change requests show the change that landed", () => {
     await client.operations.revise({
       operationId: proposal.operations[0]?.id ?? "",
       fields: { name: "Revised plain (renamed)" },
+      removeFields: ["notes"],
       message: "rvp revised",
     });
     await approveAndMerge(proposal.id);

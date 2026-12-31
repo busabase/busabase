@@ -51,6 +51,7 @@ import {
 import {
   isAsked,
   type ReviewedChange,
+  type Reviewer,
   resolveReviewers,
   reviewerColumns,
 } from "../../../logic/change-reviewers";
@@ -170,13 +171,20 @@ const loadToReview = async (db: Db, actorId: string): Promise<ToReview> => {
   // On a host without members everything is theirs.
   const isAlone = !hasContextMemberRoster();
   const leftSince = now().getTime() - QUIET_DAYS * DAY_MS;
+  const isForMe = (reviewer: Reviewer | undefined) =>
+    isAlone ||
+    reviewer?.personId === actorId ||
+    Boolean(reviewer?.teamId && !reviewer.personId && myTeams.has(reviewer.teamId));
+  // Being asked gives no access. What they may approve they may see; the rest is looked up.
+  const onlyAsked = rows.filter(({ id }) => {
+    const reviewer = reviewers.get(id);
+    return !approvable.has(id) && reviewer && isAsked(reviewer) && isForMe(reviewer);
+  });
+  const visible = new Set((await filterVisibleChangeRequestRows(onlyAsked)).map(({ id }) => id));
   for (const row of rows) {
     const change = { ...row, mine: row.submittedBy === actorId };
     const reviewer = reviewers.get(row.id);
-    const isMine =
-      isAlone ||
-      reviewer?.personId === actorId ||
-      Boolean(reviewer?.teamId && !reviewer.personId && myTeams.has(reviewer.teamId));
+    const isMine = isForMe(reviewer);
     // Approved, whoever proposed it can merge it, and need not wait for the reviewer to.
     const isTheirsToMerge = row.status === "approved" && change.mine && approvable.has(row.id);
     if (isTheirsToMerge) {
@@ -184,7 +192,7 @@ const loadToReview = async (db: Db, actorId: string): Promise<ToReview> => {
     } else if (reviewer && isAsked(reviewer)) {
       // Asked is asked, also when they can only read it and say what they think.
       // One by one is one by one; what falls to them by a default comes in piles.
-      if (isMine)
+      if (isMine && (approvable.has(row.id) || visible.has(row.id)))
         (row.byAgent && reviewer.by === "default" ? found.ofAgents : found.mine).push(change);
     } else if (!approvable.has(row.id)) {
     } else if (isMine) {

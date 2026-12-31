@@ -51,6 +51,9 @@ describe("what an address names", () => {
     ["/base/customers/rec123/edit", "record", { nodeId: "customers", recordId: "rec123" }],
     ["/inbox/crq1/opr1", "change-request", { changeRequestId: "crq1", operationId: "opr1" }],
     ["/inbox", "inbox", {}],
+    ["/change-requests", "change-requests", {}],
+    ["/change-requests/crq1", "change-request", { changeRequestId: "crq1" }],
+    ["/comments", "comments", {}],
     ["/", "home", {}],
   ])("%s is %s", (path, id, params) => {
     expect(match(path)).toMatchObject({ address: { id }, params });

@@ -21,7 +21,7 @@ const en = {
   noMatch: "No task matches.",
 
   // Sections of the page.
-  needsYou: "Waiting for you",
+  needsYou: "Your turn",
   nobody: "Nobody has these yet",
   yours: "You are on it",
   youWait: "You are waiting for",
@@ -81,6 +81,7 @@ const en = {
   // What a person can do.
   look: "Take a look",
   complete: "Done",
+  finishWithout: "Finish without waiting for the change",
   take: "I'll do it",
   join: "Join in",
   leave: "Leave",
@@ -90,6 +91,7 @@ const en = {
   more: "More actions",
   changeDay: "Change the day",
   handOver: "Hand it to somebody else",
+  changeDoer: "Change",
   assign: "Ask somebody",
   assignTitle: "Who should do it?",
   callOff: "Call it off",
@@ -138,6 +140,9 @@ const en = {
   eventAssigned: "{who} asked {name} to do it",
   eventToGroup: "{who} asked the group {group} to do it",
   eventPutBack: "{who} put it back. Nobody has it now.",
+  eventClaimed: "{who} started working on it",
+  eventReleased: "{who} stopped working on it",
+  eventHandedIn: "{who} is done. The change waits for a reviewer.",
   eventDue: "{who} set the day to {day}",
   eventDueMoved: "{who} moved the day from {from} to {day}",
   eventNoDue: "{who} removed the day",

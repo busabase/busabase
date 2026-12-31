@@ -1,6 +1,6 @@
-import type { BusabaseDashboardApiClient } from "busabase-contract/api-client";
 import { MULTIPART_UPLOAD_THRESHOLD } from "open-domains/attachments/utils";
 import { useCallback } from "react";
+import type { AssetUploadClient } from "../helpers/asset-upload-client";
 import { completeAttachmentUpload } from "../helpers/attachment-upload";
 import { uploadMultipartParts } from "../helpers/multipart-upload";
 import {
@@ -18,17 +18,6 @@ export interface AttachmentUploadOptions {
    */
   onProgress?: (percent: number) => void;
 }
-
-/** The upload calls this hook makes; the dashboard client has them all. */
-export type AssetUploadClient = Pick<
-  BusabaseDashboardApiClient,
-  | "createAssetUploadUrl"
-  | "confirmAsset"
-  | "createAssetMultipartUpload"
-  | "signAssetMultipartParts"
-  | "completeAssetMultipartUpload"
-  | "abortAssetMultipartUpload"
->;
 
 /**
  * Upload a file for a Base file field: request asset URL → push bytes (dev

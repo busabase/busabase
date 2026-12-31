@@ -1,11 +1,14 @@
 "use client";
 
+import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import { Skeleton } from "kui/skeleton";
 import { CalendarDays, ChevronRight, List } from "lucide-react";
 import { SPALink as Link } from "openlib/ui/dashboard";
 import { type ReactNode, useEffect, useState } from "react";
 import { useCoreI18n } from "../../../i18n";
 import { useKeepFocus } from "../../dashboard/hooks/use-keep-focus";
+import { useWaiting } from "../../waiting/hooks/use-waiting";
+import { countKind, numbersOf } from "../../waiting/utils/waiting-view";
 import { useTaskCopy } from "../hooks/use-task-copy";
 import { taskLayoutHref, useTaskLayout } from "../hooks/use-task-layout";
 import { TaskProblem } from "./task-parts";
@@ -132,19 +135,33 @@ export function Folded({
   );
 }
 
-/** The space's tasks, and the reader's own. */
-export function TaskTabs({ active }: { active: "space" | "personal" }) {
+/** The space's tasks, and the reader's own. Each says how many of them wait: all that the Inbox has. */
+export function TaskTabs({
+  active,
+  orpc,
+}: {
+  active: "space" | "personal";
+  orpc: BusabaseQueryUtils;
+}) {
   const { copy } = useTaskCopy();
+  const { data: waiting } = useWaiting(orpc);
+  const all = numbersOf(waiting).tasks;
+  const personal = waiting ? countKind(waiting.needsYou, "personal_task") : 0;
   const tabs = [
-    { key: "space", href: "/tasks", label: copy.tabSpace },
-    { key: "personal", href: "/tasks/personal", label: copy.tabPersonal },
+    { count: all && all - personal, key: "space", href: "/tasks", label: copy.tabSpace },
+    {
+      count: all && personal,
+      key: "personal",
+      href: "/tasks/personal",
+      label: copy.tabPersonal,
+    },
   ];
   return (
     <nav aria-label={copy.title} className="flex items-center gap-1">
-      {tabs.map(({ href, key, label }) => (
+      {tabs.map(({ count, href, key, label }) => (
         <Link
           aria-current={key === active ? "page" : undefined}
-          className={`inline-flex h-8 items-center rounded-md border px-3 font-medium text-sm transition-colors ${
+          className={`inline-flex h-8 items-center gap-1.5 rounded-md border px-3 font-medium text-sm transition-colors ${
             key === active
               ? "border-border/60 bg-muted/70 text-foreground"
               : "border-transparent text-muted-foreground hover:bg-accent/60 hover:text-foreground"
@@ -154,6 +171,7 @@ export function TaskTabs({ active }: { active: "space" | "personal" }) {
           key={key}
         >
           {label}
+          {count ? <span className="font-mono text-muted-foreground text-xs">{count}</span> : null}
         </Link>
       ))}
     </nav>

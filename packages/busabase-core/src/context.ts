@@ -227,6 +227,17 @@ export type BusabaseTaskNotice =
   | "taken"
   /** Whoever had it left the space (`actorId`), so it is theirs again. */
   | "returned"
+  /** What was made for it did not go through its review: whoever has it is not done yet. */
+  | "sent_back"
+  /** Whoever asked for it left the space (`actorId`): theirs to follow up now. */
+  | "taken_over"
+  /** The same, for whoever has it: somebody else follows it up. */
+  | "requester_left"
+  /** Limited to its two people, so whoever had joined is not in it any more. */
+  | "limited"
+  /** Somebody (`actorId`) is in it from now on, or no longer. Asks nothing of anybody. */
+  | "joined"
+  | "left"
   | "cancelled"
   | "done"
   /** Reminders. */
@@ -244,6 +255,8 @@ export interface BusabaseTaskNoticeItem {
   startDate: string | null;
   requesterId: string;
   assigneeId: string | null;
+  /** Whose answer it waits for. */
+  waitingOnId: string | null;
   /** Only the two people in it and space managers can see it. */
   involved: boolean;
   brief: { why?: string | null; materials?: string | null; doneWhen?: string | null };
@@ -267,6 +280,8 @@ export type BusabaseNotificationEvent =
       via: string | null;
       /** Name of the group that was asked, with `offered`. */
       team: string | null;
+      /** Who had it until now, with `handed_over`: they can stop. */
+      hadItId: string | null;
       /** Dashboard-relative path to the task, or to the list for several. */
       path: string;
       /** Null for a reminder. */
@@ -325,6 +340,8 @@ export type BusabaseNotificationEvent =
       spaceId: string;
       changeRequestId: string;
       verdict: "approved" | "rejected";
+      /** People its words mention. They hear about it as `comment.mentioned` instead. */
+      mentionedIds: string[];
       actorId: string;
     }
   | {

@@ -16,6 +16,7 @@ import { SidebarTrigger } from "kui/sidebar";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "kui/tooltip";
 import { Info, MoreHorizontal } from "lucide-react";
 import { SPALink as Link } from "openlib/ui/dashboard";
+import { markdownWithoutMarks } from "openlib/utils/markdown-preview";
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useSearch } from "wouter";
@@ -27,6 +28,7 @@ import { useTopbarNodeInfoStore } from "../store/topbar-node-info-store";
 import { useIsAnonymousVisitor } from "../visitor-context";
 import { CopyLocatorIconButton } from "./copy-locator-button";
 import { NodeSettingsDialog, type NodeSettingsTab } from "./node-settings-dialog";
+import { RecordToolbarTooltip } from "./record-toolbar-button";
 
 /**
  * The workbench topbar row: sidebar toggle, breadcrumb, then whatever the
@@ -38,13 +40,33 @@ import { NodeSettingsDialog, type NodeSettingsTab } from "./node-settings-dialog
 export function BusabaseTopbar({
   items,
   showNodeInfo,
+  recordToolbar,
   children,
 }: {
   items: BusabaseBreadcrumbItem[];
   showNodeInfo?: boolean;
+  recordToolbar?: ReactNode;
   children?: ReactNode;
 }) {
   const messages = useCoreI18n();
+  if (recordToolbar) {
+    return (
+      <TooltipProvider delayDuration={250}>
+        <div
+          className="flex h-12 shrink-0 items-center border-b bg-background/80 px-1 backdrop-blur-sm sm:gap-2 sm:px-4"
+          data-dashboard-topbar
+        >
+          <RecordToolbarTooltip label={messages.shell.toggleSidebar}>
+            <SidebarTrigger
+              aria-label={messages.shell.toggleSidebar}
+              className="size-8 shrink-0 text-muted-foreground hover:bg-muted hover:text-foreground max-sm:size-11 sm:pointer-coarse:size-10"
+            />
+          </RecordToolbarTooltip>
+          {recordToolbar}
+        </div>
+      </TooltipProvider>
+    );
+  }
   // Compact spacing keeps the node name readable beside the phone's actions.
   return (
     <div
@@ -258,7 +280,7 @@ export function TopbarNodeInfoButton() {
                 className="max-w-xs whitespace-pre-line wrap-break-word"
                 side="bottom"
               >
-                {description || messages.nodeDetail.details}
+                {description ? markdownWithoutMarks(description) : messages.nodeDetail.details}
               </TooltipContent>,
               document.body,
             )}
@@ -319,10 +341,7 @@ function TopbarNodeLocatorButton({
  * reading the store directly in `dashboard/index.tsx`) so a registration
  * change only re-renders this small slot, not the whole dashboard shell.
  *
- * Deliberately separate from the older, unrelated `topbarActions` slot next
- * to it in `index.tsx` (`RecordTopbarActions` / `BaseTopbarActions`, a
- * page-level tab switcher) — this one is additive, for the per-node action
- * cluster only.
+ * This slot supplements page-level navigation with node actions only.
  */
 export function TopbarNodeActionsSlot({ readOnly = false }: { readOnly?: boolean }) {
   const actions = useTopbarNodeActionsStore((state) =>

@@ -36,8 +36,11 @@ import type {
   CommentMentionVO,
   CommentSubjectType,
   CommentVO,
+  DiscussionPageVO,
+  DiscussionVO,
   FileNodeVO,
   FormVO,
+  ListDiscussionsInput,
   ListFormsDTO,
   ListFormsVO,
   NodeSearchResultVO,
@@ -467,6 +470,88 @@ export const demoMarkMentionsRead = (commentId: string) => {
     unreadCount: demoMentionedCommentIds().filter(
       (comment) => !demoReadMentionCommentIds.has(comment.id),
     ).length,
+  };
+};
+
+/** Name and page of what a demo comment is on. */
+const demoPlaceOf = (
+  comment: CommentVO,
+): { closed: boolean; href: string | null; place: string | null } => {
+  const { bases, changeRequests, records } = dataset();
+  const change = changeRequests.find(({ id }) => id === comment.changeRequestId);
+  if (change) {
+    return {
+      closed: !(OPEN_CHANGE_REQUEST_STATUSES as readonly string[]).includes(change.status),
+      href: demoCommentHref(comment),
+      place: change.node?.name ?? change.base?.name ?? null,
+    };
+  }
+  const record = records.find(({ id }) => id === comment.recordId);
+  const base = bases.find(({ id }) => id === record?.baseId);
+  return {
+    closed: false,
+    href: record && base ? `/base/${base.slug}/${record.id}` : null,
+    place: base?.name ?? null,
+  };
+};
+
+export const demoCommentHref = ({
+  changeRequestId,
+  subjectId,
+  subjectType,
+}: Pick<CommentVO, "changeRequestId" | "subjectId" | "subjectType">): string | null =>
+  changeRequestId
+    ? `/inbox/${changeRequestId}${subjectType === "operation" ? `/${subjectId}` : ""}`
+    : null;
+
+/** The discussions of the demo space, as `logic/comment-discussions.ts` lists real ones. */
+export const demoListDiscussions = ({
+  page,
+  pageSize,
+  view,
+}: ListDiscussionsInput): DiscussionPageVO => {
+  const discussions = new Map<string, CommentVO[]>();
+  for (const comment of dataset().comments) {
+    const id = comment.rootCommentId ?? comment.id;
+    discussions.set(id, [...(discussions.get(id) ?? []), comment]);
+  }
+  const say = (comment: CommentVO): DiscussionVO["first"] => ({
+    commentId: comment.id,
+    authorId: comment.authorId,
+    author: comment.author ?? null,
+    via: comment.via ?? null,
+    body: comment.body,
+    createdAt: comment.createdAt,
+  });
+  const all = [...discussions].flatMap(([id, talk]): DiscussionVO[] => {
+    const said = talk.toSorted((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const first = said[0];
+    const last = said.at(-1);
+    if (!first || !last) return [];
+    const { closed, href, place } = demoPlaceOf(first);
+    const open = !closed && !first.resolvedAt;
+    const isWanted =
+      view === "open" ? open : said.some(({ authorId }) => authorId === DEMO_ACTOR_ID);
+    if (!isWanted) return [];
+    return [
+      {
+        id,
+        subjectType: first.subjectType,
+        subjectId: first.subjectId,
+        place,
+        href,
+        open,
+        replies: said.length - 1,
+        first: say(first),
+        last: last === first ? null : say(last),
+      },
+    ];
+  });
+  const latest = ({ first, last }: DiscussionVO) => (last ?? first).createdAt;
+  const start = (page - 1) * pageSize;
+  return {
+    items: all.sort((a, b) => latest(b).localeCompare(latest(a))).slice(start, start + pageSize),
+    hasMore: all.length > start + pageSize,
   };
 };
 
@@ -941,7 +1026,7 @@ export const demoGetAsset = (assetId: string): AssetDetailVO => {
   if (!asset) {
     throw notFound("Asset", assetId);
   }
-  return { asset, usages: usages.get(assetId) ?? [] };
+  return { asset, usages: usages.get(assetId) ?? [], mentions: [] };
 };
 
 const toSearchText = (fields: Record<string, unknown>) =>

@@ -12,7 +12,19 @@ import type {
   TaskWordsVO,
 } from "busabase-contract/domains/tasks/types";
 import type { UserRefVO } from "busabase-contract/types";
-import { and, asc, desc, eq, getTableColumns, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  inArray,
+  isNull,
+  like,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 import {
   getContextActorTeamIds,
   getContextIsSpaceManager,
@@ -588,14 +600,17 @@ const PEOPLE_IN: Record<string, readonly string[]> = {
   "task.left": ["person"],
 };
 
-/** What happened to one task. The caller has already been allowed to see it. */
+/**
+ * What happened to one task. The caller has already been allowed to see it. What
+ * was said in it is not here: the comments themselves are next to it.
+ */
 export const loadTaskHistory = async (db: Db, taskId: string): Promise<TaskEventVO[]> => {
   const all = await db
     .select()
     .from(busabaseAuditEvents)
     .where(
       or(
-        eq(busabaseAuditEvents.taskId, taskId),
+        and(eq(busabaseAuditEvents.taskId, taskId), like(busabaseAuditEvents.action, "task.%")),
         and(
           inArray(busabaseAuditEvents.action, [...CHANGE_ACTIONS]),
           inArray(

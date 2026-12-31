@@ -70,7 +70,11 @@ const serve = (tasks: TaskVO[], detail: Partial<TaskDetailVO> = {}) => {
       members: vi.fn(async () => [LIN, ZHE, ANA]),
       teams: vi.fn(async () => [DESIGN, { id: "team_new", name: "Empty", count: 0 }]),
     },
-    waiting: { list: vi.fn(async () => ({})) },
+    waiting: {
+      list: vi.fn(async () => ({
+        needsYou: { byKind: { task: 2, personal_task: 1 }, count: 3, inOtherSpaces: [], items: [] },
+      })),
+    },
     personalTasks: { list: vi.fn(async () => ({ items: [], total: 0 })) },
     changeRequests: { review: vi.fn(async () => ({ results: [] })) },
   };
@@ -87,6 +91,11 @@ const show = (node: ReactNode) =>
     </QueryClientProvider>,
   );
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+/** What the menu has, once it is open. */
+const openMenu = async () => {
+  fireEvent.pointerDown(screen.getByRole("button", { name: "More actions" }), { button: 0 });
+  return (await screen.findAllByRole("menuitem")).map(({ textContent }) => textContent);
+};
 const write = (box: HTMLElement, value: string) =>
   fireEvent.change(box, { target: { value, selectionStart: value.length } });
 
@@ -96,6 +105,13 @@ afterEach(() => {
 });
 
 describe("the task page", () => {
+  it("says on each tab how many of its tasks wait for the reader", async () => {
+    const { orpc } = serve([taskFixture({ id: "a", title: "Mine to do" })]);
+    show(<TasksView id={null} orpc={orpc} />);
+    expect(await screen.findByRole("link", { name: /^This space\s*2$/ })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /^Personal\s*1$/ })).toBeTruthy();
+  });
+
   it("puts what waits for the reader first and keeps the rest folded", async () => {
     const { orpc, server } = serve([
       taskFixture({ id: "a", title: "Mine to do" }),
@@ -294,15 +310,13 @@ describe("a task", () => {
       permissions: { ...none, approve: false, complete: true, leave: true },
     });
     const doers = (await screen.findByText("Doing it")).nextElementSibling as HTMLElement;
-    expect([...doers.children].map(({ textContent }) => textContent)).toEqual([
-      expect.stringMatching(/Zhe.*Up now/),
-      expect.stringMatching(/Ana$/),
-    ]);
+    expect(
+      [...(doers.firstElementChild as HTMLElement).children].map(({ textContent }) => textContent),
+    ).toEqual([expect.stringMatching(/Zhe.*Up now/), expect.stringMatching(/Ana$/)]);
     expect(screen.queryByRole("button", { name: "Join in" })).toBeNull();
-    // It is not their turn, so finishing it is in the menu.
-    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
-    fireEvent.pointerDown(screen.getByRole("button", { name: "More actions" }), { button: 0 });
-    expect(await screen.findByRole("menuitem", { name: "Done" })).toBeTruthy();
+    // It is not their turn, and they can finish it all the same. The menu does not say it again.
+    expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
+    expect(await openMenu()).toEqual(["Leave"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Leave" }));
     await waitFor(() =>
       expect(joined.tasks.update).toHaveBeenCalledWith({ taskId: "tsk_1", leave: true }),
@@ -339,11 +353,131 @@ describe("a task", () => {
     );
     cleanup();
 
-    // Asked a question about a task they are not in: the answer is all there is to give.
+    // Whoever asked for it is asked something: they answer, or say that it is done.
     open({ ...task, participants: [LIN], you: { ...you, joined: false } });
     expect(await screen.findByRole("textbox")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Hand it to the next person" })).toBeNull();
+  });
+
+  const requester = {
+    assignee: false,
+    requester: true,
+    joined: false,
+    turn: false,
+    needed: false,
+  };
+
+  it("shows whoever asked for it what they can do, beside what it changes", async () => {
+    const task = taskFixture({
+      you: requester,
+      dueDate: "2027-01-08",
+      permissions: { ...taskFixture().permissions, approve: false, cancel: true },
+    });
+    const server = open(task);
+    const beside = await screen.findByRole("complementary");
+    // The menu keeps what is rare or cannot be undone.
+    expect(await openMenu()).toEqual(["Limit it to the two people in it", "Call it off"]);
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+
+    const factOf = (label: string) =>
+      within(within(beside).getByText(label).nextElementSibling as HTMLElement);
+    const change = factOf("Doing it").getByRole("button", { name: "Change" });
+    change.focus();
+    fireEvent.click(change);
+    // The list of people opens by itself on top of the question.
+    expect(await screen.findByText("Who should do it instead?")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel", hidden: true }));
+    await waitFor(() => expect(document.activeElement).toBe(change));
+
+    fireEvent.click(factOf("By when").getByRole("button", { name: "Add a first day" }));
+    expect(await screen.findByRole("button", { name: "First day" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add a first day" })).toBeNull();
+
+    fireEvent.click(within(beside).getByRole("button", { name: "Done", hidden: true }));
+    await waitFor(() =>
+      expect(server.tasks.update).toHaveBeenCalledWith({ taskId: "tsk_1", status: "done" }),
+    );
+  });
+
+  it("does not seem to replace the last of several people", async () => {
+    open(taskFixture({ you: requester, participants: [ANA] }));
+    const doers = (await screen.findByText("Doing it")).nextElementSibling as HTMLElement;
+    expect(within(doers).getByRole("button").textContent).toBe("Hand it to somebody else");
+  });
+
+  it("puts taking it first when nobody has it, and asking somebody where the name would be", async () => {
+    open(
+      taskFixture({
+        ...NOBODYS,
+        you: requester,
+        permissions: { ...NOBODYS.permissions, complete: true },
+      }),
+    );
+    const beside = await screen.findByRole("complementary");
+    const buttons = within(beside)
+      .getAllByRole("button")
+      .map(({ textContent }) => textContent);
+    expect(buttons.indexOf("I'll do it")).toBeGreaterThan(-1);
+    expect(buttons.indexOf("Done")).toBe(buttons.indexOf("I'll do it") + 1);
+    fireEvent.click(within(beside).getByRole("button", { name: "Ask somebody" }));
+    expect(await screen.findByText("Who should do it?")).toBeTruthy();
+  });
+
+  it("asks for a decision above the background, and for the work below it", async () => {
+    const brief = { why: "The price went up", materials: null, doneWhen: null };
+    const nobodys = taskFixture({
+      ...NOBODYS,
+      brief,
+      you: requester,
+      permissions: { ...NOBODYS.permissions, complete: true },
+    });
+    const isAbove = (first: HTMLElement, second: HTMLElement) =>
+      Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+    show(<TaskCard expanded orpc={serve([nobodys]).orpc} task={nobodys} />);
+    expect(
+      isAbove(screen.getByRole("button", { name: "I'll do it" }), screen.getByText(brief.why)),
+    ).toBe(true);
+    cleanup();
+
+    const asked = taskFixture({ brief, you: requester });
+    show(<TaskCard expanded orpc={serve([asked]).orpc} task={asked} />);
+    expect(isAbove(screen.getByText(brief.why), screen.getByRole("button", { name: "Done" }))).toBe(
+      true,
+    );
+  });
+
+  it("says in the menu that finishing goes past a prepared change", async () => {
+    const server = open(taskFixture({ you: requester, drafts: [draftFixture()] }));
+    expect(await screen.findByRole("complementary")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+    expect(await openMenu()).toContain("Finish without waiting for the change");
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Finish without waiting for the change" }),
+    );
+    expect(await screen.findByText("Finish without the prepared change?")).toBeTruthy();
+    expect(server.tasks.update).not.toHaveBeenCalled();
+    cleanup();
+
+    // With a reviewer: the task ends when they approve, so there is nothing to press.
+    const inReview = draftFixture({ state: "in_review" });
+    open(taskFixture({ you: requester, turn: null, drafts: [inReview] }));
+    expect(await screen.findByText(/A reviewer has to approve/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+    expect(await openMenu()).toEqual(["Limit it to the two people in it"]);
+  });
+
+  it("shows finishing on an open card beside content, and in the menu of a closed one", async () => {
+    const task = taskFixture({ you: requester });
+    const { orpc } = serve([task]);
+    show(<TaskCard expanded onToggle={vi.fn()} orpc={orpc} task={task} />);
+    expect(await screen.findByRole("button", { name: "Done" })).toBeTruthy();
+    expect(await openMenu()).not.toContain("Done");
+    cleanup();
+
+    show(<TaskCard expanded={false} onToggle={vi.fn()} orpc={orpc} task={task} />);
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+    expect(await openMenu()).toContain("Done");
   });
 
   it("puts whoever joined on top of the people it can go to", async () => {
@@ -377,11 +511,7 @@ describe("a task", () => {
     expect(within(brief).getByRole("heading", { name: "Where" }).tagName).toBe("H3");
     const links = within(brief).getAllByRole("link");
     expect(links.map((link) => link.getAttribute("href"))).toEqual(["https://example.com/list"]);
-    expect(
-      within(brief)
-        .getByText(/Phone: 1/)
-        .querySelector("br"),
-    ).toBeTruthy();
+    expect(within(brief).getByText(/Phone: 1/).textContent).toBe("Phone: 1\nAddress: 2");
   });
 
   it("puts the cursor under a question on its page, and shows the question on a closed card", async () => {
@@ -426,7 +556,7 @@ describe("a task", () => {
     ]);
     expect(facts).toEqual([
       // One person does it, and the short state names them: nothing to mark.
-      ["Doing it", expect.stringMatching(/Zhe$/)],
+      ["Doing it", expect.stringMatching(/ZheChange$/)],
       ["Asked by", expect.stringMatching(/Lin$/)],
       ["By when", expect.any(String)],
       ["About", "Poster"],

@@ -9,9 +9,18 @@ import {
   getVaultSettings,
   updateVaultSettings,
 } from "../../vault/logic/vault-logic";
-import { getAgentConnectionDetail, renameAgentConnection } from "./agent-connection-detail";
+import {
+  getAgentConnectionDetail,
+  renameAgentConnection,
+  shownAgentName,
+} from "./agent-connection-detail";
 import { connectionDisplayName, listConnectionNames } from "./agent-connection-name";
-import { getBudaConnection, listBudaConnections, saveBudaConnection } from "./buda-connection";
+import {
+  disconnectBuda,
+  getBudaConnection,
+  listBudaConnections,
+  saveBudaConnection,
+} from "./buda-connection";
 
 const asActor = <T>(actorId: string, spaceId: string, fn: () => Promise<T>) =>
   runWithBusabaseContext({ actorId, spaceId }, fn);
@@ -168,6 +177,30 @@ describe("saved agent connection details and names", () => {
         expect(detail.connectedBy).toBeNull();
       },
     );
+  });
+
+  it("names an agent for Activity as people see it, and never fails over a name", async () => {
+    const slug = await asActor("owner", "shown", async () => {
+      const saved = await saveBudaConnection({
+        kind: "api-token",
+        endpoint: "wss://buda.im/api/acp?agentId=shown-agent",
+        accessToken: "private-access-token",
+        agentId: "shown-agent",
+        agentName: "Original agent",
+      });
+      await renameAgentConnection(saved, "Release helper");
+      return saved;
+    });
+    const shown = (actorId: string, agentSlug = slug) =>
+      asActor(actorId, "shown", () => shownAgentName(agentSlug, "What it calls itself"));
+    expect(await shown("owner")).toBe("Release helper");
+    // A teammate sees the name its owner gave it.
+    expect(await shown("teammate")).toBe("Release helper");
+    // One that has no saved connection, such as an agent on this computer.
+    expect(await shown("owner", "claude-acp")).toBe("What it calls itself");
+    // Its conversations can be deleted after the connection is gone.
+    await asActor("owner", "shown", () => disconnectBuda(slug));
+    expect(await shown("owner")).toBe("Release helper");
   });
 
   it("rejects empty or oversized names before any write", async () => {

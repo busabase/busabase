@@ -23,6 +23,7 @@ import {
   discussionKey,
   discussionOf,
   rootId,
+  sentBackTo,
   takeReadable,
   WAITING_DAYS,
 } from "./discussions";
@@ -86,6 +87,7 @@ export const loadMyOpenQuestions = async (db: Db, actorId: string): Promise<Wait
           or(isNull(spoke.at), lte(spoke.at, busabaseComments.createdAt)),
           notExists(isATask),
           notExists(closedChangeRequest(db)),
+          notExists(sentBackTo(db, busabaseCommentMentions.targetId)),
         ),
       )
       .orderBy(

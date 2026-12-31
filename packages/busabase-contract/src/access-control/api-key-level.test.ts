@@ -135,6 +135,8 @@ describe("resolveRequiredLevel", () => {
       "siteGoLive",
       "siteRepublish",
       "siteRollback",
+      "siteCheckAddress",
+      "siteSetAddress",
       "siteBindDomain",
       "siteSetPrimaryDomain",
     ]) {
@@ -144,7 +146,13 @@ describe("resolveRequiredLevel", () => {
     }
     expect(resolveRequiredLevel(["workbench", "nodes", "share", "set"], "POST")).toBe("manage");
     // Preview and taking a site or domain down stay with every editor.
-    for (const procedure of ["siteDeployPreview", "siteUnpublish", "siteUnbindDomain"]) {
+    for (const procedure of [
+      "siteDeployPreview",
+      "siteUnpublish",
+      "siteAddress",
+      "siteClearAddress",
+      "siteUnbindDomain",
+    ]) {
       expect(resolveRequiredLevel(["workbench", "airapps", procedure], "POST"), procedure).toBe(
         "write",
       );

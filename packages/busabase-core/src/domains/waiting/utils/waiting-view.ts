@@ -6,8 +6,10 @@
 
 import type { TaskPageVO } from "busabase-contract/domains/tasks/types";
 import type { WaitingItemVO, WaitingVO } from "busabase-contract/domains/waiting/types";
+import { markdownOneLine } from "openlib/utils/markdown-preview";
 import type { TaskMessages } from "../../../i18n/tasks";
 import type { WaitingMessages } from "../../../i18n/waiting";
+import { movedTo } from "../../dashboard/helpers/moved-pages";
 import type { NextDaysStart } from "../../tasks/utils/next-days";
 import {
   describeDay,
@@ -31,7 +33,24 @@ export type WaitingAct =
   /** A reminder: it can be ticked off from here. */
   | "finish";
 
+/** Where a thing belongs besides the Inbox, which has all of them. */
+export type WaitingArea = "tasks" | "changes" | "comments" | "other";
+export const WAITING_AREAS: readonly WaitingArea[] = ["tasks", "changes", "comments", "other"];
+
+const AREA_PARAM = "inboxKind";
+
+/** Names "all" too: links keep what is in the address already. */
+export const inboxHref = (area: WaitingArea | "all"): string => `/inbox?${AREA_PARAM}=${area}`;
+
+/** Null for all of them. */
+export const readInboxArea = (search: string): WaitingArea | null => {
+  const asked = new URLSearchParams(search).get(AREA_PARAM);
+  return WAITING_AREAS.find((area) => area === asked) ?? null;
+};
+
 interface KindView {
+  /** What has no page of its own is `other`. */
+  area?: WaitingArea;
   /** After the name of whoever is behind it. */
   did: keyof WaitingMessages;
   /** Instead of all that, when nobody is. */
@@ -46,19 +65,26 @@ interface KindView {
 }
 
 const KINDS: Record<string, KindView> = {
-  task: { did: "task", alone: "ownTask", button: "look" },
-  task_question: { did: "taskQuestion", chip: "toAnswer", button: "reply", act: "reply" },
-  comment: { did: "comment", chip: "toAnswer", button: "reply", act: "reply" },
-  change_request: { did: "changeRequest", chip: "toReview", button: "review" },
+  task: { area: "tasks", did: "task", alone: "ownTask", button: "look" },
+  task_question: {
+    area: "tasks",
+    did: "taskQuestion",
+    chip: "toAnswer",
+    button: "reply",
+    act: "reply",
+  },
+  comment: { area: "comments", did: "comment", chip: "toAnswer", button: "reply", act: "reply" },
+  change_request: { area: "changes", did: "changeRequest", chip: "toReview", button: "review" },
   agent_changes: {
+    area: "changes",
     did: "theirChanges",
     alone: "agentChanges",
     aloneVia: "agentChangesVia",
     chip: "toReview",
     button: "review",
   },
-  approved_change: { did: "approvedChange", chip: "toMerge", button: "merge" },
-  returned_change: { did: "returnedChange", chip: "toRedo", button: "look" },
+  approved_change: { area: "changes", did: "approvedChange", chip: "toMerge", button: "merge" },
+  returned_change: { area: "changes", did: "returnedChange", chip: "toRedo", button: "look" },
   workflow_approval: {
     did: "workflowApproval",
     alone: "workflowStopped",
@@ -76,13 +102,14 @@ const KINDS: Record<string, KindView> = {
   join_request: { did: "joinRequest", chip: "toDecide", button: "decide" },
   invitation: { did: "invitation", chip: "toAnswer", button: "look" },
   personal_task: {
+    area: "tasks",
     did: "personalTask",
     alone: "personalTask",
     aloneVia: "personalTaskVia",
     button: "done",
     act: "finish",
   },
-  unassigned_task: { did: "unassignedTask", button: "take", act: "take" },
+  unassigned_task: { area: "tasks", did: "unassignedTask", button: "take", act: "take" },
   broken_connection: { did: "brokenConnection", alone: "brokenConnection", button: "reconnect" },
   workflow_failure: {
     did: "workflowFailure",
@@ -115,8 +142,6 @@ export interface WaitingView {
   act: WaitingAct;
 }
 
-const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
-
 /** `Function step "Send it" (send) failed: Offline`: the step, unless it is all there is, and why. */
 const STEP_FAILED = /^(?:[A-Z][a-z ]*step|Condition) "(.+?)"(?: \([^)]*\))? failed: /;
 
@@ -127,16 +152,77 @@ const wordsOf = ({ amount, id, kind, place, text, what }: WaitingItemVO, copy: W
   const written = text?.trim() || null;
   if (KINDS[kind]?.byName && place) {
     const why = written?.replace(STEP_FAILED, (_, step) => (step === place ? "" : `${step}: `));
-    return { headline: place, detail: why ? oneLine(why) : null };
+    return { headline: place, detail: why ? why.replace(/\s+/g, " ") : null };
   }
   const meter = kind.startsWith("plan_") ? METERS.find((known) => known === id) : undefined;
   if (meter) return { headline: [copy[meter], written].filter(Boolean).join(" "), detail: null };
   if (!written) return { headline: place ?? what, detail: null };
   if (!TITLED.has(kind) && kind !== "personal_task") {
-    return { headline: oneLine(written), detail: null };
+    return { headline: markdownOneLine(written), detail: null };
   }
   const [title = "", ...rest] = written.split("\n\n");
-  return { headline: oneLine(title), detail: oneLine(rest.join(" ")) || null };
+  return { headline: markdownOneLine(title), detail: markdownOneLine(rest.join("\n")) || null };
+};
+
+export const areaOf = (kind: string): WaitingArea => KINDS[kind]?.area ?? "other";
+
+export const kindsOf = (area: WaitingArea): string[] =>
+  Object.keys(KINDS).filter((kind) => areaOf(kind) === area);
+
+/** Null when the server is too old to say it and has more than it sent. */
+export const countAreas = ({
+  byKind,
+  count,
+  items,
+}: WaitingVO["needsYou"]): Record<WaitingArea, number> | null => {
+  if (!byKind && items.length < count) return null;
+  const counts = { tasks: 0, changes: 0, comments: 0, other: 0 };
+  if (byKind) for (const [kind, some] of Object.entries(byKind)) counts[areaOf(kind)] += some;
+  else for (const { kind } of items) counts[areaOf(kind)] += 1;
+  return counts;
+};
+
+/** How many of one kind, as far as the server tells. */
+export const countKind = ({ byKind, items }: WaitingVO["needsYou"], kind: string): number =>
+  byKind ? (byKind[kind] ?? 0) : items.filter((item) => item.kind === kind).length;
+
+/** A server that does not count by kind has no list of discussions either. */
+export const hasDiscussions = (waiting: WaitingVO | null | undefined): boolean =>
+  waiting !== null && !(waiting && !waiting.needsYou.byKind);
+
+export const itemsOf = (items: readonly WaitingItemVO[], area: WaitingArea): WaitingItemVO[] =>
+  items.filter(({ kind }) => areaOf(kind) === area);
+
+export type WaitingNumbers = Partial<Record<"all" | WaitingArea, number>>;
+
+/** Empty while they are not known, or when "none" would be a guess. */
+export const numbersOf = (waiting: WaitingVO | null | undefined): WaitingNumbers => {
+  if (!waiting) return {};
+  const all = { all: waiting.needsYou.count, ...countAreas(waiting.needsYou) };
+  return waiting.incomplete
+    ? Object.fromEntries(Object.entries(all).filter(([, count]) => count > 0))
+    : all;
+};
+
+/** Whether the list ends before all of it is there, so that an area is asked for by itself. */
+export const isCut = (waiting: WaitingVO | null | undefined): boolean =>
+  Boolean(waiting && waiting.needsYou.items.length < waiting.needsYou.count);
+
+/**
+ * The rows of one area and how many there are, those or more. `own` was asked for it alone.
+ * `isUnknown`: there are none, and some may be missing, so "nothing waits" would be a guess.
+ */
+export const waitingOf = (
+  waiting: WaitingVO | null | undefined,
+  area: WaitingArea | null,
+  own?: WaitingVO,
+): { count: number; isUnknown: boolean; items: WaitingItemVO[] } => {
+  const all = (own ?? waiting)?.needsYou.items ?? [];
+  const items = area ? itemsOf(all, area) : all;
+  const known = area ? waiting && countAreas(waiting.needsYou)?.[area] : waiting?.needsYou.count;
+  const count = Math.max(known ?? 0, items.length);
+  const isPartly = waiting?.incomplete === true || known === undefined;
+  return { count, isUnknown: Boolean(waiting) && isPartly && count === 0, items };
 };
 
 export const isKnownKind = ({ kind }: Pick<WaitingItemVO, "kind">): boolean => kind in KINDS;
@@ -253,7 +339,7 @@ export const describeAnswer = (
   const asked = hasAnswer ? item.comment?.inReplyTo : null;
   return {
     // "Got it" says nothing without what it was said to.
-    headline: asked ? oneLine(asked) : words.headline,
+    headline: asked ? markdownOneLine(asked) : words.headline,
     detail: asked ? words.headline : words.detail,
     state:
       quiet ??
@@ -273,7 +359,7 @@ export const waitingTarget = (
 ): { href: string; isExternal: boolean } | null => {
   const [draft] = item.task?.drafts ?? [];
   if (draft) return { href: `/inbox/${draft.changeRequestId}`, isExternal: false };
-  if (item.href) return { href: item.href, isExternal: false };
+  if (item.href) return { href: movedTo(item.href) ?? item.href, isExternal: false };
   return item.url ? { href: item.url, isExternal: true } : null;
 };
 

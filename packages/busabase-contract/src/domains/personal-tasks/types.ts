@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { FORMATTED_TEXT } from "../../contract/create-message";
 import { DueDateSchema, dayFilterShape, StartDateSchema, TimeZoneSchema } from "../tasks/due-date";
 import { MAX_TASK_TITLE_CHARS } from "../tasks/types";
 
@@ -21,7 +22,7 @@ export const PersonalTaskLinkInputSchema = z
 
 export const CreatePersonalTaskInputSchema = z.object({
   title: z.string().trim().min(1).max(MAX_TASK_TITLE_CHARS).describe("What to do."),
-  note: z.string().trim().max(5000).nullable().optional(),
+  note: z.string().trim().max(5000).nullable().optional().describe(FORMATTED_TEXT),
   dueDate: DueDateSchema.nullable()
     .optional()
     .describe(
@@ -66,7 +67,7 @@ export const UpdatePersonalTaskInputSchema = PersonalTaskIdInputSchema.extend({
     .optional()
     .describe("`true` when it is done, `false` when it is not after all."),
   title: z.string().trim().min(1).max(MAX_TASK_TITLE_CHARS).optional(),
-  note: z.string().trim().max(5000).nullable().optional(),
+  note: z.string().trim().max(5000).nullable().optional().describe(FORMATTED_TEXT),
   dueDate: DueDateSchema.nullable()
     .optional()
     .describe(

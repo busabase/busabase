@@ -63,7 +63,7 @@ export {
 export { RECORD_PAGE_FIELD_GUIDANCE } from "./record-page-fields";
 export { recordQueryTask } from "./record-query";
 export type { BusabaseTaskClient, TaskAnnotations, TaskDefinition, TaskParam } from "./types";
-export { taskInputSchema, taskParamFlag } from "./types";
+export { taskInputSchema, taskMcpInputSchema, taskParamFlag } from "./types";
 export { viewChangeTask } from "./view-change";
 
 // Each task is individually typed at its definition site. The registry is the

@@ -2,16 +2,16 @@
 
 import type { TaskVO } from "busabase-contract/domains/tasks/types";
 import { SPALink as Link } from "openlib/ui/dashboard";
+import { RichText } from "../../dashboard/components/rich-text";
 import { useTaskCopy } from "../hooks/use-task-copy";
 import { describeDraft, draftsToDecide, fill } from "../utils/task-view";
-import { TaskText } from "./task-text";
 
 /** Words that somebody has to read before doing anything. */
 export function TaskQuote({ intro, text }: { intro: string; text: string }) {
   return (
     <div className="rounded-md bg-muted/40 px-3 py-2 text-sm">
       <p className="text-muted-foreground text-xs">{intro}</p>
-      <p className="mt-0.5 whitespace-pre-wrap break-words leading-6">{text}</p>
+      <RichText className="mt-0.5 leading-6">{text}</RichText>
     </div>
   );
 }
@@ -33,7 +33,7 @@ export function TaskBrief({
         <div className="min-w-0" key={label}>
           <dt className="text-muted-foreground text-xs">{label}</dt>
           <dd className="mt-0.5">
-            <TaskText>{text}</TaskText>
+            <RichText>{text}</RichText>
           </dd>
         </div>
       ))}
@@ -66,12 +66,9 @@ export function TaskDrafts({ task }: { task: TaskVO }) {
           ))}
         </ul>
       ) : only.message ? (
-        <p
-          className="whitespace-pre-wrap break-words rounded-md bg-muted/40 px-3 py-2 text-sm leading-6"
-          data-task-draft=""
-        >
-          {only.message}
-        </p>
+        <div className="rounded-md bg-muted/40 px-3 py-2" data-task-draft="">
+          <RichText>{only.message}</RichText>
+        </div>
       ) : null}
       {task.newWords && draftsToDecide(task).length > 0 ? (
         <TaskQuote

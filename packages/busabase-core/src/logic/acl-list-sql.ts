@@ -298,6 +298,8 @@ export interface AuditSubjectColumns {
   commitId: Ref;
   /** Set only by callers whose rows can be about a task. */
   taskId?: Ref;
+  /** Set only by callers whose rows can be about a node and nothing more precise. */
+  nodeId?: Ref;
 }
 
 export interface AuditSubjectAclSql {
@@ -311,7 +313,7 @@ export interface AuditSubjectAclSql {
  * no subject → managers only; a change request → its scope; an operation (or
  * else a commit) → its owning change request, falling back to the record when
  * there is no such operation and the subject names a record; a record → its
- * Base's node; a Base → its node.
+ * Base's node; a Base → its node; a node → itself.
  *
  * `changeRequestMode` picks the rule for subjects that name a change request:
  * `permission` is `assertAuditSubjectPermission` itself (the activity feed);
@@ -370,9 +372,17 @@ export const buildAuditSubjectAclSql = (
     present(subject.recordId),
     recordReachable(db, subject.recordId, plan),
   );
-  const noSubject = sql`not (${present(subject.baseId)} or ${present(subject.recordId)} or ${present(
-    subject.changeRequestId,
-  )} or ${present(subject.operationId)} or ${present(subject.commitId)})`;
+  const noSubject = sql`not (${sql.join(
+    [
+      subject.baseId,
+      subject.recordId,
+      subject.changeRequestId,
+      subject.operationId,
+      subject.commitId,
+      ...(subject.nodeId ? [subject.nodeId] : []),
+    ].map(present),
+    sql` or `,
+  )})`;
 
   // `buildChangeRequestAclSql` in `permission` mode is never null.
   const operationVisible = (operationAcl as ChangeRequestAclSql).visible;
@@ -384,6 +394,7 @@ export const buildAuditSubjectAclSql = (
   const aboutTask: [SQL, SQL][] = subject.taskId
     ? [[present(subject.taskId), taskReachable(db, subject.taskId, { publicOnly: true }, plan)]]
     : [];
+  const byBase = baseReachable(db, subject.baseId, plan);
 
   return {
     visible: caseWhen(
@@ -400,8 +411,9 @@ export const buildAuditSubjectAclSql = (
           sql`(${commitRow(commitVisible)} or (not ${commitRow()} and ${recordFallback}))`,
         ],
         [present(subject.recordId), recordReachable(db, subject.recordId, plan)],
+        ...(subject.nodeId ? [[present(subject.baseId), byBase] satisfies [SQL, SQL]] : []),
       ],
-      baseReachable(db, subject.baseId, plan),
+      subject.nodeId ? nodeReachable(db, subject.nodeId, "permission", plan) : byBase,
     ),
     needsScopeCheck: caseWhen(
       [

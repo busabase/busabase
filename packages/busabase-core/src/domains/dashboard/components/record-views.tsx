@@ -20,29 +20,23 @@ import type {
 } from "busabase-contract/types";
 import { Button } from "kui/button";
 import { cn } from "kui/utils";
-import {
-  Box,
-  ChevronRight,
-  Eye,
-  EyeOff,
-  Filter,
-  GitMerge,
-  History,
-  MoreHorizontal,
-  Pencil,
-  RotateCcw,
-  Share2,
-  Sparkles,
-  Trash2,
-  Undo2,
-  X,
-} from "lucide-react";
+import { Box, ChevronRight, EyeOff, Filter, RotateCcw, Sparkles, Undo2, X } from "lucide-react";
 import { SPALink as Link } from "openlib/ui/dashboard";
-import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { toast } from "sonner";
-import { useLocation, useSearch } from "wouter";
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useSearch } from "wouter";
 import { fmt, useCoreI18n, useCoreLocale, useIString } from "../../../i18n";
-import { localizeCoreErrorMessage, presentCoreError } from "../../../i18n/localize-error";
+import { presentCoreError } from "../../../i18n/localize-error";
+import { recordEditMessages } from "../../../i18n/record-edit";
 import { recordRevertMessages } from "../../../i18n/record-revert";
 import { viewRecordHintMessages } from "../../../i18n/view-record-hints";
 import { validateRecordFields } from "../../base/field-rules";
@@ -107,6 +101,7 @@ import {
 import type { RecordSubmitOptions } from "../helpers/view-types";
 import type { AttachmentUploadOptions } from "../hooks/use-attachment-upload";
 import { useNodeLocator } from "../hooks/use-copy-locator";
+import type { RecordEditorState } from "../hooks/use-record-edit-guard";
 import { useDashboardOrpc } from "../orpc-context";
 import { registerSidePanelTab, type SidePanelTabProps } from "../side-panel-registry";
 import { useIsAnonymousVisitor } from "../visitor-context";
@@ -125,130 +120,25 @@ import { UserRefButton } from "./identity";
 import { MemberChips, MemberFieldEditor } from "./member-field";
 import { NodeAgentPromptsButton } from "./node-agent-prompts-button";
 import { NodeAgentPromptsDialog } from "./node-agent-prompts-dialog";
-import { NodePinButton, nodeSidePanelTabId } from "./node-pin-button";
-import {
-  BusabaseSidePanel,
-  ConfirmActionDialog,
-  EmptyState,
-  RailToggleButton,
-  SidebarPanel,
-  SidebarRow,
-  StatusBadge,
-} from "./primitives";
+import { BusabaseSidePanel, EmptyState, SidebarPanel, SidebarRow, StatusBadge } from "./primitives";
 import {
   canEditRecordChoice,
   RecordChoiceField,
   type RecordChoiceUpdate,
 } from "./record-choice-field";
 import { RecordCollectionValue } from "./record-collection-value";
-import { RecordCopyLinkButton } from "./record-copy-link-button";
-import { RecordLayoutPicker, useRecordLayout } from "./record-layout";
+import { useRecordLayout } from "./record-layout";
 import {
   canRevertChangeRequest,
   isRevertChangeRequest,
   RecordRevertDialog,
 } from "./record-revert-dialog";
-import { RecordShareDialog } from "./record-share-dialog";
 import { RelationFieldEditor } from "./relation-field";
 import { RichTextareaFieldEditor } from "./rich-textarea-field-editor";
 import { ShimmerSkeleton as Skeleton } from "./shimmer-skeleton";
 import { WhiteboardContentSkeleton } from "./skeletons";
 import { SkillCellDetail } from "./skill-cell";
 import { SplitSubmitButton, useWorkspacePermissionLevel } from "./split-submit-button";
-
-// Record view/edit mode switch — lives in the titlebar (far right), mirroring the
-// base detail's Records/Design switch.
-export function RecordTopbarActions({
-  activeTab,
-  base,
-  record,
-  recordId,
-}: {
-  activeTab: "view" | "edit";
-  base: BaseVO;
-  /** Only used to title the Agent prompts dialog; the prompt itself is keyed on
-   *  `recordId`, which is always known even before the record has loaded. */
-  record?: RecordVO | null;
-  recordId: string;
-}) {
-  const messages = useCoreI18n();
-  const currentSearch = useSearch();
-  const sourceViewSlug = useSourceViewSlug();
-  const isAnon = useIsAnonymousVisitor();
-  return (
-    <div className="flex items-center gap-2">
-      {/* Record-scoped Agent prompts. The View/Edit switch next to it is the
-          record's whole toolbar, so this is the only place a per-record "ask my
-          agent to fix THIS row" entry point can live. A node's custom scenario
-          prompts only ever replace the WHOLE-NODE dialog's scenario tier, never
-          a record/cell-scoped one (see `buildNodeAgentPrompts`'s `scope.kind`
-          check), so the dialog's scope gate skips that fetch. The chevron's
-          "Ask Agent directly" dropdown and the dialog's existing handoff are
-          unrelated to scope, so `NodeAgentPromptsButton` resolves them from the
-          `DashboardOrpcProvider` shared by every node-detail toolbar. */}
-      <NodeAgentPromptsButton
-        orpc={null}
-        nodeId={base.nodeId}
-        nodeName={base.name}
-        nodeType="base"
-        scope={{
-          kind: "record",
-          recordId,
-          recordTitle: record ? getRecordTitle(record, messages) : undefined,
-        }}
-      />
-      {activeTab === "view" ? <RecordLayoutPicker base={base} /> : null}
-      <RecordCopyLinkButton baseNodeId={base.nodeId} recordId={recordId} />
-      {record && !isAnon ? (
-        <NodePinButton
-          payload={{ recordId }}
-          tabId={nodeSidePanelTabId("record", recordId)}
-          tabType="record-preview"
-          title={getRecordTitle(record, messages)}
-        />
-      ) : null}
-      {/* Icons only on a phone, as on the Base's Records / Design switch. */}
-      <nav className="flex rounded-md bg-muted/60 p-0.5 text-xs">
-        <Link
-          className={`rounded px-2.5 py-1.5 font-medium transition-colors max-sm:px-2 ${
-            activeTab === "view"
-              ? "bg-card text-foreground"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-          href={mergeSearchIntoHref(
-            withRecordLayout(
-              withSourceView(`/base/${base.slug}/${recordId}`, sourceViewSlug),
-              currentSearch,
-            ),
-            currentSearch,
-          )}
-          title={messages.recordView.view}
-        >
-          <Eye aria-hidden className="size-3.5 sm:hidden" />
-          <span className="max-sm:sr-only">{messages.recordView.view}</span>
-        </Link>
-        <Link
-          className={`rounded px-2.5 py-1.5 font-medium transition-colors max-sm:px-2 ${
-            activeTab === "edit"
-              ? "bg-card text-foreground"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-          href={mergeSearchIntoHref(
-            withRecordLayout(
-              withSourceView(`/base/${base.slug}/${recordId}/edit`, sourceViewSlug),
-              currentSearch,
-            ),
-            currentSearch,
-          )}
-          title={messages.recordView.edit}
-        >
-          <Pencil aria-hidden className="size-3.5 sm:hidden" />
-          <span className="max-sm:sr-only">{messages.recordView.edit}</span>
-        </Link>
-      </nav>
-    </div>
-  );
-}
 
 /**
  * A pinned Record deliberately renders a compact, canonical snapshot instead
@@ -363,22 +253,27 @@ const isRecordOutsideViewFilters = (
   filterRecordsByViewFilters([record], view.config.filters, view.config.filterConjunction)
     .length === 0;
 
+export interface RecordReadingPosition {
+  recordId: string;
+  scrollTop: number;
+  panelOpen: boolean;
+}
+
 export function RecordDetailView({
-  presentation = "page",
-  dialogPanelOpen,
+  readingPosition,
+  panelOpen = true,
   isNavigating,
   basePermissionLevel,
   baseSlug,
   client,
-  onDeleteChangeRequest,
   onUpdateRecordCell,
   onReverted,
   records,
   record,
   sourceView,
 }: {
-  presentation?: "page" | "dialog";
-  dialogPanelOpen?: boolean;
+  readingPosition?: RefObject<RecordReadingPosition | null>;
+  panelOpen?: boolean;
   isNavigating?: boolean;
   /**
    * The viewer's effective level on the owning Base (`bases.get` →
@@ -391,7 +286,6 @@ export function RecordDetailView({
    *  item, mirroring how `NodeActionsMenu` builds its own activity href. */
   baseSlug: string;
   client: BusabaseDashboardApiClient;
-  onDeleteChangeRequest: (record: RecordVO, options?: RecordSubmitOptions) => Promise<void>;
   onUpdateRecordCell?: RecordChoiceUpdate;
   /** Refreshes the record after a revert from its History landed or was queued. */
   onReverted?: () => Promise<void>;
@@ -413,14 +307,16 @@ export function RecordDetailView({
   const [revertTarget, setRevertTarget] = useState<ChangeRequestVO | null>(null);
   const isAnon = useIsAnonymousVisitor();
   const orpc = useDashboardOrpc();
-  const [, setLocation] = useLocation();
   const reading = useRecordLayout();
-  const [panelOpen, setPanelOpen] = useState(true);
-  const [shareOpen, setShareOpen] = useState(false);
-  const [deleteAction, setDeleteAction] = useState<"change_request" | "merge" | null>(null);
-  const [confirmDeleteAction, setConfirmDeleteAction] = useState<"change_request" | "merge" | null>(
-    null,
-  );
+  // The dialog portal mounts after its host. Restore scroll on the reader itself
+  // so both entry points have attached the actual scroll element first.
+  useLayoutEffect(() => {
+    const element = reading.scrollRef?.current;
+    if (!element || !readingPosition || !record?.id || reading.pending) return;
+    const saved = readingPosition.current;
+    if (saved?.recordId === record.id) element.scrollTop = saved.scrollTop;
+    readingPosition.current = { recordId: record.id, scrollTop: element.scrollTop, panelOpen };
+  }, [reading.scrollRef, reading.pending, readingPosition, record?.id, panelOpen]);
   // Record lineage (the change requests that produced this record), via React
   // Query instead of a useEffect + setState fetch — it caches and refetches on
   // its own and exposes data/error/loading directly.
@@ -458,9 +354,7 @@ export function RecordDetailView({
     );
   }
 
-  // Proposing a change to this record — reverting it from History, or a delete
-  // from the menu — needs changeRequest on the Base. The server refuses a
-  // read-only viewer, so neither is offered where it would only fail. The open
+  // Reverting history and inline editing require changeRequest. The open
   // Base's level wins: the record's embedded Base does not carry one, and the
   // workspace baseline misses a node-level read grant.
   const canProposeChanges = hasApiKeyLevel(
@@ -479,82 +373,14 @@ export function RecordDetailView({
     <div
       className="h-full min-h-0 w-full min-w-0 flex-1 overflow-auto overflow-x-hidden"
       ref={reading.scrollRef}
+      onScroll={(event) => {
+        if (readingPosition?.current?.recordId === record.id) {
+          readingPosition.current.scrollTop = event.currentTarget.scrollTop;
+        }
+      }}
       inert={isNavigating}
       data-record-detail-scroll
     >
-      {!isAnon && presentation === "page" ? (
-        <div className="flex items-center justify-end gap-2 px-6 pt-4">
-          <Button
-            disabled={reading.pending}
-            onClick={() => setShareOpen(true)}
-            size="sm"
-            type="button"
-            variant="outline"
-          >
-            <Share2 aria-hidden="true" className="size-4" />
-            {messages.share.title}
-          </Button>
-          <details className="relative">
-            <summary className="flex size-8 cursor-pointer list-none items-center justify-center rounded-md border border-border/70 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground [&::-webkit-details-marker]:hidden">
-              <MoreHorizontal size={16} />
-            </summary>
-            <div className="absolute right-0 z-50 mt-1 w-48 rounded-md border border-border/70 bg-card p-1 shadow-md">
-              <button
-                className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left font-medium text-foreground text-sm transition-colors hover:bg-accent"
-                onClick={(event) => {
-                  setLocation(
-                    mergeSearchIntoHref(
-                      withSourceView(`/base/${baseSlug}/${record.id}/activity`, sourceViewSlug),
-                      currentSearch,
-                    ),
-                  );
-                  event.currentTarget.closest("details")?.removeAttribute("open");
-                }}
-                type="button"
-              >
-                <History size={13} />
-                {messages.nodeDetail.activity}
-              </button>
-              {canProposeChanges ? (
-                <>
-                  <button
-                    className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left font-medium text-rejected-strong text-sm transition-colors hover:bg-rejected/17 disabled:cursor-not-allowed disabled:opacity-60"
-                    disabled={deleteAction !== null}
-                    onClick={(event) => {
-                      setConfirmDeleteAction("change_request");
-                      event.currentTarget.closest("details")?.removeAttribute("open");
-                    }}
-                    type="button"
-                  >
-                    <Trash2 size={13} />
-                    {deleteAction === "change_request"
-                      ? messages.recordView.creating
-                      : messages.recordView.deleteChangeRequest}
-                  </button>
-                  <button
-                    className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left font-medium text-rejected-strong text-sm transition-colors hover:bg-rejected/17 disabled:cursor-not-allowed disabled:opacity-60"
-                    disabled={deleteAction !== null}
-                    onClick={(event) => {
-                      setConfirmDeleteAction("merge");
-                      event.currentTarget.closest("details")?.removeAttribute("open");
-                    }}
-                    type="button"
-                  >
-                    <GitMerge size={13} />
-                    {deleteAction === "merge"
-                      ? messages.recordView.merging
-                      : messages.recordView.deleteAndMerge}
-                  </button>
-                </>
-              ) : null}
-            </div>
-          </details>
-          <RailToggleButton onToggle={() => setPanelOpen((current) => !current)} open={panelOpen} />
-        </div>
-      ) : null}
-      {presentation === "page" && shareOpen ? (
-        <RecordShareDialog record={record} onClose={() => setShareOpen(false)} />
-      ) : null}
       <section
         className={`grid w-full min-w-0 grid-cols-1 gap-6 px-6 pt-2 pb-4 ${
           isAnon ? "" : "lg:grid-cols-[minmax(0,1fr)_auto]"
@@ -608,7 +434,7 @@ export function RecordDetailView({
           {!isAnon ? <RecordCommentsPanel client={client} record={record} /> : null}
         </main>
         {!isAnon ? (
-          <BusabaseSidePanel open={dialogPanelOpen ?? panelOpen}>
+          <BusabaseSidePanel open={panelOpen}>
             <SidebarPanel
               quiet
               title={messages.recordView.lineage}
@@ -766,54 +592,6 @@ export function RecordDetailView({
         record={record}
         target={revertTarget}
       />
-      <ConfirmActionDialog
-        body={
-          confirmDeleteAction === "merge"
-            ? fmt(messages.recordView.deleteMergeBody, { title: getRecordTitle(record, messages) })
-            : fmt(messages.recordView.deleteRequestBody, {
-                title: getRecordTitle(record, messages),
-              })
-        }
-        confirmLabel={
-          confirmDeleteAction === "merge"
-            ? messages.recordView.deleteAndMerge
-            : messages.base.createDeleteRequestLabel
-        }
-        onCancel={() => setConfirmDeleteAction(null)}
-        onConfirm={async () => {
-          if (!confirmDeleteAction) {
-            return;
-          }
-          const nextAction = confirmDeleteAction;
-          setDeleteAction(nextAction);
-          try {
-            await onDeleteChangeRequest(record, {
-              mergeImmediately: nextAction === "merge",
-            });
-            setConfirmDeleteAction(null);
-          } catch (error) {
-            // A refusal (e.g. access narrowed since the page loaded) must say
-            // so, not leave the dialog open with nothing happening.
-            toast.error(
-              presentCoreError(
-                messages,
-                locale,
-                error,
-                messages.recordView.failedSaveChangeRequest,
-              ),
-            );
-          } finally {
-            setDeleteAction(null);
-          }
-        }}
-        open={confirmDeleteAction !== null}
-        pending={deleteAction !== null}
-        title={
-          confirmDeleteAction === "merge"
-            ? messages.recordView.deleteMergeTitle
-            : messages.recordView.deleteRequestTitle
-        }
-      />
     </div>
   );
 }
@@ -822,6 +600,9 @@ export function RecordEditorView({
   base,
   client,
   mode,
+  onCancel,
+  onStateChange,
+  permissionLevel,
   onSubmitCreate,
   onSubmitError,
   onSubmitUpdate,
@@ -833,6 +614,9 @@ export function RecordEditorView({
   base: BaseVO | null;
   client: BusabaseDashboardApiClient;
   mode: "new" | "edit";
+  onCancel?: () => void;
+  onStateChange?: (state: RecordEditorState) => void;
+  permissionLevel?: ApiKeyPermissionLevel;
   onSubmitCreate?: (
     base: BaseVO,
     fields: Record<string, unknown>,
@@ -858,7 +642,11 @@ export function RecordEditorView({
   sourceView?: Pick<ViewVO, "name" | "config"> | null;
 }) {
   const messages = useCoreI18n();
-  const hintMessages = viewRecordHintMessages[useCoreLocale()];
+  const locale = useCoreLocale();
+  const hintMessages = viewRecordHintMessages[locale];
+  const copy = recordEditMessages[locale];
+  const workspaceLevel = useWorkspacePermissionLevel();
+  const level = permissionLevel ?? workspaceLevel;
   const resolveIString = useIString();
   const currentSearch = useSearch();
   const isAnonymous = useIsAnonymousVisitor();
@@ -874,7 +662,44 @@ export function RecordEditorView({
     initialEditorFields(baseFields ?? [], mode, record, prefill),
   );
   const [saveAction, setSaveAction] = useState<"change_request" | "merge" | null>(null);
-  const dirty = useRef(false);
+  const [dirty, setDirty] = useState(false);
+  const submitting = useRef(false);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const [uploads, setUploads] = useState(0);
+  const uploading = uploads > 0;
+  const saving = saveAction !== null;
+  useLayoutEffect(() => {
+    onStateChange?.({ dirty, saving, uploading });
+  }, [dirty, onStateChange, saving, uploading]);
+  const uploadFile = async (file: File, options?: AttachmentUploadOptions) => {
+    if (!onUploadAttachment) throw new Error(messages.recordView.uploadFailed);
+    setUploads((count) => count + 1);
+    try {
+      return await onUploadAttachment(file, options);
+    } finally {
+      setUploads((count) => count - 1);
+    }
+  };
+
+  // The soft keyboard can shrink only the visual viewport, leaving the sticky
+  // footer below it even when the editor uses dynamic viewport units.
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const container = viewportRef.current;
+    if (!viewport || !container || !onCancel) return;
+    const resize = () => {
+      const inset = container.getBoundingClientRect().bottom - viewport.height - viewport.offsetTop;
+      container.style.paddingBottom = `${Math.max(0, inset)}px`;
+    };
+    resize();
+    viewport.addEventListener("resize", resize);
+    viewport.addEventListener("scroll", resize);
+    return () => {
+      viewport.removeEventListener("resize", resize);
+      viewport.removeEventListener("scroll", resize);
+      container.style.removeProperty("padding-bottom");
+    };
+  }, [onCancel]);
   // Preserve the draft's starting revision, even if live queries update the record.
   const draftRecord = useRef(record);
   const changedFields = useRef(new Set<string>());
@@ -884,25 +709,27 @@ export function RecordEditorView({
 
   useEffect(() => {
     // Live refreshes must not silently discard a user's in-progress selection.
-    if (previousEditorIdentity.current === editorIdentity && dirty.current) return;
+    if (previousEditorIdentity.current === editorIdentity && dirty) return;
     previousEditorIdentity.current = editorIdentity;
     draftRecord.current = record;
-    dirty.current = false;
+    setDirty(false);
     changedFields.current.clear();
     // Also re-applies the prefill once the source view loads after the form
     // opened — unless the person has already started typing.
     setFields(initialEditorFields(editorBase?.fields ?? [], mode, record, prefill));
-  }, [editorBase, editorIdentity, mode, prefill, record]);
+  }, [dirty, editorBase, editorIdentity, mode, prefill, record]);
 
   useEffect(() => {
+    // A hosted editor shares its exit guard with the header and dialog.
+    if (onStateChange) return;
     const warn = (event: BeforeUnloadEvent) => {
-      if (!dirty.current) return;
+      if (!dirty) return;
       event.preventDefault();
       event.returnValue = "";
     };
     const confirmNavigation = (event: MouseEvent) => {
       if (
-        !dirty.current ||
+        !dirty ||
         event.defaultPrevented ||
         event.button !== 0 ||
         event.metaKey ||
@@ -932,7 +759,7 @@ export function RecordEditorView({
       window.removeEventListener("beforeunload", warn);
       document.removeEventListener("click", confirmNavigation, true);
     };
-  }, [messages.recordView.discardUnsavedChanges]);
+  }, [dirty, messages.recordView.discardUnsavedChanges, onStateChange]);
 
   if (!editorBase) {
     return (
@@ -961,6 +788,8 @@ export function RecordEditorView({
   }
 
   const submit = async (mergeImmediately = false) => {
+    if (submitting.current || uploading) return;
+    submitting.current = true;
     setSaveAction(mergeImmediately ? "merge" : "change_request");
     onSubmitError(null);
     try {
@@ -972,6 +801,12 @@ export function RecordEditorView({
           .filter((field): field is BaseFieldVO => Boolean(field))
           .map((field) => resolveIString(field.name));
         onSubmitError(fmt(messages.recordView.invalidFields, { fields: invalidFields.join(", ") }));
+        const first = editorBase.fields.find((field) => field.slug === validationErrors[0]?.slug);
+        if (first) {
+          const input = document.getElementById(`record-field-${first.id}`);
+          input?.scrollIntoView?.({ block: "center" });
+          input?.focus({ preventScroll: true });
+        }
         return;
       }
       if (mode === "new") {
@@ -982,151 +817,177 @@ export function RecordEditorView({
         );
         await onSubmitUpdate?.(draftRecord.current ?? record, patch, { mergeImmediately });
       }
-      dirty.current = false;
+      setDirty(false);
       changedFields.current.clear();
     } catch (submitError) {
       onSubmitError(
-        submitError instanceof Error
-          ? localizeCoreErrorMessage(messages, submitError.message)
-          : messages.recordView.failedSaveChangeRequest,
+        mode === "edit" &&
+          submitError instanceof Error &&
+          "code" in submitError &&
+          submitError.code === "CONFLICT"
+          ? messages.review.mergeConflictTitle
+          : presentCoreError(
+              messages,
+              locale,
+              submitError,
+              messages.recordView.failedSaveChangeRequest,
+            ),
       );
     } finally {
+      submitting.current = false;
       setSaveAction(null);
     }
   };
 
   return (
-    <div
-      className="h-full min-h-0 w-full min-w-0 flex-1 overflow-auto"
-      data-dashboard-scroll="record-editor"
-    >
-      <section className="mx-auto max-w-5xl px-6 py-4">
-        <div className="flex flex-wrap items-end justify-between gap-3 border-border/50 border-b pb-3">
-          <div className="font-semibold text-base">
-            {mode === "new"
-              ? fmt(messages.recordView.newRecordTitle, { base: editorBase.name })
-              : messages.recordView.editRecord}
-          </div>
-        </div>
+    <div ref={viewportRef} className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col">
+      <div className="min-h-0 flex-1 overflow-auto" data-dashboard-scroll="record-editor">
+        <section className="mx-auto max-w-5xl px-4 py-4 sm:px-6">
+          {!onCancel && (
+            <div className="flex flex-wrap items-end justify-between gap-3 border-border/50 border-b pb-3">
+              <div className="font-semibold text-base">
+                {mode === "new"
+                  ? fmt(messages.recordView.newRecordTitle, { base: editorBase.name })
+                  : messages.recordView.editRecord}
+              </div>
+            </div>
+          )}
 
-        {mode === "new" && !isAnonymous ? (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-border/50 bg-muted/30 p-3">
-            <p className="min-w-0 flex-1 text-muted-foreground text-sm">
-              {messages.recordView.newRecordHelp}
+          {mode === "new" && !isAnonymous ? (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-border/50 bg-muted/30 p-3">
+              <p className="min-w-0 flex-1 text-muted-foreground text-sm">
+                {messages.recordView.newRecordHelp}
+              </p>
+              <NodeAgentPromptsButton
+                nodeId={editorBase.nodeId}
+                nodeName={editorBase.name}
+                nodeType="base"
+                orpc={null}
+              />
+            </div>
+          ) : null}
+
+          {sourceView && prefill.length > 0 ? (
+            <p
+              className="mt-3 flex items-start gap-1.5 text-muted-foreground text-xs"
+              data-testid="record-prefill-hint"
+            >
+              <Filter aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+              <span className="min-w-0">
+                {fmt(hintMessages.prefilled, {
+                  view: sourceView.name,
+                  fields: prefill
+                    .map((entry) => resolveIString(entry.field.name))
+                    .join(hintMessages.fieldSeparator),
+                })}
+              </span>
             </p>
-            <NodeAgentPromptsButton
-              nodeId={editorBase.nodeId}
-              nodeName={editorBase.name}
-              nodeType="base"
-              orpc={null}
-            />
-          </div>
-        ) : null}
+          ) : null}
 
-        {sourceView && prefill.length > 0 ? (
-          <p
-            className="mt-3 flex items-start gap-1.5 text-muted-foreground text-xs"
-            data-testid="record-prefill-hint"
-          >
-            <Filter aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-            <span className="min-w-0">
-              {fmt(hintMessages.prefilled, {
-                view: sourceView.name,
-                fields: prefill
-                  .map((entry) => resolveIString(entry.field.name))
-                  .join(hintMessages.fieldSeparator),
-              })}
-            </span>
-          </p>
-        ) : null}
-
-        <div className="mt-5">
-          <div className="border-border/50 border-t">
-            {editorBase.fields
-              // Lookup can preview the current relation selection before save.
-              // Other system/AI fields, and read-only reverse relation columns,
-              // still have nothing to enter on create.
-              .filter(
-                (field) =>
-                  mode === "edit" ||
-                  field.type === "lookup" ||
-                  (!isHiddenOnCreate(field.type) && !isReverseRelationDef(field)),
-              )
-              .map((field) => (
-                <RecordFieldInput
-                  client={client}
-                  editorBase={editorBase}
-                  editorInstanceKey={mode === "edit" && record ? record.id : "new"}
-                  field={field}
-                  computed={record?.computedFields?.[field.slug]}
-                  draftRelationIds={
-                    field.type === "lookup" &&
-                    field.options.lookup &&
-                    (mode === "new" ||
-                      JSON.stringify(
-                        getRelationRecordIds(fields[field.options.lookup.relationFieldSlug]),
-                      ) !==
+          <div className={onCancel ? undefined : "mt-5"} data-record-editor-fields inert={saving}>
+            <div className="border-border/50 border-t">
+              {editorBase.fields
+                // Lookup can preview the current relation selection before save.
+                // Other system/AI fields, and read-only reverse relation columns,
+                // still have nothing to enter on create.
+                .filter(
+                  (field) =>
+                    mode === "edit" ||
+                    field.type === "lookup" ||
+                    (!isHiddenOnCreate(field.type) && !isReverseRelationDef(field)),
+                )
+                .map((field) => (
+                  <RecordFieldInput
+                    client={client}
+                    editorBase={editorBase}
+                    editorInstanceKey={mode === "edit" && record ? record.id : "new"}
+                    field={field}
+                    computed={record?.computedFields?.[field.slug]}
+                    draftRelationIds={
+                      field.type === "lookup" &&
+                      field.options.lookup &&
+                      (mode === "new" ||
                         JSON.stringify(
-                          getRelationRecordIds(
-                            record?.headCommit.payload[field.options.lookup.relationFieldSlug],
-                          ),
-                        ))
-                      ? getRelationRecordIds(fields[field.options.lookup.relationFieldSlug])
-                      : undefined
-                  }
-                  key={field.id}
-                  memberUsers={record?.fieldUsers}
-                  onChange={(value) => {
-                    dirty.current = true;
-                    changedFields.current.add(field.slug);
-                    setFields((current) => ({ ...current, [field.slug]: value }));
-                  }}
-                  onUploadAttachment={onUploadAttachment}
-                  records={records}
-                  value={fields[field.slug] ?? ""}
-                />
-              ))}
+                          getRelationRecordIds(fields[field.options.lookup.relationFieldSlug]),
+                        ) !==
+                          JSON.stringify(
+                            getRelationRecordIds(
+                              record?.headCommit.payload[field.options.lookup.relationFieldSlug],
+                            ),
+                          ))
+                        ? getRelationRecordIds(fields[field.options.lookup.relationFieldSlug])
+                        : undefined
+                    }
+                    key={field.id}
+                    memberUsers={record?.fieldUsers}
+                    onChange={(value) => {
+                      setDirty(true);
+                      changedFields.current.add(field.slug);
+                      setFields((current) => ({ ...current, [field.slug]: value }));
+                    }}
+                    onUploadAttachment={onUploadAttachment && uploadFile}
+                    records={records}
+                    value={fields[field.slug] ?? ""}
+                  />
+                ))}
+            </div>
           </div>
-        </div>
-
-        <div className="sticky bottom-0 mt-4 flex flex-wrap items-center justify-between gap-3 border-border/50 border-t bg-background/95 py-3 backdrop-blur">
-          <Link
-            className="rounded-md border border-border/70 bg-card px-3 py-1.5 font-medium text-xs transition-colors hover:bg-accent"
-            href={
-              mode === "edit" && record
-                ? withRecordLayout(
-                    withSourceView(
-                      `/base/${record.base.slug}/${record.id}`,
-                      readSourceViewSlug(currentSearch),
-                    ),
-                    currentSearch,
-                  )
-                : baseCrumbHref(editorBase.slug, readSourceViewSlug(currentSearch))
-            }
-          >
-            {messages.common.cancel}
-          </Link>
+        </section>
+      </div>
+      <div className="shrink-0 border-border/50 border-t bg-background">
+        <div
+          className={cn(
+            "mx-auto flex max-w-5xl flex-wrap items-center gap-2 px-4 py-3 sm:px-6 max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11",
+            onCancel ? "justify-end" : "justify-between",
+          )}
+          style={{ paddingBottom: "max(calc(var(--spacing) * 3), env(safe-area-inset-bottom))" }}
+        >
+          {onCancel ? (
+            <Button disabled={saving} onClick={onCancel} size="sm" type="button" variant="outline">
+              {messages.common.cancel}
+            </Button>
+          ) : (
+            <Link
+              className="rounded-md border border-border/70 bg-card px-3 py-1.5 font-medium text-xs transition-colors hover:bg-accent"
+              href={
+                mode === "edit" && record
+                  ? withRecordLayout(
+                      withSourceView(
+                        `/base/${record.base.slug}/${record.id}`,
+                        readSourceViewSlug(currentSearch),
+                      ),
+                      currentSearch,
+                    )
+                  : baseCrumbHref(editorBase.slug, readSourceViewSlug(currentSearch))
+              }
+            >
+              {messages.common.cancel}
+            </Link>
+          )}
           <SplitSubmitButton
+            permissionLevel={level}
             changeRequestAction={{
               label:
                 mode === "new"
                   ? messages.recordView.submitRequest
-                  : messages.recordView.updateRequest,
+                  : hasApiKeyLevel(level, "write")
+                    ? copy.request
+                    : copy.submit,
               loadingLabel: messages.recordView.saving,
               onSubmit: () => submit(false),
               isLoading: saveAction === "change_request",
             }}
-            disabled={saveAction !== null}
+            disabled={saving || uploading}
             hint={messages.common.mergeImmediatelyHint}
             immediateAction={{
-              label: mode === "new" ? messages.recordView.submitNow : messages.recordView.updateNow,
+              label: mode === "new" ? messages.recordView.submitNow : copy.save,
               loadingLabel: messages.recordView.merging,
               onSubmit: () => submit(true),
               isLoading: saveAction === "merge",
             }}
           />
         </div>
-      </section>
+      </div>
     </div>
   );
 }
@@ -2226,7 +2087,7 @@ function CellAgentPromptsButton({ field, record }: { field: BaseFieldVO; record:
         <Sparkles className="size-3" />
       </button>
       {open && (
-        // `orpc={null}` — same reasoning as `RecordTopbarActions` above: a
+        // `orpc={null}` — same reasoning as the record toolbar: a
         // cell-scoped dialog never reads custom scenario prompts (§7.3 only
         // replaces the whole-node scenario tier), so it must not fetch them.
         <NodeAgentPromptsDialog

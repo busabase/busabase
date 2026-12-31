@@ -1,5 +1,6 @@
 import { MAX_TASK_TITLE_CHARS } from "busabase-contract/domains/tasks/types";
 import type { CommentMentionVO } from "busabase-contract/types";
+import { markdownWithoutMarks } from "openlib/utils/markdown-preview";
 
 /** A line, not a paragraph: what does not fit goes along as the reason. */
 const MAX_TITLE_FROM_COMMENT = Math.min(120, MAX_TASK_TITLE_CHARS);
@@ -24,7 +25,8 @@ export const toTaskWords = (
 ): { title: string; why: string | null } | null => {
   const text = withoutMentions(body, mentions);
   if (!text) return null;
-  const firstLine = text.split("\n", 1)[0]?.trim() ?? text;
+  const firstLine =
+    markdownWithoutMarks(text).split("\n", 1)[0]?.replace(/\s+/g, " ").trim() || text;
   const letters = [...firstLine];
   const title =
     letters.length > MAX_TITLE_FROM_COMMENT

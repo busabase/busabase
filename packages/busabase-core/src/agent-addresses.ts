@@ -90,7 +90,10 @@ export const WORKSPACE_ADDRESSES: readonly WorkspaceAddress[] = [
   page("home", "the home page of a space", ["space overview"], { paths: ["/", "/home"] }),
   {
     id: "change-request",
-    paths: ["/inbox/:changeRequestId", "/inbox/:changeRequestId/:operationId"],
+    paths: ["inbox", "change-requests"].flatMap((base) => [
+      `/${base}/:changeRequestId`,
+      `/${base}/:changeRequestId/:operationId`,
+    ]),
     answer: "guide",
     about: "one proposed change, waiting or already decided",
     read: ({ changeRequestId }) => [
@@ -99,9 +102,15 @@ export const WORKSPACE_ADDRESSES: readonly WorkspaceAddress[] = [
     scope: ({ changeRequestId, operationId }) =>
       `Start by telling the user, in plain words, what change request \`${changeRequestId}\` would change${operationId ? `, above all its operation \`${operationId}\`` : ""}. Approving, rejecting or merging it is their decision: do it only when they ask for it.`,
   },
-  page("inbox", "the inbox of a space: what waits for its people", [
-    "waiting list --output json",
+  page("inbox", "the inbox of a space: what waits for its people", ["waiting list --output json"]),
+  page("change-requests", "the proposed changes of a space, waiting or already decided", [
     "change-requests query --output json",
+  ]),
+  page("comments", "the discussions of a space", [
+    "waiting list --output json",
+    // Not `comments list-discussions`: the guide runs the published CLI, and up to 1.21.0 it has no
+    // such command.
+    "api --method get --path /comments/discussions --query view=open --output json",
   ]),
   page(
     "personal-tasks",

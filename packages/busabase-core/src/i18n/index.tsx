@@ -79,18 +79,23 @@ export const coreLocaleOptions: { code: CoreLocale; name: string; nativeName: st
 
 const CoreI18nContext = createContext<CoreI18nMessages>(coreMessagesEn);
 const CoreLocaleContext = createContext<CoreLocale>("en");
+const CoreProductNameContext = createContext("Busabase");
 
 export function CoreI18nProvider({
   children,
   locale,
   transformMessages,
+  productName,
 }: {
   children: ReactNode;
   /** Active locale from the host (e.g. cloud's `[lang]`, or busabase's cookie). */
   locale?: string;
   /** Inherited by nested providers, so a host can brand its complete dashboard. */
   transformMessages?: CoreMessagesTransformer;
+  /** What this host calls the product, for copy outside the catalogs. Inherited too. */
+  productName?: string;
 }) {
+  const inheritedProductName = useContext(CoreProductNameContext);
   const inheritedTransform = useContext(CoreMessagesTransformContext);
   const transform = transformMessages ?? inheritedTransform;
   const resolved = isCoreLocale(locale) ? locale : "en";
@@ -99,7 +104,9 @@ export function CoreI18nProvider({
   return (
     <CoreMessagesTransformContext.Provider value={transform}>
       <CoreLocaleContext.Provider value={resolved}>
-        <CoreI18nContext.Provider value={messages}>{children}</CoreI18nContext.Provider>
+        <CoreProductNameContext.Provider value={productName ?? inheritedProductName}>
+          <CoreI18nContext.Provider value={messages}>{children}</CoreI18nContext.Provider>
+        </CoreProductNameContext.Provider>
       </CoreLocaleContext.Provider>
     </CoreMessagesTransformContext.Provider>
   );
@@ -108,6 +115,11 @@ export function CoreI18nProvider({
 /** The active locale's busabase-core dashboard strings (typed against `en`). */
 export function useCoreI18n(): CoreI18nMessages {
   return useContext(CoreI18nContext);
+}
+
+/** The product's name as this host calls it, for copy that is kept outside the catalogs. */
+export function useCoreProductName(): string {
+  return useContext(CoreProductNameContext);
 }
 
 /** The active dashboard locale (falls back to "en" for unsupported hosts). */

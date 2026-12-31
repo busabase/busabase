@@ -22,13 +22,16 @@ import { useCoreI18n } from "../../../i18n";
 import { waitingMessages } from "../../../i18n/waiting";
 import { newCommentIdempotencyKey } from "../../../logic/comment-mentions";
 import { UserAvatar } from "../../dashboard/components/identity";
+import { changeListHref } from "../../dashboard/helpers/change-request-lists";
 import { formatRelativeTime } from "../../dashboard/helpers/format";
 import { StateChip, TaskProblem } from "../../tasks/components/task-parts";
 import { useTakenNotice } from "../../tasks/hooks/use-taken-notice";
 import { useRefreshTasks } from "../../tasks/hooks/use-task-actions";
 import { useTaskCopy } from "../../tasks/hooks/use-task-copy";
 import { describeDay, fill, isAlreadyTaken, localDay } from "../../tasks/utils/task-view";
+import { useAreaNames } from "../hooks/use-waiting-of";
 import {
+  areaOf,
   describeAnswer,
   describeNeed,
   describeWhenDue,
@@ -81,6 +84,7 @@ function useWaitingActs(orpc: BusabaseQueryUtils, item: WaitingItemVO) {
       // The discussion it was asked in may be open again within the minute.
       if (act === "got-it") {
         void queryClient.invalidateQueries({ queryKey: ["busabase", "comments"] });
+        void queryClient.invalidateQueries({ queryKey: orpc.comments.key() });
       }
       await refresh();
     },
@@ -170,7 +174,7 @@ export function OpenReviews({ count }: { count: number | undefined }) {
     <p className="px-1 text-muted-foreground text-xs" data-open-reviews={count}>
       <Link
         className="hover:text-foreground hover:underline"
-        href={`/inbox?view=review&inboxPage=1&pile=${UNASSIGNED_REVIEWS}`}
+        href={changeListHref("review", UNASSIGNED_REVIEWS)}
       >
         {fill(copy.openReviews, { count })}
       </Link>
@@ -192,19 +196,33 @@ export function Partly({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-/** Goes to the next line together with its dot. */
+/**
+ * Its dot stands in the padding, and the line around it begins that much further to
+ * the left, where it is cut off: so a line never begins with a dot.
+ */
 function Aside({ children }: { children: ReactNode }) {
   return (
-    <span className="min-w-0 truncate">
-      <span aria-hidden>· </span>
+    <span className="relative min-w-0 truncate pl-3">
+      <span aria-hidden className="absolute left-1">
+        ·
+      </span>
       {children}
     </span>
   );
 }
 
 /** One thing that needs the reader: who, what, and the one thing to press. */
-export function NeedRow({ item, orpc }: Props) {
+export function NeedRow({
+  item,
+  orpc,
+  showArea = false,
+}: Props & {
+  /** Among things of other kinds: where it belongs. */
+  showArea?: boolean;
+}) {
   const words = useWaitingCopy();
+  const names = useAreaNames();
+  const area = areaOf(item.kind);
   const { copy, nameOf, taskCopy, whyFailed } = words;
   const acts = useWaitingActs(orpc, item);
   const { act, button, detail, did, headline, named, state } = describeNeed(item, copy, taskCopy);
@@ -219,16 +237,28 @@ export function NeedRow({ item, orpc }: Props) {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <Face className="size-8" item={item} />
         <div className="min-w-48 flex-1">
-          <p className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-muted-foreground text-xs leading-5">
-            {named ? (
-              <span className="min-w-0 truncate font-medium text-foreground">
-                {nameOf(item.from)}
+          <div className="overflow-hidden text-muted-foreground text-xs leading-5">
+            <p className="-ml-3 flex flex-wrap">
+              <span className="flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 pl-3">
+                {showArea && area !== "other" ? (
+                  <span
+                    className="shrink-0 rounded border border-border/70 px-1 text-[10px] leading-4"
+                    data-area={area}
+                  >
+                    {names[area]}
+                  </span>
+                ) : null}
+                {named ? (
+                  <span className="min-w-0 truncate font-medium text-foreground">
+                    {nameOf(item.from)}
+                  </span>
+                ) : null}
+                <span>{did}</span>
               </span>
-            ) : null}
-            <span>{did}</span>
-            {item.from && item.via ? <Aside>{fill(copy.via, { agent: item.via })}</Aside> : null}
-            {item.place && item.place !== headline ? <Aside>{item.place}</Aside> : null}
-          </p>
+              {item.from && item.via ? <Aside>{fill(copy.via, { agent: item.via })}</Aside> : null}
+              {item.place && item.place !== headline ? <Aside>{item.place}</Aside> : null}
+            </p>
+          </div>
           <Target
             className="line-clamp-2 break-words font-medium text-sm leading-6 hover:underline"
             item={item}

@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => {
   };
   let process = createProcess();
   const nodepod = {
+    fs: { writeFile: vi.fn(async (_path: string, _data: string) => {}) },
     instanceId: "pod-restart",
     port: vi.fn((port: number) =>
       port === 3174 ? "https://busabase.test/__virtual__/pod-restart/3174" : null,
@@ -133,6 +134,67 @@ describe("NodepodRunner", () => {
     runner.dispose();
   });
 
+  describe("development packages the app does not load", () => {
+    const packageJson = JSON.stringify({
+      scripts: { dev: "node server.js" },
+      devDependencies: { "esbuild-wasm": "0.28.1" },
+    });
+    const files = { "package.json": packageJson, "server.js": 'import "node:http";' };
+
+    it("installs from a manifest without them, then restores the app's own", async () => {
+      const runner = new NodepodRunner();
+      await runner.mount(files);
+      const installed = runner.install();
+      await vi.waitFor(() => expect(mocks.nodepod.spawn).toHaveBeenCalledWith("npm", ["install"]));
+      expect(mocks.nodepod.fs.writeFile.mock.calls).toEqual([
+        [
+          "/package.json",
+          JSON.stringify({ scripts: { dev: "node server.js" }, devDependencies: {} }),
+        ],
+      ]);
+      mocks.process.complete({ exitCode: 0, stderr: "", stdout: "" });
+      await installed;
+      expect(mocks.nodepod.fs.writeFile).toHaveBeenLastCalledWith("/package.json", packageJson);
+      runner.dispose();
+    });
+
+    it("installs everything and starts again when the app dies on the way up", async () => {
+      const lean = mocks.createProcess();
+      const install = mocks.createProcess();
+      const full = mocks.createProcess();
+      mocks.nodepod.spawn
+        .mockResolvedValueOnce(lean)
+        .mockResolvedValueOnce(install)
+        .mockResolvedValueOnce(full);
+      mocks.proxy.activePorts.mockReturnValueOnce([]);
+      const onExit = vi.fn();
+      const runner = new NodepodRunner();
+      runner.onExit(onExit);
+      await runner.mount(files);
+      const started = runner.start();
+      await vi.waitFor(() => expect(lean.on).toHaveBeenCalledWith("exit", expect.anything()));
+      lean.on.mock.calls.find(([event]) => event === "exit")?.[1](1);
+      lean.complete({ exitCode: 1, stderr: "Cannot find package 'x'", stdout: "" });
+      install.complete({ exitCode: 0, stderr: "", stdout: "" });
+      await vi.waitFor(() => expect(mocks.nodepod.spawn).toHaveBeenCalledTimes(3));
+      await vi.advanceTimersByTimeAsync(100);
+      await started;
+
+      expect(mocks.nodepod.spawn.mock.calls.map((call) => (call as unknown[]).slice(0, 2))).toEqual(
+        [
+          ["npm", ["run", "dev"]],
+          ["npm", ["install"]],
+          ["npm", ["run", "dev"]],
+        ],
+      );
+      // The app's own package.json is in place for that second install.
+      expect(mocks.nodepod.fs.writeFile).not.toHaveBeenCalled();
+      // The panel must not announce "stopped" for an attempt that is retried.
+      expect(onExit).not.toHaveBeenCalled();
+      runner.dispose();
+    });
+  });
+
   describe("dependency cache", () => {
     const appFiles = {
       "package.json": JSON.stringify({
@@ -192,6 +254,54 @@ describe("NodepodRunner", () => {
       expect(mocks.nodepod.spawn).not.toHaveBeenCalled();
       expect(logs.join("")).toContain("Restored 1 dependency files from this device's cache");
       runner.dispose();
+    });
+
+    describe("when development packages were skipped", () => {
+      const packageJson = JSON.stringify({
+        scripts: { dev: "node server.js" },
+        devDependencies: { nanoid: "^5.0.0" },
+      });
+      const lean = { "package.json": packageJson, "server.js": 'import "node:http";' };
+      const modules = { "node_modules/x/index.js": new TextEncoder().encode("export {}") };
+
+      const install = async (files: Record<string, string>) => {
+        const runner = new NodepodRunner();
+        await runner.mount(files);
+        const installed = runner.install();
+        await vi.waitFor(() => expect(mocks.nodepod.spawn).toHaveBeenCalled());
+        mocks.process.complete({ exitCode: 0, stderr: "", stdout: "" });
+        await installed;
+        return runner;
+      };
+
+      it("does not restore that tree once the app loads one of them", async () => {
+        mocks.nodepod.snapshot.mockReturnValueOnce({
+          entries: [{ path: "/node_modules/x/index.js", kind: "file", data: btoa("export {}") }],
+        });
+        (await install(lean)).dispose();
+        await vi.waitFor(() => expect(fake.entries.size).toBe(1));
+        mocks.nodepod.spawn.mockClear();
+
+        const again = new NodepodRunner();
+        await again.mount(lean);
+        await again.install();
+        expect(mocks.nodepod.spawn).not.toHaveBeenCalled();
+        again.dispose();
+
+        const edited = await install({ ...lean, "server.js": 'import "nanoid";' });
+        expect(mocks.nodepod.spawn).toHaveBeenCalledWith("npm", ["install"]);
+        edited.dispose();
+      });
+
+      it("restores a complete tree cached before packages were skipped", async () => {
+        const key = await dependencyCacheKey(lean, plan);
+        await storeCachedDependencies(key as string, modules);
+        const runner = new NodepodRunner();
+        await runner.mount(lean);
+        await runner.install();
+        expect(mocks.nodepod.spawn).not.toHaveBeenCalled();
+        runner.dispose();
+      });
     });
 
     it("drops cached dependencies the app cannot start from", async () => {

@@ -53,6 +53,7 @@ import {
   discussionKey,
   discussionOf,
   rootId,
+  sentBackTo,
   takeReadable,
   WAITING_DAYS,
 } from "./discussions";
@@ -172,6 +173,7 @@ const findOpenDiscussions = async (
           or(isNull(spoke.at), lte(spoke.at, busabaseComments.createdAt)),
           notExists(handledByTask),
           notExists(closedChangeRequest(db)),
+          notExists(sentBackTo(db, actorId)),
         ),
       )
       .orderBy(desc(busabaseComments.createdAt), desc(busabaseComments.id))

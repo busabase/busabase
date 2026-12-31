@@ -1,7 +1,7 @@
 import { iStringRecordSchema } from "openlib/i18n/i-string";
 import { z } from "zod";
 import { destructiveAutoMerge } from "../../../contract/auto-merge";
-import { createMessageSchema } from "../../../contract/create-message";
+import { createMessageSchema, FORMATTED_TEXT } from "../../../contract/create-message";
 import { customAgentPromptsSchema } from "../../../contract/node-agent-prompt-schemas";
 
 // Base-owned field + base Zod schemas. Pure leaf: imports nothing from the kernel
@@ -67,9 +67,13 @@ export const lookupRollupSchema = z
   .enum(["values", "count", "sum", "average", "min", "max", "concatenate"])
   .default("values");
 
-/** Public, plain-text guidance. Examples are hints, never default record values. */
+/** Public guidance. Examples are hints, never default record values. */
 export const fieldHelpSchema = z.object({
-  description: z.string().max(1000).optional(),
+  description: z
+    .string()
+    .max(1000)
+    .optional()
+    .describe(`How to fill it in, shown to whoever does, also in forms. ${FORMATTED_TEXT}`),
   example: z.string().max(200).optional(),
 });
 export type FieldHelp = z.infer<typeof fieldHelpSchema>;

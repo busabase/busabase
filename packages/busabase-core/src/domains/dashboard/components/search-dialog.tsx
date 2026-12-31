@@ -18,6 +18,7 @@ import { Kbd } from "kui/kbd";
 import { cn } from "kui/utils";
 import { ArrowRight, Check, ChevronDown, CornerDownLeft, Search, X } from "lucide-react";
 import { useAddDemoParam } from "openlib/ui/dashboard";
+import { markdownOneLine } from "openlib/utils/markdown-preview";
 import {
   Fragment,
   type KeyboardEvent,
@@ -43,6 +44,7 @@ import {
   staleKnownNodeIds,
 } from "../helpers/known-node-cache";
 import { mergeSearchIntoHref } from "../helpers/link-search";
+import { requestDashboardNavigation } from "../helpers/navigation-history";
 import { NodeAvatar } from "../helpers/node-icons";
 import { filterNodeListByQuery } from "../helpers/node-list-search";
 import {
@@ -147,7 +149,7 @@ const nodeVOToDisplay = (node: NodeVO): DisplayResult => ({
   id: node.id,
   href: nodeRoutePath(node.type, node.slug),
   title: node.name,
-  body: node.description || undefined,
+  body: node.description ? markdownOneLine(node.description) : undefined,
   eyebrow: node.slug,
   icon: <NodeAvatar node={node} />,
   nodeType: node.type,
@@ -253,6 +255,13 @@ export function SearchDialog({
   const [, setLocation] = useLocation();
   const currentSearch = useSearch();
   const addDemoParam = useAddDemoParam();
+  const navigate = useCallback(
+    (href: string) => {
+      const target = addDemoParam(mergeSearchIntoHref(href, currentSearch));
+      requestDashboardNavigation(() => setLocation(target));
+    },
+    [addDemoParam, currentSearch, setLocation],
+  );
   const reportSearchMetric = useMutation({
     ...orpc.searchMetrics.report.mutationOptions(),
     onError: () => undefined,
@@ -831,7 +840,7 @@ export function SearchDialog({
       // neither navigates within this space nor counts toward search metrics.
       if (result.activate) {
         onClose();
-        result.activate();
+        requestDashboardNavigation(result.activate);
         return;
       }
       if (hasQuery && result.resultKind) {
@@ -852,14 +861,12 @@ export function SearchDialog({
         onSelect(result);
         return;
       }
-      setLocation(addDemoParam(mergeSearchIntoHref(result.href, currentSearch)));
+      navigate(result.href);
     },
     [
       onClose,
       onSelect,
-      setLocation,
-      addDemoParam,
-      currentSearch,
+      navigate,
       reportSearchMetric,
       visibleResults,
       ensureSearchSession,
@@ -1150,17 +1157,12 @@ export function SearchDialog({
                 resultCount: visibleResults.length,
               });
               onClose();
-              setLocation(
-                addDemoParam(
-                  mergeSearchIntoHref(
-                    searchPageHref({
-                      ...EMPTY_SEARCH_PAGE_STATE,
-                      query,
-                      inNodeId: activeScopeId ?? "",
-                    }),
-                    currentSearch,
-                  ),
-                ),
+              navigate(
+                searchPageHref({
+                  ...EMPTY_SEARCH_PAGE_STATE,
+                  query,
+                  inNodeId: activeScopeId ?? "",
+                }),
               );
             }}
             type="button"

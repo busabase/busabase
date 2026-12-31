@@ -467,6 +467,7 @@ export const nodeCreateTask: TaskDefinition<NodeCreateInput> = {
       name: "fields",
       appliesWhen: { param: "type", values: ["base"] },
       kind: "json",
+      jsonType: "array",
       description:
         'Base fields (--type base only): [{"slug":"title","name":"Title","type":"text"}]. A Base needs at least one field.',
       cliShorthand: {
@@ -487,7 +488,8 @@ export const nodeCreateTask: TaskDefinition<NodeCreateInput> = {
       name: "body",
       kind: "string",
       appliesWhen: { param: "type", values: ["doc"] },
-      description: "Doc body in Markdown (--type doc only).",
+      description:
+        "Doc body in Markdown (--type doc only). A fenced `mermaid` block is drawn as a diagram.",
     },
     {
       name: "assetId",
@@ -499,6 +501,7 @@ export const nodeCreateTask: TaskDefinition<NodeCreateInput> = {
       name: "files",
       appliesWhen: { param: "type", values: ["skill", "drive", "airapp"] },
       kind: "json",
+      jsonType: "array",
       description:
         'Seed files for a Skill/Drive/AirApp: [{"path":"SKILL.md","content":"..."}]. Layered over the default scaffold unless mergeMode is "replace" — a path you supply REPLACES the scaffold\'s file at that path. ' +
         // SKILL.md is the agent's manual; a root README is the page a person reads, and the
@@ -556,6 +559,7 @@ export const nodeCreateTask: TaskDefinition<NodeCreateInput> = {
     {
       name: "agentPrompts",
       kind: "json",
+      jsonType: "array",
       description:
         "Scenario prompts shown when someone opens this node and asks an agent for something: " +
         '[{"key":"log-visit","label":"Log a customer visit","body":"Add a visit record with today\u0027s date, the contact I name, and a one-line summary.","intent":"change"}]. ' +

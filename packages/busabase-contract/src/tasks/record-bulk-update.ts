@@ -33,6 +33,7 @@ export const recordBulkUpdateTask: TaskDefinition<RecordBulkUpdateInput> = {
     {
       name: "updates",
       kind: "json",
+      jsonType: "array",
       required: true,
       description:
         'JSON array of {recordId, fields, baseCommitId?, message?}, e.g. [{"recordId":"rec_1","fields":{"status":"published"}}].',

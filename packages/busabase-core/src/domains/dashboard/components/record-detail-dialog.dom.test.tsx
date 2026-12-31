@@ -18,7 +18,7 @@ import { coreMessagesByLocale } from "../../../i18n/catalog";
 import type { CoreLocale } from "../../../i18n/locales";
 import { SourceViewProvider } from "../helpers/source-view-context";
 import { DashboardVisitorProvider } from "../visitor-context";
-import { RecordDetailDialog } from "./record-detail-dialog";
+import { RecordDetailSurface } from "./record-detail-surface";
 import { RecordLayoutProvider } from "./record-layout";
 
 vi.mock(
@@ -113,7 +113,7 @@ function renderDialog(
     const [pending, setPending] = useState(false);
     const previewRecord = state.record === undefined ? record : state.record;
     const preview = (
-      <RecordDetailDialog
+      <RecordDetailSurface
         key={previewRecord?.id ?? "loading"}
         baseSlug="customers"
         client={
@@ -123,6 +123,7 @@ function renderDialog(
         onArchived={state.onArchived ?? (() => setOpen(false))}
         onReverted={state.onRefresh}
         deletePending={pending}
+        onSubmitUpdate={async () => undefined}
         onDeleteSubmitted={async (id, changeRequestId) => {
           setPending(true);
           await state.onSubmitted?.(id, changeRequestId);
@@ -132,7 +133,6 @@ function renderDialog(
           setOpen(false);
         }}
         isLoading={state.isLoading}
-        onDeleteChangeRequest={async () => undefined}
         record={previewRecord}
         records={state.records ?? [record]}
         returnFocusTo={trigger}
@@ -275,11 +275,10 @@ describe("record layout selection", () => {
     expect(writeText).toHaveBeenCalledWith(
       `${window.location.origin}/base/nod_customers/rec_dialog?layout=layout_billing`,
     );
-    for (const name of ["Open full page", "Edit"]) {
-      expect(screen.getByRole("link", { name }).getAttribute("href")).toContain(
-        "layout=layout_billing",
-      );
-    }
+    expect(screen.getByRole("link", { name: "Open full page" }).getAttribute("href")).toContain(
+      "layout=layout_billing",
+    );
+    expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
     linked.unmount();
 
     const second = renderDialog("en", "member", {
@@ -976,7 +975,7 @@ describe("record detail dialog", () => {
       expect(fullPage.getAttribute("href")).toBe("/base/customers/rec_dialog?space=tnl_test");
       expect(within(dialog).getByText("Read the same record details here")).toBeTruthy();
       expect(
-        within(dialog).getByRole("link", { name: coreMessagesByLocale[locale].recordView.edit }),
+        within(dialog).getByRole("button", { name: coreMessagesByLocale[locale].recordView.edit }),
       ).toBeTruthy();
 
       fireEvent.click(fullPage);
@@ -988,7 +987,7 @@ describe("record detail dialog", () => {
     renderDialog("en", "anonymous");
     const dialog = screen.getByRole("dialog", { name: "Acme follow-up" });
     expect(within(dialog).getByRole("link", { name: "Open full page" })).toBeTruthy();
-    expect(within(dialog).queryByRole("link", { name: "Edit" })).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "Edit" })).toBeNull();
     expect(within(dialog).queryByRole("button", { name: "Copy link" })).toBeNull();
     expect(within(dialog).getByText("Read the same record details here")).toBeTruthy();
   });

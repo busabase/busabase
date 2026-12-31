@@ -127,7 +127,7 @@ export const assetsContract = {
       tags: ["Assets"],
       summary: "Get an asset's binary content download URL",
       successDescription:
-        "A resolved, time-bounded download URL for the asset's raw bytes (local dev: the existing static /uploads route; cloud/S3: a presigned URL) plus its file metadata — see AssetDownloadVOSchema for why this returns a URL, not a raw-binary oRPC response.",
+        "The asset's current storage URL for its raw bytes, plus its file metadata. The URL is not presigned and does not expire: anyone who has it can read the file without another permission check, so treat it as you would the file itself. It changes if the space's storage is reconfigured or migrated, so do not save it. Save the assetId and call this endpoint again when you need the bytes. For people in a browser there is also a stable address, /api/assets/{assetId}/raw, which checks the signed-in visitor's permission on every request; on Busabase Cloud it does not accept an Agent key. See AssetDownloadVOSchema for why this returns a URL, not a raw-binary oRPC response.",
     })
     .input(AssetDownloadInputSchema)
     .output(AssetDownloadVOSchema),

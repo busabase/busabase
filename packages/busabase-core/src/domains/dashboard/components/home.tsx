@@ -20,6 +20,7 @@ import {
   getChangeRequestTitle,
   statusTone,
 } from "../helpers/change-request";
+import { changeListHref } from "../helpers/change-request-lists";
 import { formatListTime } from "../helpers/format";
 import {
   HOME_ACTIVITY_PREVIEW_COUNT,
@@ -96,7 +97,6 @@ function PendingReviewRow({ changeRequest }: { changeRequest: ChangeRequestVO })
   );
 }
 
-/** What waits for review, on a server that cannot say yet what waits for this person. */
 /** What Home shows on a server that is older than "waiting for you". */
 function PendingReviews({ orpc }: { orpc: BusabaseQueryUtils }) {
   const { home } = useCoreI18n();
@@ -110,7 +110,7 @@ function PendingReviews({ orpc }: { orpc: BusabaseQueryUtils }) {
   if (changeRequests.length === 0) return null;
   return (
     <HomeSection
-      action={<HomeSectionLink href="/inbox?view=review" label={home.pendingViewAll} />}
+      action={<HomeSectionLink href={changeListHref("review")} label={home.pendingViewAll} />}
       count={fmt(home.pendingCount, { count: countsQuery.data?.review ?? changeRequests.length })}
       name="pending"
       title={home.pendingTitle}

@@ -23,8 +23,8 @@ import type { AirAppRunnerKind } from "busabase-contract/domains/airapp/contract
 import type {
   AuditEventVO,
   BaseVO,
-  ChangeRequestStatus,
   ChangeRequestVO,
+  CommentMentionInputDTO,
   FieldType,
   NodeVO,
   RecordVO,
@@ -58,6 +58,7 @@ import { CoreI18nProvider, fmt, useCoreI18n, useCoreLocale } from "../../i18n";
 import { fieldVisibilityMessages } from "../../i18n/field-visibility";
 import { presentCoreError } from "../../i18n/localize-error";
 import { recordFindErrorMessage } from "../../i18n/record-find";
+import { attemptKey, type SendAttempt } from "../../logic/comment-mentions";
 import { AgentModelScopeProvider } from "../agents/agent-model-scope-context";
 import { AgentsAddView } from "../agents/components/agents-add-view";
 import { AgentsListView } from "../agents/components/agents-list-view";
@@ -74,6 +75,7 @@ import {
   ChangeRequestDetailPage,
   type ReviewAction,
   ReviewConflictPanel,
+  type SendReview,
 } from "./components/change-request-review";
 import { decodeAgentRouteSlug } from "./helpers/agent-route-slug";
 import {
@@ -93,17 +95,20 @@ import "../rich-node/components/register";
 import { AirAppEngineAvailabilityProvider } from "../airapp/components/engine-availability-context";
 import { AgentIntegrationProvider } from "./agent-integration-context";
 import { NodeActivityView, RecordActivityView } from "./components/activity";
+import { ActivityView } from "./components/activity-view";
+import { ChangeRequestsView } from "./components/change-requests-page";
+import { CommentsView } from "./components/comments-page";
 import { EmbedLinksAuditView } from "./components/embed-links-audit-view";
 import { FileUploadTaskProvider } from "./components/file-upload-tasks";
 import { useFolderScope } from "./components/folder-mode-router";
 import { HomeView } from "./components/home";
-import { ActivityView, InboxView } from "./components/inbox";
+import { InboxView } from "./components/inbox";
 import { NodeRouteStateView } from "./components/node-route-state";
 import { PlaybooksView } from "./components/playbooks-view";
 import type { RecordChoiceUpdate } from "./components/record-choice-field";
-import { RecordDetailDialog } from "./components/record-detail-dialog";
+import { RecordDetailSurface } from "./components/record-detail-surface";
 import { RecordLayoutProvider } from "./components/record-layout";
-import { RecordDetailView, RecordEditorView, RecordTopbarActions } from "./components/record-views";
+import { RecordEditorView, type RecordReadingPosition } from "./components/record-views";
 import { SearchDialog } from "./components/search-dialog";
 import { SearchView } from "./components/search-view";
 import { SharedAccessView } from "./components/shared-access-view";
@@ -113,7 +118,7 @@ import {
   openAgentChatTab,
   pinNodeToSidePanel,
 } from "./components/side-panel-sources";
-import { BaseTableSkeleton, NodeDetailSkeleton } from "./components/skeletons";
+import { BaseTableSkeleton, InboxListSkeleton, NodeDetailSkeleton } from "./components/skeletons";
 import {
   SubmitPermissionProvider,
   useWorkspacePermissionLevel,
@@ -123,23 +128,25 @@ import { TopbarPagePrompts } from "./components/topbar-page-prompts";
 import { type AgentEntryContextState, nextAgentEntryContext } from "./helpers/agent-entry-context";
 import {
   ancestorFoldersFromTree,
+  getNodeActivityBreadcrumbItems,
   getNodeDetailBreadcrumbItems,
   scopeBreadcrumbToFolder,
   withAncestorFolders,
 } from "./helpers/breadcrumbs";
+import {
+  type ChangeQueueContext,
+  changeListHref,
+  changeQueueFilter,
+  getLocationPath,
+  inboxNeighborPage,
+  readChangeQueue,
+  writeChangeQueue,
+} from "./helpers/change-request-lists";
 import { createChangeRequestQueryKeys } from "./helpers/change-request-query-keys";
+import { commentsOn } from "./helpers/comments-client";
 import { resolveDashboardDocumentTitle } from "./helpers/document-title";
 import { getLinkedRecordIds } from "./helpers/field";
 import { agentContextNodeWithFolderFallback } from "./helpers/folder-agent-context";
-import {
-  getLocationPath,
-  type InboxQueueContext,
-  inboxNeighborPage,
-  inboxQueueFilter,
-  readInboxQueueContext,
-  readInboxView,
-  writeInboxQueueContext,
-} from "./helpers/inbox";
 import {
   createKnownNodeCache,
   type KnownNode,
@@ -147,6 +154,8 @@ import {
   nodeRoutePath,
 } from "./helpers/known-node-cache";
 import { mergeSearchIntoHref } from "./helpers/link-search";
+import { movedTo } from "./helpers/moved-pages";
+import { requestDashboardNavigation } from "./helpers/navigation-history";
 import {
   shouldMountResidentAirApp,
   shouldShowRouteGuardSkeleton,
@@ -194,8 +203,10 @@ import { useKeyboardShortcut } from "./hooks/use-keyboard-shortcut";
 import { useLinkedRecords } from "./hooks/use-linked-records";
 import { useBusabaseLiveSync } from "./hooks/use-live-sync";
 import { useLocalViewGrouping } from "./hooks/use-local-view-grouping";
+import { useRecordActions } from "./hooks/use-record-actions";
 import { useRecordFind } from "./hooks/use-record-find";
 import { useRecordNavigation } from "./hooks/use-record-navigation";
+import { useRecordTransitions } from "./hooks/use-record-transitions";
 import { useRecordsPageQuery } from "./hooks/use-records-page-query";
 import { useReorderView } from "./hooks/use-reorder-view";
 import { UploadLimitsProvider } from "./hooks/use-upload-limits";
@@ -758,7 +769,12 @@ function BusabaseDashboardContent({
       rawSetLocation(addDemoParam(mergeSearchIntoHref(to, search)), options),
     [rawSetLocation, addDemoParam, search],
   );
-  const inboxView = readInboxView(search);
+  // An address from before the change requests and the comments had pages of their own.
+  const movedHref = movedTo(`${locationPath}${search ? `?${search}` : ""}`);
+  const hasMoved = movedHref !== null;
+  useEffect(() => {
+    if (movedHref) rawSetLocation(`${movedHref}${window.location.hash}`, { replace: true });
+  }, [movedHref, rawSetLocation]);
   const [uncontrolledSearchOpen, setUncontrolledSearchOpen] = useState(false);
   const isSearchOpen = searchOpen ?? uncontrolledSearchOpen;
 
@@ -766,12 +782,12 @@ function BusabaseDashboardContent({
     selectedChangeRequestId &&
     new URLSearchParams(search).get("inboxItem") === selectedChangeRequestId &&
     (isChangeRequestRoute || isOperationRoute)
-      ? readInboxQueueContext(search)
+      ? readChangeQueue(search)
       : null;
   const inboxQueueQuery = useQuery({
     ...orpc.changeRequests.inboxSnapshot.queryOptions({
       input: {
-        ...inboxQueueFilter(inboxQueueContext ?? { view: "review" }),
+        ...changeQueueFilter(inboxQueueContext ?? { list: "review" }),
         page: inboxQueueContext?.page ?? 1,
         pageSize: inboxQueueContext?.pageSize ?? 50,
       },
@@ -1145,7 +1161,7 @@ function BusabaseDashboardContent({
   // last page rather than leaving an empty, out-of-range table.
   useEffect(() => {
     // A view that pages its own records has no page number to correct.
-    if (recordsLoadedByView) return;
+    if (!collectionScope || recordsLoadedByView) return;
     const totalPages = recordsPageQuery.data?.totalPages;
     if (totalPages !== undefined && recordPaginationUrl.page > Math.max(1, totalPages)) {
       setRecordPaginationUrl(Math.max(1, totalPages), recordPaginationUrl.pageSize, true);
@@ -1154,6 +1170,7 @@ function BusabaseDashboardContent({
     recordPaginationUrl.page,
     recordPaginationUrl.pageSize,
     recordsLoadedByView,
+    collectionScope,
     recordsPageQuery.data?.totalPages,
     setRecordPaginationUrl,
   ]);
@@ -1168,15 +1185,6 @@ function BusabaseDashboardContent({
 
   // Calendar range reads can contain records outside the Base's first page.
   // Keep the clicked snapshot while the normal detail query hydrates it.
-  // Remember submitted proposals across dialog closes for this signed-in workspace.
-  const [pendingPreviewDeletes, setPendingPreviewDeletes] = useState<ReadonlyMap<string, string>>(
-    () => new Map(),
-  );
-  const previewDeleteKey = (id: string) => JSON.stringify([cacheSpaceKey, currentUserId, id]);
-  const pendingDeleteStatuses = useMemo<ReadonlySet<ChangeRequestStatus>>(
-    () => new Set(["in_review", "changes_requested", "approved"]),
-    [],
-  );
   const recordPreviewScope = `${cacheSpaceKey}:${currentUserId ?? "anonymous"}:${locationPath}`;
   const [recordPreview, setRecordPreview] = useState<{
     recordId: string;
@@ -1190,42 +1198,6 @@ function BusabaseDashboardContent({
   const previewRecordId =
     recordPreview?.scope === recordPreviewScope ? recordPreview.recordId : null;
   const previewRecord = recordPreview?.scope === recordPreviewScope ? recordPreview.record : null;
-  const pendingPreviewDeleteKey = previewRecordId ? previewDeleteKey(previewRecordId) : null;
-  const pendingPreviewDeleteId = pendingPreviewDeleteKey
-    ? pendingPreviewDeletes.get(pendingPreviewDeleteKey)
-    : undefined;
-  const pendingPreviewDeleteQuery = useQuery({
-    ...orpc.changeRequests.get.queryOptions({
-      input: { changeRequestId: pendingPreviewDeleteId ?? "" },
-    }),
-    enabled: Boolean(pendingPreviewDeleteId),
-  });
-  const deletePending = Boolean(
-    pendingPreviewDeleteId &&
-      (!pendingPreviewDeleteQuery.data ||
-        pendingDeleteStatuses.has(pendingPreviewDeleteQuery.data.status)),
-  );
-  useEffect(() => {
-    if (
-      !pendingPreviewDeleteKey ||
-      !pendingPreviewDeleteId ||
-      !pendingPreviewDeleteQuery.data ||
-      pendingDeleteStatuses.has(pendingPreviewDeleteQuery.data.status)
-    ) {
-      return;
-    }
-    setPendingPreviewDeletes((current) => {
-      if (current.get(pendingPreviewDeleteKey) !== pendingPreviewDeleteId) return current;
-      const next = new Map(current);
-      next.delete(pendingPreviewDeleteKey);
-      return next;
-    });
-  }, [
-    pendingDeleteStatuses,
-    pendingPreviewDeleteId,
-    pendingPreviewDeleteKey,
-    pendingPreviewDeleteQuery.data,
-  ]);
   // The open dialog is mirrored into `?record=` with replace, so the address
   // bar can be copied and reopened without adding a history entry per preview.
   // Hosts on a locked location ignore the write and keep the state alone.
@@ -1254,10 +1226,15 @@ function BusabaseDashboardContent({
     setRecordPreview(null);
     writeRecordPreviewUrl(null);
   }, [writeRecordPreviewUrl]);
+  // After a cross-page preview, wait for the destination rows before moving
+  // focus, just as when returning from the full page.
+  const focusOnReturn = useRef<string | null>(null);
   const closeRecordPreview = useCallback(() => {
+    if (recordPreview && (recordPreview.navigated || !recordPreview.trigger)) {
+      focusOnReturn.current = recordPreview.recordId;
+    }
     dismissRecordPreview();
-    if (recordPreview?.navigated) baseTableViewState?.focusRecord?.(recordPreview.recordId);
-  }, [baseTableViewState, recordPreview, dismissRecordPreview]);
+  }, [recordPreview, dismissRecordPreview]);
   // A different route/workspace closes the preview permanently, including when
   // returning with Back. The underlying calendar stays mounted while it is open.
   useEffect(() => {
@@ -1686,7 +1663,7 @@ function BusabaseDashboardContent({
 
     if (isOperationRoute) {
       return [
-        { href: "/inbox", label: messages.inbox.title },
+        { href: "/change-requests", label: messages.nav.changeRequests },
         {
           href: selectedChangeRequest ? `/inbox/${selectedChangeRequest.id}` : undefined,
           label: selectedChangeRequest
@@ -1708,7 +1685,7 @@ function BusabaseDashboardContent({
 
     if (isChangeRequestRoute) {
       return [
-        { href: "/inbox", label: messages.inbox.title },
+        { href: "/change-requests", label: messages.nav.changeRequests },
         {
           label: selectedChangeRequest
             ? getChangeRequestTitle(selectedChangeRequest, messages)
@@ -1725,6 +1702,14 @@ function BusabaseDashboardContent({
 
     if (locationPath === "/inbox") {
       return [{ label: messages.inbox.title }];
+    }
+
+    if (locationPath === "/change-requests") {
+      return [{ label: messages.nav.changeRequests }];
+    }
+
+    if (locationPath === "/comments") {
+      return [{ label: messages.nav.comments }];
     }
 
     if (locationPath === "/activity") {
@@ -1789,6 +1774,14 @@ function BusabaseDashboardContent({
     if (locationPath === "/playbooks") {
       return [{ label: messages.nav.playbooks }];
     }
+
+    const nodeActivityBreadcrumbItems = getNodeActivityBreadcrumbItems(
+      nodeActivityRoute,
+      activeActivityNode,
+      messages,
+      breadcrumbAncestors,
+    );
+    if (nodeActivityBreadcrumbItems) return nodeActivityBreadcrumbItems;
 
     const nodeDetailBreadcrumbItems = getNodeDetailBreadcrumbItems(
       nodeDetailRoute,
@@ -1888,6 +1881,7 @@ function BusabaseDashboardContent({
     // Catch-all, same reasoning as the page-title fallback above.
     return [{ label: messages.nav.home }];
   }, [
+    activeActivityNode,
     activeBase,
     activeDetailNode,
     activeRecord,
@@ -1907,6 +1901,7 @@ function BusabaseDashboardContent({
     isBaseViewRoute,
     isRecordRoute,
     locationPath,
+    nodeActivityRoute,
     nodeDetailRoute,
     selectedBaseView,
     selectedChangeRequest,
@@ -1983,18 +1978,18 @@ function BusabaseDashboardContent({
   );
 
   const fetchInboxQueuePage = useCallback(
-    (context: InboxQueueContext, page: number) =>
+    (context: ChangeQueueContext, page: number) =>
       queryClient.fetchQuery(
         orpc.changeRequests.inboxSnapshot.queryOptions({
-          input: { ...inboxQueueFilter(context), page, pageSize: context.pageSize },
+          input: { ...changeQueueFilter(context), page, pageSize: context.pageSize },
         }),
       ),
     [orpc, queryClient],
   );
   const goToInboxQueue = useCallback(
-    (context: InboxQueueContext, id: string | null, page: number) => {
-      const path = id ? `/inbox/${id}` : "/inbox";
-      const params = new URLSearchParams(writeInboxQueueContext(search, { ...context, page }));
+    (context: ChangeQueueContext, id: string | null, page: number) => {
+      const path = id ? `/inbox/${id}` : "/change-requests";
+      const params = new URLSearchParams(writeChangeQueue(search, { ...context, page }));
       if (id) params.set("inboxItem", id);
       rawSetLocation(addDemoParam(`${path}?${params.toString()}`));
     },
@@ -2037,25 +2032,34 @@ function BusabaseDashboardContent({
     ],
   );
 
+  const reviewAttempt = useRef<SendAttempt["current"]>(null);
   const reviewMutation = useMutation({
     mutationFn: async (variables: {
       action: "approve" | "reject" | "merge" | "close";
       changeRequestId: string;
       reason?: string;
+      mentions?: CommentMentionInputDTO[];
     }): Promise<
       | { action: "approve"; changeRequest: ChangeRequestVO }
       | { action: "merge"; record: RecordVO | null }
       | undefined
     > => {
+      const naming = variables.mentions?.length
+        ? {
+            mentions: variables.mentions,
+            idempotencyKey: attemptKey(reviewAttempt, variables),
+          }
+        : undefined;
       if (variables.action === "approve") {
         const changeRequest = await client.approveChangeRequest(
           variables.changeRequestId,
           variables.reason,
+          naming,
         );
         return { action: "approve", changeRequest };
       }
       if (variables.action === "reject") {
-        await client.rejectChangeRequest(variables.changeRequestId, variables.reason);
+        await client.rejectChangeRequest(variables.changeRequestId, variables.reason, naming);
         return undefined;
       }
       if (variables.action === "close") {
@@ -2069,6 +2073,7 @@ function BusabaseDashboardContent({
     onError: (mutationError) =>
       setError(presentCoreError(messages, locale, mutationError, messages.shell.operationFailed)),
     onSuccess: (result) => {
+      reviewAttempt.current = null;
       if (!result) {
         return;
       }
@@ -2084,7 +2089,15 @@ function BusabaseDashboardContent({
         setLocation(`/base/${record.base.slug}/${record.id}`);
       }
     },
-    onSettled: () => refresh(),
+    onSettled: (_result, _error, { changeRequestId, mentions }) => {
+      if (mentions?.length) {
+        void queryClient.invalidateQueries({ queryKey: orpc.comments.key() });
+        void queryClient.invalidateQueries({
+          queryKey: commentsOn(client, "change_request", changeRequestId).queryKey,
+        });
+      }
+      return refresh();
+    },
   });
   const reviewInFlightRef = useRef(false);
   const [preparingReviewAction, setPreparingReviewAction] = useState<ReviewAction | null>(null);
@@ -2093,13 +2106,18 @@ function BusabaseDashboardContent({
     : preparingReviewAction;
 
   const reviewAndAdvance = useCallback(
-    async (action: "approve" | "reject", changeRequestId: string, reason?: string) => {
+    async (
+      action: "approve" | "reject",
+      changeRequestId: string,
+      reason?: string,
+      mentions?: CommentMentionInputDTO[],
+    ) => {
       if (reviewInFlightRef.current) return;
       reviewInFlightRef.current = true;
       setPreparingReviewAction(action);
       try {
         const context =
-          inboxQueueContext?.view === "review" && selectedChangeRequestId === changeRequestId
+          inboxQueueContext?.list === "review" && selectedChangeRequestId === changeRequestId
             ? inboxQueueContext
             : null;
         let position = -1;
@@ -2135,7 +2153,7 @@ function BusabaseDashboardContent({
         }
 
         try {
-          await reviewMutation.mutateAsync({ action, changeRequestId, reason });
+          await reviewMutation.mutateAsync({ action, changeRequestId, reason, mentions });
         } catch {
           return;
         }
@@ -2184,16 +2202,16 @@ function BusabaseDashboardContent({
     ],
   );
 
-  const approveChangeRequest = useCallback(
-    (changeRequestId: string, reason?: string) => {
-      void reviewAndAdvance("approve", changeRequestId, reason);
+  const approveChangeRequest = useCallback<SendReview>(
+    (changeRequestId, reason, mentions) => {
+      void reviewAndAdvance("approve", changeRequestId, reason, mentions);
     },
     [reviewAndAdvance],
   );
 
-  const rejectChangeRequest = useCallback(
-    (changeRequestId: string, reason?: string) => {
-      void reviewAndAdvance("reject", changeRequestId, reason);
+  const rejectChangeRequest = useCallback<SendReview>(
+    (changeRequestId, reason, mentions) => {
+      void reviewAndAdvance("reject", changeRequestId, reason, mentions);
     },
     [reviewAndAdvance],
   );
@@ -2327,34 +2345,19 @@ function BusabaseDashboardContent({
     [client, messages],
   );
 
-  const submitUpdateRecord = useCallback(
-    async (record: RecordVO, fields: Record<string, unknown>, options?: RecordSubmitOptions) => {
-      setError(null);
-      const result = await requestRecordUpdate(record, fields, {
-        autoMerge: options?.mergeImmediately === true,
-        baseCommitId: record.headCommitId,
-      });
-      if (result.materialized) {
-        await refresh();
-        toast.success(messages.nodeSettings.saved);
-        setLocation(
-          withRecordLayout(
-            withSourceView(`/base/${result.base.slug}/${result.id}`, carriedViewSlug),
-            search,
-          ),
-        );
-        return;
-      }
-      toast.success(messages.nodeSettings.changeRequestSubmitted);
-      setLocation(`/inbox/${result.id}`);
-      await refresh();
-    },
-    [carriedViewSlug, messages, refresh, requestRecordUpdate, search, setLocation],
-  );
+  const recordActions = useRecordActions({
+    orpc,
+    scope: pageSizeScope,
+    recordId: isAnon ? null : selectedRecordId,
+    requestRecordUpdate,
+    refresh,
+    refreshChangeRequests,
+    navigate: setLocation,
+  });
 
   // Kanban drag-to-move: set one field on a record and auto-merge the resulting
   // ChangeRequest (an instant change that still leaves an audit trail, per the
-  // approval model). Unlike submitUpdateRecord it does NOT navigate — the user
+  // approval model). Unlike the full editor it does NOT navigate — the user
   // stays on the board — and refreshes in place so the card lands in its column.
   const submitMoveRecord = useCallback(
     async (record: RecordVO, fieldSlug: string, value: string | null) => {
@@ -2443,35 +2446,6 @@ function BusabaseDashboardContent({
       }
     },
     [messages.review.mergeConflictTitle, refresh, submitCellEdit],
-  );
-
-  const submitDeleteRecord = useCallback(
-    async (record: RecordVO, options?: RecordSubmitOptions) => {
-      setError(null);
-      // One call, not create-CR-then-approve-then-merge: record delete is
-      // permission-aware at the endpoint now, so `autoMerge` carries the button's
-      // intent straight through. Branching on the RESULT rather than on the mode
-      // is what makes this honest for an actor without write on the Base's node —
-      // they asked to delete now, the server queued it, and they land on the
-      // pending request instead of on an "approve failed" error.
-      const result = await client.createDeleteChangeRequest(record.id, {
-        autoMerge: options?.mergeImmediately === true,
-      });
-      if (result.materialized) {
-        if (previewRecordId === record.id) {
-          setRecordPreview((current) => (current?.recordId === record.id ? null : current));
-          writeRecordPreviewUrl(null);
-          await refresh();
-          return;
-        }
-        await refresh();
-        setLocation(baseCrumbHref(record.base.slug, resolveCarriedViewSlug(search, baseViews)));
-        return;
-      }
-      setLocation(`/inbox/${result.id}`);
-      await refresh();
-    },
-    [baseViews, client, previewRecordId, refresh, search, setLocation, writeRecordPreviewUrl],
   );
 
   // Bulk delete from the table's multi-select toolbar. There is no batch
@@ -3398,18 +3372,6 @@ function BusabaseDashboardContent({
       return null;
     }
 
-    // Record view/edit → a View/Edit switch in the titlebar (far right).
-    if ((isRecordRoute || isEditRecordRoute) && activeBase && selectedRecordId) {
-      return (
-        <RecordTopbarActions
-          activeTab={isEditRecordRoute ? "edit" : "view"}
-          base={activeBase}
-          record={activeRecord}
-          recordId={selectedRecordId}
-        />
-      );
-    }
-
     const showBaseTabs =
       Boolean(activeBase) &&
       // A Base now always opens on one of its views, so the view route is
@@ -3437,7 +3399,6 @@ function BusabaseDashboardContent({
     );
   }, [
     activeBase,
-    activeRecord,
     fieldCreationOriginView,
     baseParams?.slug,
     isBaseDesignRoute,
@@ -3449,7 +3410,6 @@ function BusabaseDashboardContent({
     isRecordRoute,
     nodeRouteState?.status,
     routeNodeRef,
-    selectedRecordId,
     selectedBaseView,
   ]);
 
@@ -3492,17 +3452,18 @@ function BusabaseDashboardContent({
       return <SearchView orpc={orpc} />;
     }
 
-    if (locationPath === "/inbox") {
-      return (
-        <InboxView
-          activeView={inboxView}
-          emptyGuide={emptyGuide}
-          orpc={orpc}
-          onBatchReview={runBatchReview}
-          isBatchPending={isBatchPending}
-        />
-      );
-    }
+    const changeRequests = (
+      <ChangeRequestsView
+        emptyGuide={emptyGuide}
+        isBatchPending={isBatchPending}
+        onBatchReview={runBatchReview}
+        orpc={orpc}
+      />
+    );
+    if (hasMoved) return <InboxListSkeleton />;
+    if (locationPath === "/inbox") return <InboxView orpc={orpc} otherwise={changeRequests} />;
+    if (locationPath === "/change-requests") return changeRequests;
+    if (locationPath === "/comments") return <CommentsView orpc={orpc} />;
 
     if (isOperationRoute || isChangeRequestRoute) {
       if (
@@ -3580,7 +3541,7 @@ function BusabaseDashboardContent({
           selectedName={isTemplateDetailRoute ? (templateDetailParams?.templateName ?? null) : null}
           onSelect={(template) => setLocation(`/templates/${template.name}`)}
           onBack={() => setLocation("/templates")}
-          onReviewChangeRequests={() => setLocation("/inbox?view=review")}
+          onReviewChangeRequests={() => setLocation(changeListHref("review"))}
           onInstalled={() => {
             // Structure is created immediately, so the tree on screen is
             // already out of date by the time this fires.
@@ -3783,60 +3744,9 @@ function BusabaseDashboardContent({
       );
     }
 
-    if (isEditRecordRoute) {
-      if (shouldShowInitialLoadingState(activeRecord, isRecordReadPending)) {
-        return <NodeDetailSkeleton variant="doc" />;
-      }
-      if (recordRouteError) {
-        return (
-          <div className="p-6 text-rejected-strong text-sm" role="alert">
-            {recordRouteError}
-          </div>
-        );
-      }
-      return (
-        <RecordEditorView
-          client={client}
-          base={activeBase}
-          mode="edit"
-          onSubmitError={setError}
-          onSubmitUpdate={submitUpdateRecord}
-          onUploadAttachment={uploadAttachment}
-          records={records}
-          record={activeRecord}
-        />
-      );
-    }
-
-    if (isResolvingBaseRoute) {
-      return <BaseTableSkeleton />;
-    }
-
-    if (isRecordRoute) {
-      if (shouldShowInitialLoadingState(activeRecord, isRecordReadPending)) {
-        return <NodeDetailSkeleton variant="doc" />;
-      }
-      if (recordRouteError) {
-        return (
-          <div className="p-6 text-rejected-strong text-sm" role="alert">
-            {recordRouteError}
-          </div>
-        );
-      }
-      return (
-        <RecordDetailView
-          basePermissionLevel={activeBase?.viewerPermissionLevel}
-          baseSlug={activeBase?.slug ?? activeBase?.nodeId ?? activeBase?.id ?? ""}
-          client={client}
-          onDeleteChangeRequest={submitDeleteRecord}
-          onUpdateRecordCell={submitRecordChoice}
-          onReverted={refresh}
-          records={records}
-          record={activeRecord}
-          sourceView={carriedView}
-        />
-      );
-    }
+    if (isResolvingBaseRoute && !isEditRecordRoute) return <BaseTableSkeleton />;
+    // Record routes render the shared surface below, inside the same providers as the dialog.
+    if (isEditRecordRoute || isRecordRoute) return null;
 
     if (locationPath.startsWith("/base/")) {
       return (
@@ -3912,18 +3822,9 @@ function BusabaseDashboardContent({
       }
     }
 
-    return (
-      <InboxView
-        activeView={inboxView}
-        emptyGuide={emptyGuide}
-        orpc={orpc}
-        onBatchReview={runBatchReview}
-        isBatchPending={isBatchPending}
-      />
-    );
+    return <InboxView orpc={orpc} otherwise={changeRequests} />;
   }, [
     activeBase,
-    activeRecord,
     agentDetailParams,
     agentPageContextNode,
     approveChangeRequest,
@@ -3964,7 +3865,7 @@ function BusabaseDashboardContent({
     isBatchPending,
     runBatchReview,
     locationPath,
-    inboxView,
+    hasMoved,
     queueNavigation,
     mergeChangeRequest,
     records,
@@ -3978,7 +3879,6 @@ function BusabaseDashboardContent({
     submitCreateRecord,
     submitCreateBaseField,
     submitCreateView,
-    submitDeleteRecord,
     submitDeleteView,
     submitRestoreBase,
     submitRestoreNode,
@@ -3992,9 +3892,7 @@ function BusabaseDashboardContent({
     openRecordPreview,
     submitPatchRecord,
     submitCellEdit,
-    submitRecordChoice,
     submitUpdateField,
-    submitUpdateRecord,
     submitUpdateView,
     submitReorderView,
     isResolvingBaseRoute,
@@ -4011,8 +3909,6 @@ function BusabaseDashboardContent({
     recordsPagination,
     recordLoadedNode,
     baseRecords,
-    recordRouteError,
-    isRecordReadPending,
     baseTableViewState,
     collectionScope,
     recordFind,
@@ -4039,6 +3935,68 @@ function BusabaseDashboardContent({
     nodeRouteState,
   ]);
 
+  const recordPage =
+    (isEditRecordRoute || (isRecordRoute && !isNewRecordRoute)) && activeView === null;
+  const previewing = Boolean(previewRecordId);
+  const sameBase = activeRecord?.base.id === activeBase?.id;
+  const otherBase = useQuery({
+    ...orpc.bases.get.queryOptions({ input: { baseId: activeRecord?.baseId ?? "" } }),
+    enabled: !isAnon && !!activeRecord && !!activeBase && !sameBase,
+    retry: retryUnlessNotFound,
+  });
+  const ownerQuery = sameBase ? activeBaseQuery : otherBase;
+  const owner = ownerQuery.isError ? null : ownerQuery.data;
+  const permission =
+    owner && !isAnon && (owner.viewerPermissionLevel || ownerQuery.isFetched)
+      ? (owner.viewerPermissionLevel ?? workspaceLevel)
+      : "read";
+  const source = sameBase ? (previewing ? selectedBaseView : carriedView) : null;
+  const transitions = useRecordTransitions({
+    identity: pageSizeScope,
+    record: activeRecord,
+    base: activeBase,
+    source,
+    preview: previewing,
+    canReturn: !readOnlyRecordPreview && !chromeless && !!owner && baseViewsSettled,
+  });
+  const readingPosition = useRef<RecordReadingPosition | null>(null);
+  useEffect(() => {
+    if (recordPage || previewing || readRecordPreviewId(search)) return;
+    readingPosition.current = null;
+    if (
+      !focusOnReturn.current ||
+      !collectionScope ||
+      recordsPageQuery.isFetching ||
+      recordFind.isPending
+    )
+      return;
+    baseTableViewState?.focusRecord?.(focusOnReturn.current);
+    focusOnReturn.current = null;
+  }, [
+    recordPage,
+    previewing,
+    search,
+    baseTableViewState,
+    collectionScope,
+    recordsPageQuery.isFetching,
+    recordFind.isPending,
+  ]);
+  const returnToView =
+    transitions.onReturn &&
+    (() => {
+      focusOnReturn.current = activeRecord?.id ?? null;
+      transitions.onReturn?.();
+    });
+  const detailError =
+    previewing && fallbackRecordQuery.error
+      ? presentCoreError(
+          messages,
+          locale,
+          fallbackRecordQuery.error,
+          messages.recordView.recordNotFoundBody,
+        )
+      : recordRouteError;
+
   const dashboardActiveView = (
     <>
       <AirAppKeepAliveHost
@@ -4050,69 +4008,46 @@ function BusabaseDashboardContent({
         renderer={AirAppDetail}
         scopeKey={airAppKeepAliveScopeKey}
       />
-      {previewRecordId ? (
-        <SourceViewProvider
-          slug={
-            selectedBaseView && activeRecord?.base.id === activeBase?.id
-              ? selectedBaseView.slug
-              : null
-          }
-        >
-          <RecordDetailDialog
-            // The open Base's level only speaks for a record that belongs to it.
-            basePermissionLevel={
-              activeRecord && activeRecord.base.id === activeBase?.id
-                ? activeBase.viewerPermissionLevel
-                : (baseCatalog.find((base) => base.id === activeRecord?.base.id)
-                    ?.viewerPermissionLevel ??
-                  activeRecord?.base.viewerPermissionLevel ??
-                  "read")
+      {previewing || recordPage ? (
+        <SourceViewProvider slug={source?.slug}>
+          <RecordDetailSurface
+            key={
+              previewing ? recordPreviewScope : JSON.stringify([pageSizeScope, selectedRecordId])
             }
-            // A pasted `?record=` can name a record from another Base; its own
-            // links (full page, edit, activity) must follow the record.
-            baseSlug={
-              activeRecord?.base.slug ??
-              activeBase?.slug ??
-              activeBase?.nodeId ??
-              activeBase?.id ??
-              ""
+            page={
+              recordPage
+                ? {
+                    editing: isEditRecordRoute,
+                    onEdit: () => transitions.onPageEdit?.(),
+                    onRead: () => transitions.onPageRead?.(),
+                    onReturn: returnToView,
+                    returnLabel: transitions.returnLabel,
+                    breadcrumbs: breadcrumbItems,
+                    renderToolbar: (toolbar) =>
+                      chromeless ? null : (
+                        <BusabaseTopbar items={breadcrumbItems} recordToolbar={toolbar} />
+                      ),
+                  }
+                : undefined
             }
+            basePermissionLevel={permission}
+            baseSlug={activeRecord?.base.slug ?? activeBase?.slug ?? ""}
             client={client}
-            error={
-              fallbackRecordQuery.error
-                ? presentCoreError(
-                    messages,
-                    locale,
-                    fallbackRecordQuery.error,
-                    messages.recordView.recordNotFoundBody,
-                  )
-                : null
-            }
+            error={detailError}
             isLoading={isRecordReadPending}
-            key={recordPreviewScope}
-            navigation={recordNavigation}
-            onArchived={dismissRecordPreview}
-            deletePending={deletePending}
-            onDeleteSubmitted={async (id, changeRequestId) => {
-              setPendingPreviewDeletes((current) => {
-                const next = new Map(current);
-                next.set(previewDeleteKey(id), changeRequestId);
-                return next;
-              });
-              await refreshChangeRequests([id]);
-            }}
+            navigation={previewing ? recordNavigation : undefined}
+            readingPosition={readingPosition}
+            onTogglePresentation={transitions.onTogglePresentation}
+            onArchived={previewing ? dismissRecordPreview : () => transitions.onReturn?.()}
+            {...recordActions}
             onClose={closeRecordPreview}
-            onDeleteChangeRequest={submitDeleteRecord}
+            onUploadAttachment={uploadAttachment}
             onUpdateRecordCell={submitRecordChoice}
             onReverted={refresh}
-            record={fallbackRecordQuery.error ? null : activeRecord}
+            record={activeRecord}
             records={records}
             returnFocusTo={recordPreview?.trigger ?? null}
-            // The view behind the preview: an edit here that moves the record
-            // out of it says so, instead of the row just vanishing.
-            sourceView={
-              selectedBaseView && activeRecord?.base.id === activeBase?.id ? selectedBaseView : null
-            }
+            sourceView={source}
           />
         </SourceViewProvider>
       ) : null}
@@ -4170,21 +4105,23 @@ function BusabaseDashboardContent({
   const content = (
     <div className="flex h-full min-h-0 bg-background">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <BusabaseTopbar items={breadcrumbItems} showNodeInfo={showNodeTopbarSlots}>
-          {titlebar.badge ? <div className="ml-1 shrink-0">{titlebar.badge}</div> : null}
-          {topbarActions ? <div className="shrink-0">{topbarActions}</div> : null}
-          {showNodeTopbarSlots ? <TopbarNodeActionsSlot /> : null}
-          <TopbarPagePrompts
-            changeRequestTitle={
-              selectedChangeRequest
-                ? getChangeRequestTitle(selectedChangeRequest, messages)
-                : undefined
-            }
-            orpc={orpc}
-            path={locationPath}
-          />
-          <SidePanelToggle />
-        </BusabaseTopbar>
+        {!recordPage && (
+          <BusabaseTopbar items={breadcrumbItems} showNodeInfo={showNodeTopbarSlots}>
+            {titlebar.badge ? <div className="ml-1 shrink-0">{titlebar.badge}</div> : null}
+            {topbarActions ? <div className="shrink-0">{topbarActions}</div> : null}
+            {showNodeTopbarSlots ? <TopbarNodeActionsSlot /> : null}
+            <TopbarPagePrompts
+              changeRequestTitle={
+                selectedChangeRequest
+                  ? getChangeRequestTitle(selectedChangeRequest, messages)
+                  : undefined
+              }
+              orpc={orpc}
+              path={locationPath}
+            />
+            <SidePanelToggle />
+          </BusabaseTopbar>
+        )}
         {error ? (
           isConflictErrorMessage(error) ? (
             <ReviewConflictPanel message={error} />
@@ -4224,7 +4161,7 @@ function BusabaseDashboardContent({
                   });
                   return;
                 }
-                setLocation(result.href);
+                requestDashboardNavigation(() => setLocation(result.href));
               }
             : undefined
         }

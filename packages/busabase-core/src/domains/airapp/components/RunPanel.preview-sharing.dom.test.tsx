@@ -123,6 +123,12 @@ function renderPreview({
     },
     airapps: {
       siteState: { queryOptions: () => ({ queryKey: ["site", "app"], queryFn: read }) },
+      siteAddress: {
+        queryOptions: () => ({
+          queryKey: ["site-address"],
+          queryFn: async () => ({ available: false, suffix: null, slug: null }),
+        }),
+      },
       siteDomains: {
         queryOptions: () => ({
           queryKey: ["domains", "app"],

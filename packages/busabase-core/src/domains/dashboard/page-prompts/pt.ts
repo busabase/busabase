@@ -63,6 +63,42 @@ export const copy: PagePromptCopy = {
         "Veja as automações que falharam ou pararam. Diga o que cada uma deveria fazer, por que parou e como corrigir. Não mude nada ainda.",
       ],
     },
+    "change-requests": {
+      sort: [
+        "Separar o que está aberto",
+        "Separe os Change Requests abertos em três grupos: pode aprovar sem risco, precisa olhar melhor, já está desatualizado. Uma frase simples para cada um. Não aprove nem rejeite nenhum.",
+      ],
+      together: [
+        "Revisar comigo um por um",
+        "Passe comigo pelos Change Requests abertos, um de cada vez: o que ficaria diferente, o que você faria e por quê. Espere minha resposta antes do próximo e faça só o que eu responder.",
+      ],
+      stuck: [
+        "Encontrar o que está parado",
+        "Encontre os Change Requests que esperam há mais tempo ou que ninguém revisa. Diga para que serve cada um, quem deveria decidir e se ainda combina com o conteúdo atual. Somente leitura.",
+      ],
+      recent: [
+        "Dizer o que foi mesclado",
+        "Liste o que foi mesclado nos últimos {{slot:Período|7 dias|3 dias,7 dias,30 dias}}: o que mudou, quem propôs e quem aprovou. Aponte o que parecer errado. Somente leitura.",
+      ],
+    },
+    comments: {
+      answer: [
+        "Responder ao que espera por mim",
+        "Para cada comentário que espera minha resposta, leia o conteúdo a que se refere e escreva um rascunho curto. Mostre todos os rascunhos e publique só os que eu aceitar.",
+      ],
+      open: [
+        "Ver o que falta resolver",
+        "Liste as conversas não resolvidas, as mais antigas primeiro: qual é a pergunta, quem precisa responder e desde quando. Somente leitura.",
+      ],
+      decided: [
+        "Reunir o que foi decidido",
+        "Leia as conversas dos últimos {{slot:Período|7 dias|3 dias,7 dias,30 dias}} e liste o que foi decidido e por quem, com um link para cada uma. Deixe à parte o que ainda não foi decidido. Somente leitura.",
+      ],
+      close: [
+        "Encerrar o que já está claro",
+        "Encontre as conversas não resolvidas cuja pergunta já tem resposta. Diga por que cada uma está resolvida e marque como resolvida só depois que eu disser sim.",
+      ],
+    },
     "change-request": {
       explain: [
         "Explicar esta alteração",

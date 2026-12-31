@@ -15,14 +15,22 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import { getContextSpaceId, resolveActorId } from "../../../context";
+import { type BusabaseTaskNotice, getContextSpaceId, resolveActorId } from "../../../context";
 import { getDb } from "../../../db";
 import { busabaseChangeRequests } from "../../../db/schema";
-import { insertAuditEvent } from "../../../logic/audit";
+import { insertAuditEvent } from "../../../logic/audit-writer";
 import { CURRENT_USER_ID, now } from "../../../logic/kernel";
 import { agentBehind } from "../../../logic/source-attribution";
 import { busabaseTasks, type TaskPO } from "../schema/tasks";
-import { assigneeOf, conflict, type Db, joinedReaders, lockTaskRow, type Tx } from "./access";
+import {
+  assigneeOf,
+  conflict,
+  type Db,
+  joinedReaders,
+  lockTaskRow,
+  type Tx,
+  whoHears,
+} from "./access";
 import { refreshTaskPages, type TaskNoticeEvent, tellAboutTasks, toTaskNotice } from "./announce";
 import {
   awaitReview,
@@ -213,6 +221,27 @@ export const letGoOfSentBack = async (db: Writer, taskId: string, which?: SQL): 
 const NOT_GOING_THROUGH = [...SENT_BACK, "rejected", "abandoned"] as const;
 
 /**
+ * The review ended without a yes, so whoever has the task is not done after all.
+ * Whoever submitted the change hears its outcome anyway, except that it could not
+ * be merged. Somebody who took their own change back is still on it: no news.
+ */
+const tellSentBack = async (
+  task: TaskPO,
+  change: { status: string; submittedBy: string },
+  actorId: string,
+): Promise<void> => {
+  const { assigneeId } = task;
+  if (actorId === assigneeId) return;
+  const knows = change.submittedBy === assigneeId && change.status !== "conflict";
+  await tellAboutTasks({
+    what: "sent_back",
+    tasks: [task],
+    to: (await whoHears(task)).filter((personId) => !(knows && personId === assigneeId)),
+    actorId,
+  });
+};
+
+/**
  * A change request was merged, closed or sent back. When it was made for a task
  * that only waited for this, the task ends with it, or comes back to its
  * assignee. Called for every change request, so it leaves at once when there is
@@ -225,6 +254,7 @@ export const settleTaskOf = async (changeRequestId: string): Promise<void> => {
       .select({
         taskId: busabaseChangeRequests.taskId,
         status: busabaseChangeRequests.status,
+        submittedBy: busabaseChangeRequests.submittedBy,
         sourceMeta: busabaseChangeRequests.sourceMeta,
       })
       .from(busabaseChangeRequests)
@@ -267,7 +297,7 @@ export const settleTaskOf = async (changeRequestId: string): Promise<void> => {
       // Whoever had it said so earlier; this was only the reviewer's yes.
       const ended = { ...complete(task, at, actorId), closedById: null };
       const finished = await saveTask(tx, task.id, ended, at);
-      await insertAuditEvent(tx as unknown as Db, {
+      await insertAuditEvent(tx, {
         action: "task.completed",
         actorId,
         taskId: task.id,
@@ -276,6 +306,7 @@ export const settleTaskOf = async (changeRequestId: string): Promise<void> => {
     });
     if (!settled) return;
     if (settled.done) await tellFinished(db, settled.task, { actorId, body: null, via: null });
+    else await tellSentBack(settled.task, change, actorId);
     await refreshTaskPages(actorId);
   } catch (error) {
     console.error("[busabase] could not update the task of a change request", error);
@@ -288,8 +319,8 @@ export const settleTaskOf = async (changeRequestId: string): Promise<void> => {
  * waited for their answer returns to its assignee. They are no longer in what they
  * joined. What was prepared for them goes
  * with them: whoever takes over may not even be able to open it. For the host's own
- * transaction that ends the membership; it sends the returned notices once that is
- * committed.
+ * transaction that ends the membership; it sends the notices this returns once that
+ * is committed. Each person hears once about each task.
  */
 export const handOverTasksOf = async (
   db: Db,
@@ -298,7 +329,13 @@ export const handOverTasksOf = async (
 ): Promise<TaskNoticeEvent[]> => {
   const { spaceId, userId, takenOverBy, endedBy } = input;
   const at = now();
-  const returned = new Map<string, [TaskPO, ...TaskPO[]]>();
+  type Told = Extract<BusabaseTaskNotice, "returned" | "taken_over" | "requester_left">;
+  const notices = new Map<string, { what: Told; to: string; tasks: [TaskPO, ...TaskPO[]] }>();
+  const tell = (what: Told, to: string, task: TaskPO) => {
+    const same = notices.get(`${what} ${to}`);
+    if (same) same.tasks.push(task);
+    else notices.set(`${what} ${to}`, { what, to, tasks: [task] });
+  };
   const tasks = await db
     .select()
     .from(busabaseTasks)
@@ -330,10 +367,14 @@ export const handOverTasksOf = async (
       })
       .where(eq(busabaseTasks.id, task.id))
       .returning();
-    if (updated && moved && assigneeId) {
-      const theirs = returned.get(assigneeId);
-      if (theirs) theirs.push(updated);
-      else returned.set(assigneeId, [updated]);
+    if (updated) {
+      if (moved && assigneeId) tell("returned", assigneeId, updated);
+      if (requesterId !== task.requesterId) {
+        if (!(moved && assigneeId === requesterId)) tell("taken_over", requesterId, updated);
+        if (!moved && assigneeId && assigneeId !== requesterId) {
+          tell("requester_left", assigneeId, updated);
+        }
+      }
     }
     const left = assigneeId !== task.assigneeId ? "assignee" : "requester";
     const to = left === "assignee" ? assigneeId : requesterId;
@@ -362,13 +403,7 @@ export const handOverTasksOf = async (
       await letGoOfSentBack(db, task.id);
     }
   }
-  return [...returned].map(([personId, theirs]) =>
-    toTaskNotice({
-      spaceId,
-      what: "returned",
-      tasks: theirs,
-      recipientIds: [personId],
-      actorId: userId,
-    }),
+  return [...notices.values()].map(({ what, to, tasks: theirs }) =>
+    toTaskNotice({ spaceId, what, tasks: theirs, recipientIds: [to], actorId: userId }),
   );
 };

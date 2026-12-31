@@ -1,30 +1,29 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import type {
   CommentMentionInputDTO,
   CommentMentionVO,
   CommentSubjectType,
   UserRefVO,
 } from "busabase-contract/types";
-import { Sparkles } from "lucide-react";
-import { type ReactNode, type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { fmt, useCoreI18n, useCoreLocale } from "../../../i18n";
 import { taskMessages } from "../../../i18n/tasks";
-import { trimmedSubmission } from "../../../logic/comment-mentions";
-import { normalizeAgentTargets } from "../../agents/utils/agent-targets";
+import { hasAgentMention, trimmedSubmission } from "../../../logic/comment-mentions";
 import { describeDay, fill, localDay } from "../../tasks/utils/task-view";
 import { useAgentIntegrationTarget } from "../agent-integration-context";
 import type { CommentsClient } from "../helpers/comments-client";
+import { useDraftFiles } from "../hooks/use-draft-files";
+import { splitAttachedFiles } from "../utils/attached-files";
 import { DayTimePicker } from "./day-time-picker";
+import { AttachFilesButton, DraftFileList, DropFilesHint } from "./draft-files";
+import { type DraftMention, useMentionComposer } from "./mention-picker";
 import {
-  type DraftMention,
-  type MentionCandidate,
-  MentionPicker,
-  mentionCandidatesFromAgents,
-  mentionCandidatesFromUsers,
-  useMentionComposer,
-} from "./mention-picker";
+  AgentStartsHint,
+  focusCaret,
+  MentionTextarea,
+  useMentionablePeople,
+} from "./mention-textarea";
 import { PRIMARY_ACTION_BUTTON_CLASS_NAME } from "./view-control-styles";
 
 export interface CommentSubmission {
@@ -41,13 +40,14 @@ export interface CommentSubmission {
  */
 export function CommentComposer({
   autoFocus = false,
+  canAttach = true,
   canHandOver = false,
   client,
   describeTarget,
   initial,
   inputRef,
   isPending,
-  knownPeople = [],
+  knownPeople,
   onCancel,
   onSubmit,
   label,
@@ -59,6 +59,8 @@ export function CommentComposer({
   subjectType,
 }: {
   autoFocus?: boolean;
+  /** Offers to send files along, to whoever may add any. */
+  canAttach?: boolean;
   /** Offers to turn the comment into a task for the people it mentions. */
   canHandOver?: boolean;
   client: CommentsClient;
@@ -85,7 +87,10 @@ export function CommentComposer({
   subjectType: CommentSubjectType;
 }) {
   const messages = useCoreI18n();
-  const composer = useMentionComposer(initial?.body, () =>
+  // The files stand below the box, not as links in it.
+  const [written] = useState(() => splitAttachedFiles(initial?.body ?? ""));
+  const files = useDraftFiles(client, written.files);
+  const composer = useMentionComposer(initial ? written.words : undefined, () =>
     (initial?.mentions ?? []).map((mention) => ({
       type: mention.type,
       id: mention.targetId,
@@ -102,24 +107,14 @@ export function CommentComposer({
   const ownRef = useRef<HTMLTextAreaElement>(null);
   const textareaRef = inputRef ?? ownRef;
   const isEdit = initial !== undefined;
-  const offersAgents = !isEdit && !peopleOnly;
   const [wasFocused, setWasFocused] = useState(false);
   const [handOver, setHandOver] = useState(false);
   const [dueDate, setDueDate] = useState<string | null>(null);
   const prefilled = prefill ? `@${prefill.name} ` : null;
-  const isBlank = [prefilled?.trim(), ""].includes(composer.body.trim());
+  const isBlank =
+    files.files.length === 0 && [prefilled?.trim(), ""].includes(composer.body.trim());
 
-  const focusCaret = (caret: number) => {
-    requestAnimationFrame(() => {
-      const element = textareaRef.current;
-      if (element) {
-        element.focus();
-        element.setSelectionRange(caret, caret);
-      }
-    });
-  };
-
-  const initialLength = initial?.body.length ?? 0;
+  const initialLength = written.words.length;
   useEffect(() => {
     if (!autoFocus) return;
     const element = textareaRef.current;
@@ -127,43 +122,17 @@ export function CommentComposer({
     element?.setSelectionRange(initialLength, initialLength);
   }, [autoFocus, initialLength, textareaRef]);
 
-  // Agents are looked up only once the user actually types `@`: probing the
-  // machine for agent binaries every time a thread renders is a cost nobody
-  // asked for. Who can read this is asked when somebody is about to write.
-  const pickerOpen = composer.query !== null;
-  const catalogQuery = useQuery({
-    enabled: pickerOpen && offersAgents,
-    queryFn: () => client.listAgentCatalog(),
-    queryKey: ["busabase", "agents", "catalog"],
-    // A member without the agents floor gets a FORBIDDEN here; that is not an
-    // error worth showing in a mention picker, it just means no agent rows.
-    retry: false,
+  const peopleQuery = useMentionablePeople({
+    client,
+    enabled: wasFocused,
+    subjectId,
+    subjectType,
   });
-  const peopleQuery = useQuery({
-    enabled: pickerOpen || wasFocused,
-    queryFn: () => client.listMentionableMembers({ subjectId, subjectType }),
-    queryKey: ["busabase", "comments", subjectType, subjectId, "mentionable"],
-    retry: false,
-  });
-
-  const candidates = useMemo<MentionCandidate[]>(() => {
-    const people = mentionCandidatesFromUsers(
-      peopleQuery.data ? peopleQuery.data.map((user) => ({ id: user.id, user })) : knownPeople,
-    );
-    const agents =
-      catalogQuery.data && offersAgents
-        ? mentionCandidatesFromAgents(normalizeAgentTargets(catalogQuery.data))
-        : [];
-    return [...agents, ...people];
-  }, [catalogQuery.data, knownPeople, offersAgents, peopleQuery.data]);
-
-  const usedAgentIds = composer.mentions
-    .filter((mention) => mention.type === "agent")
-    .map((mention) => mention.id);
-  const canSubmit = !isPending && !isBlank;
+  const callsAgent = hasAgentMention(composer.mentions);
+  const canSubmit = !isPending && !isBlank && files.isReady;
   // A task goes to people; mentioning an agent asks that agent right here.
   const receivers = composer.mentions.filter((mention) => mention.type === "member");
-  const canHandOverNow = canHandOver && receivers.length > 0 && usedAgentIds.length === 0;
+  const canHandOverNow = canHandOver && receivers.length > 0 && !callsAgent;
   const readers = peopleQuery.data?.length;
   const audience =
     wasFocused && readers
@@ -176,7 +145,9 @@ export function CommentComposer({
     if (!canSubmit) return;
     // The server stores the TRIMMED body, so the spans have to be shifted to
     // match it. `trimmedSubmission` owns that arithmetic, shared with mobile.
-    const submission = trimmedSubmission(composer.body, composer.mentions);
+    const words = trimmedSubmission(composer.body, composer.mentions);
+    // The files come after the words, so the spans stay where they are.
+    const submission = { ...words, body: files.withFiles(words.body) };
     try {
       await onSubmit(
         canHandOverNow && handOver
@@ -191,20 +162,28 @@ export function CommentComposer({
       return;
     }
     composer.reset();
+    files.reset();
     setHandOver(false);
     setDueDate(null);
   };
 
   return (
-    <div className="relative mt-2" data-unsaved-comment={initial || !isBlank ? true : undefined}>
-      <textarea
-        aria-label={label ?? messages.comments.addComment}
-        className="max-h-64 min-h-16 w-full resize-none field-sizing-content rounded-md border border-border/70 bg-card px-2.5 py-2 text-sm leading-6 outline-none transition-colors focus:border-primary"
+    <div
+      className="relative mt-2"
+      data-unsaved-comment={initial || !isBlank ? true : undefined}
+      {...(canAttach ? files.targetProps : {})}
+    >
+      <MentionTextarea
+        client={client}
+        composer={composer}
+        knownPeople={knownPeople}
+        label={label ?? messages.comments.addComment}
+        offersAgents={!isEdit && !peopleOnly}
         onBlur={() => {
           if (prefilled && isBlank) composer.reset();
           else composer.dismiss();
         }}
-        onChange={(event) => composer.setBody(event.target.value, event.target.selectionStart ?? 0)}
+        onCancel={onCancel}
         onFocus={() => {
           setWasFocused(true);
           if (!prefill || !prefilled || composer.body) return;
@@ -212,38 +191,18 @@ export function CommentComposer({
           composer.reset(prefilled, [
             { type: "member", id: prefill.id, label, start: 0, end: label.length },
           ]);
-          focusCaret(prefilled.length);
+          focusCaret(textareaRef, prefilled.length);
         }}
-        onKeyDown={(event) => {
-          if (event.key === "Escape" && (composer.query || onCancel)) {
-            event.preventDefault();
-            event.stopPropagation();
-            if (composer.query) composer.dismiss();
-            else onCancel?.();
-          }
-          if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-            event.preventDefault();
-            void submit();
-          }
-        }}
+        onSubmit={() => void submit()}
         placeholder={placeholder ?? messages.comments.placeholder}
-        ref={textareaRef}
-        value={composer.body}
+        subjectId={subjectId}
+        subjectType={subjectType}
+        textareaRef={textareaRef}
       />
-      {composer.query ? (
-        <MentionPicker
-          candidates={candidates}
-          emptyLabel={messages.comments.mentionPickerEmpty}
-          errorLabel={messages.comments.mentionPickerError}
-          isError={catalogQuery.isError}
-          isLoading={offersAgents ? catalogQuery.isPending : peopleQuery.isPending}
-          loadingLabel={messages.comments.mentionPickerLoading}
-          onPick={(candidate) => focusCaret(composer.pick(candidate).caret)}
-          onRetry={() => void catalogQuery.refetch()}
-          query={composer.query.query}
-          retryLabel={messages.comments.mentionPickerRetry}
-          usedAgentIds={usedAgentIds}
-        />
+      {files.files.length > 0 ? (
+        <div className="mt-1.5">
+          <DraftFileList draft={files} />
+        </div>
       ) : null}
       {canHandOverNow ? (
         <div className="mt-2 flex flex-wrap items-center gap-2 text-sm" data-hand-over="">
@@ -274,11 +233,8 @@ export function CommentComposer({
         </div>
       ) : null}
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-        {usedAgentIds.length > 0 && !isEdit ? (
-          <span className="inline-flex items-center gap-1 text-[11px] text-ai-strong dark:text-ai-soft">
-            <Sparkles size={11} />
-            {messages.comments.agentWillRevise}
-          </span>
+        {callsAgent && !isEdit ? (
+          <AgentStartsHint />
         ) : (
           <span className="text-[11px] text-muted-foreground">
             {isEdit
@@ -289,6 +245,7 @@ export function CommentComposer({
           </span>
         )}
         <span className="ml-auto flex items-center gap-1">
+          {canAttach ? <AttachFilesButton draft={files} /> : null}
           {onCancel ? (
             <button
               className="rounded-md px-3 py-1.5 text-muted-foreground text-xs transition-colors hover:bg-muted/60 hover:text-foreground"
@@ -308,6 +265,7 @@ export function CommentComposer({
           </button>
         </span>
       </div>
+      <DropFilesHint draft={files} />
     </div>
   );
 }

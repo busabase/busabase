@@ -21,6 +21,7 @@ import { NodeActivitySummary } from "./activity";
 import { AssetMetadataBlock } from "./assets";
 import { UserRefButton } from "./identity";
 import { EmptyState } from "./primitives";
+import { RichText } from "./rich-text";
 import { ShimmerSkeleton as Skeleton } from "./shimmer-skeleton";
 
 const idle = {
@@ -112,7 +113,9 @@ export function NodeInfoPanel({
   return (
     <div>
       {detail.node.description ? (
-        <p className="mb-3 text-muted-foreground text-sm leading-6">{detail.node.description}</p>
+        <RichText className="mb-3 text-muted-foreground text-sm leading-6">
+          {detail.node.description}
+        </RichText>
       ) : null}
 
       <dl className="mb-3 flex flex-col gap-2 text-xs">

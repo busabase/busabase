@@ -1,12 +1,13 @@
-import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { createRouterClient } from "@orpc/server";
 import {
   SPACE_INSTRUCTIONS_MAX_BYTES,
   SpaceInstructionsBodySchema,
 } from "busabase-contract/domains/space-instructions/types";
 import { drizzle } from "drizzle-orm/pglite";
+import { migrate } from "drizzle-orm/pglite/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   runWithAnonymousContext,
@@ -27,21 +28,18 @@ const manager = (spaceId: string): SpaceInstructionsActor => ({
   isVisitor: false,
 });
 
-// Test the generated production migration against a real SQL engine, not a
+// Test the generated production migrations against a real SQL engine, not a
 // mocked query builder or a second hand-written CREATE TABLE definition.
-const migration = path.resolve(
-  __dirname,
-  "../../../apps/busabase/src/db/migrations/0037_nice_terrax.sql",
-);
+const migrationsFolder = path.resolve(__dirname, "../../../apps/busabase/src/db/migrations");
 
 describe("space instructions persistence and access", () => {
   let connection: PGlite;
   let db: ReturnType<typeof drizzle>;
 
   beforeAll(async () => {
-    connection = await PGlite.create();
+    connection = await PGlite.create({ extensions: { pg_trgm } });
     db = drizzle(connection);
-    await connection.exec(await readFile(migration, "utf8"));
+    await migrate(db, { migrationsFolder });
   });
 
   afterAll(async () => connection?.close());

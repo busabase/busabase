@@ -16,7 +16,7 @@ import { useCoreI18n } from "../../../i18n";
 import { ConfirmActionDialog } from "../../dashboard/components/primitives";
 import type { useTaskActions } from "../hooks/use-task-actions";
 import { useTaskCopy } from "../hooks/use-task-copy";
-import { fill, isTaskClosed, nextInTask } from "../utils/task-view";
+import { fill, isTaskClosed, nameFinish, nextInTask } from "../utils/task-view";
 import type { useAddFirstDay } from "./days-picker";
 import { type Asked, PersonPicker } from "./person-picker";
 
@@ -24,11 +24,11 @@ interface Props {
   orpc: BusabaseQueryUtils;
   task: TaskVO;
   actions: ReturnType<typeof useTaskActions>;
-  /** Shown here only when it is not the card's main button already. */
+  /** Only when it is not a button already. */
   onComplete?: () => void;
   /** Only for one that has a last day and no first. */
   firstDay?: ReturnType<typeof useAddFirstDay>["menu"];
-  /** The card has a button of its own to hand it to the next person. */
+  /** There is a button for that already. */
   hidesHandOver?: boolean;
 }
 
@@ -62,7 +62,7 @@ export function TaskMenu({ actions, firstDay, hidesHandOver, onComplete, orpc, t
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" onCloseAutoFocus={firstDay?.onCloseAutoFocus}>
           {onComplete ? (
-            <DropdownMenuItem onSelect={onComplete}>{copy.complete}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={onComplete}>{nameFinish(task, copy)}</DropdownMenuItem>
           ) : null}
           {canHandOver ? (
             <DropdownMenuItem onSelect={() => setAsking("hand-over")}>
@@ -134,11 +134,21 @@ export function HandOverDialog({
   const next = isNext && only && more.length === 0 ? only : null;
   const [chosen, setChosen] = useState<Asked[]>(next ? [{ person: next }] : []);
   const [asked] = chosen;
+  // It is not the dialog's own button that opens it, so it would not know where to go back to.
+  const [openedFrom] = useState(() => document.activeElement);
   const handOver = ({ person, team }: Asked) =>
     actions.change(person ? { assignee: person.id } : { team: team.id }, { onSettled: onClose });
   return (
     <Dialog onOpenChange={(open) => (open ? undefined : onClose())} open>
-      <DialogContent aria-describedby={undefined} className="max-w-sm gap-4 bg-card p-4">
+      <DialogContent
+        aria-describedby={undefined}
+        className="max-w-sm gap-4 bg-card p-4"
+        onCloseAutoFocus={(event) => {
+          if (!(openedFrom instanceof HTMLElement) || !openedFrom.isConnected) return;
+          event.preventDefault();
+          openedFrom.focus();
+        }}
+      >
         <DialogTitle className="text-base">
           {isNext ? copy.passOnTitle : task.assignee ? copy.handOverTitle : copy.assignTitle}
         </DialogTitle>

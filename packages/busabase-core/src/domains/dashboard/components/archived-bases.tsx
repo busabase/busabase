@@ -2,6 +2,7 @@
 
 import type { BaseVO, NodeVO } from "busabase-contract/types";
 import { Archive, RotateCcw, Trash2 } from "lucide-react";
+import { markdownOneLine } from "openlib/utils/markdown-preview";
 import { useState } from "react";
 import { fmt, useCoreI18n, useCoreLocale } from "../../../i18n";
 import { ConfirmActionDialog, EmptyState } from "./primitives";
@@ -186,7 +187,7 @@ export function ArchivedBasesView({
                   <TrashRow
                     key={`${entry.kind}:${item.id}`}
                     title={item.name}
-                    description={item.description || undefined}
+                    description={item.description ? markdownOneLine(item.description) : undefined}
                     meta={isBase ? entry.item.slug : `${entry.item.type} · ${entry.item.slug}`}
                     archivedAt={item.archivedAt}
                     error={errors[item.id]}

@@ -400,6 +400,71 @@ export const airAppSiteLogsSchema = z.object({
 });
 export type AirAppSiteLogsVO = z.infer<typeof airAppSiteLogsSchema>;
 
+export const AIRAPP_SITE_SLUG_MIN_LENGTH = 3;
+
+/**
+ * The name in a website's short address (`haoke` in `haoke.busabase.app`): one
+ * DNS label. Two hyphens in a row are refused because that is how lookalike
+ * (punycode) names are spelled.
+ */
+export const airAppSiteSlugSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(AIRAPP_SITE_SLUG_MIN_LENGTH)
+  .max(63)
+  .regex(
+    /^(?!.*--)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/,
+    "Use lowercase letters, numbers and single hyphens, starting and ending with a letter or number.",
+  );
+
+export const airAppSiteSetAddressInputSchema = airAppSiteInputSchema.extend({
+  slug: airAppSiteSlugSchema.describe(
+    "The name only, without the domain: `haoke` for `haoke.busabase.app`. 3 to 63 lowercase letters, numbers and single hyphens.",
+  ),
+});
+
+/** Any text: a name that cannot be used is an answer here, not a refused request. */
+export const airAppSiteCheckAddressInputSchema = airAppSiteInputSchema.extend({
+  slug: z
+    .string()
+    .max(253)
+    .describe("The name to ask about, without the domain: `haoke` for `haoke.busabase.app`."),
+});
+
+export const airAppSiteAddressSchema = z.object({
+  /** False when this deployment cannot give websites a short address. */
+  available: z.boolean(),
+  /** What follows the name, without the dot: `busabase.app`. */
+  suffix: z.string().nullable(),
+  /** The chosen name, or null while only the generated address is used. */
+  slug: z.string().nullable(),
+  /** The address to share: the short one when chosen, otherwise the generated one. */
+  address: z.string().nullable(),
+  /** The address the website was given. It keeps working beside a short one. */
+  generatedAddress: z.string().nullable(),
+});
+export type AirAppSiteAddressVO = z.infer<typeof airAppSiteAddressSchema>;
+
+/**
+ * Why a name cannot be used.
+ * - `invalid`: not letters, numbers and single hyphens, or too short or long.
+ * - `reserved`: kept by the platform, including names it took back.
+ * - `taken`: another website uses it.
+ */
+export const airAppSiteAddressUnavailableReasonSchema = z.enum(["invalid", "reserved", "taken"]);
+export type AirAppSiteAddressUnavailableReason = z.infer<
+  typeof airAppSiteAddressUnavailableReasonSchema
+>;
+
+export const airAppSiteAddressCheckSchema = z.object({
+  /** The name as it would be saved: trimmed and lowercased. */
+  slug: z.string(),
+  available: z.boolean(),
+  reason: airAppSiteAddressUnavailableReasonSchema.nullable(),
+});
+export type AirAppSiteAddressCheckVO = z.infer<typeof airAppSiteAddressCheckSchema>;
+
 /** A hostname only: schemes, paths, ports, IP addresses and wildcards cannot bind. */
 export const airAppSiteHostnameSchema = z
   .string()
@@ -591,6 +656,51 @@ export const airappRuntimeContract = {
     })
     .input(airAppSiteInputSchema)
     .output(airAppSiteActionOutputSchema),
+  siteAddress: oc
+    .route({
+      method: "GET",
+      path: "/airapps/{nodeId}/site/address",
+      tags: SITE_TAGS,
+      summary: "Get a website's address",
+      successDescription:
+        "The `address` to share, the chosen name (`slug`, null when none), what follows it (`suffix`) and the `generatedAddress`, which keeps working beside a short one. `available: false` means this deployment has no short addresses.",
+    })
+    .input(airAppSiteInputSchema)
+    .output(airAppSiteAddressSchema),
+  siteCheckAddress: oc
+    .route({
+      method: "GET",
+      path: "/airapps/{nodeId}/site/address/check",
+      tags: SITE_TAGS,
+      summary: "Check whether a short address is free",
+      successDescription:
+        "Whether this website could take `slug` right now, and why not: `invalid` (letters, numbers and single hyphens, 3 to 63 characters), `reserved` (kept by the platform) or `taken` (another website uses it). Holds nothing: the name is only yours once set.",
+    })
+    .input(airAppSiteCheckAddressInputSchema)
+    .output(airAppSiteAddressCheckSchema),
+  siteSetAddress: oc
+    .route({
+      method: "PUT",
+      path: "/airapps/{nodeId}/site/address",
+      tags: SITE_TAGS,
+      summary: "Choose a website's short address",
+      successDescription:
+        "Gives a website that has gone live an address with a name you choose (`slug: haoke` for `haoke.busabase.app`). It works at once, with no DNS to set up. Names are first come, first served. The generated address keeps working. Changing the name frees the previous one immediately: links to it stop working and anyone can take it.",
+    })
+    .input(airAppSiteSetAddressInputSchema)
+    .output(airAppSiteAddressSchema),
+  /** Letting a name go remains possible after a plan lapses. */
+  siteClearAddress: oc
+    .route({
+      method: "DELETE",
+      path: "/airapps/{nodeId}/site/address",
+      tags: SITE_TAGS,
+      summary: "Remove a website's short address",
+      successDescription:
+        "The short address stops working and its name is free for anyone. The website keeps its generated address. Possible after a plan lapses.",
+    })
+    .input(airAppSiteInputSchema)
+    .output(airAppSiteAddressSchema),
   /** Fresh domain status and DNS instructions; remains readable after a plan lapses. */
   siteDomains: oc
     .route({

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { FORMATTED_TEXT } from "../../contract/create-message";
 import { commentSchema, userRefSchema } from "../../contract/schemas";
 import { DueDateSchema, dayFilterShape, StartDateSchema, TimeZoneSchema } from "./due-date";
 
@@ -47,16 +48,24 @@ const briefTextSchema = z.string().trim().max(5000);
  */
 export const TaskBriefSchema = z
   .object({
-    why: briefTextSchema.nullable().optional().default(null).describe("Why it needs doing."),
+    why: briefTextSchema
+      .nullable()
+      .optional()
+      .default(null)
+      .describe("Why it needs doing: what happened and what depends on it."),
     materials: briefTextSchema
       .nullable()
       .optional()
       .default(null)
-      .describe("Where the material is: links, records, file names, pictures."),
-    doneWhen: briefTextSchema.nullable().optional().default(null).describe("What counts as done."),
+      .describe("What they need for it: steps, links, records, files, pictures."),
+    doneWhen: briefTextSchema
+      .nullable()
+      .optional()
+      .default(null)
+      .describe("What counts as done. Several things are a checklist."),
   })
   .describe(
-    "Each part is Markdown and shown formatted: lists, tables, links, code, and pictures as `![what it shows](/api/assets/<asset id>/raw)` once uploaded.",
+    "Each part is Markdown and shown formatted: lists, `- [ ]` checklists, tables, links, code. A fenced `mermaid` block is drawn as a diagram and a fenced `svg` block as a picture, so branches, hand-overs, causes and layouts need no image file. Name each one (`accTitle: …` in Mermaid, `<title>` in SVG): an email shows only the name. Any uploaded file goes along by its asset: `[name.pdf](/api/assets/<asset id>/raw)`, with a `!` before it for a photo or screenshot. Whoever sees the task can open what its requester uploaded.",
   );
 
 /** Each part on its own, so correcting one does not wipe the other two. */
@@ -280,7 +289,9 @@ export const UpdateTaskInputSchema = TaskIdInputSchema.extend({
     .min(1)
     .max(5000)
     .optional()
-    .describe("A sentence to go with the change. It is added to the conversation."),
+    .describe(
+      `A sentence to go with the change. It is added to the conversation. ${FORMATTED_TEXT}`,
+    ),
   seen: z
     .literal(true)
     .optional()
@@ -490,7 +501,7 @@ export const TaskEventVOSchema = z.object({
   action: z
     .string()
     .describe(
-      "`task.created`, `task.joined`, `task.completed`, `task.reopened` and so on. For the changes made for it: `task.draft_prepared`, `task.draft_sent_back`, `task.draft_reworked` and `task.draft_approved`, with the words of whoever did it in `detail.words`. What was edited, handed over or moved to another day has `detail.from` and `detail.to`, and for days also `detail.fromStart` and `detail.toStart`, the first day before and after. `detail.left` is `assignee` or `requester` when it was handed over because that person left the space. `task.left` has `detail.person` when somebody who had joined left the space.",
+      "`task.created`, `task.joined`, `task.completed`, `task.reopened` and so on. `task.claimed` and `task.released` are an agent starting on it and stopping, `task.handed_in` its part being done while the change waits for a reviewer. For the changes made for it: `task.draft_prepared`, `task.draft_sent_back`, `task.draft_reworked` and `task.draft_approved`, with the words of whoever did it in `detail.words`. What was edited, handed over or moved to another day has `detail.from` and `detail.to`, and for days also `detail.fromStart` and `detail.toStart`, the first day before and after. `detail.left` is `assignee` or `requester` when it was handed over because that person left the space. `task.left` has `detail.person` when somebody who had joined left the space.",
     ),
   actor: userRefSchema.nullable(),
   via: z.string().nullable(),

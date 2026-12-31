@@ -63,6 +63,42 @@ export const copy: PagePromptCopy = {
         "Sehen Sie sich die Automatisierungen an, die fehlgeschlagen oder stehen geblieben sind. Sagen Sie mir, was jede tun sollte, warum sie stoppte und wie man sie repariert. Ändern Sie noch nichts.",
       ],
     },
+    "change-requests": {
+      sort: [
+        "Offene Änderungen ordnen",
+        "Teilen Sie die offenen Change Requests in drei Gruppen: unbedenklich, genauer ansehen, veraltet. Je ein einfacher Satz. Genehmigen oder lehnen Sie keinen ab.",
+      ],
+      together: [
+        "Mit mir einzeln prüfen",
+        "Gehen Sie mit mir die offenen Change Requests durch, einen nach dem anderen: was anders würde, was Sie tun würden und warum. Warten Sie auf meine Antwort und tun Sie nur, was ich antworte.",
+      ],
+      stuck: [
+        "Finden, was feststeckt",
+        "Finden Sie die Change Requests, die am längsten warten oder die niemand prüft. Sagen Sie zu jedem, wofür er ist, wer entscheiden sollte und ob er noch zum heutigen Inhalt passt. Nur lesen.",
+      ],
+      recent: [
+        "Zeigen, was gemergt wurde",
+        "Listen Sie auf, was in den letzten {{slot:Zeitraum|7 Tagen|3 Tagen,7 Tagen,30 Tagen}} gemergt wurde: was jetzt anders ist, wer es vorgeschlagen und wer es genehmigt hat. Weisen Sie auf Auffälliges hin. Nur lesen.",
+      ],
+    },
+    comments: {
+      answer: [
+        "Beantworten, was auf mich wartet",
+        "Lesen Sie zu jedem Kommentar, der auf meine Antwort wartet, den zugehörigen Inhalt und entwerfen Sie eine kurze Antwort. Zeigen Sie mir alle Entwürfe und senden Sie nur die, denen ich zustimme.",
+      ],
+      open: [
+        "Zeigen, was noch offen ist",
+        "Listen Sie die offenen Diskussionen auf, die ältesten zuerst: worum es geht, wer antworten muss und seit wann. Nur lesen.",
+      ],
+      decided: [
+        "Beschlüsse zusammentragen",
+        "Lesen Sie die Diskussionen aus den letzten {{slot:Zeitraum|7 Tagen|3 Tagen,7 Tagen,30 Tagen}} und listen Sie auf, was beschlossen wurde und von wem, jeweils mit Link. Führen Sie Offenes getrennt auf. Nur lesen.",
+      ],
+      close: [
+        "Geklärtes abschließen",
+        "Finden Sie offene Diskussionen, deren Frage schon beantwortet ist. Sagen Sie zu jeder, warum sie geklärt ist, und markieren Sie sie erst als erledigt, wenn ich Ja sage.",
+      ],
+    },
     "change-request": {
       explain: [
         "Diese Änderung erklären",

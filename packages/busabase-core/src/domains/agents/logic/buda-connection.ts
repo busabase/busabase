@@ -8,9 +8,14 @@ import { and, eq } from "drizzle-orm";
 import { generateNanoID } from "openlib/nanoid";
 import { getContextActorId, getContextSpaceId, resolveUserRefs } from "../../../context";
 import { getDb } from "../../../db";
+import { insertAuditEvent } from "../../../logic/audit-writer";
 import { decodeVaultValue, encodeVaultValue } from "../../vault/logic/vault-crypto";
 import { busabaseVaultItems } from "../../vault/schema/vault-items";
-import { connectionDisplayName, listConnectionNames } from "./agent-connection-name";
+import {
+  connectionDisplayName,
+  listConnectionNames,
+  ownConnectionName,
+} from "./agent-connection-name";
 import {
   budaConnectionError,
   budaConnectionIssue,
@@ -208,31 +213,40 @@ export async function saveBudaConnection(connection: StoredBudaConnection): Prom
       requireEncryption: connection.kind === "api-token" || getContextActorId() !== undefined,
     },
   );
-  if (target) {
-    await database
-      .update(busabaseVaultItems)
-      .set({
+  const slug = getBudaSessionSlug(connection.agentId);
+  // A name given earlier outlives the connection, so connecting again shows it too.
+  const name = await ownConnectionName(slug, connection.agentName);
+  await database.transaction(async (tx) => {
+    if (target) {
+      await tx
+        .update(busabaseVaultItems)
+        .set({
+          valuePayload,
+          description: `Buda ACP: ${connection.agentName}`,
+          access: { ...target.access, share: true },
+          updatedAt: new Date(),
+        })
+        .where(eq(busabaseVaultItems.id, target.id));
+    } else {
+      await tx.insert(busabaseVaultItems).values({
+        id: generateNanoID("vlt_", 21),
+        userId: ownerId(),
+        kind: "secret",
+        key: connectionKey(connection.agentId),
         valuePayload,
+        scopeType: "workspace",
+        scopeId: getContextSpaceId(),
+        environment: "production",
         description: `Buda ACP: ${connection.agentName}`,
-        access: { ...target.access, share: true },
-        updatedAt: new Date(),
-      })
-      .where(eq(busabaseVaultItems.id, target.id));
-    return getBudaSessionSlug(connection.agentId);
-  }
-  await database.insert(busabaseVaultItems).values({
-    id: generateNanoID("vlt_", 21),
-    userId: ownerId(),
-    kind: "secret",
-    key: connectionKey(connection.agentId),
-    valuePayload,
-    scopeType: "workspace",
-    scopeId: getContextSpaceId(),
-    environment: "production",
-    description: `Buda ACP: ${connection.agentName}`,
-    access: { runtime: false, reveal: false, edit: false, share: true },
+        access: { runtime: false, reveal: false, edit: false, share: true },
+      });
+    }
+    await insertAuditEvent(tx, {
+      action: "agent.connected",
+      metadata: { agentSlug: slug, name, again: Boolean(target) },
+    });
   });
-  return getBudaSessionSlug(connection.agentId);
+  return slug;
 }
 
 async function refresh(
@@ -492,6 +506,10 @@ export async function disconnectBuda(slug = "buda"): Promise<boolean> {
   if (!row) return false;
 
   const connection = readStored(row);
+  const name = await ownConnectionName(
+    getBudaSessionSlug(connection.agentId),
+    connection.agentName,
+  );
   if (connection.kind !== "api-token") {
     const response = await fetch(new URL("/api/oauth/revoke", getBudaOAuthOrigin()), {
       method: "POST",
@@ -508,7 +526,13 @@ export async function disconnectBuda(slug = "buda"): Promise<boolean> {
     }
   }
 
-  await database.delete(busabaseVaultItems).where(eq(busabaseVaultItems.id, row.id));
+  await database.transaction(async (tx) => {
+    await tx.delete(busabaseVaultItems).where(eq(busabaseVaultItems.id, row.id));
+    await insertAuditEvent(tx, {
+      action: "agent.disconnected",
+      metadata: { agentSlug: slug, name },
+    });
+  });
   return true;
 }
 

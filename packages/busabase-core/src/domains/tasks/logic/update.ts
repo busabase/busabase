@@ -17,8 +17,9 @@ import { and, eq, isNotNull, notInArray } from "drizzle-orm";
 import type { z } from "zod";
 import { getContextIsSpaceManager, resolveUserRefs } from "../../../context";
 import { busabaseChangeRequests, busabaseComments } from "../../../db/schema";
-import { insertAuditEvent } from "../../../logic/audit";
+import { type AuditEventInput, insertAuditEvent } from "../../../logic/audit-writer";
 import { assertCanWriteAsPerson, currentAuthorship } from "../../../logic/authorship";
+import { recordCommentEvent } from "../../../logic/comment-audit";
 import { id, now } from "../../../logic/kernel";
 import { busabaseTasks, type TaskPO } from "../schema/tasks";
 import { changeDays, type TaskDays } from "../utils/task-days";
@@ -74,9 +75,6 @@ import {
   turnOf,
 } from "./turn";
 import { toTaskVO } from "./view";
-
-const audit = (tx: Tx, input: Parameters<typeof insertAuditEvent>[1], at?: Date) =>
-  insertAuditEvent(tx as unknown as Db, input, at);
 
 type Change = z.output<typeof UpdateTaskInputSchema>;
 
@@ -150,7 +148,7 @@ const finishStatus = async (
   task: TaskPO,
   input: Change,
   at: Date,
-): Promise<{ patch: TaskPatch; action: "task.completed" | null }> => {
+): Promise<{ patch: TaskPatch; action: "task.completed" | "task.handed_in" }> => {
   assertOpen(task);
   if (!isInTask(task, myId())) {
     throw forbidden("Only the people in a task can say it is done. Join it first");
@@ -170,23 +168,27 @@ const finishStatus = async (
   }
   // Their own changes still with a reviewer: the task ends when those are approved.
   return undecided.length > held.length
-    ? { patch: awaitReview(task, at), action: null }
+    ? { patch: awaitReview(task, at), action: "task.handed_in" }
     : { patch: complete(task, at, myId()), action: "task.completed" };
 };
 
 /** The note that goes with a change: said in the task, but asking nobody. */
 const insertNote = async (tx: Tx, task: TaskPO, body: string, at: Date) => {
-  await tx.insert(busabaseComments).values({
-    id: id("com"),
-    subjectType: "task",
-    subjectId: task.id,
-    taskId: task.id,
-    authorId: myId(),
-    body,
-    sourceMeta: currentAuthorship(),
-    createdAt: at,
-    updatedAt: at,
-  });
+  const [note] = await tx
+    .insert(busabaseComments)
+    .values({
+      id: id("com"),
+      subjectType: "task",
+      subjectId: task.id,
+      taskId: task.id,
+      authorId: myId(),
+      body,
+      sourceMeta: currentAuthorship(),
+      createdAt: at,
+      updatedAt: at,
+    })
+    .returning();
+  if (note) await recordCommentEvent(tx, "comment.created", note, at);
 };
 
 interface Outcome {
@@ -261,10 +263,8 @@ const applyUpdate = async (db: Db, input: Change): Promise<Outcome> => {
         .returning();
       task = row as TaskPO;
     };
-    const record = (
-      action: Parameters<typeof insertAuditEvent>[1]["action"],
-      metadata: Record<string, unknown> = {},
-    ) => audit(tx, { action, actorId: me, taskId: before.id, metadata }, at);
+    const record = (action: AuditEventInput["action"], metadata: Record<string, unknown> = {}) =>
+      insertAuditEvent(tx, { action, actorId: me, taskId: before.id, metadata }, at);
 
     if (input.join && !isInTask(task, me)) {
       assertOpen(task);
@@ -389,8 +389,8 @@ const applyUpdate = async (db: Db, input: Change): Promise<Outcome> => {
     if (input.status === "done" && task.status !== "done") {
       const { patch, action } = await finishStatus(tx, task, input, at);
       await change(patch);
-      finished = action !== null;
-      if (action) await record(action);
+      finished = action === "task.completed";
+      await record(action);
     } else if (input.status === "cancelled" && task.status !== "cancelled") {
       assertOpen(task);
       if (task.requesterId !== me && !getContextIsSpaceManager()) {
@@ -445,12 +445,16 @@ const tellUpdated = async (db: Db, input: Change, { before, task, finished }: Ou
     via: authorship?.agent?.name ?? authorship?.apiKeyName ?? null,
   };
   const tasks = [task];
+  const shutOut = new Set(task.visibility === before.visibility ? [] : await joinedReaders(before));
+  // Only what they could still read: neither the note nor what else changed.
+  await tellAboutTasks({ what: "limited", tasks: [before], to: [...shutOut], actorId });
   if (finished) return tellFinished(db, task, note);
   if (task.status === "cancelled" && before.status !== "cancelled") {
+    const waitedFor = shutOut.has(before.waitingOnId ?? "") ? null : before.waitingOnId;
     return tellAboutTasks({
       what: "cancelled",
       tasks,
-      to: [before.assigneeId, before.waitingOnId, task.requesterId, ...(await joinedReaders(task))],
+      to: [waitedFor, ...(await whoHears(task))],
       ...note,
     });
   }
@@ -458,16 +462,19 @@ const tellUpdated = async (db: Db, input: Change, { before, task, finished }: Ou
     return tellAboutTasks({ what: "reopened", tasks, to: await whoHears(task), ...note });
   }
   if (input.take && task.assigneeId !== before.assigneeId) {
-    return tellAboutTasks({ what: "taken", tasks, to: [task.requesterId], ...note });
+    return tellAboutTasks({ what: "taken", tasks, to: await whoHears(task), ...note });
   }
   const isOffered = !task.assigneeId && task.assigneeTeamId !== before.assigneeTeamId;
   if (task.assigneeId !== before.assigneeId || (isOffered && task.assigneeTeamId)) {
     await tellAboutTasks({ what: "assigned", tasks, to: [task.assigneeId], ...note });
-    await tellOffered(tasks, note);
+    const told = (await tellOffered(tasks, note)).add(task.assigneeId ?? "");
     return tellAboutTasks({
       what: "handed_over",
       tasks,
-      to: [before.assigneeId, task.requesterId].filter((person) => person !== task.assigneeId),
+      to: [before.assigneeId, ...(await whoHears(task))].filter(
+        (personId) => personId !== null && !told.has(personId),
+      ),
+      hadItId: before.assigneeId,
       ...note,
     });
   }
@@ -479,6 +486,15 @@ const tellUpdated = async (db: Db, input: Change, { before, task, finished }: Ou
   }
   if (input.note) {
     return tellAboutTasks({ what: "message", tasks, to: await whoHears(task), ...note });
+  }
+  const isIn = isInTask(task, actorId);
+  if (isIn !== isInTask(before, actorId)) {
+    return tellAboutTasks({
+      what: isIn ? "joined" : "left",
+      tasks,
+      to: [task.requesterId, task.assigneeId],
+      ...note,
+    });
   }
 };
 

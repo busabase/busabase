@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   deleteCount: 0,
   rows: [] as Array<Record<string, unknown>>,
   nextId: 0,
+  insertAuditEvent: vi.fn(),
 }));
 
 vi.mock("openlib/nanoid", () => ({
@@ -18,8 +19,10 @@ vi.mock("../../vault/logic/vault-crypto", () => ({
   encodeVaultValue: (value: string) => ({ version: 1, encoding: "plain", value }),
   decodeVaultValue: (payload: { value: string }) => payload.value,
 }));
-vi.mock("../../../db", () => ({
-  getDb: async () => ({
+vi.mock("../../../logic/audit-writer", () => ({ insertAuditEvent: mocks.insertAuditEvent }));
+vi.mock("../../../db", () => {
+  const db = {
+    transaction: (work: (tx: unknown) => Promise<unknown>) => work(db),
     select: () => ({
       from: () => ({
         where: async () => mocks.rows,
@@ -35,8 +38,9 @@ vi.mock("../../../db", () => ({
         mocks.deleteCount += 1;
       },
     }),
-  }),
-}));
+  };
+  return { getDb: async () => db };
+});
 
 import {
   disconnectBuda,
@@ -60,6 +64,7 @@ describe("Buda connection storage", () => {
     mocks.deleteCount = 0;
     mocks.rows.length = 0;
     mocks.nextId = 0;
+    mocks.insertAuditEvent.mockClear();
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => new Response(null, { status: 200 })),
@@ -86,6 +91,38 @@ describe("Buda connection storage", () => {
     await expect(disconnectBuda(slug)).resolves.toBe(true);
     expect(fetch).not.toHaveBeenCalled();
     expect(mocks.deleteCount).toBe(1);
+    const recorded = mocks.insertAuditEvent.mock.calls.map(([, event]) => event);
+    expect(recorded.map(({ action }) => action)).toEqual(["agent.connected", "agent.disconnected"]);
+    expect(JSON.stringify(recorded)).not.toContain("private-token");
+  });
+
+  it("records a renamed agent under the name people see, also when it is connected again", async () => {
+    const agent = {
+      kind: "api-token" as const,
+      endpoint: "wss://buda.im/api/acp?agentId=manual-agent",
+      accessToken: "private-token",
+      agentId: "manual-agent",
+      agentName: "Manual agent",
+    };
+    const slug = await saveBudaConnection(agent);
+    mocks.rows.push({
+      id: "acn_1",
+      userId: "agent-connection-name:actor-1",
+      key: `AGENT_CONNECTION_NAME:${slug}`,
+      valuePayload: { value: "Release helper" },
+      scopeType: "workspace",
+      scopeId: "space-1",
+    });
+    await disconnectBuda(slug);
+    mocks.rows.splice(0, 1);
+    await saveBudaConnection(agent);
+    expect(
+      mocks.insertAuditEvent.mock.calls.map(([, { action, metadata }]) => [action, metadata.name]),
+    ).toEqual([
+      ["agent.connected", "Manual agent"],
+      ["agent.disconnected", "Release helper"],
+      ["agent.connected", "Release helper"],
+    ]);
   });
 
   it("stores separate grants for separate Buda agents", async () => {

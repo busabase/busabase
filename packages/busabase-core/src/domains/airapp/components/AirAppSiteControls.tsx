@@ -24,6 +24,7 @@ import {
   siteAccessMessage,
   siteDeploymentDenial,
 } from "../utils/site-access";
+import { AirAppSiteAddress } from "./AirAppSiteAddress";
 import { AirAppSiteDomains } from "./AirAppSiteDomains";
 import { AirAppSiteEnvironment } from "./AirAppSiteEnvironment";
 import { useAirAppEnginePlanGate } from "./engine-availability-context";
@@ -388,8 +389,10 @@ export function AirAppSiteSettings({
     !state.publicationLock;
 
   return (
+    // `relative` holds the screen-reader-only labels below. Without it they stretch the dialog this
+    // sits in, and bringing the short address into view scrolls the dialog's own title away.
     <div
-      className="space-y-3 rounded-md border border-border px-3 py-2"
+      className="relative space-y-3 rounded-md border border-border px-3 py-2"
       data-airapp-site-settings=""
     >
       <div className="space-y-1">
@@ -410,6 +413,7 @@ export function AirAppSiteSettings({
           </a>
         )}
       </div>
+      <AirAppSiteAddress enabled={enabled} nodeId={nodeId} orpc={orpc} state={state} />
       {accessDenied || state.environmentDeploymentLock ? (
         <p className="text-muted-foreground text-xs" data-airapp-site-access-denied="" role="alert">
           {siteAccessMessage(copy.environment, accessDenied ?? "space-vault-manage")}

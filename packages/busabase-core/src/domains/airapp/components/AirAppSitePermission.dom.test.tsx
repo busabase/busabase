@@ -53,6 +53,12 @@ const mount = (initial = state(), permission: ApiKeyPermissionLevel = "manage") 
       siteState: {
         queryOptions: () => ({ queryKey: ["site", "node"], queryFn: async () => stored }),
       },
+      siteAddress: {
+        queryOptions: () => ({
+          queryKey: ["site-address"],
+          queryFn: async () => ({ available: false, suffix: null, slug: null }),
+        }),
+      },
       siteRepublish: { call: republish },
       siteUnpublish: { call: unpublish },
     },
@@ -117,6 +123,12 @@ describe("website publishing permission controls", () => {
     const orpc = {
       airapps: {
         siteState: { queryOptions: () => ({ queryKey, queryFn: read }) },
+        siteAddress: {
+          queryOptions: () => ({
+            queryKey: ["site-address"],
+            queryFn: async () => ({ available: false, suffix: null, slug: null }),
+          }),
+        },
         siteDomains: {
           queryOptions: () => ({ queryKey: ["domains"], queryFn: async () => ({ bindings: [] }) }),
         },
@@ -225,6 +237,12 @@ describe("turning a website back on needs manage", () => {
       airapps: {
         siteState: {
           queryOptions: () => ({ queryKey: ["site", "go-live"], queryFn: async () => ready }),
+        },
+        siteAddress: {
+          queryOptions: () => ({
+            queryKey: ["site-address"],
+            queryFn: async () => ({ available: false, suffix: null, slug: null }),
+          }),
         },
         siteDomains: {
           queryOptions: () => ({

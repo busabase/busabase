@@ -1,16 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
   applyMentionPick,
+  attemptKey,
   buildMentionPrompt,
   CommentMentionValidationError,
   type DraftCommentMention,
   findMentionQuery,
   hasAgentMention,
+  isSaidInComment,
   MENTION_ERROR_MAX_LENGTH,
   mentionSpansFromLabels,
   normalizeCommentMentions,
   placeMentions,
   reanchorMentions,
+  type SendAttempt,
   splitsSurrogatePair,
   trimmedSubmission,
   truncateMentionError,
@@ -378,6 +381,41 @@ describe("buildMentionPrompt", () => {
       body: "have a look",
     });
     expect(prompt).not.toContain("contents:");
+  });
+
+  it("asks for a new version of this one only when it was sent back", () => {
+    const input = { authorLabel: "Alice", body: "shorten it" };
+    expect(buildMentionPrompt({ subject: { ...subject, sentBack: true }, ...input })).toContain(
+      "This Change Request was sent back for changes. If the comment asks you to change it, revise this one",
+    );
+    expect(buildMentionPrompt({ subject, ...input })).not.toContain("sent back");
+  });
+});
+
+describe("attemptKey", () => {
+  it("keeps the key of the same content until it is confirmed", () => {
+    const attempt: SendAttempt = { current: null };
+    const first = attemptKey(attempt, ["crq_1", "shorten it"]);
+    expect(attemptKey(attempt, ["crq_1", "shorten it"])).toBe(first);
+    const changed = attemptKey(attempt, ["crq_1", "shorten it more"]);
+    expect(changed).not.toBe(first);
+    attempt.current = null;
+    expect(attemptKey(attempt, ["crq_1", "shorten it more"])).not.toBe(changed);
+  });
+});
+
+describe("isSaidInComment", () => {
+  const review = { reviewerId: "kim", reason: "shorten it" };
+  const said = { authorId: "kim", body: "shorten it", deletedAt: null, resolvedAt: null };
+
+  it("needs the same words, by the same person, where they can be read", () => {
+    expect(isSaidInComment(review, [said])).toBe(true);
+    expect(isSaidInComment(review, [])).toBe(false);
+    expect(isSaidInComment(review, [{ ...said, authorId: "lin" }])).toBe(false);
+    expect(isSaidInComment(review, [{ ...said, body: "shorten it more" }])).toBe(false);
+    expect(isSaidInComment(review, [{ ...said, deletedAt: "2026-12-31" }])).toBe(false);
+    expect(isSaidInComment(review, [{ ...said, resolvedAt: "2026-12-31" }])).toBe(false);
+    expect(isSaidInComment({ ...review, reason: null }, [said])).toBe(false);
   });
 });
 

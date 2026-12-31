@@ -16,7 +16,7 @@ import {
   resolveContextTeamList,
   resolveMemberRoster,
 } from "../../../context";
-import { insertAuditEvent } from "../../../logic/audit";
+import { insertAuditEvent } from "../../../logic/audit-writer";
 import { assertCanWriteAsPerson, currentAuthorship } from "../../../logic/authorship";
 import { id, now } from "../../../logic/kernel";
 import { assertNodePermission } from "../../../logic/node-acl";
@@ -126,7 +126,7 @@ export const insertTasks = async (
     );
   }
   for (const task of tasks) {
-    await insertAuditEvent(tx as unknown as Db, {
+    await insertAuditEvent(tx, {
       action: "task.created",
       actorId: requesterId,
       taskId: task.id,
@@ -141,16 +141,17 @@ export const insertTasks = async (
   return tasks;
 };
 
-/** Tasks for a group: everybody in it who could do them hears of it. */
+/** Tasks for a group: everybody in it who could do them hears of it. Returns who that was. */
 export const tellOffered = async (
   tasks: readonly TaskPO[],
   note: { body?: string | null; via?: string | null } = {},
-): Promise<void> => {
+): Promise<Set<string>> => {
+  const told = new Set<string>();
   const actorId = myId();
   const wanted = new Set(
     tasks.flatMap((task) => (task.assigneeId ? [] : (task.assigneeTeamId ?? []))),
   );
-  if (wanted.size === 0) return;
+  if (wanted.size === 0) return told;
   const teams = (await resolveContextTeamList()).filter(({ id }) => wanted.has(id));
   for (const team of teams) {
     const theirs = tasks.filter((task) => task.assigneeTeamId === team.id && !task.assigneeId);
@@ -167,6 +168,7 @@ export const tellOffered = async (
     theirs.forEach((task, index) => {
       for (const { id: personId } of readers[index] ?? []) {
         all.set(personId, [...(all.get(personId) ?? []), task]);
+        told.add(personId);
       }
     });
     // People who were asked for the same tasks get the same message.
@@ -188,6 +190,7 @@ export const tellOffered = async (
       });
     }
   }
+  return told;
 };
 
 /** One message per person, however many tasks they got. */

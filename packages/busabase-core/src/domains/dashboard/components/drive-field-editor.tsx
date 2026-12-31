@@ -327,6 +327,7 @@ export function DriveFieldEditor({
               autoFocus
               className="h-8"
               id={newFolderInputId}
+              data-field-escape=""
               onChange={(event) => setNewFolderName(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter") {

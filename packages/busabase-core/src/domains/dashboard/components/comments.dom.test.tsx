@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createTanstackQueryUtils } from "@orpc/tanstack-query";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { BusabaseORPCClient } from "busabase-contract/api-client/react-query";
 import type { CommentVO } from "busabase-contract/types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CommentsClient } from "../helpers/comments-client";
+import { DashboardOrpcProvider } from "../orpc-context";
 import { SubjectCommentThread } from "./comments";
 
 const allowed = { edit: true, delete: true, resolve: true, reopen: true };
@@ -138,6 +141,28 @@ describe("SubjectCommentThread", () => {
     expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Resolve" })).toBeNull();
     expect(screen.getByRole("button", { name: "Reply" })).toBeTruthy();
+  });
+
+  it("tells the page that lists all discussions, which may be open beside it", async () => {
+    const client = makeClient([comment("root")]);
+    const listDiscussions = vi.fn(async () => ({ hasMore: false, items: [] }));
+    const orpc = createTanstackQueryUtils({
+      comments: { listDiscussions },
+    } as unknown as BusabaseORPCClient);
+    const Discussions = () => {
+      useQuery(orpc.comments.listDiscussions.queryOptions({ input: { view: "open" } }));
+      return null;
+    };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <DashboardOrpcProvider orpc={orpc}>
+          <Discussions />
+          <SubjectCommentThread client={client} subjectId="nod_1" subjectType="node" />
+        </DashboardOrpcProvider>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Resolve" }));
+    await waitFor(() => expect(listDiscussions).toHaveBeenCalledTimes(2));
   });
 
   it("resolves a discussion", async () => {

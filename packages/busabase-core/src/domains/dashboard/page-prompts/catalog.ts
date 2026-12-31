@@ -15,6 +15,13 @@
 export const PAGE_PROMPTS = {
   home: { needsMe: "read-only", catchUp: "read-only", tour: "read-only", save: "change" },
   inbox: { sort: "read-only", explain: "read-only", oneByOne: "change", broken: "read-only" },
+  "change-requests": {
+    sort: "read-only",
+    together: "change",
+    stuck: "read-only",
+    recent: "read-only",
+  },
+  comments: { answer: "change", open: "read-only", decided: "read-only", close: "change" },
   "change-request": {
     explain: "read-only",
     check: "read-only",
@@ -56,6 +63,8 @@ export type PromptPage = keyof Pages;
 export type NamedPage =
   | "home"
   | "inbox"
+  | "change-requests"
+  | "comments"
   | "tasks"
   | "assets"
   | "agents"

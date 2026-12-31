@@ -4,19 +4,23 @@
 
 import type { copy as agentPromptContextCopy_copy } from "../agent-prompt-context-copy";
 import type { airAppToolbarMessages as airappToolbar_airAppToolbarMessages } from "../airapp-toolbar";
+import type { attachedFileMessages } from "../attached-files";
 import type { translations as budaAcpCopy_translations } from "../buda-acp-copy";
 import type { translations as budaOauthCopy_translations } from "../buda-oauth-copy";
 import type { choiceFieldMessages as choiceField_choiceFieldMessages } from "../choice-field";
 import type { detailValuesMessages as detailValues_detailValuesMessages } from "../detail-values";
+import type { discussionMessages } from "../discussions";
 import type { fieldVisibilityMessages as fieldVisibility_fieldVisibilityMessages } from "../field-visibility";
 import type { fileVersionsMessages as fileVersions_fileVersionsMessages } from "../file-versions";
 import type { folderModeMessages as folderMode_folderModeMessages } from "../folder-mode";
 import type { gridGroupSummaryMessages as gridGroupSummary_gridGroupSummaryMessages } from "../grid-group-summary";
 import type { gridRowHeightMessages as gridRowHeight_gridRowHeightMessages } from "../grid-row-height";
 import type { inlineCellEditMessages as inlineCellEdit_inlineCellEditMessages } from "../inline-cell-edit";
+import type { recordEditMessages } from "../record-edit";
 import type { recordFindMessages as recordFind_recordFindMessages } from "../record-find";
 import type { recordReadingMessages } from "../record-reading";
 import type { recordRevertMessages as recordRevert_recordRevertMessages } from "../record-revert";
+import type { recordToolbarMessages } from "../record-toolbar";
 import type { relationFieldMessages as relationField_relationFieldMessages } from "../relation-field";
 import type { reviewerMessages } from "../reviewers";
 import type {
@@ -30,9 +34,12 @@ import type { waitingMessages } from "../waiting";
 
 export const localeCopyEs: {
   "site-environment:siteEnvironmentMessages": (typeof siteEnvironment_siteEnvironmentMessages)["en"];
+  "record-edit:recordEditMessages": (typeof recordEditMessages)["en"];
   "record-reading:recordReadingMessages": (typeof recordReadingMessages)["en"];
   "tasks:taskMessages": (typeof taskMessages)["en"];
   "waiting:waitingMessages": (typeof waitingMessages)["en"];
+  "attached-files:attachedFileMessages": (typeof attachedFileMessages)["en"];
+  "discussions:discussionMessages": (typeof discussionMessages)["en"];
   "reviewers:reviewerMessages": (typeof reviewerMessages)["en"];
   "record-revert:recordRevertMessages": (typeof recordRevert_recordRevertMessages)["en"];
   "grid-group-summary:gridGroupSummaryMessages": (typeof gridGroupSummary_gridGroupSummaryMessages)["en"];
@@ -44,6 +51,7 @@ export const localeCopyEs: {
   "file-versions:fileVersionsMessages": (typeof fileVersions_fileVersionsMessages)["en"];
   "airapp-toolbar:airAppToolbarMessages": (typeof airappToolbar_airAppToolbarMessages)["en"];
   "buda-oauth-copy:translations": (typeof budaOauthCopy_translations)["en"];
+  "record-toolbar:recordToolbarMessages": (typeof recordToolbarMessages)["en"];
   "choice-field:choiceFieldMessages": (typeof choiceField_choiceFieldMessages)["en"];
   "buda-acp-copy:translations": (typeof budaAcpCopy_translations)["en"];
   "field-visibility:fieldVisibilityMessages": (typeof fieldVisibility_fieldVisibilityMessages)["en"];
@@ -129,6 +137,20 @@ export const localeCopyEs: {
     invalid:
       "Usa un nombre único con letras, números y guiones bajos. No puede comenzar con un número ni ser un nombre reservado de la plataforma.",
     limit: "Puedes configurar hasta 100 elementos.",
+  },
+  "record-edit:recordEditMessages": {
+    save: "Guardar cambios",
+    submit: "Enviar a revisión",
+    request: "Enviar solicitud de cambio",
+    saved: "Registro guardado",
+    submitted: "Solicitud de cambio enviada a revisión.",
+    viewRequest: "Ver solicitud",
+    refreshFailed: "Se enviaron los cambios. Recarga la página para ver el registro actualizado.",
+    uploading: "Espera a que termine la carga del archivo.",
+    discardTitle: "¿Descartar cambios sin guardar?",
+    discardBody: "Los cambios en este registro aún no se han guardado.",
+    keep: "Seguir editando",
+    discard: "Descartar cambios",
   },
   "record-reading:recordReadingMessages": {
     grid: "Cuadrícula",
@@ -437,6 +459,15 @@ export const localeCopyEs: {
     "La ventana de autorización se cerró. Revisa las conexiones guardadas o inténtalo de nuevo.",
     "Completa la autorización de Buda en la nueva ventana…",
   ],
+  "record-toolbar:recordToolbarMessages": {
+    back: "Volver a {name}",
+    minimize: "Abrir como diálogo",
+    location: "Ubicación",
+    baseInfo: "Información de la base",
+    openDetails: "Abrir la barra lateral del registro",
+    collapseDetails: "Contraer la barra lateral del registro",
+    finishEditing: "Termina o cancela los cambios antes de salir de este registro.",
+  },
   "choice-field:choiceFieldMessages": {
     select: "Selecciona una opción…",
     selectMultiple: "Selecciona opciones…",
@@ -513,7 +544,7 @@ export const localeCopyEs: {
     emptyBody:
       "Pide una cosa a un compañero: recibe un aviso, su agente puede prepararla y tú te enteras cuando esté hecha.",
     noMatch: "Ninguna tarea coincide.",
-    needsYou: "Te espera",
+    needsYou: "Te toca",
     yours: "Estás en ello",
     youWait: "Estás esperando",
     others: "Las de los demás",
@@ -550,12 +581,14 @@ export const localeCopyEs: {
     locked: "Solo las dos personas implicadas y los administradores del espacio pueden verla.",
     look: "Echar un vistazo",
     complete: "Hecho",
+    finishWithout: "Terminar sin esperar el cambio",
     reply: "Responder",
     notDone: "No está terminada",
     stillNeeded: "Sigue haciendo falta",
     more: "Más acciones",
     changeDay: "Cambiar el día",
     handOver: "Pasársela a otra persona",
+    changeDoer: "Cambiar",
     callOff: "Cancelarla",
     limit: "Limitarla a las dos personas implicadas",
     limitBody:
@@ -683,6 +716,9 @@ export const localeCopyEs: {
     eventAssigned: "{who} se la pidió a {name}",
     eventToGroup: "{who} se la pidió al grupo {group}",
     eventPutBack: "{who} la devolvió. Ahora no la tiene nadie.",
+    eventClaimed: "{who} empezó a trabajar en ella",
+    eventReleased: "{who} dejó de trabajar en ella",
+    eventHandedIn: "{who} terminó. El cambio espera una revisión.",
     addPersonOrGroup: "Elegir una persona o un grupo",
     findPersonOrGroup: "Buscar una persona o un grupo",
     groupCount: "Grupo, {count} personas",
@@ -755,7 +791,38 @@ export const localeCopyEs: {
       "Los cambios aquí y en su contenido esperan a esta persona. Quien pueda aprobar sigue pudiendo hacerlo.",
     failed: "No ha funcionado. Inténtalo de nuevo.",
   },
+  "discussions:discussionMessages": {
+    mentions: "Te mencionan",
+    joined: "Participaste",
+    open: "Sin resolver",
+    joinedEmpty: "Todavía no has comentado en ningún sitio",
+    joinedEmptyBody: "Aquí se listan las conversaciones en las que escribes, estén donde estén.",
+    openEmpty: "No hay conversaciones sin resolver",
+    openEmptyBody:
+      "Aquí llega lo que nadie ha marcado como resuelto, lo haya escrito quien lo haya escrito.",
+    loadFailed: "No se pudieron cargar los comentarios.",
+    ended: "Cerrada",
+  },
+  "attached-files:attachedFileMessages": {
+    attach: "Adjuntar archivos",
+    attachHint: "Adjunta archivos. También puedes arrastrarlos o pegarlos aquí.",
+    drop: "Suelta los archivos para adjuntarlos",
+    uploading: "Subiendo…",
+    uploadingPercent: "Subiendo… {percent} %",
+    failed: "No se ha subido. Inténtalo de nuevo.",
+    retry: "Volver a subir {name}",
+    remove: "Quitar {name}",
+    inTask: "Tarea",
+    inComment: "Comentario",
+    outOfSight: "Se usa en una tarea o un comentario que no puedes abrir.",
+  },
   "waiting:waitingMessages": {
+    all: "Todo",
+    other: "Otros",
+    yourTurn: "Te toca",
+    yourTurnEmpty: "Aquí nada te espera",
+    yourTurnEmptyBody:
+      "Lo que te toca en esta página aparece aquí y también en tu bandeja de entrada.",
     title: "Te espera",
     empty: "Nada te espera",
     emptyBody:
@@ -765,6 +832,9 @@ export const localeCopyEs: {
     viewAll: "Ver todo",
     toInbox: "Abrir la bandeja de entrada",
     toTasks: "Abrir las tareas",
+    allTasks: "Todas las tareas",
+    allChanges: "Todas las solicitudes de cambio",
+    allComments: "Todos los comentarios",
     allClear: "No hay nada pendiente para ti",
     more: "{count} más",
     youWait: "Estás esperando",

@@ -919,6 +919,8 @@ export const announceCommentCreated = (args: AnnouncedComment): Promise<void> =>
       });
       return;
     }
+    // They hear about the review these are the words of.
+    if (comment.sourceMeta?.review) return;
     await emitNotificationEvent({
       kind: "change_request.commented",
       spaceId,
@@ -942,6 +944,7 @@ export const announceChangeRequestReviewed = (args: {
   changeRequestId: string;
   reviewerId: string;
   verdict: "approved" | "rejected";
+  mentionedIds: string[];
 }): Promise<void> =>
   swallow(async () => {
     const db = await getDb();
@@ -954,6 +957,7 @@ export const announceChangeRequestReviewed = (args: {
       spaceId,
       changeRequestId: args.changeRequestId,
       verdict: args.verdict,
+      mentionedIds: args.mentionedIds,
       actorId: args.reviewerId,
     });
   });

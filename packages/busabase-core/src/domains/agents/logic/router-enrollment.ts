@@ -5,6 +5,7 @@ import { and, eq, gte, lt } from "drizzle-orm";
 import { generateNanoID } from "openlib/nanoid";
 import { getContextActorId, getContextSpaceId } from "../../../context";
 import { getDb } from "../../../db";
+import { insertAuditEvent } from "../../../logic/audit-writer";
 import { assertWorkspacePermission } from "../../../logic/node-acl";
 import { decodeVaultValue, encodeVaultValue } from "../../vault/logic/vault-crypto";
 import { busabaseVaultItems } from "../../vault/schema/vault-items";
@@ -515,6 +516,10 @@ export async function registerRouterConnection(
       .update(busabaseRouterPendingEnrollments)
       .set({ status: "registered", acprouterAgentId: body.agentId, updatedAt: new Date() })
       .where(eq(busabaseRouterPendingEnrollments.id, pending.id));
+    await insertAuditEvent(tx, {
+      action: "agent.connected",
+      metadata: { agentSlug: `acprouter:${connectionId}`, name: agentSlug },
+    });
   });
 
   const [finalConnection] = await database

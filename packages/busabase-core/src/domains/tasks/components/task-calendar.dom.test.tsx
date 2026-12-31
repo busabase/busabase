@@ -66,7 +66,11 @@ const serve = (tasks: TaskVO[], personal: PersonalTaskVO[] = []) => {
     },
     spaces: { members: vi.fn(async () => [ZHE]), teams: vi.fn(async () => []) },
     comments: { mentionable: vi.fn(async () => [ZHE]) },
-    waiting: { list: vi.fn(async () => ({})) },
+    waiting: {
+      list: vi.fn(async () => ({
+        needsYou: { byKind: { task: 2, personal_task: 1 }, count: 3, inOtherSpaces: [], items: [] },
+      })),
+    },
     changeRequests: { review: vi.fn(async () => ({ results: [] })) },
   };
   return {

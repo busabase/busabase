@@ -14,7 +14,7 @@ import type { z } from "zod";
 import { getContextSpaceId, resolveActorId } from "../../../context";
 import { getDb } from "../../../db";
 import { busabaseBaseFields } from "../../../db/schema";
-import { insertAuditEvent } from "../../../logic/audit";
+import { changedFields, insertAuditEvent } from "../../../logic/audit-writer";
 import { publishNodeMetadataUpdated } from "../../../logic/live-events";
 import { assertNodePermission } from "../../../logic/node-acl";
 import { baseNotFound } from "./errors";
@@ -78,28 +78,31 @@ export const updateFieldAgentPrompts = async (
   const actorId = resolveActorId("local-user");
   const { agentPrompts } = input;
 
-  // One key, changed in place: a read-modify-write of the whole bag would undo
-  // a column edit that merges at the same moment.
-  await db
-    .update(busabaseBaseFields)
-    .set({
-      options: agentPrompts
-        ? sql`jsonb_set(${busabaseBaseFields.options}, '{agentPrompts}', ${JSON.stringify(agentPrompts)}::text::jsonb)`
-        : sql`${busabaseBaseFields.options} - 'agentPrompts'`,
-    })
-    .where(eq(busabaseBaseFields.id, field.id));
+  await db.transaction(async (tx) => {
+    // One key, changed in place: a read-modify-write of the whole bag would undo
+    // a column edit that merges at the same moment.
+    await tx
+      .update(busabaseBaseFields)
+      .set({
+        options: agentPrompts
+          ? sql`jsonb_set(${busabaseBaseFields.options}, '{agentPrompts}', ${JSON.stringify(agentPrompts)}::text::jsonb)`
+          : sql`${busabaseBaseFields.options} - 'agentPrompts'`,
+      })
+      .where(eq(busabaseBaseFields.id, field.id));
 
-  await insertAuditEvent(db, {
-    action: "node.agent_prompts_updated",
-    actorId,
-    baseId: base.id,
-    // Same rule as the node's: that the list changed and its length, never the text.
-    metadata: {
+    if (changedFields(field.options, { agentPrompts }, ["agentPrompts"]).length === 0) return;
+    await insertAuditEvent(tx, {
+      action: "node.agent_prompts_updated",
+      actorId,
+      baseId: base.id,
       nodeId: base.nodeId,
-      fieldId: field.id,
-      fieldSlug: field.slug,
-      promptCount: agentPrompts?.length ?? null,
-    },
+      // Same rule as the node's: that the list changed and its length, never the text.
+      metadata: {
+        fieldId: field.id,
+        fieldSlug: field.slug,
+        promptCount: agentPrompts?.length ?? null,
+      },
+    });
   });
   await publishNodeMetadataUpdated({
     spaceId: getContextSpaceId(),

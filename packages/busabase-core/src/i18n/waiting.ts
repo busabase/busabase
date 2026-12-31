@@ -9,9 +9,19 @@ const en = {
     "What people ask of you, what you have to approve, what you wanted to be reminded of and what broke comes here.",
   loadFailed: "Could not load what is waiting for you.",
   incomplete: "Some of it could not be read just now, so there may be more.",
+  /** The kinds in the Inbox; the ones with a page have the name of that page. */
+  all: "All",
+  other: "Other",
+  /** The same things, on the page that has nothing but their kind. */
+  yourTurn: "Your turn",
+  yourTurnEmpty: "Nothing here is waiting for you",
+  yourTurnEmptyBody: "What needs you on this page comes here, and into your Inbox.",
   viewAll: "View all",
   toInbox: "Open Inbox",
   toTasks: "Open Tasks",
+  allTasks: "All tasks",
+  allChanges: "All change requests",
+  allComments: "All comments",
   allClear: "Nothing is waiting for you",
   /** Below a list that holds only the first ones. */
   more: "{count} more",

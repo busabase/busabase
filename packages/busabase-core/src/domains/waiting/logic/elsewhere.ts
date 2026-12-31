@@ -15,7 +15,20 @@ import "server-only";
  * long enough to time out sign-in reads in production (2026-12-29).
  */
 
-import { and, eq, gte, inArray, isNotNull, isNull, lte, ne, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  notExists,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import {
   busabaseChangeRequests,
@@ -30,7 +43,7 @@ import { isAgentChannelSql } from "../../../logic/provenance-channel";
 import { busabaseBases } from "../../base/schema";
 import { busabaseTasks } from "../../tasks/schema/tasks";
 import { stillWaits } from "./changes";
-import { rootId, WAITING_DAYS } from "./discussions";
+import { rootId, sentBackTo, WAITING_DAYS } from "./discussions";
 import { DAY_MS, type Db, MAX_PER_KIND } from "./types";
 
 /** Counted by space; spaces with nothing are absent. */
@@ -101,6 +114,7 @@ const unansweredMentions = (db: Db, actorId: string, spaceIds: string[]) => {
         gte(busabaseComments.createdAt, since),
         isNull(root.resolvedAt),
         or(isNull(said.at), lte(said.at, busabaseComments.createdAt)),
+        notExists(sentBackTo(db, actorId)),
       ),
     )
     .groupBy(busabaseComments.spaceId);

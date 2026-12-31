@@ -32,6 +32,13 @@ const host = vi.hoisted(() => ({
   sent: [] as unknown[],
   answered: [] as unknown[],
   stopped: [] as string[],
+  noted: [] as unknown[],
+}));
+vi.mock("../../../logic/audit-writer", () => ({
+  noteAuditEvent: async (event: unknown) => void host.noted.push(event),
+}));
+vi.mock("./agent-connection-detail", () => ({
+  shownAgentName: async (slug: string, itself: string) => `${itself} (${slug})`,
 }));
 vi.mock("./agent-catalog", () => ({ listCatalog: async () => host.catalog }));
 vi.mock("./agent-session-store", () => ({ loadSessionRuntime: async () => host.record }));
@@ -77,6 +84,7 @@ beforeEach(() => {
     sent: [],
     answered: [],
     stopped: [],
+    noted: [],
   });
 });
 afterEach(() => {
@@ -96,6 +104,13 @@ describe("askAgent", () => {
       commandId: answer.messageId,
     });
     expect(answer).toMatchObject({ conversationId: "ags_1", status: "working", answer: null });
+    // Activity says which agent was asked, not what: the conversation is private.
+    expect(host.noted).toEqual([
+      {
+        action: "agent.asked",
+        metadata: { agentSlug: "claude-acp", name: "Claude Code (claude-acp)" },
+      },
+    ]);
 
     const message = await request?.buildMessage();
     expect(message?.startsWith("What is new?\n\n")).toBe(true);
@@ -223,4 +238,10 @@ describe("getAgentAnswer", () => {
 it("stops the caller's own conversation", async () => {
   expect(await stopAgent("ags_1")).toEqual({ ok: true });
   expect(host.stopped).toEqual(["ags_1"]);
+  expect(host.noted).toEqual([
+    {
+      action: "agent.stopped",
+      metadata: { agentSlug: "claude-acp", name: "Claude Code (claude-acp)" },
+    },
+  ]);
 });

@@ -20,11 +20,13 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import { SPALink } from "openlib/ui/dashboard";
 import { isSvgPreviewTarget } from "previewfile-core/client/svg-preview";
 import { useSvgPngPreview } from "previewfile-core/client/use-svg-png-preview";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { fmt, useCoreI18n, useCoreLocale } from "../../../i18n";
+import { attachedFileMessages } from "../../../i18n/attached-files";
 import { presentCoreError } from "../../../i18n/localize-error";
 import { INLINE_ASSET_TEXT_MAX_BYTES, isTxtFile, utf8ByteLength } from "../helpers/asset-text-grep";
 import { useIsAnonymousVisitor } from "../visitor-context";
@@ -1134,6 +1136,7 @@ export function AssetDetailView({
     },
   });
   const detail = detailQuery.data ?? null;
+  const attachedCopy = attachedFileMessages[locale];
 
   const refreshAssetText = async () => {
     await Promise.all([
@@ -1166,11 +1169,13 @@ export function AssetDetailView({
     );
   }
 
-  const { asset, usages } = detail;
+  const { asset, mentions, usages } = detail;
+  // Also counts tasks and comments that this person cannot open.
+  const usedIn = asset.usageCount;
   const metaChips = [
     asset.mimeType,
     formatAssetSize(asset.size),
-    fmt(messages.assets.uses, { count: usages.length, plural: usages.length === 1 ? "" : "s" }),
+    fmt(messages.assets.uses, { count: usedIn, plural: usedIn === 1 ? "" : "s" }),
   ];
 
   return (
@@ -1218,12 +1223,10 @@ export function AssetDetailView({
               <div className="mt-3 border-t pt-3">
                 <button
                   className="inline-flex items-center gap-1.5 rounded-md border border-destructive/40 px-2.5 py-1 text-destructive text-xs hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
-                  disabled={usages.length > 0 || deleteMutation.isPending}
+                  disabled={usedIn > 0 || deleteMutation.isPending}
                   onClick={() => deleteMutation.mutate({ assetId: asset.id })}
                   title={
-                    usages.length > 0
-                      ? messages.assets.deleteBlockedTitle
-                      : messages.assets.deleteTitle
+                    usedIn > 0 ? messages.assets.deleteBlockedTitle : messages.assets.deleteTitle
                   }
                   type="button"
                 >
@@ -1232,11 +1235,11 @@ export function AssetDetailView({
                     ? messages.common.deleting
                     : messages.assets.deleteAsset}
                 </button>
-                {usages.length > 0 ? (
+                {usedIn > 0 ? (
                   <p className="mt-1.5 text-muted-foreground text-xs">
                     {fmt(messages.assets.stillUsed, {
-                      count: usages.length,
-                      plural: usages.length === 1 ? "" : "s",
+                      count: usedIn,
+                      plural: usedIn === 1 ? "" : "s",
                     })}
                   </p>
                 ) : null}
@@ -1269,8 +1272,10 @@ export function AssetDetailView({
 
           <div className="rounded-xl border bg-card p-4">
             <h2 className="mb-2 font-medium text-sm">{messages.assets.whereUsed}</h2>
-            {usages.length === 0 ? (
-              <p className="text-muted-foreground text-sm">{messages.assets.notReferenced}</p>
+            {usages.length + mentions.length === 0 ? (
+              <p className="text-muted-foreground text-sm">
+                {usedIn > 0 ? attachedCopy.outOfSight : messages.assets.notReferenced}
+              </p>
             ) : (
               <ul className="flex flex-col gap-1">
                 {usages.map((usage) => (
@@ -1290,6 +1295,28 @@ export function AssetDetailView({
                     </button>
                   </li>
                 ))}
+                {mentions.map(({ href, id, kind, title }) => {
+                  const words = (
+                    <>
+                      <span className="truncate font-medium">{title}</span>
+                      <span className="shrink-0 text-muted-foreground text-xs">
+                        {kind === "task" ? attachedCopy.inTask : attachedCopy.inComment}
+                      </span>
+                    </>
+                  );
+                  const className = "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm";
+                  return (
+                    <li key={id}>
+                      {href ? (
+                        <SPALink className={`${className} hover:bg-muted`} href={href}>
+                          {words}
+                        </SPALink>
+                      ) : (
+                        <span className={className}>{words}</span>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>

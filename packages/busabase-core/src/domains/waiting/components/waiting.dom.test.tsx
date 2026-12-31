@@ -462,21 +462,13 @@ describe("the three lists on Home", () => {
     await waitFor(() => expect(sections()).toEqual(["all-clear"]));
   });
 
-  it("is one line when there is nothing, and still says where things are", async () => {
-    window.history.replaceState(null, "", "/home?taskLayout=calendar&taskWeek=2027-03-07");
+  it("is one line when there is nothing", async () => {
     const { orpc } = serve(waitingListFixture());
     show(<HomeWaiting orpc={orpc} otherwise="old" />);
     await screen.findByText("Nothing is waiting for you");
     expect(sections()).toEqual(["all-clear"]);
     expect(screen.queryByText("old")).toBeNull();
-    const to = (name: string) =>
-      new URL(screen.getByRole<HTMLAnchorElement>("link", { name }).href, "http://x");
-    expect(to("Inbox").pathname).toBe("/inbox");
-    // Each its own page, also for somebody who comes from a calendar turned to March.
-    expect(to("Tasks").pathname).toBe("/tasks");
-    expect(to("Tasks").searchParams.get("taskLayout")).toBe("list");
-    expect(to("Calendar").searchParams.get("taskLayout")).toBe("calendar");
-    expect(to("Calendar").searchParams.get("taskWeek")).toBe("now");
+    expect(screen.queryByRole("link")).toBeNull();
   });
 
   it("does not say that nothing waits while it is not known", async () => {

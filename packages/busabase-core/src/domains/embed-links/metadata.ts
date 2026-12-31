@@ -1,4 +1,5 @@
 import type { ChangeRequestVO, RecordVO } from "busabase-contract/types";
+import { markdownOneLine } from "openlib/utils/markdown-preview";
 import { getPrimaryField } from "../base/utils/primary-field";
 import {
   getChangeRequestTitle,
@@ -41,7 +42,7 @@ export const recordEmbedTitle = (record: RecordVO): string => {
 export const changeRequestEmbedTitle = (request: ChangeRequestVO): string => {
   const operation = request.primaryOperation ?? request.operations[0];
   const message = getOperationMessage(operation);
-  if (message) return titleText(message);
+  if (message) return titleText(markdownOneLine(message));
   if (request.operationCount > 1 || (operation && getOperationSubject(operation, request.base))) {
     return titleText(getChangeRequestTitle({ ...request, primaryOperation: operation ?? null }));
   }

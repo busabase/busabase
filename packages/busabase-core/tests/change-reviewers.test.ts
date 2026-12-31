@@ -354,6 +354,26 @@ describe("who reviews a change", () => {
     expect(result?.ok).toBe(false);
   });
 
+  it("no longer tells somebody about a change on a page that was closed to them", async () => {
+    const page = await createFolder("closed-to-them");
+    const other = await createFolder("still-open");
+    const { id } = await propose(LIN, page, as);
+    const { id: seen } = await propose(LIN, other, as);
+    for (const changeRequestId of [id, seen]) await ask(LIN, changeRequestId, { reviewer: BO });
+    expect((await needs(BO)).sort()).toEqual(
+      [id, seen].map((each) => `change_request ${each}`).sort(),
+    );
+
+    await as(OWNER, () => client.nodes.updateVisibility({ nodeId: page, visibility: "private" }));
+    const { needsYou } = await list(BO);
+    expect(needsYou.items.map((item) => item.id)).toEqual([seen]);
+    expect(needsYou.count).toBe(1);
+    // Asked to say what they think, somebody who can only read still hears of it.
+    const reading = { permissionLevel: "read" } as unknown as Extra;
+    const readOnly = await as(BO, () => client.waiting.list({ limit: 50 }), reading);
+    expect(readOnly.needsYou.items.map((item) => item.id)).toEqual([seen]);
+  });
+
   it("a change made for a task is for whoever asked for the task", async () => {
     const page = await createFolder("asked-for");
     const { tasks } = await as(MEI, () =>
@@ -394,7 +414,7 @@ describe("who reviews a change", () => {
         there,
       ) as Promise<{ id: string }>;
     const beside = async () =>
-      (await as(BO, () => client.waiting.list({ scope: "everywhere" }))).needsYou.inOtherSpaces.map(
+      (await as(BO, () => client.waiting.list({}))).needsYou.inOtherSpaces.map(
         ({ count }) => count,
       );
     const setReviewer = (who: object) =>

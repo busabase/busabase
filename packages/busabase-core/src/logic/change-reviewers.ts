@@ -38,6 +38,7 @@ import {
   whyNotTeam,
 } from "../domains/tasks/logic/access";
 import { busabaseTasks } from "../domains/tasks/schema/tasks";
+import { insertAuditEvent } from "./audit-writer";
 import { canApproveChangeRequest } from "./cr-lifecycle";
 import { now } from "./kernel";
 import { assertNodePermission, assertNodeVisible, hasNodePermission } from "./node-acl";
@@ -281,10 +282,19 @@ export const setChangeReviewer = async (input: SetChangeReviewerInput): Promise<
     ? { personId: me, teamId: change.reviewerTeamId }
     : await resolveAsked(input, change.nodeId);
   // Something happened to it: whoever is asked has the full 30 days to look.
-  await db
-    .update(busabaseChangeRequests)
-    .set({ reviewerId: asked.personId, reviewerTeamId: asked.teamId, updatedAt: now() })
-    .where(eq(busabaseChangeRequests.id, change.id));
+  await db.transaction(async (tx) => {
+    await tx
+      .update(busabaseChangeRequests)
+      .set({ reviewerId: asked.personId, reviewerTeamId: asked.teamId, updatedAt: now() })
+      .where(eq(busabaseChangeRequests.id, change.id));
+    if (change.reviewerId === asked.personId && change.reviewerTeamId === asked.teamId) return;
+    await insertAuditEvent(tx, {
+      action: "change_request.reviewer_updated",
+      actorId: me,
+      changeRequestId: change.id,
+      metadata: { reviewerId: asked.personId, reviewerTeamId: asked.teamId },
+    });
+  });
   const after = { ...change, reviewerId: asked.personId, reviewerTeamId: asked.teamId };
   if (!input.take && (asked.personId || asked.teamId)) {
     const { announceReviewerAsked } = await import("./node-subscriptions");
@@ -320,9 +330,29 @@ export const setNodeReviewer = async (input: SetNodeReviewerInput): Promise<Revi
   await assertNodePermission(input.nodeId, "write", resolveActorId("local-user"));
   const db = await getDb();
   const asked = await resolveAsked(input, input.nodeId);
-  await db
-    .update(busabaseNodes)
-    .set({ defaultReviewerId: asked.personId, defaultReviewerTeamId: asked.teamId })
-    .where(and(eq(busabaseNodes.id, input.nodeId), eq(busabaseNodes.spaceId, getContextSpaceId())));
+  await db.transaction(async (tx) => {
+    const thisNode = and(
+      eq(busabaseNodes.id, input.nodeId),
+      eq(busabaseNodes.spaceId, getContextSpaceId()),
+    );
+    const [before] = await tx
+      .select({
+        personId: busabaseNodes.defaultReviewerId,
+        teamId: busabaseNodes.defaultReviewerTeamId,
+      })
+      .from(busabaseNodes)
+      .where(thisNode)
+      .for("update");
+    if (!before || (before.personId === asked.personId && before.teamId === asked.teamId)) return;
+    await tx
+      .update(busabaseNodes)
+      .set({ defaultReviewerId: asked.personId, defaultReviewerTeamId: asked.teamId })
+      .where(thisNode);
+    await insertAuditEvent(tx, {
+      action: "node.reviewer_updated",
+      nodeId: input.nodeId,
+      metadata: { reviewerId: asked.personId, reviewerTeamId: asked.teamId },
+    });
+  });
   return describeNode(db, input.nodeId);
 };

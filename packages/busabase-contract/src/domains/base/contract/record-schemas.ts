@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { destructiveAutoMerge } from "../../../contract/auto-merge";
+import { MORE_BELOW } from "../../../contract/create-message";
 // Records embed the kernel commit VO. This is a one-way import — the kernel
 // contract never imports record schemas — so there is no cycle and no z.lazy.
 import {
@@ -738,7 +739,7 @@ export const createChangeRequestInputSchema = z.object({
     .optional()
     .default("Initial change request")
     .describe(
-      'Explanation shown to the human reviewer. Write a conventional-commit style subject — imperative verb + what + why, e.g. "Add Acme Corp — qualified lead from the June webinar".',
+      `Explanation shown to the human reviewer. Write a conventional-commit style subject — imperative verb + what + why, e.g. "Add Acme Corp — qualified lead from the June webinar". ${MORE_BELOW}`,
     ),
   submittedBy: z.string().optional().default("local-producer"),
   idempotencyKey: z
@@ -770,7 +771,7 @@ export const createBulkChangeRequestInputSchema = z.object({
     .optional()
     .default("Bulk create records")
     .describe(
-      'Explanation shown to the human reviewer for the whole batch — e.g. "Import 240 June webinar leads".',
+      `Explanation shown to the human reviewer for the whole batch — e.g. "Import 240 June webinar leads". ${MORE_BELOW}`,
     ),
   submittedBy: z.string().optional().default("local-producer"),
   idempotencyKey: z

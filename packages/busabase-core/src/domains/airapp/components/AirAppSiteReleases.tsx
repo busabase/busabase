@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import { Button } from "kui/button";
-import { Check, Copy, History, Loader2, Logs, RotateCcw } from "lucide-react";
+import { Check, Copy, History, Loader2, Logs, PencilLine, RotateCcw } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { fmt, useCoreI18n, useCoreLocale } from "../../../i18n";
@@ -16,7 +16,7 @@ import {
   siteDeploymentDenial,
 } from "../utils/site-access";
 import { AirAppPublishToSite } from "./AirAppPublishToSite";
-import { AirAppSiteSettings } from "./AirAppSiteControls";
+import { AirAppSiteSettings, showsAirAppSiteSettings } from "./AirAppSiteControls";
 import { AirAppSiteLogs } from "./AirAppSiteLogs";
 
 interface AirAppSiteReleasesProps {
@@ -78,6 +78,21 @@ export function AirAppSiteReleaseSettings({
     settingsRef.current.open = true;
     settingsRef.current.scrollIntoView?.({ block: "nearest" });
   }, [active, initialSettingsOpen, site.isPending, releases.isPending]);
+  const shortAddress = useQuery({
+    ...orpc.airapps.siteAddress.queryOptions({ input: { nodeId } }),
+    enabled: active,
+    staleTime: 0,
+    retry: false,
+  });
+  // The name is edited in the settings below; its address is read, and wanted, up here.
+  const editAddress = () => {
+    const settings = settingsRef.current;
+    if (!settings) return;
+    settings.open = true;
+    const field = settings.querySelector<HTMLElement>("[data-airapp-site-short-address]");
+    field?.scrollIntoView?.({ block: "center" });
+    field?.querySelector("input")?.focus({ preventScroll: true });
+  };
   const data = releases.data;
   const versions = [...(data?.versions ?? [])].sort(
     (a, b) => Number(b.isCurrent) - Number(a.isCurrent) || b.releaseNumber - a.releaseNumber,
@@ -224,6 +239,24 @@ export function AirAppSiteReleaseSettings({
                 title={nodeName}
                 url={address}
               />
+            ) : null}
+            {hasPublishAccess &&
+            shortAddress.data?.available &&
+            site.data &&
+            showsAirAppSiteSettings(site.data) ? (
+              <Button
+                className="text-muted-foreground"
+                data-airapp-site-edit-address=""
+                onClick={editAddress}
+                size="sm"
+                type="button"
+                variant="ghost"
+              >
+                <PencilLine aria-hidden="true" className="size-3.5" />
+                {shortAddress.data.slug
+                  ? messages.airapp.site.shortAddress.confirmChange
+                  : messages.airapp.site.shortAddress.edit}
+              </Button>
             ) : null}
           </div>
         ) : null}

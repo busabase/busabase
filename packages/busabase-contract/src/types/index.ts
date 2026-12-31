@@ -1,3 +1,5 @@
+import type { AuditAction } from "../contract/audit-actions";
+
 export type FieldType =
   | "text"
   | "longtext"
@@ -83,43 +85,7 @@ export type CommentSubjectType =
   | "commit"
   | "node"
   | "task";
-export type AuditAction =
-  | "record.viewed"
-  | "change_request.created"
-  | "change_request.updated"
-  | "change_request.deleted"
-  | "change_request.reviewed"
-  | "change_request.merged"
-  // Direct (non-change-request) mutations — keep in sync with the contract's
-  // auditActionSchema (contract/schemas.ts) and the core auditEventInputSchema.
-  | "base.created"
-  | "field.created"
-  | "doc.created"
-  | "doc.updated"
-  | "file.created"
-  | "skill.created"
-  | "drive.created"
-  | "airapp.created"
-  | "asset.deleted"
-  | "asset.metadata_updated"
-  | "asset.text_written"
-  | "asset.text_marked_none"
-  | "node.metadata_updated"
-  | "node.settings_updated"
-  | "node.agent_prompts_updated"
-  | "node.purged"
-  // Tasks between people; see `domains/tasks`.
-  | "task.created"
-  | "task.completed"
-  | "task.reopened"
-  | "task.cancelled"
-  | "task.reassigned"
-  | "task.joined"
-  | "task.left"
-  | "task.due_changed"
-  | "task.limited"
-  | "task.edited"
-  | "task.draft_approved";
+export type { AuditAction };
 
 export interface UserRefVO {
   id: string;
@@ -432,6 +398,7 @@ export interface ChangeRequestReviewBatchResultVO {
         ok: true;
         status: string;
         changeRequest: ChangeRequestVO;
+        commentId?: string;
       }
     | ChangeRequestBatchFailureVO
   >;
@@ -624,12 +591,49 @@ export interface MentionInboxItemVO {
    * renders a row.
    */
   href: string | null;
+  /** Name of the content it is on. Null when that has none, and on an older server. */
+  place: string | null;
 }
 
 export interface MentionInboxPageVO {
   items: MentionInboxItemVO[];
   total: number;
   unreadCount: number;
+}
+
+export interface ListDiscussionsInput {
+  view: "joined" | "open";
+  page: number;
+  pageSize: number;
+}
+
+export interface DiscussionCommentVO {
+  commentId: string;
+  authorId: string;
+  author: UserRefVO | null;
+  via: string | null;
+  body: string;
+  createdAt: string;
+}
+
+/** A comment with its replies, or what is said in one task. */
+export interface DiscussionVO {
+  id: string;
+  subjectType: CommentSubjectType;
+  subjectId: string;
+  place: string | null;
+  href: string | null;
+  /** Nobody has resolved it, and the change or the task it is about has not ended. */
+  open: boolean;
+  replies: number;
+  first: DiscussionCommentVO;
+  /** Null while nobody has answered. */
+  last: DiscussionCommentVO | null;
+}
+
+export interface DiscussionPageVO {
+  items: DiscussionVO[];
+  hasMore: boolean;
 }
 
 export interface AgentTaskVO {

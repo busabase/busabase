@@ -4,19 +4,23 @@
 
 import type { copy as agentPromptContextCopy_copy } from "../agent-prompt-context-copy";
 import type { airAppToolbarMessages as airappToolbar_airAppToolbarMessages } from "../airapp-toolbar";
+import type { attachedFileMessages } from "../attached-files";
 import type { translations as budaAcpCopy_translations } from "../buda-acp-copy";
 import type { translations as budaOauthCopy_translations } from "../buda-oauth-copy";
 import type { choiceFieldMessages as choiceField_choiceFieldMessages } from "../choice-field";
 import type { detailValuesMessages as detailValues_detailValuesMessages } from "../detail-values";
+import type { discussionMessages } from "../discussions";
 import type { fieldVisibilityMessages as fieldVisibility_fieldVisibilityMessages } from "../field-visibility";
 import type { fileVersionsMessages as fileVersions_fileVersionsMessages } from "../file-versions";
 import type { folderModeMessages as folderMode_folderModeMessages } from "../folder-mode";
 import type { gridGroupSummaryMessages as gridGroupSummary_gridGroupSummaryMessages } from "../grid-group-summary";
 import type { gridRowHeightMessages as gridRowHeight_gridRowHeightMessages } from "../grid-row-height";
 import type { inlineCellEditMessages as inlineCellEdit_inlineCellEditMessages } from "../inline-cell-edit";
+import type { recordEditMessages } from "../record-edit";
 import type { recordFindMessages as recordFind_recordFindMessages } from "../record-find";
 import type { recordReadingMessages } from "../record-reading";
 import type { recordRevertMessages as recordRevert_recordRevertMessages } from "../record-revert";
+import type { recordToolbarMessages } from "../record-toolbar";
 import type { relationFieldMessages as relationField_relationFieldMessages } from "../relation-field";
 import type { reviewerMessages } from "../reviewers";
 import type {
@@ -30,9 +34,12 @@ import type { waitingMessages } from "../waiting";
 
 export const localeCopyKo: {
   "site-environment:siteEnvironmentMessages": (typeof siteEnvironment_siteEnvironmentMessages)["en"];
+  "record-edit:recordEditMessages": (typeof recordEditMessages)["en"];
   "record-reading:recordReadingMessages": (typeof recordReadingMessages)["en"];
   "tasks:taskMessages": (typeof taskMessages)["en"];
   "waiting:waitingMessages": (typeof waitingMessages)["en"];
+  "attached-files:attachedFileMessages": (typeof attachedFileMessages)["en"];
+  "discussions:discussionMessages": (typeof discussionMessages)["en"];
   "reviewers:reviewerMessages": (typeof reviewerMessages)["en"];
   "record-revert:recordRevertMessages": (typeof recordRevert_recordRevertMessages)["en"];
   "grid-group-summary:gridGroupSummaryMessages": (typeof gridGroupSummary_gridGroupSummaryMessages)["en"];
@@ -44,6 +51,7 @@ export const localeCopyKo: {
   "file-versions:fileVersionsMessages": (typeof fileVersions_fileVersionsMessages)["en"];
   "airapp-toolbar:airAppToolbarMessages": (typeof airappToolbar_airAppToolbarMessages)["en"];
   "buda-oauth-copy:translations": (typeof budaOauthCopy_translations)["en"];
+  "record-toolbar:recordToolbarMessages": (typeof recordToolbarMessages)["en"];
   "choice-field:choiceFieldMessages": (typeof choiceField_choiceFieldMessages)["en"];
   "buda-acp-copy:translations": (typeof budaAcpCopy_translations)["en"];
   "field-visibility:fieldVisibilityMessages": (typeof fieldVisibility_fieldVisibilityMessages)["en"];
@@ -126,6 +134,20 @@ export const localeCopyKo: {
     invalid:
       "영문, 숫자, 밑줄로 된 고유한 이름을 사용하세요. 숫자로 시작하거나 플랫폼 예약 이름을 사용할 수 없습니다.",
     limit: "최대 100개의 항목을 설정할 수 있습니다.",
+  },
+  "record-edit:recordEditMessages": {
+    save: "변경 사항 저장",
+    submit: "검토 요청",
+    request: "변경 요청 제출",
+    saved: "레코드를 저장했습니다",
+    submitted: "변경 요청을 제출했습니다. 검토 대기 중입니다.",
+    viewRequest: "요청 보기",
+    refreshFailed: "변경 사항이 제출되었습니다. 새로고침하여 최신 레코드를 확인하세요.",
+    uploading: "첨부 파일 업로드가 끝날 때까지 기다려 주세요.",
+    discardTitle: "저장하지 않은 변경 사항을 버릴까요?",
+    discardBody: "이 레코드의 변경 사항이 아직 저장되지 않았습니다.",
+    keep: "계속 편집",
+    discard: "변경 사항 버리기",
   },
   "record-reading:recordReadingMessages": {
     grid: "그리드",
@@ -426,6 +448,15 @@ export const localeCopyKo: {
     "인증 창이 닫혔습니다. 저장된 연결을 확인하거나 다시 시도해 주세요.",
     "새 창에서 Buda 인증을 완료해 주세요…",
   ],
+  "record-toolbar:recordToolbarMessages": {
+    back: "{name}(으)로 돌아가기",
+    minimize: "대화 상자로 열기",
+    location: "현재 위치",
+    baseInfo: "Base 정보",
+    openDetails: "세부 정보 사이드바 열기",
+    collapseDetails: "세부 정보 사이드바 접기",
+    finishEditing: "이 레코드를 떠나기 전에 편집을 완료하거나 취소하세요.",
+  },
   "choice-field:choiceFieldMessages": {
     select: "선택하세요…",
     selectMultiple: "여러 항목을 선택하세요…",
@@ -502,7 +533,7 @@ export const localeCopyKo: {
     emptyBody:
       "팀원에게 한 가지를 부탁해 보세요. 상대방에게 알림이 가고, 상대방의 에이전트가 먼저 준비할 수 있으며, 끝나면 알려 드립니다.",
     noMatch: "일치하는 작업이 없습니다.",
-    needsYou: "내 처리 대기",
+    needsYou: "내 차례",
     yours: "내가 진행 중",
     youWait: "기다리는 중",
     others: "다른 사람의 작업",
@@ -539,12 +570,14 @@ export const localeCopyKo: {
     locked: "당사자 두 사람과 스페이스 관리자만 볼 수 있습니다.",
     look: "살펴보기",
     complete: "완료",
+    finishWithout: "변경을 기다리지 않고 완료하기",
     reply: "답장",
     notDone: "아직 안 끝남",
     stillNeeded: "여전히 필요함",
     more: "추가 작업",
     changeDay: "날짜 변경",
     handOver: "다른 사람에게 넘기기",
+    changeDoer: "변경",
     callOff: "취소하기",
     limit: "당사자 두 사람에게만 공개",
     limitBody:
@@ -671,6 +704,9 @@ export const localeCopyKo: {
     eventAssigned: "{who} 님이 {name} 님에게 부탁함",
     eventToGroup: "{who} 님이 “{group}” 그룹에 부탁함",
     eventPutBack: "{who} 님이 내려놓음. 지금은 맡은 사람이 없습니다.",
+    eventClaimed: "{who} 님이 시작함",
+    eventReleased: "{who} 님이 손을 뗌",
+    eventHandedIn: "{who} 님이 마침. 변경은 검토를 기다립니다.",
     addPersonOrGroup: "사람 또는 그룹 선택",
     findPersonOrGroup: "사람 또는 그룹 찾기",
     groupCount: "그룹, {count}명",
@@ -742,7 +778,36 @@ export const localeCopyKo: {
       "이곳과 그 안의 변경은 이 사람의 검토를 기다립니다. 승인 권한이 있는 다른 사람도 승인할 수 있습니다.",
     failed: "실패했습니다. 다시 시도하세요.",
   },
+  "discussions:discussionMessages": {
+    mentions: "나를 멘션함",
+    joined: "내가 참여함",
+    open: "해결 안 됨",
+    joinedEmpty: "아직 댓글을 남긴 곳이 없습니다",
+    joinedEmptyBody: "내가 글을 남긴 대화가 어느 페이지에 있든 여기에 모입니다.",
+    openEmpty: "해결되지 않은 대화가 없습니다",
+    openEmptyBody: "아직 해결됨으로 표시되지 않은 대화가 누가 썼든 여기에 모입니다.",
+    loadFailed: "댓글을 불러오지 못했습니다.",
+    ended: "종료됨",
+  },
+  "attached-files:attachedFileMessages": {
+    attach: "파일 첨부",
+    attachHint: "파일을 첨부합니다. 여기로 끌어다 놓거나 붙여넣을 수도 있습니다.",
+    drop: "놓으면 파일이 첨부됩니다",
+    uploading: "업로드 중…",
+    uploadingPercent: "업로드 중… {percent}%",
+    failed: "업로드하지 못했습니다. 다시 시도하세요.",
+    retry: "{name} 다시 업로드",
+    remove: "{name} 빼기",
+    inTask: "작업",
+    inComment: "댓글",
+    outOfSight: "열 수 없는 작업이나 댓글에서 사용 중입니다.",
+  },
   "waiting:waitingMessages": {
+    all: "전체",
+    other: "기타",
+    yourTurn: "내 차례",
+    yourTurnEmpty: "여기에는 처리할 일이 없습니다",
+    yourTurnEmptyBody: "이 페이지에서 내 차례가 된 일이 여기에 표시되며, 받은함에도 들어갑니다.",
     title: "내 처리 대기",
     empty: "처리할 일이 없습니다",
     emptyBody: "부탁받은 일, 승인할 일, 알림을 받기로 한 일, 고장 난 것이 여기에 모입니다.",
@@ -751,6 +816,9 @@ export const localeCopyKo: {
     viewAll: "모두 보기",
     toInbox: "받은함 열기",
     toTasks: "작업 열기",
+    allTasks: "모든 작업",
+    allChanges: "모든 변경 요청",
+    allComments: "모든 댓글",
     allClear: "기다리는 일이 없습니다",
     more: "{count}개 더",
     youWait: "기다리는 중",

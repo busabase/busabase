@@ -63,6 +63,42 @@ export const copy: PagePromptCopy = {
         "Look at the automations that failed or stopped. Tell me what each one was meant to do, why it stopped and how to fix it. Don't change anything yet.",
       ],
     },
+    "change-requests": {
+      sort: [
+        "Sort what is open",
+        "Go through the open change requests and put them into three groups: safe to approve, needs a closer look, out of date. One plain sentence each. Don't approve or reject any.",
+      ],
+      together: [
+        "Review them with me",
+        "Take me through the open change requests, one at a time: what would be different, what you would do and why. Wait for my answer before the next one, and do only what I answer.",
+      ],
+      stuck: [
+        "Find what is stuck",
+        "Find the change requests that have waited longest or that nobody reviews. For each, say what it is for, who should decide, and whether it still fits the content as it is now. Read only.",
+      ],
+      recent: [
+        "Tell me what was merged",
+        "List what was merged in the last {{slot:Period|7 days|3 days,7 days,30 days}}: what is different now, who proposed it and who approved it. Point out anything that looks wrong. Read only.",
+      ],
+    },
+    comments: {
+      answer: [
+        "Reply to what waits for me",
+        "For every comment that waits for my answer, read the content it is about and draft a short reply. Show me all the drafts, and post only the ones I agree to.",
+      ],
+      open: [
+        "Show what is unresolved",
+        "List the unresolved discussions, the oldest first: what the question is, who has to answer and since when. Read only.",
+      ],
+      decided: [
+        "Collect what was decided",
+        "Read the discussions of the last {{slot:Period|7 days|3 days,7 days,30 days}} and list what was decided, by whom, with a link to each. Keep what is still undecided apart. Read only.",
+      ],
+      close: [
+        "Close what is settled",
+        "Find the unresolved discussions whose question has been answered. Tell me for each why you think it is settled, and mark it as resolved only after I say yes.",
+      ],
+    },
     "change-request": {
       explain: [
         "Explain this change",

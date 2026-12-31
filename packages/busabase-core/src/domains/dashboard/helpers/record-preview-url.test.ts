@@ -36,6 +36,12 @@ describe("record preview URL", () => {
       "/base/crm/rec_1?space=tnl_a",
     );
     expect(mergeSearchIntoHref("/inbox/cr_1", "record=rec_1")).toBe("/inbox/cr_1");
+    // How another page's list was shown stays with that page.
+    const list = "changeList=merged&inboxPage=4&inboxPageSize=25&commentList=open&inboxKind=tasks";
+    expect(mergeSearchIntoHref("/base/crm", `space=tnl_a&${list}`)).toBe("/base/crm?space=tnl_a");
+    expect(mergeSearchIntoHref("/inbox/crq_1", "changeList=merged&inboxPage=4")).toBe(
+      "/inbox/crq_1?changeList=merged&inboxPage=4",
+    );
     // The default-view redirect names the param itself and keeps it.
     expect(mergeSearchIntoHref("/base/crm/grid?record=rec_1", "record=rec_1")).toBe(
       "/base/crm/grid?record=rec_1",

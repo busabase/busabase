@@ -2,18 +2,16 @@
 
 import { useQuery } from "@tanstack/react-query";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
-import { CalendarDays, Check, Inbox, ListTodo } from "lucide-react";
-import { SPALink as Link } from "openlib/ui/dashboard";
+import { Check } from "lucide-react";
 import type { ReactNode } from "react";
-import { useCoreI18n } from "../../../i18n";
 import { HomeSection, HomeSectionLink } from "../../dashboard/components/home-section";
 import { LoadProblem } from "../../tasks/components/task-page-parts";
 import { TaskRow } from "../../tasks/components/task-row";
 import { useTakenNotice } from "../../tasks/hooks/use-taken-notice";
-import { openCalendarHref, taskLayoutHref } from "../../tasks/hooks/use-task-layout";
+import { taskLayoutHref } from "../../tasks/hooks/use-task-layout";
 import { fill } from "../../tasks/utils/task-view";
 import { useWaiting } from "../hooks/use-waiting";
-import { unassignedInput } from "../utils/waiting-view";
+import { inboxHref, unassignedInput } from "../utils/waiting-view";
 import { AnswerRow, NeedRow, OpenReviews, Partly, useWaitingCopy } from "./waiting-row";
 
 /** Home is where somebody starts; the Inbox and the task page have the rest. */
@@ -23,34 +21,16 @@ const More = ({ children }: { children: ReactNode }) => (
   <p className="px-1 pt-1.5 text-muted-foreground text-xs">{children}</p>
 );
 
-/** Nothing waits: one quiet line that still says where things are. */
+/** Nothing waits: one quiet line. */
 function AllClear() {
   const { copy } = useWaitingCopy();
-  const nav = useCoreI18n().nav;
-  const places = [
-    { href: "/inbox", icon: Inbox, label: nav.inbox },
-    { href: taskLayoutHref("/tasks", "list"), icon: ListTodo, label: nav.tasks },
-    { href: openCalendarHref, icon: CalendarDays, label: nav.calendar },
-  ];
   return (
     <p
-      className="flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-muted-foreground text-xs"
+      className="inline-flex items-center gap-1.5 px-1 text-muted-foreground text-xs"
       data-home-section="all-clear"
     >
-      <span className="mr-auto inline-flex items-center gap-1.5">
-        <Check aria-hidden size={13} />
-        {copy.allClear}
-      </span>
-      {places.map(({ href, icon: Icon, label }) => (
-        <Link
-          className="inline-flex items-center gap-1 transition-colors hover:text-foreground"
-          href={href}
-          key={href}
-        >
-          <Icon aria-hidden size={13} />
-          {label}
-        </Link>
-      ))}
+      <Check aria-hidden size={13} />
+      {copy.allClear}
     </p>
   );
 }
@@ -102,7 +82,7 @@ export function HomeWaiting({ days, orpc, otherwise }: Props) {
     <>
       {needsYou.count > 0 ? (
         <HomeSection
-          action={<HomeSectionLink href="/inbox?view=waiting" label={copy.toInbox} />}
+          action={<HomeSectionLink href={inboxHref("all")} label={copy.toInbox} />}
           count={String(needsYou.count)}
           name="needs-you"
           title={copy.title}

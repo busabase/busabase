@@ -1,5 +1,6 @@
 import type { CodeBlockConfig } from "@milkdown/kit/component/code-block";
 import type { CoreI18nMessages } from "../../../i18n/messages";
+import { drawMermaid, isDarkTheme } from "../../dashboard/helpers/mermaid-svg";
 
 type PreviewMessages = Pick<
   CoreI18nMessages["docEditor"],
@@ -14,46 +15,6 @@ interface PreviewRequest {
 }
 
 let nextPreviewId = 0;
-let renderQueue = Promise.resolve();
-
-/** Mermaid has a shared configuration singleton. Keep initialize + render together,
- * including across two open Docs, so one diagram cannot change another's theme. */
-const renderDiagram = async (
-  request: PreviewRequest,
-  revision: number,
-  current: () => boolean,
-): Promise<string | null> => {
-  const previous = renderQueue;
-  let release = () => {};
-  renderQueue = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await previous;
-  let staging: HTMLDivElement | undefined;
-  try {
-    if (!current()) return null;
-    const { default: mermaid } = await import("mermaid");
-    if (!current()) return null;
-    mermaid.initialize({
-      startOnLoad: false,
-      securityLevel: "strict",
-      suppressErrorRendering: true,
-      theme: document.documentElement.classList.contains("dark") ? "dark" : "default",
-      fontFamily: getComputedStyle(document.body).fontFamily,
-      htmlLabels: false,
-    });
-    // Mermaid measures text in a live DOM. Own that temporary container so an
-    // invalid diagram cannot leave an error SVG attached to document.body.
-    staging = document.createElement("div");
-    staging.className = "doc-mermaid-staging";
-    document.body.append(staging);
-    const { svg } = await mermaid.render(`${request.id}-svg-${revision}`, request.source, staging);
-    return svg;
-  } finally {
-    staging?.remove();
-    release();
-  }
-};
 
 /** Extends Crepe's own code-block preview without changing its schema or Markdown.
  * Crepe sanitizes and clones preview elements, and does not cancel old async
@@ -85,7 +46,12 @@ export const createDocMermaidPreview = (messages: PreviewMessages) => {
     const revision = ++request.revision;
     const current = () => !disposed && request.revision === revision && mounted(request);
     try {
-      const svg = await renderDiagram(request, revision, current);
+      const svg = await drawMermaid(request.source, {
+        id: `${request.id}-svg-${revision}`,
+        fontFamily: getComputedStyle(document.body).fontFamily,
+        isDark: isDarkTheme(),
+        current,
+      });
       if (!svg || !current()) return;
       const element = wrapper(request);
       element.setAttribute("role", "img");

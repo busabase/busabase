@@ -96,6 +96,13 @@ export interface TaskParam {
   readonly name: string;
   readonly kind: TaskParamKind;
   readonly required?: boolean;
+  /**
+   * Whether a `json` param takes an object or an array. Required for every one
+   * of them: without it the MCP schema carries no type, and an agent then sends
+   * the value as a JSON *string* — which `record_change_request` refused with
+   * "requires `fields`" and `record_query` dropped, returning unfiltered rows.
+   */
+  readonly jsonType?: "object" | "array";
   /** Allowed values when `kind` is `"enum"`. */
   readonly choices?: readonly string[];
   /**
@@ -231,6 +238,8 @@ const paramSchema = (param: TaskParam): z.ZodTypeAny => {
     case "stringArray":
       return z.array(z.string());
     case "json":
+      if (param.jsonType === "object") return z.record(z.string(), z.unknown());
+      if (param.jsonType === "array") return z.array(z.unknown());
       return z.unknown();
     default:
       return z.string();
@@ -247,7 +256,7 @@ const paramSchema = (param: TaskParam): z.ZodTypeAny => {
  */
 export const taskInputSchema = (
   params: readonly TaskParam[],
-  options: { readonly omitCliOnly?: boolean } = {},
+  options: { readonly omitCliOnly?: boolean; readonly refuseUnknown?: boolean } = {},
 ): z.ZodObject<Record<string, z.ZodTypeAny>> => {
   const shape: Record<string, z.ZodTypeAny> = {};
   for (const param of params) {
@@ -255,8 +264,29 @@ export const taskInputSchema = (
     const base = paramSchema(param).describe(param.description);
     shape[param.name] = param.required ? base : base.optional();
   }
-  return z.object(shape);
+  if (!options.refuseUnknown) return z.object(shape);
+  const accepted = Object.keys(shape).join(", ");
+  return z.strictObject(shape, {
+    error: (issue) =>
+      issue.code === "unrecognized_keys"
+        ? `Unknown argument ${issue.keys.map((key) => `\`${key}\``).join(", ")}. This tool takes: ${accepted}`
+        : undefined,
+  });
 };
+
+/**
+ * What an MCP tool accepts for a task.
+ *
+ * A read refuses an argument it does not know. Dropping it answers a different
+ * question than the one asked, and nothing says so: `record_query` with `filter`
+ * instead of `filters` came back with every record of the Base. Writes still drop
+ * unknown keys, because hosts add merge flags to every write they relay, whether
+ * or not that one tool has them.
+ */
+export const taskMcpInputSchema = (
+  task: Pick<TaskDefinition, "params" | "annotations">,
+): z.ZodObject<Record<string, z.ZodTypeAny>> =>
+  taskInputSchema(task.params, { omitCliOnly: true, refuseUnknown: task.annotations.readOnly });
 
 /** `parentNodeId` -> `--parent-node-id`. */
 export const taskParamFlag = (param: TaskParam): string =>

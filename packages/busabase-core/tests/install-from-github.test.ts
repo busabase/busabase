@@ -12,7 +12,7 @@ import {
   runWithBusabaseContext,
 } from "../src/context";
 import { getDb } from "../src/db";
-import { busabaseChangeRequests, busabaseNodes } from "../src/db/schema";
+import { busabaseAuditEvents, busabaseChangeRequests, busabaseNodes } from "../src/db/schema";
 import { busabaseRouter } from "../src/router";
 
 /**
@@ -474,6 +474,19 @@ describe("install.fromGithub — server-side install (real PGLite + synthetic zi
     // The first one is emitted before the zipball fetch — the longest step, and
     // the one `applyInstall` cannot report on because it runs before apply.
     expect(seen[0]?.message).toMatch(/GitHub/i);
+
+    // Everybody in the space can see where all this came from.
+    const recorded = await (await getDb())
+      .selectDistinct({ action: busabaseAuditEvents.action })
+      .from(busabaseAuditEvents)
+      .where(eq(busabaseAuditEvents.spaceId, spaceId));
+    expect(recorded.map(({ action }) => action)).toEqual(
+      expect.arrayContaining([
+        "change_request.created",
+        "change_request.reviewed",
+        "change_request.merged",
+      ]),
+    );
 
     // Same outcome as the non-streaming route.
     expect(result?.targetFolderSlug).toBe("streamed-kb");

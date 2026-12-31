@@ -63,6 +63,42 @@ export const copy: PagePromptCopy = {
         "Xem các tự động hóa bị lỗi hoặc dừng lại. Cho tôi biết mỗi cái vốn để làm gì, vì sao dừng và cách sửa. Chưa thay đổi gì cả.",
       ],
     },
+    "change-requests": {
+      sort: [
+        "Phân loại yêu cầu đang mở",
+        "Chia các yêu cầu thay đổi đang mở thành ba nhóm: duyệt được ngay, cần xem kỹ hơn, đã lỗi thời. Mỗi cái một câu dễ hiểu. Đừng phê duyệt hay từ chối cái nào.",
+      ],
+      together: [
+        "Duyệt từng cái cùng tôi",
+        "Cùng tôi xem từng yêu cầu thay đổi đang mở: điều gì sẽ khác đi, bạn sẽ làm gì và vì sao. Đợi tôi trả lời trước khi sang cái tiếp theo và chỉ làm những gì tôi trả lời.",
+      ],
+      stuck: [
+        "Tìm cái đang bị kẹt",
+        "Tìm những yêu cầu thay đổi chờ lâu nhất hoặc chưa có ai duyệt. Cho biết mỗi cái để làm gì, ai nên quyết định và có còn khớp với nội dung hiện tại không. Chỉ đọc.",
+      ],
+      recent: [
+        "Cho biết cái gì đã được hợp nhất",
+        "Liệt kê những thay đổi được hợp nhất trong {{slot:Thời gian|7 ngày|3 ngày,7 ngày,30 ngày}} qua: giờ có gì khác, ai đề xuất và ai phê duyệt. Chỉ ra điều gì có vẻ sai. Chỉ đọc.",
+      ],
+    },
+    comments: {
+      answer: [
+        "Trả lời bình luận đang chờ tôi",
+        "Với mỗi bình luận đang chờ tôi trả lời, đọc nội dung liên quan rồi viết nháp một câu trả lời ngắn. Cho tôi xem mọi bản nháp và chỉ đăng những cái tôi đồng ý.",
+      ],
+      open: [
+        "Xem những gì chưa giải quyết",
+        "Liệt kê các cuộc trao đổi chưa giải quyết, cũ nhất trước: câu hỏi là gì, ai cần trả lời và từ khi nào. Chỉ đọc.",
+      ],
+      decided: [
+        "Gom những điều đã quyết định",
+        "Đọc các cuộc trao đổi trong {{slot:Thời gian|7 ngày|3 ngày,7 ngày,30 ngày}} qua và liệt kê điều gì đã được quyết định, ai quyết định, kèm liên kết. Để riêng những điều chưa quyết định. Chỉ đọc.",
+      ],
+      close: [
+        "Khép lại những gì đã rõ",
+        "Tìm các cuộc trao đổi chưa giải quyết mà câu hỏi đã có câu trả lời. Cho biết vì sao mỗi cái đã rõ và chỉ đánh dấu đã giải quyết khi tôi đồng ý.",
+      ],
+    },
     "change-request": {
       explain: [
         "Giải thích thay đổi này",

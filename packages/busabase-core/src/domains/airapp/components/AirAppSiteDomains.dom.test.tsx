@@ -101,6 +101,12 @@ const renderSettings = ({
           queryFn: readSite,
         }),
       },
+      siteAddress: {
+        queryOptions: () => ({
+          queryKey: ["site-address"],
+          queryFn: async () => ({ available: false, suffix: null, slug: null }),
+        }),
+      },
       siteDomains: {
         queryOptions: () => ({
           queryKey: ["airapps", "siteDomains", "node"],

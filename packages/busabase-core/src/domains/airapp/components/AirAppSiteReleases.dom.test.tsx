@@ -105,6 +105,7 @@ const renderReleases = ({
   nodeType = "airapp",
   nodeId = "node",
   nodeName = "Shop",
+  shortAddress = null,
 }: {
   site?: AirAppSiteStateVO;
   releases?: AirAppSiteReleasesVO;
@@ -114,6 +115,8 @@ const renderReleases = ({
   nodeType?: string;
   nodeId?: string;
   nodeName?: string;
+  /** What the host answers about the short address; null when it has none to give. */
+  shortAddress?: { slug: string | null } | null;
 } = {}) => {
   let currentSite = site;
   let currentReleases = releases;
@@ -148,6 +151,12 @@ const renderReleases = ({
     airapps: {
       siteState: {
         queryOptions: () => ({ queryKey: ["site", nodeId], queryFn: readSite }),
+      },
+      siteAddress: {
+        queryOptions: () => ({
+          queryKey: ["site-address", nodeId],
+          queryFn: async () => ({ available: shortAddress !== null, slug: shortAddress?.slug }),
+        }),
       },
       siteReleases: { queryOptions: () => ({ queryKey: ["releases", nodeId], queryFn: read }) },
       siteRollback: { call: rollback },
@@ -270,6 +279,37 @@ describe("Site release management", () => {
     await screen.findByRole("button", { name: "Create website preview" });
     expect(screen.getByRole("button", { name: "Publish update" })).toHaveProperty("disabled", true);
     expect(publish).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { shortAddress: { slug: null }, label: "Choose a short address" },
+    { shortAddress: { slug: "haoke" }, label: "Change address" },
+  ])("opens the settings from the address itself: $label", async ({ shortAddress, label }) => {
+    renderReleases({ shortAddress });
+    await open();
+    const settings = document.querySelector<HTMLDetailsElement>("[data-airapp-release-settings]");
+    expect(settings?.open).toBe(false);
+    fireEvent.click(await screen.findByRole("button", { name: label }));
+    expect(settings?.open).toBe(true);
+  });
+
+  it("does not send someone who cannot change the address to a locked field", async () => {
+    const { queryClient } = renderReleases({
+      shortAddress: { slug: "haoke" },
+      permission: "write",
+    });
+    await open();
+    await waitFor(() =>
+      expect(queryClient.getQueryData(["site-address", "node"])).toMatchObject({ slug: "haoke" }),
+    );
+    await act(async () => undefined);
+    expect(document.querySelector("[data-airapp-site-edit-address]")).toBeNull();
+  });
+
+  it("offers no short address where there are none", async () => {
+    renderReleases();
+    await open();
+    expect(document.querySelector("[data-airapp-site-edit-address]")).toBeNull();
   });
 
   it("opens release management inside node settings without replacing Agent, record or preview tabs", async () => {

@@ -831,11 +831,11 @@ describe("FormDetailView preview parity", () => {
     },
   );
 
-  it("renders public title and description as text and omits an empty description", async () => {
+  it("formats the public description, runs nothing in it, and omits an empty one", async () => {
     const form = {
       ...generatedForm,
       name: "<script>Title</script>",
-      description: "<img src=x onerror=alert(1)>",
+      description: "**Bring** your ID <script>alert(1)</script><img src=x onerror=alert(1)>",
     };
     const { container, unmount } = render(
       <Providers anonymous>
@@ -843,8 +843,8 @@ describe("FormDetailView preview parity", () => {
       </Providers>,
     );
     await screen.findByRole("heading", { name: form.name });
-    expect(screen.getByText(form.description)).not.toBeNull();
-    expect(container.querySelector("script, img")).toBeNull();
+    expect((await screen.findByText("Bring")).tagName).toBe("STRONG");
+    expect(container.querySelector("script, img, [onerror]")).toBeNull();
     unmount();
     render(
       <Providers anonymous>

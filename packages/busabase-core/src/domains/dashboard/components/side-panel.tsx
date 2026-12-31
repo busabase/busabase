@@ -32,7 +32,7 @@ const EMPTY_TABS: SidePanelTab[] = [];
 
 /**
  * Topbar toggle for the side panel — lives in the dashboard topbar (see
- * `dashboard/index.tsx`) so it's reachable on every page.
+ * `dashboard/index.tsx`) on pages with the general workspace toolbar.
  *
  * It opens the panel unconditionally, including when nothing is pinned. It
  * used to be disabled in that case, on the reasoning that there was nothing to

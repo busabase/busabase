@@ -16,7 +16,8 @@ vi.mock("./node-agent-prompts-button", () => ({
   NodeAgentPromptsButton: () => <button type="button">Agent prompts</button>,
 }));
 
-const { RecordTopbarActions } = await import("./record-views");
+import "./record-views";
+import { RecordToolbar } from "./record-dialog-toolbar";
 
 const timestamp = "2026-09-16T08:00:00.000Z";
 const customerBase = {
@@ -167,11 +168,16 @@ describe("Record side-panel pinning", () => {
   it("opens one idempotent tab with the canonical record title and payload", () => {
     render(
       <Providers>
-        <RecordTopbarActions
-          activeTab="view"
-          base={customerBase}
+        <RecordToolbar
+          presentation="page"
+          baseSlug={customerBase.slug}
           record={record}
-          recordId={record.id}
+          canEdit={false}
+          onEdit={vi.fn()}
+          panelOpen
+          onTogglePanel={vi.fn()}
+          onShare={vi.fn()}
+          deleteDisabled={false}
         />
       </Providers>,
     );
@@ -197,11 +203,16 @@ describe("Record side-panel pinning", () => {
   it("does not offer workspace pinning to an anonymous visitor", () => {
     render(
       <Providers visitorKind="anonymous">
-        <RecordTopbarActions
-          activeTab="view"
-          base={customerBase}
+        <RecordToolbar
+          presentation="page"
+          baseSlug={customerBase.slug}
           record={record}
-          recordId={record.id}
+          canEdit={false}
+          onEdit={vi.fn()}
+          panelOpen
+          onTogglePanel={vi.fn()}
+          onShare={vi.fn()}
+          deleteDisabled={false}
         />
       </Providers>,
     );

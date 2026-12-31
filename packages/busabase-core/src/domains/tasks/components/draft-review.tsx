@@ -9,6 +9,7 @@ import { SPALink as Link } from "openlib/ui/dashboard";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useLocation } from "wouter";
+import { RichText } from "../../dashboard/components/rich-text";
 import { useMarkTaskSeen, useRefreshTasks } from "../hooks/use-task-actions";
 import { useTaskCopy } from "../hooks/use-task-copy";
 import { describeAfterYes, describeDraft, describeYes, fill } from "../utils/task-view";
@@ -110,7 +111,7 @@ export function YourOk({ changeRequest, isRejecting, onReject, onSettled, orpc, 
           <p className="text-muted-foreground text-xs">
             {fill(copy.saidAfterDraft, { name: nameOf(task.newWords.author) })}
           </p>
-          <p className="mt-0.5 whitespace-pre-wrap break-words leading-6">{task.newWords.text}</p>
+          <RichText className="mt-0.5 leading-6">{task.newWords.text}</RichText>
         </div>
       ) : null}
       {approve.error ? <TaskProblem>{whyFailed(approve.error)}</TaskProblem> : null}

@@ -21,6 +21,7 @@ import {
   type AssetAttachmentBackupAnchor,
   exportAssetAttachmentSnapshotDependency,
 } from "./asset-attachment-backup";
+import { recordDataExport } from "./export-audit";
 import { prepareWebhookBackupRow } from "./row-policy";
 import {
   DUMP_TABLE_REGISTRY,
@@ -346,6 +347,7 @@ export const exportSnapshot = (
 
   const produce = async () => {
     controller.signal.throwIfAborted();
+    await recordDataExport();
     const db = await getDb();
     const counts = Object.fromEntries(tables.map((table) => [table, 0])) as Record<
       DumpTable,

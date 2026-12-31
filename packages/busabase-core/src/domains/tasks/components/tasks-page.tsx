@@ -133,7 +133,7 @@ function TasksPage({ orpc }: PageProps) {
       {/* The top bar shows the same word already. */}
       <h1 className="sr-only">{copy.title}</h1>
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <TaskTabs active="space" />
+        <TaskTabs active="space" orpc={orpc} />
         {isEmpty && !isCalendar ? null : (
           <div className="flex min-w-0 flex-wrap items-center gap-2 max-sm:w-full">
             <LayoutSwitch path="/tasks" />

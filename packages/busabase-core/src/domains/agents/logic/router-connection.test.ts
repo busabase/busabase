@@ -6,11 +6,13 @@ import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { runWithBusabaseContext } from "../../../context";
 import { getDb } from "../../../db";
+import { busabaseAuditEvents } from "../../../db/schema";
 import { busabaseRouterConnections } from "../schema/router-enrollments";
 import { busabaseRouterGrants } from "../schema/router-grants";
 import { getAgentProviderName } from "../utils/agent-provider";
 import { getAgentConnectionDetail, renameAgentConnection } from "./agent-connection-detail";
 import { listAgentConnections } from "./agent-connection-list";
+import { saveConnectionName } from "./agent-connection-name";
 import {
   disconnectRouterConnection,
   listRouterConnections,
@@ -288,6 +290,7 @@ describe("router-connection: resolveLaunch + disconnect", () => {
 
   it("deletes the vault row only after a successful revoke call, calling the device-scoped endpoint (not the whole-grant OAuth revoke)", async () => {
     const slug = await createConnectedAgent("usr_c", "space_c", "mach-c", "my-agent");
+    await asActor("usr_c", "space_c", () => saveConnectionName(slug, "Release helper"));
     const fetchSpy = vi.fn(
       async (_url: string | URL, _init?: RequestInit) => new Response(null, { status: 200 }),
     );
@@ -295,6 +298,27 @@ describe("router-connection: resolveLaunch + disconnect", () => {
 
     const result = await asActor("usr_c", "space_c", () => disconnectRouterConnection(slug));
     expect(result).toBe(true);
+    const recorded = await (await getDb())
+      .select({
+        action: busabaseAuditEvents.action,
+        actorId: busabaseAuditEvents.actorId,
+        metadata: busabaseAuditEvents.metadata,
+      })
+      .from(busabaseAuditEvents)
+      .where(eq(busabaseAuditEvents.spaceId, "space_c"))
+      .orderBy(busabaseAuditEvents.createdAt);
+    expect(recorded).toEqual([
+      {
+        action: "agent.connected",
+        actorId: "usr_c",
+        metadata: expect.objectContaining({ name: "my-agent" }),
+      },
+      {
+        action: "agent.disconnected",
+        actorId: "usr_c",
+        metadata: expect.objectContaining({ name: "Release helper" }),
+      },
+    ]);
 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     const [calledUrl, calledInit] = fetchSpy.mock.calls[0];

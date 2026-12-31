@@ -40,6 +40,7 @@ import {
   busabaseRecords,
   busabaseViews,
 } from "../../../db/schema";
+import { noteAuditEvent } from "../../../logic/audit-writer";
 import { CURRENT_USER_ID, id as generateId, now, rootNodeIdForSpace } from "../../../logic/kernel";
 import { assertNodeStorageId } from "../../../logic/node-storage-key";
 import { ensureReady } from "../../../logic/seed";
@@ -1771,6 +1772,7 @@ export const commitImportSession = async (sessionId: string): Promise<ImportComm
     },
   });
   sessions.delete(sessionId);
+  await noteAuditEvent({ action: "space.data_restored", metadata: { resumed: session.resume } });
   return {
     ok: true,
     warnings,

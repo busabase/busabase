@@ -87,6 +87,7 @@ import {
   useAirAppEnginePlanGate,
   useAirAppEnginesNotConfigured,
 } from "./engine-availability-context";
+import { warmRegistryForManifest } from "./runners/lean-install";
 import { createAirAppRunner } from "./runners/runner-factory";
 import { AirAppSiteBlockedError } from "./runners/site-runner";
 import { hasCachedAirAppSource, openAirAppSource } from "./runners/source-cache";
@@ -359,13 +360,15 @@ export function useAirAppRunner({
       // marker files exist, which the listing already tells us.
       let files = airapp.files;
       let source: ReturnType<typeof openAirAppSource>;
+      let hasCachedSource = false;
       let engineNote: string | null = null;
       let plan: ReturnType<typeof resolveRunPlan>;
       try {
         // A cached copy is chosen by the hash in the file listing, so a listing
         // this page has held since before someone's edit would bring the old file
         // back on Restart. With a cache to choose from, ask what the files are now.
-        if (await hasCachedAirAppSource(currentNodeId)) {
+        hasCachedSource = await hasCachedAirAppSource(currentNodeId);
+        if (hasCachedSource) {
           const detail = await orpc.nodes.get.call({ nodeId: currentNodeId, type: "airapp" });
           files = asNodeDetail(detail, "airapp")?.files ?? files;
         }
@@ -490,12 +493,27 @@ export function useAirAppRunner({
         // since this browser last opened the app come from its cache.
         // A website reads nothing here: the server reads the node's own files, because
         // what gets published must never be what a browser said it was.
-        const files = resolved.runnerKind === "site" ? {} : await source.readAll();
-        if (resolved.runnerKind !== "site" && Object.keys(files).length === 0) {
+        const hasManifest = files.some(({ path }) => path === "package.json");
+        if (resolved.runnerKind === "browser" && hasManifest && !hasCachedSource) {
+          // First open here, so the in-browser install will need the registry.
+          // Ask it now instead of after every file has arrived.
+          void source
+            .read("package.json")
+            .then((manifest) => {
+              if (typeof manifest !== "string") return;
+              warmRegistryForManifest(
+                manifest,
+                files.map(({ path }) => path),
+              );
+            })
+            .catch(() => undefined);
+        }
+        const mountedFiles = resolved.runnerKind === "site" ? {} : await source.readAll();
+        if (resolved.runnerKind !== "site" && Object.keys(mountedFiles).length === 0) {
           throw new Error(messages.airapp.noRunnableFiles);
         }
 
-        await runner.mount(files);
+        await runner.mount(mountedFiles);
         useAirAppRunnerStore.getState().setStatus(currentNodeId, runner, "installing");
         await runner.install();
         useAirAppRunnerStore.getState().setStatus(currentNodeId, runner, "starting");

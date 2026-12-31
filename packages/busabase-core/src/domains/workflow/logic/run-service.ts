@@ -1,6 +1,7 @@
 import "server-only";
 
 import { ORPCError } from "@orpc/server";
+import type { AuditAction } from "busabase-contract/contract/audit-actions";
 import {
   type CancelQueuedWorkflowRunsInput,
   type CancelWorkflowRunInput,
@@ -25,6 +26,7 @@ import {
   resolveUserRefs,
 } from "../../../context";
 import { getDb } from "../../../db";
+import { noteAuditEvent } from "../../../logic/audit-writer";
 import { CURRENT_USER_ID, id } from "../../../logic/kernel";
 import { hasNodePermission } from "../../../logic/node-acl";
 import { resolveVisibleNodeOfTypes } from "../../../logic/node-resolve";
@@ -311,8 +313,27 @@ const mutateStoredWorkflow = async <T>(mutate: () => Promise<T>): Promise<T> => 
   return mutate();
 };
 
+/**
+ * What somebody did to a run. The run itself is stored step by step, not in one
+ * transaction, so this is written once it is through.
+ */
+const noteRun = async (
+  action: Extract<AuditAction, `workflow.${string}`>,
+  run: WorkflowRun,
+  detail: Record<string, unknown> = {},
+): Promise<WorkflowRun> => {
+  await noteAuditEvent({
+    action,
+    nodeId: run.workflowNodeId,
+    metadata: { runId: run.id, ...detail },
+  });
+  return run;
+};
+
 export const startStoredWorkflowRun = (input: StartWorkflowRunInput) =>
-  mutateStoredWorkflow(() => startWorkflowRun(liveDeps(), input));
+  mutateStoredWorkflow(async () =>
+    noteRun("workflow.run_started", await startWorkflowRun(liveDeps(), input)),
+  );
 
 export const getStoredWorkflowRun = (runId: string) => getWorkflowRun(liveDeps(), runId);
 
@@ -329,16 +350,35 @@ export const resumeStoredWorkflowRun = (input: ResumeWorkflowRunInput) =>
   mutateStoredWorkflow(() => resumeWorkflowRun(liveDeps(), input));
 
 export const decideStoredWorkflowRun = (input: DecideWorkflowRunInput) =>
-  mutateStoredWorkflow(() => decideWorkflowRun(liveDeps(), input));
+  mutateStoredWorkflow(async () =>
+    noteRun("workflow.run_decided", await decideWorkflowRun(liveDeps(), input), {
+      decision: input.decision,
+    }),
+  );
 
 export const retryStoredWorkflowRun = (input: RetryWorkflowRunInput) =>
-  mutateStoredWorkflow(() => retryWorkflowRun(liveDeps(), input));
+  mutateStoredWorkflow(async () =>
+    noteRun("workflow.run_started", await retryWorkflowRun(liveDeps(), input), { again: true }),
+  );
 
 export const cancelStoredWorkflowRun = (input: CancelWorkflowRunInput) =>
-  mutateStoredWorkflow(() => cancelWorkflowRun(liveDeps(), input));
+  mutateStoredWorkflow(async () =>
+    noteRun("workflow.run_cancelled", await cancelWorkflowRun(liveDeps(), input)),
+  );
 
 export const cancelQueuedStoredWorkflowRuns = (input: CancelQueuedWorkflowRunsInput) =>
-  mutateStoredWorkflow(() => cancelQueuedWorkflowRuns(liveDeps(), input));
+  mutateStoredWorkflow(async () => {
+    const result = await cancelQueuedWorkflowRuns(liveDeps(), input);
+    if (result.cancelled > 0) {
+      await noteAuditEvent({
+        action: "workflow.run_cancelled",
+        // The input may name the workflow by its slug.
+        nodeId: (await authorizeWorkflow(input.nodeId, "write")).id,
+        metadata: { count: result.cancelled },
+      });
+    }
+    return result;
+  });
 
 export const resumeElapsedStoredWorkflowRuns = () =>
   mutateStoredWorkflow(() => resumeElapsedWorkflowRuns(liveDeps()));
