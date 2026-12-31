@@ -3,6 +3,7 @@
 import type { LinkProps } from "wouter";
 import { useLocation, useSearch, Link as WouterLink } from "wouter";
 import { useAddDemoParam } from "./demo-client";
+import { dropOtherLists } from "./list-search";
 
 /**
  * Query params that name an overlay open on the current page rather than
@@ -13,8 +14,6 @@ import { useAddDemoParam } from "./demo-client";
  * name it explicitly instead of leaking it into another Base with the same view slug.
  */
 export const PAGE_LOCAL_SEARCH_PARAMS: readonly string[] = ["record", "fromView"];
-
-const TASK_SEARCH_PARAMS: readonly string[] = ["taskLayout", "taskWeek"];
 
 /**
  * Merge the current page's query string into a same-app navigation `href`, so
@@ -36,8 +35,7 @@ export function mergeSearchIntoHref(href: string, currentSearch: string, current
   // their persistent workspace mode, which must follow their own navigation.
   if (merged.has("record") || currentPath.startsWith("/base/")) merged.delete("layout");
   for (const key of PAGE_LOCAL_SEARCH_PARAMS) merged.delete(key);
-  // How Busabase shows its tasks goes from one task page to the next, and no further.
-  if (!/^\/tasks(\/|$)/.test(path)) for (const key of TASK_SEARCH_PARAMS) merged.delete(key);
+  dropOtherLists(merged, path);
   if (hrefQuery) {
     for (const [key, value] of new URLSearchParams(hrefQuery)) {
       merged.set(key, value);

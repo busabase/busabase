@@ -32,4 +32,17 @@ describe("mergeSearchIntoHref", () => {
       expect(mergeSearchIntoHref(page, calendar)).toBe(`${page}?space=a`);
     }
   });
+
+  it("leaves what a list was narrowed to on the page of that list", () => {
+    const from = "space=a&inboxKind=tasks&changeList=review&pile=agt1&inboxPage=2&commentList=open";
+    expect(mergeSearchIntoHref("/inbox", from)).toBe("/inbox?space=a&inboxKind=tasks");
+    expect(mergeSearchIntoHref("/comments", from)).toBe("/comments?space=a&commentList=open");
+    // One change leads on to the next one of the list it was opened from.
+    for (const page of ["/change-requests", "/inbox/crq1", "/inbox/crq1/op1"]) {
+      expect(mergeSearchIntoHref(page, from)).toBe(
+        `${page}?space=a&changeList=review&pile=agt1&inboxPage=2`,
+      );
+    }
+    expect(mergeSearchIntoHref("/home", from)).toBe("/home?space=a");
+  });
 });

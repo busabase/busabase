@@ -177,6 +177,10 @@
       "types": "./ui/dashboard/types.ts",
       "default": "./ui/dashboard/types.ts"
     },
+    "./ui/dashboard/list-search": {
+      "types": "./ui/dashboard/list-search.ts",
+      "default": "./ui/dashboard/list-search.ts"
+    },
     "./ui/dashboard/tree-drop": {
       "types": "./ui/dashboard/tree-drop.ts",
       "default": "./ui/dashboard/tree-drop.ts"

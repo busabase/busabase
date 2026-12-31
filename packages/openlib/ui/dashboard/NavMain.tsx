@@ -1334,7 +1334,9 @@ function NavMainComponent({
                 asChild
                 tooltip={preview ? undefined : item.title}
                 isActive={
-                  location === item.url || (item.url !== "/" && location.startsWith(`${item.url}/`))
+                  item.isCurrent ??
+                  (location === item.url ||
+                    (item.url !== "/" && location.startsWith(`${item.url}/`)))
                 }
                 className={`hover:bg-accent data-[active=true]:bg-accent ${
                   item.statusIcon && item.statusIconTitle ? "pr-8" : ""
