@@ -25,6 +25,14 @@
       "types": "./db/index.ts",
       "default": "./db/index.ts"
     },
+    "./db/large-indexes": {
+      "types": "./db/large-indexes.ts",
+      "default": "./db/large-indexes.ts"
+    },
+    "./db/prepare-postgres": {
+      "types": "./db/prepare-postgres.ts",
+      "default": "./db/prepare-postgres.ts"
+    },
     "./db/replicas": {
       "types": "./db/replicas.ts",
       "default": "./db/replicas.ts"
