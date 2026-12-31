@@ -144,6 +144,28 @@ describe("NavMain row extras are opt-in", () => {
     expect(press.defaultPrevented).toBe(false);
   });
 
+  it("marks the row of the open page, also when another page's address is below it", () => {
+    const marked = () =>
+      [...document.querySelectorAll("[data-nav-url]")]
+        .filter(
+          (row) => row.querySelector('[data-active="true"]') || row.matches('[data-active="true"]'),
+        )
+        .map((row) => row.getAttribute("data-nav-url"));
+    const inbox = { title: "Inbox", url: "/inbox" };
+    const changes = { title: "Change requests", url: "/change-requests" };
+    mount([inbox, changes], "/inbox/crq1");
+    expect(marked()).toEqual(["/inbox"]);
+    cleanup();
+    mount(
+      [
+        { ...inbox, isCurrent: false },
+        { ...changes, isCurrent: true },
+      ],
+      "/inbox/crq1",
+    );
+    expect(marked()).toEqual(["/change-requests"]);
+  });
+
   it("draws a row action in the hover cluster and runs it", () => {
     const onSelect = vi.fn();
     const { location } = mount([

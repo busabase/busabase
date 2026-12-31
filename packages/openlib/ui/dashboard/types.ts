@@ -36,6 +36,11 @@ export interface NavItem {
   icon?: LucideIcon;
   isActive?: boolean;
   /**
+   * Whether a row without sub-items stands for the open page, when its `url` does
+   * not tell: some of its pages have another address. Left out, the `url` tells.
+   */
+  isCurrent?: boolean;
+  /**
    * Sub-items, recursively — a sub-item is itself a full `NavItem`, so it may
    * carry its own `items` and render as a nested collapsible folder at any
    * depth (see NavMain, which renders rows recursively). An item with no
