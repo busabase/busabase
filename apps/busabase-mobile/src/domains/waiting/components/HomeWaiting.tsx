@@ -1,15 +1,14 @@
 import { fill } from "busabase-core/domains/tasks/utils/task-view";
 import { useRouter } from "expo-router";
-import { CalendarDays, Check, Inbox, ListTodo } from "lucide-react-native";
+import { Check } from "lucide-react-native";
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { NativeErrorState } from "~/components/native-screen";
 import { TaskListRow } from "~/domains/tasks/components/TaskListRow";
 import { useTaskPage } from "~/domains/tasks/hooks/use-tasks";
-import { CALENDAR_HREF, TASK_LIST_HREF } from "~/domains/tasks/utils/task-places";
+import { TASK_LIST_HREF } from "~/domains/tasks/utils/task-places";
 import { HomeSection } from "~/domains/workspace/components/HomeSection";
-import { useI18n } from "~/i18n";
-import { mobile, radius, spacing, typography } from "~/theme/tokens";
+import { radius, spacing, typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
 import { type useWaiting, useWaitingCopy } from "../hooks/use-waiting";
 import { AnswerRow, NeedCard } from "./NeedCard";
@@ -40,38 +39,13 @@ function More({ count }: { count: number }) {
   );
 }
 
-/** Nothing waits: one quiet line that still says where things are. */
 function AllClear() {
-  const router = useRouter();
   const tokens = useTokens();
-  const { t } = useI18n();
   const { copy } = useWaitingCopy();
-  const places = [
-    { href: "/drawer/inbox", icon: Inbox, label: t.nav.inbox },
-    { href: TASK_LIST_HREF, icon: ListTodo, label: t.nav.tasks },
-    { href: CALENDAR_HREF, icon: CalendarDays, label: t.nav.calendar },
-  ] as const;
-  const quiet = [typography.small, { color: tokens.mutedForeground }];
   return (
     <View style={styles.allClear}>
-      <View style={styles.place}>
-        <Check color={tokens.mutedForeground} size={14} />
-        <Text style={quiet}>{copy.allClear}</Text>
-      </View>
-      <View style={styles.places}>
-        {places.map(({ href, icon: Icon, label }) => (
-          <Pressable
-            accessibilityRole="button"
-            hitSlop={mobile.hitSlop}
-            key={href}
-            onPress={() => router.push(href)}
-            style={({ pressed }) => [styles.place, { opacity: pressed ? 0.6 : 1 }]}
-          >
-            <Icon color={tokens.mutedForeground} size={14} />
-            <Text style={quiet}>{label}</Text>
-          </Pressable>
-        ))}
-      </View>
+      <Check color={tokens.mutedForeground} size={14} />
+      <Text style={[typography.small, { color: tokens.mutedForeground }]}>{copy.allClear}</Text>
     </View>
   );
 }
@@ -178,16 +152,12 @@ export function HomeWaiting({ days, otherwise, waiting }: Props) {
 const styles = StyleSheet.create({
   allClear: {
     alignItems: "center",
-    columnGap: spacing[4],
     flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "space-between",
+    gap: spacing[1],
+    minHeight: 32,
     paddingHorizontal: spacing[1],
-    rowGap: spacing[2],
   },
   cards: { gap: spacing[2] },
   group: { borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, overflow: "hidden" },
   more: { paddingHorizontal: spacing[1] },
-  place: { alignItems: "center", flexDirection: "row", gap: spacing[1], minHeight: 32 },
-  places: { flexDirection: "row", gap: spacing[4] },
 });

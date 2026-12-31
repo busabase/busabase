@@ -16,6 +16,7 @@ import {
 import { newCommentIdempotencyKey } from "busabase-core/logic/comment-mentions";
 import { useRouter } from "expo-router";
 import { ChevronDown, ChevronRight } from "lucide-react-native";
+import { markdownWithoutMarks } from "openlib/utils/markdown-preview";
 import { useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
@@ -233,7 +234,7 @@ export function PersonalRow({
       ) : null}
       {task.note && !isDone ? (
         <Text numberOfLines={3} style={[typography.small, { color: tokens.mutedForeground }]}>
-          {task.note}
+          {markdownWithoutMarks(task.note)}
         </Text>
       ) : null}
     </>

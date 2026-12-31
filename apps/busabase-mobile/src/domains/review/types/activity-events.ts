@@ -1,3 +1,4 @@
+import type { NodeType } from "busabase-contract/domains";
 import type { ActivityItemVO } from "busabase-contract/types";
 import {
   type ActivityEventTone,
@@ -6,6 +7,7 @@ import {
 import { coreMessagesEn } from "busabase-core/i18n/messages";
 import { dashboardZhCN } from "busabase-core/i18n/zh-CN";
 import type { Href } from "expo-router";
+import { getMobileNodeDestination } from "~/domains/workspace/utils/node-navigation";
 import type { Locale } from "~/i18n/messages";
 
 export type ActivityTone = ActivityEventTone;
@@ -41,7 +43,11 @@ const hrefOf = (item: ActivityItemVO): Href | null => {
   if (changeRequestId) {
     return { pathname: "/change-requests/[id]", params: { id: changeRequestId } };
   }
-  return null;
+  if (!item.node) return null;
+  const destination = getMobileNodeDestination({ ...item.node, type: item.node.type as NodeType });
+  return destination.status === "ready"
+    ? ({ pathname: destination.pathname, params: destination.params } as Href)
+    : null;
 };
 
 /** The web's words for what happened, in the app's language, with this app's pages behind them. */

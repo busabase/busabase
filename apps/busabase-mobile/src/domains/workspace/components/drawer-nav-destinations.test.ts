@@ -7,11 +7,13 @@ vi.mock("lucide-react-native", () => ({
   Bot: () => null,
   CalendarDays: () => null,
   FileText: () => null,
+  GitPullRequest: () => null,
   Github: () => null,
   Images: () => null,
   Inbox: () => null,
   LayoutGrid: () => null,
   ListTodo: () => null,
+  MessageCircle: () => null,
   Network: () => null,
   Shapes: () => null,
   Table2: () => null,
@@ -75,13 +77,13 @@ describe("Agents navigation", () => {
   });
 });
 
-describe("Tasks and the calendar", () => {
-  const find = (wanted: string) => {
-    const found = DRAWER_DESTINATIONS.find(({ key }) => key === wanted);
-    if (!found || isDrawerAction(found)) throw new Error(`No destination ${wanted}`);
-    return found;
-  };
+const find = (wanted: string) => {
+  const found = DRAWER_DESTINATIONS.find(({ key }) => key === wanted);
+  if (!found || isDrawerAction(found)) throw new Error(`No destination ${wanted}`);
+  return found;
+};
 
+describe("Tasks and the calendar", () => {
   it("has both in the menu, and says how the one screen should look", () => {
     const layout = (key: string) =>
       new URL(find(key).href, "http://app").searchParams.get("layout");
@@ -94,5 +96,18 @@ describe("Tasks and the calendar", () => {
       expect(isDrawerItemActive(at, find("tasks"))).toBe(true);
       expect(isDrawerItemActive(at, find("calendar"))).toBe(false);
     }
+  });
+});
+
+describe("the screens about working together", () => {
+  it("has the Inbox, the changes and the comments, each by itself", () => {
+    const active = (at: string) =>
+      ["inbox", "changeRequests", "comments"].filter((key) => isDrawerItemActive(at, find(key)));
+    expect(active("/drawer/inbox")).toEqual(["inbox"]);
+    expect(active("/drawer/change-requests")).toEqual(["changeRequests"]);
+    expect(active("/change-requests/crq_1")).toEqual(["changeRequests"]);
+    expect(active("/drawer/comments")).toEqual(["comments"]);
+    // The comments on one document belong to that document.
+    expect(active("/comments/nod_1")).toEqual([]);
   });
 });

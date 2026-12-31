@@ -1,5 +1,10 @@
 import type { TaskVO, UpdateTaskInput } from "busabase-contract/domains/tasks/types";
-import { canPassOn, fill, nextInTask } from "busabase-core/domains/tasks/utils/task-view";
+import {
+  canPassOn,
+  fill,
+  nameFinish,
+  nextInTask,
+} from "busabase-core/domains/tasks/utils/task-view";
 import { useState } from "react";
 import { StyleSheet, Text } from "react-native";
 import {
@@ -39,7 +44,7 @@ interface TaskSheetProps {
   /** Null: closed. */
   kind: TaskSheetKind | null;
   onOpen: (kind: TaskSheetKind | null) => void;
-  /** Shown here only when it is not the main button already. */
+  /** Only when it is not a button already. */
   onComplete?: () => void;
   writer: ReturnType<typeof useTaskWriter>;
 }
@@ -171,7 +176,7 @@ export function TaskSheet({ kind, onComplete, onOpen, task, writer }: TaskSheetP
                 onOpen(null);
                 onComplete();
               }}
-              title={copy.complete}
+              title={nameFinish(task, copy)}
             />
           ) : null}
           {permissions.edit ? (

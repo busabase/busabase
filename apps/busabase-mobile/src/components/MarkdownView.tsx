@@ -1,6 +1,10 @@
 import { Play } from "lucide-react-native";
-import { markdownPreviewSource } from "openlib/utils/markdown-preview";
-import { useEffect, useMemo, useState } from "react";
+import {
+  markdownPreviewSource,
+  splitMarkers,
+  writeOutCheckboxes,
+} from "openlib/utils/markdown-preview";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Image, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import Markdown, { type RenderRules } from "react-native-markdown-display";
 import Svg, { Defs, Rect, Stop, LinearGradient as SvgLinearGradient } from "react-native-svg";
@@ -10,8 +14,15 @@ import { isAssetOfServer, markdownMediaFor } from "~/lib/markdown-media";
 import { typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
 
+type RenderMark = (index: number) => ReactNode;
+
+/** Words with what stands at each marker that `markInMarkdown` put between them. */
+export const renderMarks = (text: string, renderMark: RenderMark): ReactNode[] =>
+  splitMarkers(text).map((part) => (typeof part === "string" ? part : renderMark(part)));
+
 interface MarkdownViewProps {
   children: string;
+  renderMark?: RenderMark;
 }
 
 /**
@@ -36,7 +47,7 @@ interface MarkdownViewProps {
  *   is a row that opens the clip. What counts as a video is web's own rule
  *   (`isPlayableVideoUrl`), not a copy of it.
  */
-export function MarkdownView({ children }: MarkdownViewProps) {
+export function MarkdownView({ children, renderMark }: MarkdownViewProps) {
   const tokens = useTokens();
   const { state } = useConnection();
   const serverUrl = state.status === "connected" ? state.connection.serverUrl : null;
@@ -124,8 +135,15 @@ export function MarkdownView({ children }: MarkdownViewProps) {
         }
         return <MarkdownImage key={node.key} alt={alt} uri={uri} />;
       },
+      ...(renderMark && {
+        text: (node, _children, _parent, styles, inheritedStyles = {}) => (
+          <Text key={node.key} style={[inheritedStyles, styles.text]}>
+            {renderMarks(node.content, renderMark)}
+          </Text>
+        ),
+      }),
     }),
-    [serverUrl, tokens],
+    [renderMark, serverUrl, tokens],
   );
 
   return (
@@ -137,7 +155,7 @@ export function MarkdownView({ children }: MarkdownViewProps) {
         return false;
       }}
     >
-      {markdownPreviewSource(children)}
+      {writeOutCheckboxes(markdownPreviewSource(children))}
     </Markdown>
   );
 }

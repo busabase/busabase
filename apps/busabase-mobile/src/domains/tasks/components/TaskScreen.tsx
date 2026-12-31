@@ -1,5 +1,6 @@
 import type { TaskDetailVO, TaskVO } from "busabase-contract/domains/tasks/types";
 import {
+  canFinishInMenu,
   canFinishToo,
   canPassOn,
   describeDraft,
@@ -14,10 +15,8 @@ import {
 } from "busabase-core/domains/tasks/utils/task-view";
 import { type Href, useLocalSearchParams, useRouter } from "expo-router";
 import { ArrowLeft, CalendarDays, FileText, ListTodo, MoreHorizontal } from "lucide-react-native";
-import { keepMarkdownLineBreaks } from "openlib/utils/markdown-preview";
 import { type ReactNode, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { MarkdownView } from "~/components/MarkdownView";
 import {
   NativeActionBar,
   NativeEmptyState,
@@ -26,7 +25,9 @@ import {
   NativeRow,
   NativeSection,
 } from "~/components/native-screen";
+import { RichText } from "~/components/RichText";
 import { Button } from "~/components/ui/Button";
+import { useConnection } from "~/connection/connection-store";
 import { ConnectionGuard } from "~/domains/workspace/components/ConnectionGuard";
 import { DrawerScaffold } from "~/domains/workspace/components/DrawerScaffold";
 import { useI18n } from "~/i18n";
@@ -35,6 +36,7 @@ import { useTokens } from "~/theme/use-tokens";
 import { useTaskCopy } from "../hooks/use-task-copy";
 import { useTaskWriter } from "../hooks/use-task-writer";
 import { useMarkTaskSeen, useTask, useTaskActions, useTaskPage } from "../hooks/use-tasks";
+import { taskWebUrl } from "../utils/brief-markdown";
 import { placeDestination } from "../utils/place-destination";
 import { TaskListRow } from "./TaskListRow";
 import { TaskLoadProblem, TaskLock, TaskNote, TaskStateChip } from "./TaskParts";
@@ -80,9 +82,11 @@ function Frame({ children, footer, headerAction, isRefreshing, onRefresh }: Fram
   );
 }
 
-function Brief({ brief }: Pick<TaskVO, "brief">) {
+function Brief({ brief, id }: Pick<TaskVO, "brief" | "id">) {
   const tokens = useTokens();
   const { copy } = useTaskCopy();
+  const { connection } = useConnection().state;
+  const webUrl = connection ? taskWebUrl(connection, id) : null;
   const parts = [
     [copy.why, brief.why],
     [copy.materials, brief.materials],
@@ -91,7 +95,7 @@ function Brief({ brief }: Pick<TaskVO, "brief">) {
   return parts.map(([label, text]) => (
     <View key={label}>
       <Text style={[typography.small, { color: tokens.mutedForeground }]}>{label}</Text>
-      <MarkdownView>{keepMarkdownLineBreaks(text)}</MarkdownView>
+      <RichText webUrl={webUrl}>{text}</RichText>
     </View>
   ));
 }
@@ -191,6 +195,7 @@ function OneTask({
   const { permissions } = task;
   const main = mainTaskAction(task);
   const finishesToo = canFinishToo(task);
+  const finishesInMenu = !finishesToo && canFinishInMenu(task);
   const passesOn = canPassOn(task);
   const together = describeTogether(task, copy, nameOf, locale);
   const explanation = explainTaskState(task, copy);
@@ -208,7 +213,7 @@ function OneTask({
     (permissions.reassign && !passesOn) ||
     permissions.leave ||
     permissions.cancel ||
-    (permissions.complete && main !== "complete" && !finishesToo);
+    finishesInMenu;
 
   const mainButton =
     main === "look" && draft ? (
@@ -348,7 +353,7 @@ function OneTask({
             {task.newWords.text}
           </TaskNote>
         ) : null}
-        <Brief brief={task.brief} />
+        <Brief brief={task.brief} id={task.id} />
       </View>
       <NativeSection>
         <Facts onChangeDay={() => setSheet("day")} task={task} />
@@ -358,9 +363,7 @@ function OneTask({
       </NativeSection>
       <TaskSheet
         kind={sheet}
-        onComplete={
-          permissions.complete && main !== "complete" && !finishesToo ? complete : undefined
-        }
+        onComplete={finishesInMenu ? complete : undefined}
         onOpen={setSheet}
         task={task}
         writer={writer}
