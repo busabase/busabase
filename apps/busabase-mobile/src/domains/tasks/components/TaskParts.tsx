@@ -6,10 +6,10 @@ import {
   type TaskTone,
 } from "busabase-core/domains/tasks/utils/task-view";
 import { Lock } from "lucide-react-native";
-import type { ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { isMissingRouteError } from "~/api/mobile-api-compat";
 import { NativeEmptyState } from "~/components/native-screen";
+import { RichText } from "~/components/RichText";
 import { useI18n } from "~/i18n";
 import { radius, spacing, typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
@@ -59,14 +59,14 @@ export function useTaskMeta() {
       .join(" · ");
 }
 
-export function TaskNote({ children, intro }: { children: ReactNode; intro?: string }) {
+export function TaskNote({ children, intro }: { children: string; intro?: string }) {
   const tokens = useTokens();
   return (
     <View style={[styles.note, { backgroundColor: tokens.muted }]}>
       {intro ? (
         <Text style={[typography.small, { color: tokens.mutedForeground }]}>{intro}</Text>
       ) : null}
-      <Text style={[typography.body, { color: tokens.foreground }]}>{children}</Text>
+      <RichText>{children}</RichText>
     </View>
   );
 }

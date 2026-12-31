@@ -1,5 +1,8 @@
 import { fill } from "busabase-core/domains/tasks/utils/task-view";
-import { UNASSIGNED_REVIEWS } from "busabase-core/domains/waiting/utils/waiting-view";
+import {
+  UNASSIGNED_REVIEWS,
+  type WaitingArea,
+} from "busabase-core/domains/waiting/utils/waiting-view";
 import { useRouter } from "expo-router";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { NativeEmptyState, NativeErrorState, NativeLoadingState } from "~/components/native-screen";
@@ -7,13 +10,22 @@ import { useI18n } from "~/i18n";
 import { mobile, spacing, typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
 import { type useWaiting, useWaitingCopy } from "../hooks/use-waiting";
+import { useWaitingOf } from "../hooks/use-waiting-of";
 import { NeedCard } from "./NeedCard";
 
-/** The Inbox's first tab: everything that stops without the reader, the urgent things on top. */
-export function WaitingList({ waiting }: { waiting: ReturnType<typeof useWaiting> }) {
+/** Everything that stops without the reader, or one area of it, the urgent things on top. */
+export function WaitingList({
+  area,
+  waiting,
+}: {
+  /** Null for all of them, each saying where it belongs. */
+  area: WaitingArea | null;
+  waiting: ReturnType<typeof useWaiting>;
+}) {
   const { t } = useI18n();
   const tokens = useTokens();
   const { copy, whyFailed } = useWaitingCopy();
+  const { count, isUnknown, items } = useWaitingOf(waiting, area);
   if (waiting.isPending) return <NativeLoadingState label={t.common.loading} />;
   if (!waiting.data) {
     return (
@@ -23,17 +35,21 @@ export function WaitingList({ waiting }: { waiting: ReturnType<typeof useWaiting
       />
     );
   }
-  const { incomplete, needsYou, openReviews } = waiting.data;
-  const { count, items } = needsYou;
-  const retry = () => void waiting.refetch();
+  const { incomplete, openReviews } = waiting.data;
+  const nobodys = area === null || area === "changes" ? openReviews?.count : undefined;
+  const retry = waiting.refresh;
   if (count === 0) {
-    return incomplete ? (
+    return isUnknown ? (
       <NativeErrorState message={copy.incomplete} onRetry={retry} />
     ) : (
       <>
-        <NativeEmptyState description={copy.emptyBody} title={copy.empty} />
+        {area ? (
+          <NativeEmptyState description={copy.yourTurnEmptyBody} title={copy.yourTurnEmpty} />
+        ) : (
+          <NativeEmptyState description={copy.emptyBody} title={copy.empty} />
+        )}
         <View style={styles.cards}>
-          <OpenReviews count={openReviews?.count} />
+          <OpenReviews count={nobodys} />
         </View>
       </>
     );
@@ -41,14 +57,14 @@ export function WaitingList({ waiting }: { waiting: ReturnType<typeof useWaiting
   return (
     <View style={styles.cards}>
       {items.map((item) => (
-        <NeedCard item={item} key={`${item.kind}:${item.id}`} />
+        <NeedCard item={item} key={`${item.kind}:${item.id}`} showArea={area === null} />
       ))}
       {count > items.length ? (
         <Text style={[typography.small, { color: tokens.mutedForeground }]}>
           {fill(copy.more, { count: count - items.length })}
         </Text>
       ) : null}
-      <OpenReviews count={openReviews?.count} />
+      <OpenReviews count={nobodys} />
       {incomplete ? <Partly onRetry={retry} /> : null}
     </View>
   );
@@ -65,7 +81,7 @@ export function OpenReviews({ count }: { count: number | undefined }) {
       accessibilityRole="button"
       hitSlop={mobile.hitSlop}
       onPress={() =>
-        router.push({ pathname: "/drawer/inbox", params: { pile: UNASSIGNED_REVIEWS } })
+        router.push({ pathname: "/drawer/change-requests", params: { pile: UNASSIGNED_REVIEWS } })
       }
       style={styles.partly}
     >

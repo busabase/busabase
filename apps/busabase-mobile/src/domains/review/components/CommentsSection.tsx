@@ -1,13 +1,16 @@
-import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { MAX_TASK_TITLE_CHARS } from "busabase-contract/domains/tasks/types";
 import type { CommentMentionVO, CommentSubjectType, CommentVO } from "busabase-contract/types";
 import { toTaskWords } from "busabase-core/domains/tasks/utils/task-words";
 import {
+  attemptKey,
   groupCommentDiscussions,
   newCommentIdempotencyKey,
+  type SendAttempt,
   trimmedSubmission,
 } from "busabase-core/logic/comment-mentions";
 import { CheckCircle2, MessageCircle, Send } from "lucide-react-native";
+import { markdownOneLine } from "openlib/utils/markdown-preview";
 import { useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useBusabaseOrpc } from "~/api/use-busabase-orpc";
@@ -18,14 +21,16 @@ import {
   NativeRow,
   NativeSection,
 } from "~/components/native-screen";
+import { RichText } from "~/components/RichText";
 import { Button } from "~/components/ui/Button";
 import { useWaitingCopy } from "~/domains/waiting/hooks/use-waiting";
 import { fmt, useI18n } from "~/i18n";
 import { formatDate } from "~/lib/format";
 import { mobile, spacing, typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
+import { useComments } from "../hooks/use-comments";
 import { useMentionDraft } from "../hooks/use-mention-draft";
-import { MentionedText, MentionInput } from "./MentionInput";
+import { MentionInput } from "./MentionInput";
 
 interface CommentsSectionProps {
   subjectType: CommentSubjectType;
@@ -52,13 +57,9 @@ export function CommentsSection({ subjectType, subjectId }: CommentsSectionProps
   const [deleting, setDeleting] = useState<CommentVO | null>(null);
   const [showResolved, setShowResolved] = useState(false);
   // The same text sent again is a retry and keeps its key; changed text is not.
-  const attempt = useRef<{ content: string; key: string } | null>(null);
+  const attempt = useRef<SendAttempt["current"]>(null);
 
-  const commentsQuery = useQuery(
-    buda
-      ? buda.orpc.comments.list.queryOptions({ input: { subjectType, subjectId } })
-      : { queryKey: ["no-connection", "comments", subjectType, subjectId], queryFn: skipToken },
-  );
+  const commentsQuery = useComments(subjectType, subjectId);
   const comments = useMemo(() => commentsQuery.data ?? [], [commentsQuery.data]);
   const discussions = useMemo(() => groupCommentDiscussions(comments), [comments]);
   const openDiscussions = discussions.filter(({ root }) => !root.resolvedAt);
@@ -92,17 +93,13 @@ export function CommentsSection({ subjectType, subjectId }: CommentsSectionProps
         return buda.client.comments.update({ commentId: target.comment.id, ...submission });
       }
       const replyToCommentId = target.kind === "reply" ? target.rootCommentId : undefined;
-      const content = JSON.stringify([replyToCommentId ?? null, submission]);
-      if (attempt.current?.content !== content) {
-        attempt.current = { content, key: newCommentIdempotencyKey() };
-      }
       return buda.client.comments.create({
         subjectType,
         subjectId,
         body: submission.body,
         mentions: submission.mentions,
         replyToCommentId,
-        idempotencyKey: attempt.current.key,
+        idempotencyKey: attemptKey(attempt, [replyToCommentId ?? null, submission]),
       });
     },
     onSuccess: () => {
@@ -266,7 +263,7 @@ export function CommentsSection({ subjectType, subjectId }: CommentsSectionProps
             .filter(Boolean)
             .join(" · ")}
         >
-          <MentionedText body={comment.body} mentions={comment.mentions} />
+          <RichText mentions={comment.mentions}>{comment.body}</RichText>
           <AgentMentionStatus mentions={comment.mentions} color={tokens.ai.text} />
           {allowed ? (
             <View style={styles.actions}>
@@ -449,7 +446,7 @@ export function CommentsSection({ subjectType, subjectId }: CommentsSectionProps
       <NativeBottomSheet
         visible={deleting !== null}
         title={t.recordView.deleteCommentTitle}
-        description={deleting?.body}
+        description={deleting ? markdownOneLine(deleting.body) : undefined}
         showCloseButton
         onClose={() => setDeleting(null)}
         footer={

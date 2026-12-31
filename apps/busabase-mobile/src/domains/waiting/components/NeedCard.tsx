@@ -1,6 +1,7 @@
 import type { WaitingItemVO } from "busabase-contract/domains/waiting/types";
 import { describeDay, fill } from "busabase-core/domains/tasks/utils/task-view";
 import {
+  areaOf,
   describeAnswer,
   describeNeed,
   describeWhenDue,
@@ -16,6 +17,7 @@ import { StateChip } from "~/domains/tasks/components/TaskParts";
 import { radius, spacing, typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
 import { useWaitingAct, useWaitingCopy } from "../hooks/use-waiting";
+import { useAreaNames } from "../hooks/use-waiting-of";
 import { waitingDestination } from "../utils/waiting-destination";
 
 interface Props {
@@ -67,8 +69,16 @@ function Press({ children, onPress }: { children: ReactNode; onPress: (() => voi
 }
 
 /** One thing that needs the reader: who, what, and the one thing to press. */
-export function NeedCard({ item }: Props) {
+export function NeedCard({
+  item,
+  showArea = false,
+}: Props & {
+  /** Among things of other kinds: where it belongs. */
+  showArea?: boolean;
+}) {
   const tokens = useTokens();
+  const names = useAreaNames();
+  const area = areaOf(item.kind);
   const { copy, nameOf, taskCopy, whyFailed } = useWaitingCopy();
   const open = useOpen(item);
   const router = useRouter();
@@ -83,6 +93,7 @@ export function NeedCard({ item }: Props) {
   const here = view.act === "take" || view.act === "finish" ? view.act : null;
   const gap = /^\w/.test(view.did) ? " " : "";
   const who = [
+    showArea && area !== "other" ? names[area] : null,
     view.named ? fill(`{name}${gap}${view.did}`, { name: nameOf(item.from) }) : view.did,
     item.from && item.via ? fill(copy.via, { agent: item.via }) : null,
     item.place === view.headline ? null : item.place,

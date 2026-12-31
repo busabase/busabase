@@ -1,9 +1,18 @@
 import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ChangeRequestVO } from "busabase-contract/types";
-import { getChangeRequestTitle, getOperationSubject } from "busabase-core/dashboard/change-request";
+import type { ChangeRequestVO, CommentMentionInputDTO } from "busabase-contract/types";
+import {
+  getChangeRequestTitle,
+  getOperationSubject,
+  getPeopleOnChangeRequest,
+} from "busabase-core/dashboard/change-request";
+import {
+  attemptKey,
+  type SendAttempt,
+  trimmedSubmission,
+} from "busabase-core/logic/comment-mentions";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { ArrowLeft } from "lucide-react-native";
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet } from "react-native";
 import { useBusabaseOrpc } from "~/api/use-busabase-orpc";
 import {
@@ -15,7 +24,6 @@ import {
   NativeLoadingState,
 } from "~/components/native-screen";
 import { Button } from "~/components/ui/Button";
-import { TextInput } from "~/components/ui/TextInput";
 import {
   DraftChangesSection,
   DraftReviewSection,
@@ -32,6 +40,7 @@ import { useI18n } from "~/i18n";
 import { formatDate, shortId } from "~/lib/format";
 import { mobile, radius } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
+import { useMentionDraft } from "../hooks/use-mention-draft";
 import {
   ChangeRequestOperationsSection,
   ChangeRequestSummarySection,
@@ -39,6 +48,7 @@ import {
   ReviewHistorySection,
 } from "./ChangeRequestDetailSections";
 import { CommentsSection } from "./CommentsSection";
+import { MentionInput } from "./MentionInput";
 import { ReviewerSection } from "./ReviewerSection";
 
 type ReviewVerdict = "approved" | "rejected";
@@ -55,7 +65,6 @@ function ChangeRequestDetailContent() {
   const changeRequestId = typeof params.id === "string" ? params.id : "";
   const [rejectMode, setRejectMode] = useState(false);
   const [discardRejectOpen, setDiscardRejectOpen] = useState(false);
-  const [rejectReason, setRejectReason] = useState("");
 
   const crQuery = useQuery(
     buda && changeRequestId
@@ -64,6 +73,21 @@ function ChangeRequestDetailContent() {
   );
   const changeRequest = (crQuery.data as ChangeRequestVO | undefined) ?? null;
   const heldDraftIds = useHeldDraftIds(changeRequest);
+  // Prepared for somebody's task: only their OK counts, and it is not a review.
+  const isHeld = Boolean(changeRequest?.task?.heldFor);
+  const knownPeople = useMemo(
+    () => (changeRequest ? getPeopleOnChangeRequest(changeRequest) : []),
+    [changeRequest],
+  );
+  const words = useMentionDraft({
+    // What they want different in a draft goes to their own agent, and to nobody else.
+    isWriting: rejectMode && !isHeld,
+    knownPeople,
+    subjectId: changeRequestId,
+    subjectType: "change_request",
+    withAgents: true,
+  });
+  const attempt = useRef<SendAttempt["current"]>(null);
   useMobileQueryRecovery(
     buda && changeRequestId
       ? [buda.orpc.changeRequests.get.queryOptions({ input: { changeRequestId } }).queryKey]
@@ -76,23 +100,45 @@ function ChangeRequestDetailContent() {
       ids,
       verdict,
       reason,
+      mentions = [],
     }: {
       workspace: NonNullable<typeof buda>;
       ids: string[];
       verdict: ReviewVerdict;
       reason?: string;
-    }) =>
-      workspace.client.changeRequests.review({
+      mentions?: CommentMentionInputDTO[];
+    }) => {
+      const naming =
+        mentions.length > 0
+          ? { mentions, idempotencyKey: attemptKey(attempt, [ids, verdict, reason, mentions]) }
+          : {};
+      const { results } = await workspace.client.changeRequests.review({
         changeRequestIds: ids,
         verdict,
         reason,
-      }),
+        ...naming,
+      });
+      for (const result of results) {
+        if (!result.ok) throw new Error(result.error);
+        // A server from before reviews could mention somebody records the review only.
+        if (reason && mentions.length > 0 && !result.commentId) {
+          await workspace.client.comments.create({
+            subjectType: "change_request",
+            subjectId: result.changeRequestId,
+            body: reason,
+            ...naming,
+          });
+        }
+      }
+    },
     onSuccess: (_outcome, { workspace, verdict }) => {
+      attempt.current = null;
       invalidateWorkspaceWrite(queryClient, workspace, "reviewed");
+      void queryClient.invalidateQueries({ queryKey: workspace.orpc.comments.key() });
       if (currentScope.current !== workspace.scopeKey) return;
       if (verdict === "rejected") {
         setRejectMode(false);
-        setRejectReason("");
+        words.start();
       }
     },
   });
@@ -132,7 +178,9 @@ function ChangeRequestDetailContent() {
       accessibilityLabel="Go back"
       hitSlop={mobile.hitSlop}
       style={[styles.backButton, { backgroundColor: tokens.primaryMuted }]}
-      onPress={() => (router.canGoBack() ? router.back() : router.replace("/drawer/inbox"))}
+      onPress={() =>
+        router.canGoBack() ? router.back() : router.replace("/drawer/change-requests")
+      }
     >
       <ArrowLeft size={22} color={tokens.foreground} />
     </Pressable>
@@ -173,9 +221,7 @@ function ChangeRequestDetailContent() {
     );
   }
 
-  // Prepared for somebody's task: only their OK counts, and it is not a review.
   const { task } = changeRequest;
-  const isHeld = Boolean(task?.heldFor);
   const yourTaskId = task?.heldForYou ? task.id : null;
   const canReview = changeRequest.status === "in_review" && !isHeld;
   const canMerge = changeRequest.status === "approved" && !isHeld;
@@ -194,7 +240,7 @@ function ChangeRequestDetailContent() {
     if (reviewMutation.isPending) {
       return;
     }
-    if (rejectReason.trim()) {
+    if (words.body.trim()) {
       setDiscardRejectOpen(true);
       return;
     }
@@ -204,7 +250,7 @@ function ChangeRequestDetailContent() {
     if (reviewMutation.isPending) {
       return;
     }
-    setRejectReason("");
+    words.start();
     setRejectMode(false);
     setDiscardRejectOpen(false);
     reviewMutation.reset();
@@ -297,29 +343,28 @@ function ChangeRequestDetailContent() {
               label={isHeld ? taskCopy.sendBack : "Send back for changes"}
               variant={isHeld ? "primary" : "destructive"}
               loading={reviewMutation.isPending}
-              disabled={reviewMutation.isPending || (isHeld && !rejectReason.trim())}
+              disabled={reviewMutation.isPending || (isHeld && !words.body.trim())}
               fullWidth
               onPress={() => {
                 if (!buda) return;
+                const { body, mentions } = trimmedSubmission(words.body, words.mentions);
                 reviewMutation.mutate({
                   workspace: buda,
                   ids: isHeld ? heldDraftIds : [changeRequestId],
                   verdict: "rejected",
-                  reason: rejectReason.trim() || undefined,
+                  reason: body || undefined,
+                  mentions: isHeld ? [] : mentions,
                 });
               }}
             />
           </NativeActionBar>
         }
       >
-        <TextInput
+        <MentionInput
+          draft={words}
           label={isHeld ? taskCopy.toAgentPlaceholder : "What should change?"}
-          value={rejectReason}
-          multiline
-          style={styles.reasonInput}
-          textAlignVertical="top"
           placeholder="Describe the revision the agent should make"
-          onChangeText={setRejectReason}
+          showLabel
         />
       </NativeBottomSheet>
       <NativeBottomSheet
@@ -367,5 +412,4 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  reasonInput: { minHeight: 94, paddingTop: 12 },
 });

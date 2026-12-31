@@ -27,7 +27,7 @@ export interface KnownPerson {
 interface Options {
   subjectType: CommentSubjectType;
   subjectId: string;
-  /** Nothing is asked of the server before somebody writes. */
+  /** Nothing is asked of the server, and nobody offered, before somebody writes. */
   isWriting: boolean;
   withAgents: boolean;
   /** Offered when the server cannot say who may read this. */
@@ -96,7 +96,7 @@ export function useMentionDraft({
   }, [catalogQuery.data, knownPeople, peopleQuery.data]);
 
   const suggestions = useMemo(() => {
-    if (!mentionQuery) return null;
+    if (!isWriting || !mentionQuery) return null;
     const needle = mentionQuery.query.trim().toLowerCase();
     const usedAgentIds = mentions.filter((m) => m.type === "agent").map((m) => m.id);
     return candidates
@@ -108,7 +108,7 @@ export function useMentionDraft({
           candidate.id.toLowerCase().includes(needle),
       )
       .slice(0, MAX_SUGGESTIONS);
-  }, [candidates, mentionQuery, mentions]);
+  }, [candidates, isWriting, mentionQuery, mentions]);
 
   return {
     body,

@@ -18,6 +18,7 @@ import {
   NativeRow,
   NativeSection,
 } from "~/components/native-screen";
+import { RichText } from "~/components/RichText";
 import { Button } from "~/components/ui/Button";
 import { ChangesPreview, isRemoval } from "~/domains/review/components/ChangesPreview";
 import { useI18n } from "~/i18n";
@@ -135,9 +136,7 @@ function DraftChanges({ changeRequest }: { changeRequest: ChangeRequestVO }) {
         >
           {heading.filter(Boolean).join(" · ")}
         </Text>
-        {message ? (
-          <Text style={[typography.body, { color: tokens.mutedForeground }]}>{message}</Text>
-        ) : null}
+        {message ? <RichText>{message}</RichText> : null}
         <ChangesPreview changeRequest={changeRequest} operation={operation} />
       </View>
     );

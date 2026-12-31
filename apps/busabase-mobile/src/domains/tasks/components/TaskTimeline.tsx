@@ -7,17 +7,21 @@ import {
 } from "busabase-core/domains/tasks/utils/task-view";
 import type { ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { MentionedText } from "~/domains/review/components/MentionInput";
+import { RichText } from "~/components/RichText";
+import { useConnection } from "~/connection/connection-store";
 import { useI18n } from "~/i18n";
 import { spacing, typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
 import { useTaskCopy } from "../hooks/use-task-copy";
+import { taskWebUrl } from "../utils/brief-markdown";
 
 /** What people said and what happened, in the order it did. */
 export function TaskTimeline({ task }: { task: TaskDetailVO }) {
   const { t } = useI18n();
   const tokens = useTokens();
   const { copy, locale, nameOf } = useTaskCopy();
+  const { connection } = useConnection().state;
+  const webUrl = connection ? taskWebUrl(connection, task.id) : null;
   const quiet = { color: tokens.mutedForeground };
   const now = new Date();
   const withVia = (name: string, via: string | null | undefined) =>
@@ -38,9 +42,11 @@ export function TaskTimeline({ task }: { task: TaskDetailVO }) {
             <Text style={[typography.small, quiet]}>
               {`${text} · ${formatMoment(event.createdAt, locale)}`}
             </Text>
-            {words ? (
+            {!words ? null : event.action === "task.edited" ? (
               <Text style={[typography.small, { color: tokens.foreground }]}>{words}</Text>
-            ) : null}
+            ) : (
+              <RichText webUrl={webUrl}>{words}</RichText>
+            )}
           </>
         ),
       };
@@ -58,7 +64,9 @@ export function TaskTimeline({ task }: { task: TaskDetailVO }) {
             </Text>
             {` · ${formatMoment(comment.createdAt, locale)}`}
           </Text>
-          <MentionedText body={comment.body} mentions={comment.mentions} />
+          <RichText mentions={comment.mentions} webUrl={webUrl}>
+            {comment.body}
+          </RichText>
         </>
       ),
     })),

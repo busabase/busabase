@@ -5,10 +5,12 @@ import {
   CalendarDays,
   FileText,
   Github,
+  GitPullRequest,
   Images,
   Inbox,
   LayoutGrid,
   ListTodo,
+  MessageCircle,
   Network,
   Shapes,
   Table2,
@@ -63,13 +65,20 @@ export const isDrawerAction = (entry: DrawerEntry): entry is DrawerActionDestina
  * the same slot it occupies in the web menu.
  */
 export const DRAWER_DESTINATIONS = [
-  { key: "inbox", href: "/drawer/inbox", icon: Inbox, activePaths: ["/change-requests"] },
+  { key: "inbox", href: "/drawer/inbox", icon: Inbox },
   {
     key: "tasks",
     href: TASK_LIST_HREF,
     icon: ListTodo,
     activePaths: ["/drawer/tasks", "/tasks"],
   },
+  {
+    key: "changeRequests",
+    href: "/drawer/change-requests",
+    icon: GitPullRequest,
+    activePaths: ["/change-requests"],
+  },
+  { key: "comments", href: "/drawer/comments", icon: MessageCircle },
   // The same screen, so it is never "where you are" beside it.
   { key: "calendar", href: CALENDAR_HREF, icon: CalendarDays },
   { key: "activity", href: "/drawer/activity", icon: Activity },

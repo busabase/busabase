@@ -155,7 +155,7 @@ function HomeContent() {
                     title={t.home.pendingTitle}
                     actionLabel={fmt(t.home.pendingCount, { count: pendingQuery.count })}
                     actionAccessibilityLabel={t.home.pendingViewAll}
-                    onAction={() => router.push("/drawer/inbox")}
+                    onAction={() => router.push("/drawer/change-requests")}
                   >
                     <View
                       style={[

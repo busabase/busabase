@@ -62,7 +62,9 @@ describe("where a waiting thing opens on the phone", () => {
           url: "https://shop.test/inbox",
         }),
       ),
-    ).toEqual({ href: { params: { pile: "agent:u1:Codex" }, pathname: "/drawer/inbox" } });
+    ).toEqual({
+      href: { params: { pile: "agent:u1:Codex" }, pathname: "/drawer/change-requests" },
+    });
   });
 
   it("opens the comment where it was written", () => {

@@ -2,7 +2,10 @@ import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/reac
 import type { WaitingItemVO, WaitingVO } from "busabase-contract/domains/waiting/types";
 import type { CommentSubjectType } from "busabase-contract/types";
 import { isAlreadyTaken } from "busabase-core/domains/tasks/utils/task-view";
-import { WAITING_ELSEWHERE_KEY } from "busabase-core/domains/waiting/utils/waiting-view";
+import {
+  WAITING_ELSEWHERE_KEY,
+  waitingHereInput,
+} from "busabase-core/domains/waiting/utils/waiting-view";
 import { type WaitingMessages, waitingMessages } from "busabase-core/i18n/waiting";
 import { newCommentIdempotencyKey } from "busabase-core/logic/comment-mentions";
 import { useState } from "react";
@@ -13,8 +16,6 @@ import { type TaskCopy, useTaskCopy } from "~/domains/tasks/hooks/use-task-copy"
 import { useMobileQueryRecovery } from "~/domains/workspace/hooks/use-mobile-query-recovery";
 import { useAppIconNumber } from "~/notifications/notification-provider";
 
-/** The most one request gives. Whoever has more waiting deals with these first. */
-const MOST = 50;
 const FIVE_MINUTES = 5 * 60 * 1000;
 
 const NOT_CONNECTED: { queryKey: readonly string[]; queryFn: typeof skipToken } = {
@@ -25,7 +26,8 @@ const NOT_CONNECTED: { queryKey: readonly string[]; queryFn: typeof skipToken } 
 /** What waits in the open space, and what is the reader's alone. */
 export function useWaiting(enabled = true) {
   const buda = useBusabaseOrpc();
-  const options = buda?.orpc.waiting.list.queryOptions({ input: { scope: "space", limit: MOST } });
+  const queryClient = useQueryClient();
+  const options = buda?.orpc.waiting.list.queryOptions({ input: waitingHereInput() });
   useMobileQueryRecovery(options && enabled ? [options.queryKey] : []);
   const query = useQuery<WaitingVO>(
     options && enabled
@@ -38,6 +40,10 @@ export function useWaiting(enabled = true) {
   useAppIconNumber(query.data?.needsYou.count);
   return {
     ...query,
+    /** With the list of one area, which whoever has much waiting reads besides. */
+    refresh: () => {
+      if (buda) void queryClient.invalidateQueries({ queryKey: buda.orpc.waiting.key() });
+    },
     /** The server is older than this list. */
     isUnavailable: query.isError && isMissingRouteError(query.error),
   };

@@ -1,5 +1,6 @@
 import type { ChangeRequestVO, OperationVO } from "busabase-contract/types";
 import { getChangeRequestSummary } from "busabase-core/dashboard/change-request";
+import { isSaidInComment } from "busabase-core/logic/comment-mentions";
 import {
   Check,
   CheckCheck,
@@ -10,8 +11,8 @@ import {
   UserRound,
   XCircle,
 } from "lucide-react-native";
+import { markdownOneLine } from "openlib/utils/markdown-preview";
 import { useState } from "react";
-import { Text } from "react-native";
 import {
   NativeActionBar,
   NativeBottomSheet,
@@ -19,11 +20,12 @@ import {
   NativeRow,
   NativeSection,
 } from "~/components/native-screen";
+import { RichText } from "~/components/RichText";
 import { Button } from "~/components/ui/Button";
 import { useI18n } from "~/i18n";
 import { formatDate, shortId } from "~/lib/format";
-import { typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
+import { useComments } from "../hooks/use-comments";
 import {
   getChangeRequestReviewCue,
   getOperationStatusLabel,
@@ -32,6 +34,7 @@ import {
 import { StatusBadge, useStatusLabel } from "./StatusBadge";
 
 export function ReviewHistorySection({ changeRequest }: { changeRequest: ChangeRequestVO }) {
+  const { data: comments = [] } = useComments("change_request", changeRequest.id);
   const { locale } = useI18n();
   const statusLabel = useStatusLabel();
   const tokens = useTokens();
@@ -53,10 +56,8 @@ export function ReviewHistorySection({ changeRequest }: { changeRequest: ChangeR
             leading={<UserRound size={18} color={tokens.mutedForeground} />}
             last={index === changeRequest.reviews.length - 1}
           >
-            {review.reason ? (
-              <Text style={[typography.body, { color: tokens.mutedForeground }]}>
-                {review.reason}
-              </Text>
+            {review.reason && !isSaidInComment(review, comments) ? (
+              <RichText>{review.reason}</RichText>
             ) : null}
           </NativeRow>
         ))
@@ -106,7 +107,10 @@ export function ChangeRequestOperationsSection({
           <NativeRow
             key={operation.id}
             title={`${index + 1}. ${label}`}
-            subtitle={operation.headCommit.message || getOperationStatusLabel(operation.status)}
+            subtitle={
+              markdownOneLine(operation.headCommit.message) ||
+              getOperationStatusLabel(operation.status)
+            }
             meta={shortId(operation.headCommitId)}
             leading={
               <GitCommitHorizontal

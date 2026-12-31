@@ -24,7 +24,7 @@ export const waitingDestination = (item: WaitingItemVO): WaitingDestination | nu
   }
   if (task) return { href: { pathname: "/tasks/[id]", params: { id: task.taskId } } };
   if (kind === "agent_changes") {
-    return { href: { pathname: "/drawer/inbox", params: { pile: itemId } } };
+    return { href: { pathname: "/drawer/change-requests", params: { pile: itemId } } };
   }
   if (kind === "personal_task") {
     return { href: { pathname: "/drawer/tasks", params: { layout: "list", tab: "personal" } } };
