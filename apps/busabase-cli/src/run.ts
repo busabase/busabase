@@ -1141,10 +1141,12 @@ const GENERATED_SKIP = new Set<string>([
 const READ_ROUTE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /**
- * Two ways to let people in, in two command groups: whoever opens one `--help` learns of the
- * other. Here and not in the route descriptions, which MCP also shows and which has only one.
+ * What only somebody at a terminal has to know, such as that a second command does nearly the
+ * same. Here and not in the route descriptions, which MCP also shows.
  */
 const SEE_ALSO: Record<string, string> = {
+  "comments.create":
+    'Keep a text with a table or a code block in a file and pass --body "$(cat comment.md)": typed between double quotes, the shell would run what stands between backticks.',
   "spaces.create":
     "Next: `space-settings set-join-link --enabled --space-id <id>` lets people join at the returned `joinAddress`. Ask the user first.",
   "spaceSettings.setJoinLink":
@@ -3685,7 +3687,7 @@ Example:
 
 Returns { id, assetId, attachmentId, url, fileName, mimeType, size }; id and assetId are the same.
 Use the JSON output directly in an attachment field value, e.g. {"cover_image":[<output>]}.
-\`assets get\` answers { asset, usages } instead, with the file under \`asset\`.
+\`assets get\` answers { asset, usages, mentions } instead, with the file under \`asset\`.
 
 For a binary file such as a PDF, image, or Office document, the upload only stores the original
 bytes. Once the record references the upload, extract searchable text from your local copy with the
@@ -4469,6 +4471,17 @@ function explainUnsupportedCommand(
     const message = `${base} does not support primary custom domains yet (404: no such route).`;
     const hint =
       "This server predates primary domains: every custom domain bound to the website keeps serving it directly. Upgrade the server, or check again after it updates.";
+    return { message, hint, prose: [message, `  ${hint}`].join("\n") };
+  }
+  if (
+    state.procedureId === "airapps.siteAddress" ||
+    state.procedureId === "airapps.siteCheckAddress" ||
+    state.procedureId === "airapps.siteSetAddress" ||
+    state.procedureId === "airapps.siteClearAddress"
+  ) {
+    const message = `${base} does not support short website addresses yet (404: no such route).`;
+    const hint =
+      "This server predates them: the website keeps the address it was given (`airapps site-state` shows it). Upgrade the server, or check again after it updates.";
     return { message, hint, prose: [message, `  ${hint}`].join("\n") };
   }
   if (

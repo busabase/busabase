@@ -914,6 +914,32 @@ describe("busabase-cli commands", () => {
       expect(seen).toEqual([]);
     });
 
+    it("reads the parts of a brief from files, so a diagram survives the shell", async () => {
+      process.env.TZ = "UTC";
+      const seen = capture();
+      const dir = await mkdtemp(join(tmpdir(), "busabase-cli-brief-"));
+      const steps = "- [ ] Pay\n\n```mermaid\nflowchart LR\n  A --> B\n```\n";
+      const file = join(dir, "steps.md");
+      const missing = join(dir, "missing.md");
+      await writeFile(file, steps);
+      const create = ["tasks", "create", "--title", "Till"];
+      const update = ["tasks", "update", "--task-id", "tsk_1"];
+      expect(await run(...create, "--why", "New till", "--materials-file", file)).toBe(0);
+      expect(await run(...update, "--done-when-file", file)).toBe(0);
+      expect(seen.map(({ body }) => body)).toEqual([
+        { tasks: [{ title: "Till", brief: { why: "New till", materials: steps } }] },
+        { brief: { doneWhen: steps } },
+      ]);
+      seen.length = 0;
+      expect(await run(...create, "--why", "x", "--why-file", file)).toBe(EXIT_CODES.USAGE);
+      expect(await run("tasks", "create", "--tasks-json", "[]", "--why-file", file)).toBe(
+        EXIT_CODES.USAGE,
+      );
+      expect(await run(...create, "--why-file", missing)).not.toBe(0);
+      expect(seen).toEqual([]);
+      await rm(dir, { recursive: true });
+    });
+
     it("asks a group, or whoever has time, and lets somebody take it", async () => {
       process.env.TZ = "UTC";
       const seen = capture();

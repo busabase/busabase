@@ -75,6 +75,8 @@ export const INDEX_OMITTED: Readonly<Record<string, string>> = {
   "space-skill name-new": "skill space",
   "install plan-from-github": "install",
   "install from-github": "install",
+  "airapps site-address": "airapps site-state",
+  "airapps site-check-address": "airapps site-set-address",
 
   // ── Steps another command runs for you ──
   "assets create-upload-url": "assets upload",

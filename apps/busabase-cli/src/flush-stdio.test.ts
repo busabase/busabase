@@ -1,6 +1,6 @@
 import { PassThrough } from "node:stream";
-import { describe, expect, it, vi } from "vitest";
-import { flushStdio } from "./flush-stdio.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { exitAfterFlush, flushStdio } from "./flush-stdio.js";
 
 /**
  * A stream that acknowledges writes only when told to, standing in for a pipe whose
@@ -77,5 +77,51 @@ describe("flushStdio", () => {
     vi.spyOn(process, "stderr", "get").mockReturnValue(drained(2));
     await expect(flushStdio()).resolves.toBeUndefined();
     vi.restoreAllMocks();
+  });
+});
+
+describe("exitAfterFlush", () => {
+  const { platform, exitCode } = process;
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    Object.defineProperty(process, "platform", { value: platform });
+    process.exitCode = exitCode;
+  });
+
+  const setup = (on: NodeJS.Platform) => {
+    Object.defineProperty(process, "platform", { value: on });
+    const stdout = backedUpStream(1);
+    const stderr = backedUpStream(2);
+    vi.spyOn(process, "stdout", "get").mockReturnValue(stdout);
+    vi.spyOn(process, "stderr", "get").mockReturnValue(stderr);
+    const exit = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
+    return { stdout, stderr, exit };
+  };
+
+  it("exits with the code only after the output is delivered", async () => {
+    const { stdout, stderr, exit } = setup("linux");
+    const done = exitAfterFlush(3);
+    await Promise.resolve();
+    expect(exit).not.toHaveBeenCalled();
+
+    stdout.release();
+    stderr.release();
+    await done;
+    expect(exit).toHaveBeenCalledExactlyOnceWith(3);
+  });
+
+  it("lets the process end by itself on Windows, with a late fallback", async () => {
+    vi.useFakeTimers();
+    const { stdout, stderr, exit } = setup("win32");
+    stdout.release();
+    stderr.release();
+    await exitAfterFlush(3);
+    expect(process.exitCode).toBe(3);
+    expect(exit).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(1000);
+    expect(exit).toHaveBeenCalledExactlyOnceWith(3);
   });
 });
