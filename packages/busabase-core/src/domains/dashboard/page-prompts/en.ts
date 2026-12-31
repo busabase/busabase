@@ -19,6 +19,7 @@ export const copy: PagePromptCopy = {
     "settings-space-integrations": "the outside services connected to this space",
     "settings-webhooks": "the webhooks of this space",
     "settings-people": "the members of this space",
+    "settings-permissions": "what members of this space can do and see",
     "settings-billing": "the plan of this space",
   },
   titled: {
@@ -401,6 +402,16 @@ export const copy: PagePromptCopy = {
       pending: [
         "See who is not in yet",
         "List the open invitations, the invite links and the requests to join, and point out the old ones. Don't change any.",
+      ],
+    },
+    "settings-permissions": {
+      review: [
+        "Check who can do what",
+        "Tell me in plain words what members of this space can do and see by default, and which content some of them have more access to. Point out anything that looks too open. Don't change any of it.",
+      ],
+      change: [
+        "Change what members can do",
+        "Change what members of this space can do by default: write, only propose changes, or only read. Ask me which one, tell me what they will no longer be able to do, and change it after I say yes.",
       ],
     },
     "settings-billing": {

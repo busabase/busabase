@@ -733,13 +733,26 @@ export function capApiKeyLevel(
     : spaceRoleLevel;
 }
 
+/** What a space may let its plain members do by default. Never `manage`: that is what an admin is. */
+export const SPACE_MEMBER_LEVELS = ["write", "changeRequest", "read"] as const;
+export type SpaceMemberLevel = (typeof SPACE_MEMBER_LEVELS)[number];
+
+/** A space nobody has set, and every space from before there was anything to set. */
+export const DEFAULT_SPACE_MEMBER_LEVEL: SpaceMemberLevel = "write";
+
 /**
  * Maps the cloud host's human workspace roles onto the same ordered permission
  * ladder used by API keys and node ACLs. Unknown/missing roles fail closed to
  * read-only; single-user and remote-tunnel hosts should pass `manage`
  * explicitly because they do not have a cloud membership row.
  *
- * `member` is `write`, not `changeRequest`. The narrower baseline made a member
+ * `memberLevel` is the space's own choice for its members
+ * (`spaces.memberPermissionLevel`). It is a required argument so that a new
+ * caller cannot forget it and hand members more than their space allows; pass
+ * `undefined` only for a host that has no such setting. A stored value nobody
+ * knows fails closed to read-only.
+ *
+ * Without a choice `member` is `write`, not `changeRequest`. The narrower baseline made a member
  * a proposer who could never approve anything — not even the change request
  * they had just opened themselves, and not even a folder at the workspace root
  * that nobody else had any claim on. The UI offered the approve/request-changes
@@ -758,8 +771,10 @@ export function capApiKeyLevel(
  */
 export function permissionLevelForSpaceRole(
   role: string | null | undefined,
+  memberLevel: SpaceMemberLevel | null | undefined,
 ): ApiKeyPermissionLevel {
   if (role === "owner" || role === "admin") return "manage";
-  if (role === "member") return "write";
-  return "read";
+  if (role !== "member") return "read";
+  const level = memberLevel ?? DEFAULT_SPACE_MEMBER_LEVEL;
+  return SPACE_MEMBER_LEVELS.includes(level) ? level : "read";
 }

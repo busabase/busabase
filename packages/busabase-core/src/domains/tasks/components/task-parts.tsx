@@ -3,7 +3,7 @@
 import type { TaskVO } from "busabase-contract/domains/tasks/types";
 import { Lock } from "lucide-react";
 import { SPALink as Link } from "openlib/ui/dashboard";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { useTaskCopy } from "../hooks/use-task-copy";
 import {
   describeTaskPeople,
@@ -44,6 +44,26 @@ export function TaskLock() {
     <span className="inline-flex shrink-0 text-muted-foreground" title={copy.locked}>
       <Lock aria-label={copy.locked} role="img" size={13} />
     </span>
+  );
+}
+
+/** With `onOpen` a plain press opens the task where the reader is. A new tab still gets its page. */
+export function TaskLink({
+  onOpen,
+  ...link
+}: Omit<ComponentProps<"a">, "href" | "onClick"> & { href: string; onOpen?: () => void }) {
+  if (!onOpen) return <Link {...link} />;
+  return (
+    <Link
+      {...link}
+      aria-haspopup="dialog"
+      // Nothing is loaded, so there is no progress to show.
+      data-nprogress="ignore"
+      onClick={(event) => {
+        event.preventDefault();
+        onOpen();
+      }}
+    />
   );
 }
 

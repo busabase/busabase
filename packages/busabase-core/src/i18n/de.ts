@@ -497,8 +497,8 @@ export const dashboardDe: CoreI18nMessages = {
     roleManage: "Verwalten",
     roleApprovalHint:
       "„Kann schreiben“ und „Verwalten“ erlauben es außerdem, Change Requests für diesen Knoten zu genehmigen und zu mergen – ein Space-Admin ist nicht nötig.",
-    readGrantNoopHint:
-      "Alle in diesem Space können diesen Knoten bereits sehen, und Mitglieder können bereits Änderungen daran vorschlagen. „Lesen“ hier zu vergeben bringt nichts und schränkt niemanden ein – Zugriff wird hier nur hinzugefügt, nie entzogen. Um einzuschränken, wer diesen Knoten erreichen kann, verwenden Sie oben „Zugriff einschränken“.",
+    grantNoopHint:
+      "Mitglieder können das hier standardmäßig bereits, oder mehr. „{role}“ zu vergeben bringt derzeit nichts und schränkt niemanden ein – Zugriff wird hier nur hinzugefügt, nie entzogen. Um einzuschränken, wer diesen Knoten erreichen kann, verwenden Sie oben „Zugriff einschränken“. Was Mitglieder standardmäßig tun können, legen Inhaber und Admins unter „Space-Einstellungen → Berechtigungen“ fest.",
     requiresReadOnNode: "Erfordert Lesezugriff auf diesen Knoten",
     requiresChangeRequestOnNode: "Erfordert changeRequest-Zugriff auf diesen Knoten",
     requiresWriteOnNode: "Erfordert Schreibzugriff auf diesen Knoten",
@@ -2910,6 +2910,10 @@ export const dashboardDe: CoreI18nMessages = {
       "Wählen Sie einen Typ und geben Sie einen Namen ein – er wird in „{name}“ erstellt. Legen Sie fest, ob sofort gemergt oder als Change Request zur Review gehalten werden soll.",
     description:
       "Wählen Sie einen Typ und geben Sie einen Namen ein. Legen Sie fest, ob sofort gemergt oder als Change Request zur Review gehalten werden soll.",
+    descriptionRequestInParent:
+      "Wählen Sie einen Typ und geben Sie einen Namen ein. Sobald jemand zustimmt, wird er in „{name}“ erstellt.",
+    descriptionRequest:
+      "Wählen Sie einen Typ und geben Sie einen Namen ein. Erstellt wird er, sobald jemand zustimmt.",
     nameRequired: "Der Name ist erforderlich.",
     slugRequired: "Geben Sie einen Slug ein – er wird in der URL dieses Elements verwendet.",
     couldNotCreate: "Erstellen nicht möglich",

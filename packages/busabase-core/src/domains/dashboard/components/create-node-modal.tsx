@@ -204,6 +204,9 @@ export function CreateNodeModal({
   // asserts `manage` on the TARGET Base. Gating only the submit (and not this
   // hint) would let a cloud `member` fill the whole dialog in and meet a 403.
   const canBindForm = hasApiKeyLevel(submitPermissionLevel, "manage");
+  // Someone who may only propose gets one button, so the text must not promise
+  // them the immediate one.
+  const canCreateNow = hasApiKeyLevel(submitPermissionLevel, "write");
 
   const activeType =
     CREATABLE_TYPES.find((entry) => entry.type === selectedType) ?? CREATABLE_TYPES[0];
@@ -472,8 +475,15 @@ export function CreateNodeModal({
             <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
               <DialogDescription className="max-w-full break-words" data-create-node-description>
                 {parent
-                  ? fmt(messages.createNode.descriptionInParent, { name: parent.name })
-                  : messages.createNode.description}
+                  ? fmt(
+                      canCreateNow
+                        ? messages.createNode.descriptionInParent
+                        : messages.createNode.descriptionRequestInParent,
+                      { name: parent.name },
+                    )
+                  : canCreateNow
+                    ? messages.createNode.description
+                    : messages.createNode.descriptionRequest}
               </DialogDescription>
               {/* Two columns, not six: each tile now carries a sentence, and six
                 across left no room for one. The trade is deliberate — a wider

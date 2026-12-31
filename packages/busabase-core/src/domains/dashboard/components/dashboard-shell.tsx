@@ -657,6 +657,9 @@ function DashboardShellInner({
   // happen to require the same level today. The server's own "no"
   // (`sharedFilterDenied` below) remains the backstop either way.
   const canManageShares = canManageSharesProp ?? hasApiKeyLevel(permissionLevel, "manage");
+  // The create dialog submits at the workspace level, so someone who may not
+  // even propose here would open it onto a form with no button but Cancel.
+  const canCreate = hasApiKeyLevel(permissionLevel, "changeRequest");
   const [settingsTarget, setSettingsTarget] = useState<{
     id: string;
     name: string;
@@ -1338,7 +1341,9 @@ function DashboardShellInner({
   const navItemContext = useMemo<NavItemContext>(
     () => ({
       showNodePreviews,
-      onCreateChild: (node) => onCreateClick({ id: node.id, name: node.name }),
+      onCreateChild: canCreate
+        ? (node) => onCreateClick({ id: node.id, name: node.name })
+        : undefined,
       labels: {
         newLabel: nav.new,
         openLabel: messages.common.open,
@@ -1458,6 +1463,7 @@ function DashboardShellInner({
     }),
     [
       showNodePreviews,
+      canCreate,
       onCreateClick,
       nav.new,
       messages.common.open,
@@ -1920,6 +1926,7 @@ function DashboardShellInner({
   // land somewhere the person cannot see, with nothing on screen explaining it.
   const headerActionTitle =
     activeWorkspaceFilter === "agents" ? messages.sidebarFilter.connectAgent : nav.new;
+  const showHeaderAction = canCreate || activeWorkspaceFilter === "agents";
   const headerActionClick = () => {
     if (activeWorkspaceFilter === "agents") {
       navigate("/agents/new");
@@ -1936,7 +1943,7 @@ function DashboardShellInner({
     // that folder's contents, and the "+" creates there (`createInScope`).
     labelSlot: workspaceFilterMenu,
     items: workspaceGroupItems,
-    headerAction: Plus,
+    headerAction: showHeaderAction ? Plus : undefined,
     headerActionTitle,
     className: "group-data-[collapsible=icon]:hidden",
     // The canonical node tree, and the ONLY group whose rows may be dragged.
@@ -2097,14 +2104,16 @@ function DashboardShellInner({
                       {workspaceFilterMenu}
                     </SidebarGroupLabel>
                   </div>
-                  <SidebarGroupAction
-                    className="top-2"
-                    onClick={headerActionClick}
-                    title={headerActionTitle}
-                  >
-                    <Plus className="size-4" />
-                    <span className="sr-only">{headerActionTitle}</span>
-                  </SidebarGroupAction>
+                  {showHeaderAction ? (
+                    <SidebarGroupAction
+                      className="top-2"
+                      onClick={headerActionClick}
+                      title={headerActionTitle}
+                    >
+                      <Plus className="size-4" />
+                      <span className="sr-only">{headerActionTitle}</span>
+                    </SidebarGroupAction>
+                  ) : null}
                   <SidebarMenu aria-hidden="true" className="gap-1">
                     {WORKSPACE_SKELETON_ROWS.map((row) => (
                       <SidebarMenuItem data-workspace-node-skeleton-row key={row.id}>

@@ -2917,6 +2917,11 @@ function BusabaseDashboardContent({
       // The sidebar tree is `nodes.list`, not `bases.list` — without this the
       // restored Base only showed up in the sidebar after a page reload.
       await queryClient.invalidateQueries({ queryKey: listKeys.nodes });
+      // Somebody who may only propose has asked for it back, not got it back.
+      if (changeRequest.status !== "merged") {
+        toast.success(messages.nodeSettings.changeRequestSubmitted);
+        return;
+      }
       toast.success(
         getRestoreToastMessage(changeRequest, messages.base, messages.base.baseRestored),
       );
@@ -2928,6 +2933,7 @@ function BusabaseDashboardContent({
     },
     [
       client,
+      messages.nodeSettings.changeRequestSubmitted,
       listKeys.baseDetail,
       listKeys.bases,
       listKeys.nodes,
@@ -2963,6 +2969,10 @@ function BusabaseDashboardContent({
         await queryClient.invalidateQueries({ queryKey: listKeys.baseDetail });
         await queryClient.invalidateQueries({ queryKey: listKeys.archivedBases });
       }
+      if (changeRequest.status !== "merged") {
+        toast.success(messages.nodeSettings.changeRequestSubmitted);
+        return;
+      }
       toast.success(
         getRestoreToastMessage(
           changeRequest,
@@ -2973,6 +2983,7 @@ function BusabaseDashboardContent({
     },
     [
       client,
+      messages.nodeSettings.changeRequestSubmitted,
       messages.base,
       listKeys.archivedBases,
       listKeys.baseDetail,
@@ -3028,16 +3039,26 @@ function BusabaseDashboardContent({
   const submitRestoreField = useCallback(
     async (base: BaseVO, fieldId: string) => {
       setError(null);
-      await client.createRestoreFieldChangeRequest(base.id, {
+      const changeRequest = await client.createRestoreFieldChangeRequest(base.id, {
         fieldId,
         submittedBy: "local-editor",
         message: messages.base.restoreFieldMessage,
         autoMerge: true,
       });
       await refresh();
-      toast.success(messages.base.fieldRestored);
+      toast.success(
+        changeRequest.status === "merged"
+          ? messages.base.fieldRestored
+          : messages.nodeSettings.changeRequestSubmitted,
+      );
     },
-    [client, messages.base.fieldRestored, messages.base.restoreFieldMessage, refresh],
+    [
+      client,
+      messages.nodeSettings.changeRequestSubmitted,
+      messages.base.fieldRestored,
+      messages.base.restoreFieldMessage,
+      refresh,
+    ],
   );
 
   const submitCreateView = useCallback(
@@ -3138,7 +3159,7 @@ function BusabaseDashboardContent({
   const submitRestoreView = useCallback(
     async (view: ViewVO) => {
       setError(null);
-      await client.createRestoreViewChangeRequest(view.id, {
+      const result = await client.createRestoreViewChangeRequest(view.id, {
         submittedBy: "local-editor",
         message: fmt(messages.base.restoreViewMessage, { view: view.name }),
         autoMerge: true,
@@ -3149,10 +3170,15 @@ function BusabaseDashboardContent({
         }).queryKey,
       });
       await refresh();
-      toast.success(messages.base.viewRestored);
+      toast.success(
+        result.materialized
+          ? messages.base.viewRestored
+          : messages.nodeSettings.changeRequestSubmitted,
+      );
     },
     [
       client,
+      messages.nodeSettings.changeRequestSubmitted,
       messages.base.restoreViewMessage,
       messages.base.viewRestored,
       orpc,
@@ -3164,7 +3190,7 @@ function BusabaseDashboardContent({
   const submitRestoreRecord = useCallback(
     async (record: RecordVO) => {
       setError(null);
-      await client.createRestoreRecordChangeRequest(record.id, {
+      const result = await client.createRestoreRecordChangeRequest(record.id, {
         submittedBy: "local-editor",
         message: messages.recordView.restoreRecordMessage,
         autoMerge: true,
@@ -3173,10 +3199,15 @@ function BusabaseDashboardContent({
         queryKey: orpc.records.list.key(),
       });
       await refresh();
-      toast.success(messages.recordView.recordRestored);
+      toast.success(
+        result.materialized
+          ? messages.recordView.recordRestored
+          : messages.nodeSettings.changeRequestSubmitted,
+      );
     },
     [
       client,
+      messages.nodeSettings.changeRequestSubmitted,
       messages.recordView.recordRestored,
       messages.recordView.restoreRecordMessage,
       orpc,

@@ -13,7 +13,6 @@ import { and, desc, eq, gte, isNotNull, isNull, lte, ne, notExists, or, sql } fr
 import { alias } from "drizzle-orm/pg-core";
 import { getContextSpaceId, resolveUserRefs } from "../../../context";
 import { busabaseCommentMentions, busabaseComments, type CommentPO } from "../../../db/schema";
-import { now } from "../../../logic/kernel";
 import { locateComments } from "../../../logic/mention-inbox";
 import { commentVia } from "../../../logic/vo";
 import { busabaseTasks } from "../../tasks/schema/tasks";
@@ -25,9 +24,9 @@ import {
   rootId,
   sentBackTo,
   takeReadable,
-  WAITING_DAYS,
+  waitingSince,
 } from "./discussions";
-import { DAY_MS, type Db, type WaitingEntry, type WaitingText } from "./types";
+import type { Db, WaitingEntry, WaitingText } from "./types";
 
 export const loadMyOpenQuestions = async (db: Db, actorId: string): Promise<WaitingEntry[]> => {
   const root = alias(busabaseComments, "waiting_root");
@@ -40,7 +39,14 @@ export const loadMyOpenQuestions = async (db: Db, actorId: string): Promise<Wait
       at: sql<Date>`max(${answer.createdAt})`.as("spoke_at"),
     })
     .from(answer)
-    .where(and(eq(answer.spaceId, getContextSpaceId()), isNull(answer.deletedAt)))
+    // An answer from before that cannot be one to anything asked since.
+    .where(
+      and(
+        eq(answer.spaceId, getContextSpaceId()),
+        gte(answer.createdAt, waitingSince()),
+        isNull(answer.deletedAt),
+      ),
+    )
     .groupBy(discussionOf(answer), answer.authorId)
     .as("waiting_spoke");
   const isATask = db
@@ -59,10 +65,11 @@ export const loadMyOpenQuestions = async (db: Db, actorId: string): Promise<Wait
         ),
       ),
     );
-  const rows = await takeReadable(db, (limit, offset) =>
-    db
+  const rows = await takeReadable(
+    db,
+    await db
       .select({
-        comment: busabaseComments,
+        id: busabaseComments.id,
         personId: busabaseCommentMentions.targetId,
       })
       .from(busabaseCommentMentions)
@@ -82,7 +89,7 @@ export const loadMyOpenQuestions = async (db: Db, actorId: string): Promise<Wait
           eq(busabaseCommentMentions.targetType, "member"),
           ne(busabaseCommentMentions.targetId, actorId),
           isNull(busabaseComments.deletedAt),
-          gte(busabaseComments.createdAt, new Date(now().getTime() - WAITING_DAYS * DAY_MS)),
+          gte(busabaseComments.createdAt, waitingSince()),
           isNull(root.resolvedAt),
           or(isNull(spoke.at), lte(spoke.at, busabaseComments.createdAt)),
           notExists(isATask),
@@ -94,9 +101,7 @@ export const loadMyOpenQuestions = async (db: Db, actorId: string): Promise<Wait
         desc(busabaseComments.createdAt),
         desc(busabaseComments.id),
         busabaseCommentMentions.startOffset,
-      )
-      .limit(limit)
-      .offset(offset),
+      ),
   );
 
   // One entry per discussion: the last thing they asked in it.

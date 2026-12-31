@@ -125,6 +125,43 @@ describe("CreateNodeModal Form field support", () => {
   });
 });
 
+describe("CreateNodeModal at each permission level", () => {
+  const renderAt = (level: "changeRequest" | "write", parent?: { id: string; name: string }) =>
+    render(
+      <CoreI18nProvider locale="en">
+        <QueryClientProvider client={new QueryClient()}>
+          <CreateNodeModal
+            apiClient={{} as unknown as BusabaseDashboardApiClient}
+            onCreated={() => {}}
+            onOpenChange={() => {}}
+            open
+            orpc={null}
+            parent={parent}
+            submitPermissionLevel={level}
+          />
+        </QueryClientProvider>
+      </CoreI18nProvider>,
+    );
+
+  it("tells someone who may only propose that approval comes first", () => {
+    renderAt("changeRequest");
+    expect(screen.getByText(coreMessagesEn.createNode.descriptionRequest)).toBeTruthy();
+    expect(screen.queryByText(coreMessagesEn.createNode.description)).toBeNull();
+    expect(screen.queryByRole("button", { name: coreMessagesEn.createNode.createNow })).toBeNull();
+  });
+
+  it("says the same inside a folder", () => {
+    renderAt("changeRequest", { id: "nod_1", name: "Plans" });
+    expect(screen.getByText(/inside "Plans" once someone approves it/)).toBeTruthy();
+  });
+
+  it("keeps offering both ways to someone who may write", () => {
+    renderAt("write");
+    expect(screen.getByText(coreMessagesEn.createNode.description)).toBeTruthy();
+    expect(screen.getByRole("button", { name: coreMessagesEn.createNode.createNow })).toBeTruthy();
+  });
+});
+
 /**
  * The Agent tab's wrapper around `AgentPromptsView` must scroll, not clip,
  * once content (the scenario/capability list, or an expanded target picker)

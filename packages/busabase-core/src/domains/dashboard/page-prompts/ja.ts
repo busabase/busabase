@@ -19,6 +19,7 @@ export const copy: PagePromptCopy = {
     "settings-space-integrations": "スペースに接続された外部サービス",
     "settings-webhooks": "スペースの Webhook",
     "settings-people": "スペースのメンバー",
+    "settings-permissions": "スペースのメンバーができることと見えるもの",
     "settings-billing": "スペースのプラン",
   },
   titled: {
@@ -401,6 +402,16 @@ export const copy: PagePromptCopy = {
       pending: [
         "まだ入っていない人を見る",
         "未承諾の招待、招待リンク、参加リクエストを挙げ、古いものを示してください。変更はしないでください。",
+      ],
+    },
+    "settings-permissions": {
+      review: [
+        "誰が何をできるか確認する",
+        "このスペースのメンバーが既定で何ができ、何が見えるか、どのコンテンツでより強い権限を持つ人がいるかを、わかりやすく教えてください。緩すぎると思うところも示してください。変更はしないでください。",
+      ],
+      change: [
+        "メンバーができることを変える",
+        "このスペースのメンバーが既定でできることを変えてください：書き込み可能、変更の提案のみ、閲覧のみ。どれにするか私に聞き、変更後にできなくなることを説明し、私が了承したら変更してください。",
       ],
     },
     "settings-billing": {

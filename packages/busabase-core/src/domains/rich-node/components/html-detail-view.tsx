@@ -1,6 +1,10 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import {
+  type ApiKeyPermissionLevel,
+  hasApiKeyLevel,
+} from "busabase-contract/access-control/api-key-level";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import type { HtmlDocument } from "busabase-contract/domains/rich-node/types";
 import type { NodeVO } from "busabase-contract/types";
@@ -23,6 +27,7 @@ import {
 } from "../../dashboard/components/preview-fullscreen";
 import { NodeDetailSkeleton } from "../../dashboard/components/skeletons";
 import { asNodeDetail } from "../../dashboard/helpers/node-detail";
+import { useNodePermissionLevel } from "../../dashboard/hooks/use-node-permission-level";
 import { useRegisterTopbarNodeActions } from "../../dashboard/hooks/use-register-topbar-node-actions";
 import { useRegisterTopbarNodeInfo } from "../../dashboard/hooks/use-register-topbar-node-info";
 import { useReportLoadedNode } from "../../dashboard/hooks/use-report-loaded-node";
@@ -91,11 +96,21 @@ interface HtmlEditorProps {
   document: HtmlDocument;
   node: NodeVO;
   orpc: BusabaseQueryUtils;
+  viewerPermissionLevel?: ApiKeyPermissionLevel;
 }
 
-function HtmlEditor({ document: htmlDocument, node, orpc }: HtmlEditorProps) {
+function HtmlEditor({
+  document: htmlDocument,
+  node,
+  orpc,
+  viewerPermissionLevel,
+}: HtmlEditorProps) {
   const messages = useCoreI18n();
   const isAnonymous = useIsAnonymousVisitor();
+  const canPropose = hasApiKeyLevel(
+    useNodePermissionLevel({ viewerPermissionLevel }),
+    "changeRequest",
+  );
   const [isEditing, setIsEditing] = useState(false);
   const [source, setSource] = useState(htmlDocument.source);
   const [baseline, setBaseline] = useState(htmlDocument.source);
@@ -178,7 +193,7 @@ function HtmlEditor({ document: htmlDocument, node, orpc }: HtmlEditorProps) {
               {saving ? messages.richNodes.saving : messages.richNodes.save}
             </Button>
           </>
-        ) : (
+        ) : canPropose ? (
           <Button
             onClick={() => {
               reset();
@@ -193,7 +208,7 @@ function HtmlEditor({ document: htmlDocument, node, orpc }: HtmlEditorProps) {
           >
             {messages.common.edit}
           </Button>
-        )}
+        ) : null}
         {/* A phone has room for fullscreen, Cancel and Save only while editing;
             the secondary actions return once editing ends. */}
         <div className={isEditing ? "contents max-sm:hidden" : "contents"}>
@@ -318,7 +333,13 @@ export function HtmlDetailView({ orpc, slug, onNodeLoaded }: HtmlDetailViewProps
   // an instance whose `source` state was already seeded from a different
   // (or placeholder) document.
   return (
-    <HtmlEditor document={detail.document} key={detail.node.id} node={detail.node} orpc={orpc} />
+    <HtmlEditor
+      document={detail.document}
+      key={detail.node.id}
+      node={detail.node}
+      orpc={orpc}
+      viewerPermissionLevel={detail.viewerPermissionLevel}
+    />
   );
 }
 

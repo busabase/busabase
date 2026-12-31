@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { activityItemSchema } from "busabase-contract/contract/activity-schemas";
-import { and, desc, eq, inArray, or } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { getContextSpaceId } from "../context";
 import { getDb } from "../db";
@@ -13,7 +13,8 @@ import {
   busabaseOperations,
   busabaseRecords,
 } from "../db/schema";
-import { assertAuditSubjectPermission, isAuditVisibilityMiss } from "./audit";
+import { buildAuditSubjectAclSql, buildChangeRequestAclSql } from "./acl-list-sql";
+import { type AuditSubjectRef, assertAuditSubjectPermission, isAuditVisibilityMiss } from "./audit";
 import { hydrateAuditEvents, loadActivityNodes } from "./audit-hydrate";
 import { listInputSchema } from "./kernel";
 import { assertNodePermission } from "./node-acl";
@@ -24,6 +25,96 @@ import { ensureReady } from "./seed";
 type ActivityItem = z.input<typeof activityItemSchema>;
 
 export { listInputSchema };
+
+const mayRead = async (subject: AuditSubjectRef): Promise<boolean> => {
+  try {
+    await assertAuditSubjectPermission(subject, "read");
+    return true;
+  } catch (error) {
+    if (isAuditVisibilityMiss(error)) return false;
+    throw error;
+  }
+};
+
+/**
+ * Of these change requests and audit events, the ones the caller may read. An
+ * event about a change request goes with that change request, so it is only kept
+ * when the change request is asked about as well.
+ *
+ * The rule is `assertAuditSubjectPermission(_, "read")`, asked in one query for
+ * each kind (see acl-list-sql.ts) instead of several for every row. Only the rare
+ * row SQL cannot place is asked about on its own.
+ */
+const keepReadable = async (
+  db: Awaited<ReturnType<typeof getDb>>,
+  changeRequestIds: string[],
+  auditRows: (typeof busabaseAuditEvents.$inferSelect)[],
+) => {
+  const spaceId = getContextSpaceId();
+  const changeAcl = buildChangeRequestAclSql(db, busabaseChangeRequests.id, "permission", "few");
+  if (!changeAcl) throw new Error("permission ACL is never null");
+  const { baseId, changeRequestId, commitId, nodeId, operationId, recordId } = busabaseAuditEvents;
+  const eventAcl = buildAuditSubjectAclSql(
+    db,
+    { baseId, changeRequestId, commitId, nodeId, operationId, recordId },
+    "permission",
+    "few",
+  );
+  const ownEventIds = auditRows.flatMap((row) => (row.changeRequestId ? [] : [row.id]));
+  const [changeRows, eventRows] = await Promise.all([
+    changeRequestIds.length > 0
+      ? db
+          .select({
+            changeRequest: busabaseChangeRequests,
+            needsScopeCheck: sql<boolean>`${changeAcl.needsScopeCheck}`,
+          })
+          .from(busabaseChangeRequests)
+          .where(
+            and(
+              inArray(busabaseChangeRequests.id, changeRequestIds),
+              eq(busabaseChangeRequests.spaceId, spaceId),
+              changeAcl.visible,
+            ),
+          )
+      : [],
+    ownEventIds.length > 0
+      ? db
+          .select({
+            id: busabaseAuditEvents.id,
+            needsScopeCheck: sql<boolean>`${eventAcl.needsScopeCheck}`,
+          })
+          .from(busabaseAuditEvents)
+          .where(
+            and(
+              inArray(busabaseAuditEvents.id, ownEventIds),
+              eq(busabaseAuditEvents.spaceId, spaceId),
+              eventAcl.visible,
+            ),
+          )
+      : [],
+  ]);
+  const rowById = new Map(auditRows.map((row) => [row.id, row]));
+  const [readableChanges, readableEvents] = await Promise.all([
+    Promise.all(
+      changeRows.map(async ({ changeRequest, needsScopeCheck }) =>
+        !needsScopeCheck || (await mayRead({ changeRequestId: changeRequest.id }))
+          ? [changeRequest]
+          : [],
+      ),
+    ),
+    Promise.all(
+      eventRows.map(async ({ id, needsScopeCheck }) =>
+        !needsScopeCheck || (await mayRead(rowById.get(id) ?? {})) ? [id] : [],
+      ),
+    ),
+  ]);
+  const changeRequests = readableChanges.flat();
+  const readable = new Set([...changeRequests.map(({ id }) => id), ...readableEvents.flat()]);
+  return {
+    changeRequests,
+    events: auditRows.filter((row) => readable.has(row.changeRequestId || row.id)),
+  };
+};
 
 /**
  * Simple, node-scoped raw activity stream — a flat, newest-first list of the
@@ -126,45 +217,11 @@ export const listNodeActivity = async (
       ...auditRows.flatMap((row) => (row.changeRequestId ? [row.changeRequestId] : [])),
     ]),
   ];
-  const crPOs = changeRequestIds.length
-    ? await db
-        .select()
-        .from(busabaseChangeRequests)
-        .where(
-          and(
-            inArray(busabaseChangeRequests.id, changeRequestIds),
-            eq(busabaseChangeRequests.spaceId, spaceId),
-          ),
-        )
-    : [];
-  const crVisibility = await Promise.all(
-    crPOs.map(async (cr) => {
-      try {
-        await assertAuditSubjectPermission({ changeRequestId: cr.id }, "read");
-        return true;
-      } catch (error) {
-        if (isAuditVisibilityMiss(error)) return false;
-        throw error;
-      }
-    }),
+  const { changeRequests: visibleCrPOs, events: visibleAuditRows } = await keepReadable(
+    db,
+    changeRequestIds,
+    auditRows,
   );
-  const visibleCrPOs = crPOs.filter((_, index) => crVisibility[index]);
-
-  const auditVisibility = await Promise.all(
-    auditRows.map(async (event) => {
-      if (event.changeRequestId) {
-        return visibleCrPOs.some((cr) => cr.id === event.changeRequestId);
-      }
-      try {
-        await assertAuditSubjectPermission(event, "read");
-        return true;
-      } catch (error) {
-        if (isAuditVisibilityMiss(error)) return false;
-        throw error;
-      }
-    }),
-  );
-  const visibleAuditRows = auditRows.filter((_, index) => auditVisibility[index]);
 
   // Lazy import breaks the module-load cycle (cr-lifecycle pulls in the whole
   // merge/handler graph), same as `activity.ts`.
@@ -285,45 +342,11 @@ export const listRecordActivity = async (
   // operation row is only shown once its owning change request is both
   // resolved AND visible.
   const changeRequestIds = [...new Set(opRows.map((row) => row.changeRequestId))];
-  const crPOs = changeRequestIds.length
-    ? await db
-        .select()
-        .from(busabaseChangeRequests)
-        .where(
-          and(
-            inArray(busabaseChangeRequests.id, changeRequestIds),
-            eq(busabaseChangeRequests.spaceId, spaceId),
-          ),
-        )
-    : [];
-  const crVisibility = await Promise.all(
-    crPOs.map(async (cr) => {
-      try {
-        await assertAuditSubjectPermission({ changeRequestId: cr.id }, "read");
-        return true;
-      } catch (error) {
-        if (isAuditVisibilityMiss(error)) return false;
-        throw error;
-      }
-    }),
+  const { changeRequests: visibleCrPOs, events: visibleAuditRows } = await keepReadable(
+    db,
+    changeRequestIds,
+    auditRows,
   );
-  const visibleCrPOs = crPOs.filter((_, index) => crVisibility[index]);
-
-  const auditVisibility = await Promise.all(
-    auditRows.map(async (event) => {
-      if (event.changeRequestId) {
-        return visibleCrPOs.some((cr) => cr.id === event.changeRequestId);
-      }
-      try {
-        await assertAuditSubjectPermission(event, "read");
-        return true;
-      } catch (error) {
-        if (isAuditVisibilityMiss(error)) return false;
-        throw error;
-      }
-    }),
-  );
-  const visibleAuditRows = auditRows.filter((_, index) => auditVisibility[index]);
 
   const { hydrateChangeRequests, LIST_MAX_OPERATIONS_PER_CHANGE_REQUEST } = await import(
     "./cr-lifecycle"

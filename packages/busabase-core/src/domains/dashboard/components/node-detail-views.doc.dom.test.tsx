@@ -2,6 +2,7 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ApiKeyPermissionLevel } from "busabase-contract/access-control/api-key-level";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import { useEffect, useImperativeHandle, useRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -67,10 +68,12 @@ vi.mock("./node-actions-menu", () => ({
   NodeActionsMenu: () => <button type="button">More</button>,
 }));
 
-const [{ DocDetailView }, { TopbarNodeActionsSlot }] = await Promise.all([
-  import("./node-detail-views"),
-  import("./topbar"),
-]);
+const [{ DocDetailView }, { TopbarNodeActionsSlot }, { SubmitPermissionProvider }] =
+  await Promise.all([
+    import("./node-detail-views"),
+    import("./topbar"),
+    import("./split-submit-button"),
+  ]);
 
 const doc = {
   type: "doc",
@@ -97,13 +100,13 @@ const doc = {
 
 const updateContentMutation = vi.fn();
 
-function makeOrpc() {
+function makeOrpc(detail: object = doc) {
   return {
     nodes: {
       get: {
         queryOptions: () => ({
           queryKey: ["nodes", "get", doc.node.id],
-          queryFn: async () => doc,
+          queryFn: async () => detail,
         }),
       },
       updateContent: {
@@ -112,6 +115,29 @@ function makeOrpc() {
     },
     tasks: noTasksClient,
   } as unknown as BusabaseQueryUtils;
+}
+
+/** The Doc as `nodes.get` answers somebody with `node` access, in a space that gives `space`. */
+function renderDocAs(
+  space: ApiKeyPermissionLevel,
+  node?: ApiKeyPermissionLevel,
+  overrides: { body?: string } = {},
+) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const detail = { ...doc, ...overrides, ...(node ? { viewerPermissionLevel: node } : {}) };
+  render(
+    <CoreI18nProvider locale="en">
+      <QueryClientProvider client={client}>
+        <SubmitPermissionProvider permissionLevel={space}>
+          <div data-testid="topbar">
+            <TopbarNodeActionsSlot />
+          </div>
+          <DocDetailView orpc={makeOrpc(detail)} slug="handbook" />
+        </SubmitPermissionProvider>
+      </QueryClientProvider>
+    </CoreI18nProvider>,
+  );
+  return within(screen.getByTestId("topbar"));
 }
 
 function renderDoc() {
@@ -144,6 +170,34 @@ afterEach(() => {
   navigate.mockReset();
   editorSnapshotReads.mockReset();
   deferEditorChange.value = false;
+});
+
+describe("DocDetailView for each level of access", () => {
+  it("offers no Edit to a reader, and does not tell them to click it", async () => {
+    const topbar = renderDocAs("read", "read", { body: "" });
+    await topbar.findByRole("button", { name: "More" });
+    expect(topbar.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.queryByText(/Click Edit/)).toBeNull();
+  });
+
+  it("lets somebody granted write on this Doc save it, whatever the space gives", async () => {
+    const topbar = renderDocAs("read", "write");
+    fireEvent.click(await topbar.findByRole("button", { name: "Edit" }));
+    expect(await topbar.findByRole("button", { name: "Save Now" })).toBeTruthy();
+  });
+
+  it("offers only a change request to somebody who may only propose", async () => {
+    const topbar = renderDocAs("write", "changeRequest");
+    fireEvent.click(await topbar.findByRole("button", { name: "Edit" }));
+    expect(await topbar.findByRole("button", { name: "Save as Change Request" })).toBeTruthy();
+    expect(topbar.queryByRole("button", { name: "Save Now" })).toBeNull();
+  });
+
+  it("goes by the space's level when the server does not send the Doc's own", async () => {
+    const topbar = renderDocAs("read");
+    await topbar.findByRole("button", { name: "More" });
+    expect(topbar.queryByRole("button", { name: "Edit" })).toBeNull();
+  });
 });
 
 describe("DocDetailView editing actions", () => {

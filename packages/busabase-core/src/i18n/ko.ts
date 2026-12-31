@@ -480,8 +480,8 @@ export const dashboardKo: CoreI18nMessages = {
     roleManage: "관리",
     roleApprovalHint:
       "“쓰기 가능”과 “관리” 권한이 있으면 스페이스 관리자가 없어도 이 노드의 변경 요청을 승인하고 병합할 수 있습니다.",
-    readGrantNoopHint:
-      "이 스페이스의 모든 멤버는 이미 이 노드를 볼 수 있으며, 변경도 제안할 수 있습니다. 여기서 “읽기” 권한을 부여해도 달라지는 것이 없고 누구의 접근도 제한되지 않습니다. 이곳의 접근 권한은 추가만 될 뿐 회수되지 않습니다. 이 노드에 접근할 수 있는 사람을 제한하려면 위의 “접근 제한”을 사용하세요.",
+    grantNoopHint:
+      "멤버는 기본적으로 여기서 이미 같은 권한이나 더 높은 권한을 가집니다. 지금 “{role}” 권한을 부여해도 달라지는 것이 없고 누구의 접근도 제한되지 않습니다. 이곳의 권한은 추가만 될 뿐 회수되지 않습니다. 접근할 수 있는 사람을 제한하려면 위의 “접근 제한”을 사용하세요. 멤버가 기본적으로 할 수 있는 일은 소유자와 관리자가 “스페이스 설정 → 권한”에서 정합니다.",
     requiresReadOnNode: "이 노드에 대한 읽기 권한이 필요합니다",
     requiresChangeRequestOnNode: "이 노드에 대한 changeRequest 권한이 필요합니다",
     requiresWriteOnNode: "이 노드에 대한 쓰기 권한이 필요합니다",
@@ -2814,6 +2814,9 @@ export const dashboardKo: CoreI18nMessages = {
       '유형을 선택하고 이름을 지정하세요. "{name}" 안에 생성됩니다. 즉시 병합할지, 리뷰를 위해 변경 요청으로 남길지 선택하세요.',
     description:
       "유형을 선택하고 이름을 지정하세요. 즉시 병합할지, 리뷰를 위해 변경 요청으로 남길지 선택하세요.",
+    descriptionRequestInParent:
+      '유형을 선택하고 이름을 지정하세요. 누군가 승인하면 "{name}" 안에 생성됩니다.',
+    descriptionRequest: "유형을 선택하고 이름을 지정하세요. 누군가 승인하면 생성됩니다.",
     nameRequired: "이름은 필수입니다.",
     slugRequired: "슬러그를 입력하세요. 이 항목의 URL에 사용됩니다.",
     couldNotCreate: "생성하지 못했습니다",

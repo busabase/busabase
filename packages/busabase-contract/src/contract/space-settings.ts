@@ -1,5 +1,6 @@
 import { oc } from "@orpc/contract";
 import { z } from "zod";
+import { SPACE_MEMBER_LEVELS } from "../access-control/api-key-level";
 import {
   SPACE_SKILL_DISPLAY_NAME_MAX,
   SpaceSkillNameSchema,
@@ -71,6 +72,10 @@ export const SpaceSettingsVOSchema = z.object({
       useCount: z.number(),
     })
     .nullable(),
+  /** What a plain member may do with content they can see, before anything is shared with them. */
+  memberPermissionLevel: z.enum(SPACE_MEMBER_LEVELS),
+  /** `open`: members see everything not restricted on its own. `restricted`: only what they made or were given. */
+  nodeVisibilityMode: z.enum(["open", "restricted"]),
 });
 export type SpaceSettingsVO = z.infer<typeof SpaceSettingsVOSchema>;
 
@@ -105,9 +110,22 @@ export const UpdateSpaceSettingsInputSchema = z
       .regex(/[^\p{Cc}\s]/u)
       .optional()
       .describe("What people call that skill. Defaults to the space's name."),
+    memberPermissionLevel: z
+      .enum(SPACE_MEMBER_LEVELS)
+      .optional()
+      .describe(
+        "What members may do by default with content they can see. `write`: changes take effect at once. `changeRequest`: every change and every new item waits for approval. `read`: no changes. Owners and admins keep full access, whoever created something still manages it, and a grant on a node can give one person or group more.",
+      ),
+    nodeVisibilityMode: z
+      .enum(["open", "restricted"])
+      .optional()
+      .describe(
+        "What members see by default. `open`: everything except nodes with restricted access. `restricted`: only what they created or were given access to.",
+      ),
   })
   .refine((input) => Object.values(input).some((value) => value !== undefined), {
-    message: "Give at least one of name, slug, description, skillName or skillDisplayName.",
+    message:
+      "Give at least one of name, slug, description, skillName, skillDisplayName, memberPermissionLevel or nodeVisibilityMode.",
   });
 export type UpdateSpaceSettingsInput = z.output<typeof UpdateSpaceSettingsInputSchema>;
 
@@ -163,9 +181,9 @@ export const cloudSpaceSettingsRoutes = {
       method: "GET",
       path: "/space-settings",
       tags: ["Space settings"],
-      summary: "Get the space's name, description, short name and join link",
+      summary: "Get the space's name, description, short name, join link and member permissions",
       description:
-        "What the space in `x-busabase-space` is called and described as, the short name its members' agents use, and its join address while that is on. Any member may read it.",
+        "What the space in `x-busabase-space` is called and described as, the short name its members' agents use, its join address while that is on, and what members may do and see by default. Any member may read it.",
       successDescription: "The space's settings.",
       spec: (operation) => ({ ...operation, security: [{ bearerAuth: [] }] }),
     })
@@ -176,9 +194,9 @@ export const cloudSpaceSettingsRoutes = {
       method: "PATCH",
       path: "/space-settings",
       tags: ["Space settings"],
-      summary: "Change the space's name, address, description or short name",
+      summary: "Change the space's name, address, description, short name or member permissions",
       description:
-        "Changes only the fields sent. Needs an owner or admin with a `manage`-level Agent key. The description is public to anyone holding an invite link. `slug` is the space's web address and needs a Pro or Enterprise plan: 403 carries the upgrade link, 409 means another space has it. The previous address redirects to the new one until another space takes it. Every change is recorded with the user and the key.",
+        "Changes only the fields sent. Needs an owner or admin with a `manage`-level Agent key. The description is public to anyone holding an invite link. `slug` is the space's web address and needs a Pro or Enterprise plan: 403 carries the upgrade link, 409 means another space has it. The previous address redirects to the new one until another space takes it. `memberPermissionLevel` and `nodeVisibilityMode` change what every member can do and see, from the next request on: an agent asks the user first. Every change is recorded with the user and the key.",
       successDescription: "The space's settings after the change.",
       spec: (operation) => ({ ...operation, security: [{ bearerAuth: [] }] }),
     })

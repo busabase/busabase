@@ -770,6 +770,10 @@ export const localeCopyEs: {
     calendarCut: "Solo se muestran las primeras {count}.",
     firstDay: "Primer día",
     addFirstDay: "Añadir un primer día",
+    unsentTitle: "¿Cerrar sin enviar?",
+    unsentBody: "Lo que escribiste no se guardará.",
+    unsentKeep: "Seguir escribiendo",
+    unsentClose: "Cerrar de todos modos",
     alreadyTaken: "{name} se adelantó y ahora tiene esta tarea.",
     alreadyHandedOver:
       "Ya lo terminaste o lo pasaste a otra persona, así que no se volvió a pedir.",

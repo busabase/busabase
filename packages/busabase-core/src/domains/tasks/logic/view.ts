@@ -605,30 +605,8 @@ const PEOPLE_IN: Record<string, readonly string[]> = {
  * was said in it is not here: the comments themselves are next to it.
  */
 export const loadTaskHistory = async (db: Db, taskId: string): Promise<TaskEventVO[]> => {
-  const all = await db
-    .select()
-    .from(busabaseAuditEvents)
-    .where(
-      or(
-        and(eq(busabaseAuditEvents.taskId, taskId), like(busabaseAuditEvents.action, "task.%")),
-        and(
-          inArray(busabaseAuditEvents.action, [...CHANGE_ACTIONS]),
-          inArray(
-            busabaseAuditEvents.changeRequestId,
-            db
-              .select({ id: busabaseChangeRequests.id })
-              .from(busabaseChangeRequests)
-              .where(eq(busabaseChangeRequests.taskId, taskId)),
-          ),
-        ),
-      ),
-    )
-    .orderBy(asc(busabaseAuditEvents.createdAt), asc(busabaseAuditEvents.id));
-  const prepared = new Set<string>();
-  const events = all.flatMap((event) => {
-    const action = event.changeRequestId ? describeChangeStep(event, prepared) : event.action;
-    return action ? [{ ...event, action }] : [];
-  });
+  // First, and by id below: looked up inside the search for the events, PostgreSQL
+  // reads what was ever recorded about any change of any space.
   const changes = await db
     .select({
       id: busabaseChangeRequests.id,
@@ -637,6 +615,29 @@ export const loadTaskHistory = async (db: Db, taskId: string): Promise<TaskEvent
     })
     .from(busabaseChangeRequests)
     .where(eq(busabaseChangeRequests.taskId, taskId));
+  const all = await db
+    .select()
+    .from(busabaseAuditEvents)
+    .where(
+      or(
+        and(eq(busabaseAuditEvents.taskId, taskId), like(busabaseAuditEvents.action, "task.%")),
+        changes.length > 0
+          ? and(
+              inArray(busabaseAuditEvents.action, [...CHANGE_ACTIONS]),
+              inArray(
+                busabaseAuditEvents.changeRequestId,
+                changes.map(({ id }) => id),
+              ),
+            )
+          : undefined,
+      ),
+    )
+    .orderBy(asc(busabaseAuditEvents.createdAt), asc(busabaseAuditEvents.id));
+  const prepared = new Set<string>();
+  const events = all.flatMap((event) => {
+    const action = event.changeRequestId ? describeChangeStep(event, prepared) : event.action;
+    return action ? [{ ...event, action }] : [];
+  });
   const openable = await loadOpenableChanges(db, changes);
   const messages = await loadChangeMessages(
     db,

@@ -123,6 +123,42 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
+describe("HtmlDetailView access", () => {
+  it.each([
+    ["read", false],
+    ["changeRequest", true],
+  ] as const)("at %s, offers Edit: %s", async (viewerPermissionLevel, offered) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(["nodes", "html-1"], { ...detail, viewerPermissionLevel });
+    render(
+      <QueryClientProvider client={client}>
+        <DashboardVisitorProvider visitorKind="member">
+          <HtmlDetailView
+            orpc={
+              {
+                ...orpc,
+                nodes: {
+                  ...orpc.nodes,
+                  get: {
+                    queryOptions: () => ({
+                      queryKey: ["nodes", "html-1"],
+                      queryFn: async () => ({ ...detail, viewerPermissionLevel }),
+                    }),
+                  },
+                },
+              } as unknown as BusabaseQueryUtils
+            }
+            slug={detail.node.id}
+          />
+          <TopbarNodeActionsSlot />
+        </DashboardVisitorProvider>
+      </QueryClientProvider>,
+    );
+    await screen.findByRole("button", { name: "More actions" });
+    expect(screen.queryByRole("button", { name: "Edit" }) !== null).toBe(offered);
+  });
+});
+
 describe("HtmlDetailView preview", () => {
   it("delegates native video fullscreen while keeping the preview sandbox opaque", async () => {
     render(

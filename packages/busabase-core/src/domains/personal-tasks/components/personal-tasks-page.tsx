@@ -8,6 +8,7 @@ import type {
 } from "busabase-contract/domains/personal-tasks/types";
 import { MAX_TASK_TITLE_CHARS } from "busabase-contract/domains/tasks/types";
 import { Button } from "kui/button";
+import { DialogTitle } from "kui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -17,7 +18,7 @@ import {
 import { Input } from "kui/input";
 import { AlarmClock, Bot, MoreHorizontal } from "lucide-react";
 import { SPALink as Link } from "openlib/ui/dashboard";
-import { type FormEvent, type RefObject, useId, useRef, useState } from "react";
+import { type FormEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { newCommentIdempotencyKey } from "../../../logic/comment-mentions";
 import { useAgentIntegrationTarget } from "../../dashboard/agent-integration-context";
 import { DayTimePicker } from "../../dashboard/components/day-time-picker";
@@ -28,7 +29,8 @@ import { DaysPicker, useAddFirstDay } from "../../tasks/components/days-picker";
 import { NewTaskDialog } from "../../tasks/components/new-task-dialog";
 import type { TaskContent } from "../../tasks/components/person-picker";
 import type { CalendarEntry } from "../../tasks/components/task-calendar";
-import { TaskCalendarPage } from "../../tasks/components/task-calendar-page";
+import { type Opened, TaskCalendarPage } from "../../tasks/components/task-calendar-page";
+import { DialogFrame } from "../../tasks/components/task-dialog";
 import {
   Folded,
   Frame,
@@ -166,9 +168,41 @@ function PersonalTaskCalendar({ orpc }: PageProps) {
       }}
       queryKey={orpc.personalTasks.key()}
       read={(input) => orpc.personalTasks.list.call(input)}
+      renderOpened={(opened) => <PersonalTaskDialog {...opened} orpc={orpc} />}
       renderRow={(task) => <PersonalTaskRow key={task.id} orpc={orpc} task={task} />}
       toEntry={toPersonalEntry}
     />
+  );
+}
+
+/** It has no page of its own: its row says everything, and changes it. */
+export function PersonalTaskDialog({
+  id,
+  isGone,
+  isOpen,
+  onClose,
+  orpc,
+  task,
+}: Opened<PersonalTaskVO> & PageProps) {
+  const { copy } = useTaskCopy();
+  // Once it is done there is nothing left to show.
+  useEffect(() => {
+    if (isGone) onClose();
+  }, [isGone, onClose]);
+  if (!task) return null;
+  return (
+    <DialogFrame
+      className="max-w-2xl"
+      id={id}
+      isOpen={isOpen}
+      kind={copy.calendarPersonal}
+      onClose={onClose}
+    >
+      <DialogTitle className="sr-only">{task.title}</DialogTitle>
+      <ul className="grid">
+        <PersonalTaskRow isAlone orpc={orpc} task={task} />
+      </ul>
+    </DialogFrame>
   );
 }
 
@@ -260,16 +294,19 @@ function usePersonalTask(orpc: BusabaseQueryUtils, personalTaskId: string) {
 }
 
 export function PersonalTaskRow({
+  isAlone = false,
   isAmongOthers = false,
   orpc,
   task,
 }: RowProps & {
+  /** Nothing else is around it, so it needs no frame. */
+  isAlone?: boolean;
   /** Beside tasks that others see as well: then it says that this one is not. */
   isAmongOthers?: boolean;
 }) {
   const { copy, whyFailed } = useTaskCopy();
   const firstDay = useAddFirstDay(task);
-  const isAlone = useIsAlone();
+  const hasNobodyElse = useIsAlone();
   const fieldId = useId();
   const { change, error, isPending, remove } = usePersonalTask(orpc, task.id);
   const [doing, setDoing] = useState<"rewording" | "handing-over" | "deleting" | null>(null);
@@ -279,7 +316,7 @@ export function PersonalTaskRow({
 
   return (
     <li
-      className="grid gap-2 rounded-lg border border-border/70 bg-card px-4 py-3"
+      className={`grid gap-2 ${isAlone ? "" : "rounded-lg border border-border/70 bg-card px-4 py-3"}`}
       data-personal-task={task.id}
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -350,7 +387,7 @@ export function PersonalTaskRow({
                 words.current.focus();
               }}
             >
-              {isAlone ? null : (
+              {hasNobodyElse ? null : (
                 <DropdownMenuItem onSelect={() => setDoing("handing-over")}>
                   {copy.personalHandOver}
                 </DropdownMenuItem>
@@ -450,6 +487,7 @@ function RewordForm({
       <Input
         aria-label={copy.personalChange}
         className="h-8"
+        data-field-escape=""
         maxLength={MAX_TASK_TITLE_CHARS}
         onBlur={() => decide(true)}
         onChange={(event) => setWords(event.target.value)}

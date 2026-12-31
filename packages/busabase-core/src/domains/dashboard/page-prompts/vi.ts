@@ -19,6 +19,7 @@ export const copy: PagePromptCopy = {
     "settings-space-integrations": "các dịch vụ bên ngoài đã kết nối với không gian này",
     "settings-webhooks": "các webhook của không gian này",
     "settings-people": "thành viên của không gian này",
+    "settings-permissions": "những gì thành viên của không gian này có thể làm và xem",
     "settings-billing": "gói của không gian này",
   },
   titled: {
@@ -398,6 +399,16 @@ export const copy: PagePromptCopy = {
       pending: [
         "Xem ai chưa vào",
         "Liệt kê lời mời đang chờ, liên kết mời và yêu cầu tham gia, chỉ ra những cái đã lâu. Đừng thay đổi cái nào.",
+      ],
+    },
+    "settings-permissions": {
+      review: [
+        "Xem ai làm được gì",
+        "Cho tôi biết bằng lời đơn giản: theo mặc định, thành viên của không gian này có thể làm gì và xem gì, và ở nội dung nào có người được nhiều quyền hơn. Chỉ ra chỗ nào có vẻ quá mở. Đừng thay đổi gì.",
+      ],
+      change: [
+        "Đổi những gì thành viên có thể làm",
+        "Đổi những gì thành viên của không gian này có thể làm theo mặc định: ghi, chỉ đề xuất thay đổi, hoặc chỉ đọc. Hỏi tôi chọn mức nào, cho tôi biết họ sẽ không làm được gì nữa, và chỉ đổi sau khi tôi đồng ý.",
       ],
     },
     "settings-billing": {

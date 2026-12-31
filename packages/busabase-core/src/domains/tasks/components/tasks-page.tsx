@@ -11,6 +11,7 @@ import { type ComponentProps, useDeferredValue, useState } from "react";
 import { PaginationNav } from "../../dashboard/components/pagination-nav";
 import { BackLink, EmptyState } from "../../dashboard/components/primitives";
 import {
+  PersonalTaskDialog,
   PersonalTaskRow,
   PersonalTasksPage,
   toPersonalEntry,
@@ -20,8 +21,9 @@ import { useTaskCopy } from "../hooks/use-task-copy";
 import { useTaskLayout } from "../hooks/use-task-layout";
 import { fill, isTaskGroupId, sortIntoSections } from "../utils/task-view";
 import { NewTaskDialog } from "./new-task-dialog";
+import { TaskById } from "./task-by-id";
 import { TaskCalendarPage } from "./task-calendar-page";
-import { TaskDetails } from "./task-details";
+import { TaskDialog } from "./task-dialog";
 import {
   Folded,
   Frame,
@@ -211,6 +213,7 @@ function TasksPage({ orpc }: PageProps) {
 
 type AnyTask = TaskVO | PersonalTaskVO;
 const isPersonal = (task: AnyTask): task is PersonalTaskVO => !("you" in task);
+const PERSONAL_TASK_ID = /^ptk/;
 
 /**
  * Open tasks on their days: everything the reader has to do with, also what they
@@ -247,11 +250,24 @@ function SpaceTaskCalendar({ orpc }: PageProps) {
           total: space.total + (personal?.total ?? 0),
         };
       }}
-      renderRow={(task) =>
+      renderOpened={({ task, ...opened }) =>
+        task ? (
+          isPersonal(task) ? (
+            <PersonalTaskDialog {...opened} orpc={orpc} task={task} />
+          ) : (
+            <TaskDialog {...opened} orpc={orpc} title={task.title} />
+          )
+        ) : PERSONAL_TASK_ID.test(opened.id) ? (
+          <PersonalTaskDialog {...opened} orpc={orpc} task={null} />
+        ) : (
+          <TaskDialog {...opened} orpc={orpc} />
+        )
+      }
+      renderRow={(task, onOpen) =>
         isPersonal(task) ? (
           <PersonalTaskRow isAmongOthers key={task.id} orpc={orpc} task={task} />
         ) : (
-          <TaskRow key={task.id} orpc={orpc} task={task} />
+          <TaskRow key={task.id} onOpen={onOpen} orpc={orpc} task={task} />
         )
       }
       toEntry={(task) => {
@@ -325,22 +341,10 @@ function TaskGroupPage({ groupId, orpc }: PageProps & { groupId: string }) {
 
 function TaskPage({ orpc, taskId }: PageProps & { taskId: string }) {
   const { copy } = useTaskCopy();
-  const query = useQuery({
-    ...orpc.tasks.get.queryOptions({ input: { taskId } }),
-    retry: false,
-  });
   return (
     <Frame wide>
       <BackLink href="/tasks" label={copy.allTasks} />
-      {query.data ? (
-        <TaskDetails orpc={orpc} task={query.data} />
-      ) : query.isPending ? (
-        <LoadingRows />
-      ) : (query.error as { code?: string } | null)?.code === "NOT_FOUND" ? (
-        <EmptyState body={copy.notFoundBody} icon={ListTodo} title={copy.notFound} />
-      ) : (
-        <LoadProblem error={query.error} onRetry={() => void query.refetch()} />
-      )}
+      <TaskById orpc={orpc} taskId={taskId} />
     </Frame>
   );
 }

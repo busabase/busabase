@@ -230,6 +230,12 @@ const en = {
   firstDay: "First day",
   addFirstDay: "Add a first day",
 
+  // Closing a task that is open over the calendar.
+  unsentTitle: "Close without sending?",
+  unsentBody: "What you wrote will not be kept.",
+  unsentKeep: "Keep writing",
+  unsentClose: "Close anyway",
+
   // Beside content.
   openHere: "Tasks, {count} open",
   draftHere: "A change is prepared, not in effect yet",

@@ -473,8 +473,8 @@ export const dashboardZhCN: CoreI18nMessages = {
     roleWrite: "可写入",
     roleManage: "可管理",
     roleApprovalHint: "「可写入」和「可管理」还可以审批并合并此节点上的变更请求，无需空间管理员。",
-    readGrantNoopHint:
-      "本空间成员目前已能看到此节点，成员也已能对它提交变更。在这里授予「只读」不会有任何效果，更不会限制任何人——此处的权限只做加法，不会削减。若要限制谁能访问此节点，请使用上方的「限制访问」。",
+    grantNoopHint:
+      "成员在这里默认就有这个权限，或者更高。目前授予「{role}」不会有任何效果，更不会限制任何人——此处的权限只做加法，不会削减。若要限制谁能访问此节点，请使用上方的「限制访问」。成员默认能做什么，由所有者和管理员在「空间设置 → 权限」里决定。",
     requiresReadOnNode: "需要对此节点拥有只读权限",
     requiresChangeRequestOnNode: "需要对此节点拥有提交变更权限",
     requiresWriteOnNode: "需要对此节点拥有写入权限",
@@ -2711,6 +2711,8 @@ export const dashboardZhCN: CoreI18nMessages = {
     descriptionInParent:
       "选择类型并命名；它会创建在“{name}”内。你可以立即合并，也可以保留为待评审变更请求。",
     description: "选择类型并命名。你可以立即合并，也可以保留为待评审变更请求。",
+    descriptionRequestInParent: "选择类型并命名。提交后要有人批准，才会创建在“{name}”内。",
+    descriptionRequest: "选择类型并命名。提交后要有人批准，才会真正创建。",
     nameRequired: "名称为必填。",
     slugRequired: "请填写 slug —— 它会用在这个项目的网址里。",
     couldNotCreate: "无法创建",

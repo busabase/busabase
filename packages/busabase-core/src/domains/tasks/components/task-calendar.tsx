@@ -17,7 +17,6 @@ import {
 import type { UserRefVO } from "busabase-contract/types";
 import { Dialog, DialogTitle } from "kui/dialog";
 import { AlarmClock, ChevronLeft, ChevronRight, GripVertical } from "lucide-react";
-import { SPALink as Link } from "openlib/ui/dashboard";
 import { type ReactNode, useState } from "react";
 import { fmt, useCoreI18n } from "../../../i18n";
 import { UserAvatar } from "../../dashboard/components/identity";
@@ -37,13 +36,13 @@ import {
 } from "../utils/calendar-layout";
 import { addDays, type DaysChange, daysChange, type TaskDays } from "../utils/task-days";
 import { describeDays, localDay } from "../utils/task-view";
-import { TaskProblem } from "./task-parts";
+import { TaskLink, TaskProblem } from "./task-parts";
 
 export interface CalendarEntry extends TaskDays {
   id: string;
   title: string;
   overdue: boolean;
-  /** Its page. Without one it opens among the others of its day. */
+  /** Its page, for what has one. */
   href?: string;
   canMove: boolean;
   tone: "yours" | "others" | "nobody";
@@ -123,6 +122,9 @@ interface Props {
   onTurn: (day: string | null) => void;
   /** Resolves once the new days are on screen. */
   onMove: (id: string, change: DaysChange) => Promise<unknown>;
+  onOpen: (id: string) => void;
+  /** Something is open over it: the list of one day waits until that is closed. */
+  isCovered: boolean;
   /** The same ones as rows, for the list of one day. */
   renderRows: (ids: ReadonlySet<string>) => ReactNode;
   /** Beside the name of the months. */
@@ -133,8 +135,10 @@ interface Props {
 export function TaskCalendar({
   children,
   entries,
+  isCovered,
   isReading,
   onMove,
+  onOpen,
   onTurn,
   renderRows,
   weeks,
@@ -308,7 +312,7 @@ export function TaskCalendar({
                           from={week[bar.column] as string}
                           isHeld={held?.entry.id === bar.entry.id}
                           key={bar.entry.id}
-                          onOpen={() => setOpenDay(bar.entry.range.last)}
+                          onOpen={() => onOpen(bar.entry.id)}
                         />
                       ))}
                   </ul>
@@ -327,7 +331,12 @@ export function TaskCalendar({
               <p className="text-muted-foreground text-xs max-lg:hidden">{copy.undatedHint}</p>
               <ul className="grid max-h-[36rem] grid-cols-1 gap-1.5 overflow-y-auto">
                 {undated.map((entry) => (
-                  <UndatedTask entry={entry} from={fromDay} key={entry.id} />
+                  <UndatedTask
+                    entry={entry}
+                    from={fromDay}
+                    key={entry.id}
+                    onOpen={() => onOpen(entry.id)}
+                  />
                 ))}
               </ul>
             </section>
@@ -344,7 +353,7 @@ export function TaskCalendar({
 
       <Dialog
         onOpenChange={(open) => (open ? undefined : setOpenDay(null))}
-        open={openDay !== null}
+        open={openDay !== null && !isCovered}
       >
         <DialogContent
           aria-describedby={undefined}
@@ -495,7 +504,15 @@ function Whose({
   ) : null;
 }
 
-function UndatedTask({ entry, from }: { entry: CalendarEntry; from: string }) {
+function UndatedTask({
+  entry,
+  from,
+  onOpen,
+}: {
+  entry: CalendarEntry;
+  from: string;
+  onOpen: () => void;
+}) {
   const { copy } = useTaskCopy();
   return (
     <li>
@@ -510,6 +527,7 @@ function UndatedTask({ entry, from }: { entry: CalendarEntry; from: string }) {
           className="px-1.5"
           entry={entry}
           name={entry.isPersonal ? `${entry.title}, ${copy.calendarPersonal}` : entry.title}
+          onOpen={onOpen}
         />
       </Movable>
     </li>
@@ -525,24 +543,31 @@ function OpenTask({
   className: string;
   entry: CalendarEntry;
   name: string;
-  onOpen?: () => void;
+  onOpen: () => void;
 }) {
   const look = `min-w-0 flex-1 truncate text-left ${className}`;
-  if (href) {
-    return (
-      <Link aria-label={name} className={look} draggable={false} href={href} title={name}>
-        {title}
-      </Link>
-    );
-  }
-  return onOpen ? (
-    <button aria-label={name} className={look} onClick={onOpen} title={name} type="button">
+  return href ? (
+    <TaskLink
+      aria-label={name}
+      className={look}
+      draggable={false}
+      href={href}
+      onOpen={onOpen}
+      title={name}
+    >
+      {title}
+    </TaskLink>
+  ) : (
+    <button
+      aria-haspopup="dialog"
+      aria-label={name}
+      className={look}
+      onClick={onOpen}
+      title={name}
+      type="button"
+    >
       {title}
     </button>
-  ) : (
-    <span className={look} title={name}>
-      {title}
-    </span>
   );
 }
 

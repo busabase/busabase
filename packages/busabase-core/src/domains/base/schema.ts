@@ -261,6 +261,8 @@ export const busabaseRecords = pgTable(
     index("busabase_records_base_created_idx").on(base.baseId, base.createdAt),
     index("busabase_records_status_created_idx").on(base.status, base.createdAt),
     index("busabase_records_head_commit_idx").on(base.headCommitId),
+    // The activity feed: the newest records of a space, a page at a time.
+    index("busabase_records_space_updated_id_idx").on(base.spaceId, base.updatedAt, base.id),
     // A view with filters and no sort lists records in the view comparator's
     // order: updatedAt to the millisecond, then id in code point order (see
     // view-sql-plan.ts). Indexed on exactly those expressions, a Kanban

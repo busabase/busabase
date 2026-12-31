@@ -55,7 +55,7 @@ import {
   rootId,
   sentBackTo,
   takeReadable,
-  WAITING_DAYS,
+  waitingSince,
 } from "./discussions";
 import { turnIs } from "./tasks";
 import { DAY_MS, type Db, type WaitingEntry, type WaitingLists, type WaitingText } from "./types";
@@ -81,7 +81,8 @@ const whatISaid = (db: Db, actorId: string) => {
       at: sql<Date>`max(${mine.createdAt})`.as("spoke_at"),
     })
     .from(mine)
-    .where(isMine)
+    // Whatever they said before that came before every comment looked at.
+    .where(and(isMine, gte(mine.createdAt, waitingSince())))
     .groupBy(discussion)
     .as("waiting_spoke");
   /** Whom they asked something, and when first. */
@@ -152,9 +153,10 @@ const findOpenDiscussions = async (
       ),
     );
 
-  const rows = await takeReadable(db, (limit, offset) =>
-    db
-      .select({ comment: busabaseComments, mentioned: sql<boolean>`${mentionsMe}` })
+  const rows = await takeReadable(
+    db,
+    await db
+      .select({ id: busabaseComments.id, mentioned: sql<boolean>`${mentionsMe}` })
       .from(busabaseComments)
       .innerJoin(root, eq(root.id, rootId))
       .leftJoin(spoke, eq(spoke.discussion, discussionOf()))
@@ -167,7 +169,7 @@ const findOpenDiscussions = async (
           eq(busabaseComments.spaceId, getContextSpaceId()),
           within,
           isNull(busabaseComments.deletedAt),
-          gte(busabaseComments.createdAt, new Date(now().getTime() - WAITING_DAYS * DAY_MS)),
+          gte(busabaseComments.createdAt, waitingSince()),
           isNull(root.resolvedAt),
           or(mentionsMe, answersMe),
           or(isNull(spoke.at), lte(spoke.at, busabaseComments.createdAt)),
@@ -176,9 +178,7 @@ const findOpenDiscussions = async (
           notExists(sentBackTo(db, actorId)),
         ),
       )
-      .orderBy(desc(busabaseComments.createdAt), desc(busabaseComments.id))
-      .limit(limit)
-      .offset(offset),
+      .orderBy(desc(busabaseComments.createdAt), desc(busabaseComments.id)),
   );
 
   // One entry per discussion: its newest comment, waiting if any of them names me.

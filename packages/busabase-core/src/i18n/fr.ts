@@ -493,8 +493,8 @@ export const dashboardFr: CoreI18nMessages = {
     roleManage: "Gérer",
     roleApprovalHint:
       "“Peut écrire” et “Gérer” permettent aussi d'approuver et de fusionner les demandes de modification sur ce nœud — aucun administrateur de l'espace n'est nécessaire.",
-    readGrantNoopHint:
-      "Tous les membres de cet espace peuvent déjà voir ce nœud et peuvent déjà proposer des modifications. Accorder “Lecture” ici n'apporte rien et ne restreindra personne — l'accès ne fait ici que s'ajouter, jamais se retirer. Pour limiter qui peut accéder à ce nœud, utilisez “Restreindre l'accès” ci-dessus.",
+    grantNoopHint:
+      "Les membres peuvent déjà faire cela ici par défaut, ou plus. Pour l'instant, accorder “{role}” n'apporte rien et ne restreindra personne — l'accès ne fait ici que s'ajouter, jamais se retirer. Pour limiter qui peut accéder à ce nœud, utilisez “Restreindre l'accès” ci-dessus. Les propriétaires et administrateurs choisissent ce que les membres peuvent faire dans “Paramètres de l'espace → Autorisations”.",
     requiresReadOnNode: "Nécessite un accès en lecture sur ce nœud",
     requiresChangeRequestOnNode: "Nécessite un accès changeRequest sur ce nœud",
     requiresWriteOnNode: "Nécessite un accès en écriture sur ce nœud",
@@ -2904,6 +2904,10 @@ export const dashboardFr: CoreI18nMessages = {
       "Choisissez un type et nommez-le — il est créé dans « {name} ». Choisissez de fusionner immédiatement ou de le garder comme demande de modification à relire.",
     description:
       "Choisissez un type et nommez-le. Choisissez de fusionner immédiatement ou de le garder comme demande de modification à relire.",
+    descriptionRequestInParent:
+      "Choisissez un type et nommez-le. Il sera créé dans « {name} » dès que quelqu'un l'aura approuvé.",
+    descriptionRequest:
+      "Choisissez un type et nommez-le. Il sera créé dès que quelqu'un l'aura approuvé.",
     nameRequired: "Le nom est obligatoire.",
     slugRequired: "Saisissez un slug — il sert dans l'URL de cet élément.",
     couldNotCreate: "Création impossible",

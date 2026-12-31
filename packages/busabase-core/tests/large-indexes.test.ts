@@ -3,9 +3,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
+import { buildLargeIndexes, type LargeIndex } from "openlib/db/large-indexes";
 import postgres from "postgres";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { buildLargeIndexes, LARGE_INDEXES, type LargeIndex } from "../src/db/large-indexes";
+import { LARGE_INDEXES } from "../src/db/large-indexes";
 
 const migrationsFolder = path.resolve(__dirname, "../../../apps/busabase/src/db/migrations");
 
@@ -43,7 +44,7 @@ describe.skipIf(!adminUrl)("building large indexes on a real PostgreSQL", () => 
     clients.push(client);
     return client;
   };
-  const build = (client = sql, options: Parameters<typeof buildLargeIndexes>[1] = {}) =>
+  const build = (client = sql, options: Partial<Parameters<typeof buildLargeIndexes>[1]> = {}) =>
     buildLargeIndexes(client, {
       indexes: [index],
       lookAgainMs: 20,

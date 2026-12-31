@@ -43,3 +43,25 @@ export function useCalendarStart() {
     },
   };
 }
+
+export const OPEN_TASK_PARAM = "openTask";
+
+/**
+ * What is open over the calendar. The address names it, as it does an open
+ * record: it can be sent to somebody, and is there again after a reload. No link
+ * carries it to another page (`PAGE_LOCAL_SEARCH_PARAMS`).
+ */
+export function useOpenTask() {
+  const search = useSearch();
+  const [location, navigate] = useLocation();
+  return {
+    openId: new URLSearchParams(search).get(OPEN_TASK_PARAM) || null,
+    /** Null for none. */
+    setOpenId: (id: string | null) => {
+      const params = new URLSearchParams(search);
+      if (id) params.set(OPEN_TASK_PARAM, id);
+      else params.delete(OPEN_TASK_PARAM);
+      navigate(`${location}${params.size > 0 ? `?${params}` : ""}`, { replace: true });
+    },
+  };
+}

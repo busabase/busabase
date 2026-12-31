@@ -9,6 +9,7 @@ import type {
   ExcalidrawInitialDataState,
 } from "@excalidraw/excalidraw/types";
 import { useQuery } from "@tanstack/react-query";
+import { hasApiKeyLevel } from "busabase-contract/access-control/api-key-level";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import type { NodeDetailVO } from "busabase-contract/contract/node-detail-schemas";
 import type { WhiteboardDocument } from "busabase-contract/domains/rich-node/types";
@@ -25,6 +26,7 @@ import {
   WhiteboardContentSkeleton,
 } from "../../dashboard/components/skeletons";
 import { asNodeDetail } from "../../dashboard/helpers/node-detail";
+import { useNodePermissionLevel } from "../../dashboard/hooks/use-node-permission-level";
 import { useReportLoadedNode } from "../../dashboard/hooks/use-report-loaded-node";
 import type { NodeDetailProps } from "../../dashboard/node-detail-registry";
 import type { SidePanelTabProps } from "../../dashboard/side-panel-registry";
@@ -167,6 +169,8 @@ function WhiteboardEditor({
   orpc: BusabaseQueryUtils;
 }) {
   const isAnonymous = useIsAnonymousVisitor();
+  const permissionLevel = useNodePermissionLevel(detail);
+  const readOnly = isAnonymous || !hasApiKeyLevel(permissionLevel, "changeRequest");
   const fullscreenState = usePreviewFullscreen({ syncWithUrl: true });
   const node = detail.node;
   const initialScene = detail.document;
@@ -255,6 +259,7 @@ function WhiteboardEditor({
       nodeType="whiteboard"
       onSave={saveScene}
       orpc={orpc}
+      readOnly={readOnly}
       reviewRequestId={reviewRequestId}
       status={status}
     >
@@ -265,7 +270,7 @@ function WhiteboardEditor({
         key={detail.node.id}
         name={detail.node.name}
         onApi={setEditorApi}
-        readOnly={isAnonymous}
+        readOnly={readOnly}
         onChange={(elements, appState) => {
           const nextScene: WhiteboardDocument = {
             version: 1,

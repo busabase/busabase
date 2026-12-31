@@ -1,7 +1,10 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { hasApiKeyLevel } from "busabase-contract/access-control/api-key-level";
+import {
+  type ApiKeyPermissionLevel,
+  hasApiKeyLevel,
+} from "busabase-contract/access-control/api-key-level";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import type { AirAppVO } from "busabase-contract/types";
 import { CodeBlock } from "kui/ai-elements/code-block";
@@ -25,8 +28,9 @@ import {
   usePreviewFullscreen,
 } from "../../dashboard/components/preview-fullscreen";
 import { FileContentSkeleton } from "../../dashboard/components/skeletons";
-import { useWorkspacePermissionLevel } from "../../dashboard/components/split-submit-button";
+import { SubmitPermissionProvider } from "../../dashboard/components/split-submit-button";
 import { fileTreeParentPath } from "../../dashboard/helpers/file-tree-files";
+import { useNodePermissionLevel } from "../../dashboard/hooks/use-node-permission-level";
 import { useIsAnonymousVisitor } from "../../dashboard/visitor-context";
 
 /**
@@ -76,13 +80,20 @@ export function AirAppFileViewer({
 }
 
 /** The same file browser is available from detail and pinned Site previews. */
-export function AirAppFilesPanel({ orpc, airapp }: { orpc: BusabaseQueryUtils; airapp: AirAppVO }) {
+export function AirAppFilesPanel({
+  orpc,
+  airapp,
+}: {
+  orpc: BusabaseQueryUtils;
+  /** The loaded app; `nodes.get` also says what this viewer may do on it. */
+  airapp: AirAppVO & { viewerPermissionLevel?: ApiKeyPermissionLevel };
+}) {
   const messages = useCoreI18n();
   const locale = useCoreLocale();
   const queryClient = useQueryClient();
   const uploadTasks = useFileUploadTasks();
   const isAnonymous = useIsAnonymousVisitor();
-  const permissionLevel = useWorkspacePermissionLevel();
+  const permissionLevel = useNodePermissionLevel(airapp);
   const canUploadFiles = !isAnonymous && hasApiKeyLevel(permissionLevel, "changeRequest");
   const [openPath, setOpenPath] = useState<string | null>(null);
   const filesFullscreenState = usePreviewFullscreen();
@@ -160,102 +171,104 @@ export function AirAppFilesPanel({ orpc, airapp }: { orpc: BusabaseQueryUtils; a
   );
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col md:flex-row">
-      <aside className="min-h-[220px] shrink-0 border-border/60 border-b bg-muted/20 md:min-h-0 md:w-[260px] md:border-r md:border-b-0">
-        <div className="flex h-full min-h-0 flex-col">
-          <div className="flex min-h-11 items-center justify-between gap-3 border-border/50 border-b px-4">
-            <div className="font-medium text-muted-foreground text-xs">
-              {messages.nodeDetail.files}
-            </div>
-            <div className="flex items-center gap-1">
-              {canUploadFiles ? (
-                <FileTreeUploadControl
-                  availableFolders={collectFolderPaths(tree)}
-                  defaultAction="changeRequest"
-                  defaultFolder={openPath ? fileTreeParentPath(openPath) : ""}
-                  existingPaths={filePaths}
-                  labels={{
-                    root: messages.airapp.filesRoot,
-                    duplicateUploadNames: messages.airapp.duplicateUploadNames,
-                    invalidFilePath: messages.airapp.invalidFilePath,
-                    invalidUploadFileName: messages.airapp.invalidUploadFileName,
-                  }}
-                  onSubmit={uploadFiles}
-                />
-              ) : null}
-              <div className="rounded-md border border-border/70 bg-card px-1.5 py-0.5 font-mono text-muted-foreground text-[11px]">
-                {fileCount}
+    <SubmitPermissionProvider permissionLevel={permissionLevel}>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col md:flex-row">
+        <aside className="min-h-[220px] shrink-0 border-border/60 border-b bg-muted/20 md:min-h-0 md:w-[260px] md:border-r md:border-b-0">
+          <div className="flex h-full min-h-0 flex-col">
+            <div className="flex min-h-11 items-center justify-between gap-3 border-border/50 border-b px-4">
+              <div className="font-medium text-muted-foreground text-xs">
+                {messages.nodeDetail.files}
+              </div>
+              <div className="flex items-center gap-1">
+                {canUploadFiles ? (
+                  <FileTreeUploadControl
+                    availableFolders={collectFolderPaths(tree)}
+                    defaultAction="changeRequest"
+                    defaultFolder={openPath ? fileTreeParentPath(openPath) : ""}
+                    existingPaths={filePaths}
+                    labels={{
+                      root: messages.airapp.filesRoot,
+                      duplicateUploadNames: messages.airapp.duplicateUploadNames,
+                      invalidFilePath: messages.airapp.invalidFilePath,
+                      invalidUploadFileName: messages.airapp.invalidUploadFileName,
+                    }}
+                    onSubmit={uploadFiles}
+                  />
+                ) : null}
+                <div className="rounded-md border border-border/70 bg-card px-1.5 py-0.5 font-mono text-muted-foreground text-[11px]">
+                  {fileCount}
+                </div>
               </div>
             </div>
-          </div>
-          {canUploadFiles ? (
-            <p className="border-border/50 border-b px-4 py-2 text-muted-foreground text-xs">
-              {messages.airapp.filesUploadHint}
-            </p>
-          ) : null}
-          <div className="min-h-0 flex-1 overflow-auto p-2">
-            {airapp.files.length === 0 ? (
-              <div className="px-2 py-3 text-muted-foreground text-sm">
-                {messages.nodeDetail.noFilesYet}
-              </div>
-            ) : (
-              <DriveFileTree
-                className="rounded-none border-0 bg-transparent font-sans text-[13px]"
-                defaultExpanded={expandedFolders}
-                key={airapp.node.id}
-                onSelect={selectFile}
-                selectedPath={openPath ?? undefined}
-              >
-                {renderFileTree(tree)}
-              </DriveFileTree>
-            )}
-          </div>
-        </div>
-      </aside>
-
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <AirAppFileViewer fullscreenState={filesFullscreenState} openPath={openPath}>
-          {!openPath ? (
-            <div className="grid h-full min-h-[320px] place-items-center p-8 text-center text-muted-foreground text-sm">
-              {messages.nodeDetail.selectFile}
-            </div>
-          ) : fileQuery.isLoading ? (
-            <FileContentSkeleton />
-          ) : fileQuery.isError ? (
-            <div className="border-border/60 border-b bg-destructive/5 p-4 text-destructive text-sm">
-              {presentCoreError(
-                messages,
-                locale,
-                fileQuery.error,
-                messages.nodeDetail.couldNotReadFile,
+            {canUploadFiles ? (
+              <p className="border-border/50 border-b px-4 py-2 text-muted-foreground text-xs">
+                {messages.airapp.filesUploadHint}
+              </p>
+            ) : null}
+            <div className="min-h-0 flex-1 overflow-auto p-2">
+              {airapp.files.length === 0 ? (
+                <div className="px-2 py-3 text-muted-foreground text-sm">
+                  {messages.nodeDetail.noFilesYet}
+                </div>
+              ) : (
+                <DriveFileTree
+                  className="rounded-none border-0 bg-transparent font-sans text-[13px]"
+                  defaultExpanded={expandedFolders}
+                  key={airapp.node.id}
+                  onSelect={selectFile}
+                  selectedPath={openPath ?? undefined}
+                >
+                  {renderFileTree(tree)}
+                </DriveFileTree>
               )}
             </div>
-          ) : fileQuery.data &&
-            fileQuery.data.encoding !== "utf8" &&
-            fileQuery.data.assetUrl &&
-            isPreviewableAssetMime(fileQuery.data.mimeType) ? (
-            <div className="grid h-full min-h-[320px] place-items-center overflow-hidden p-4">
-              <AssetMediaPreview
-                mediaClassName="max-h-[65vh] w-full object-contain"
-                mimeType={fileQuery.data.mimeType}
-                name={fileQuery.data.displayName ?? openPath}
-                url={fileQuery.data.assetUrl}
+          </div>
+        </aside>
+
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <AirAppFileViewer fullscreenState={filesFullscreenState} openPath={openPath}>
+            {!openPath ? (
+              <div className="grid h-full min-h-[320px] place-items-center p-8 text-center text-muted-foreground text-sm">
+                {messages.nodeDetail.selectFile}
+              </div>
+            ) : fileQuery.isLoading ? (
+              <FileContentSkeleton />
+            ) : fileQuery.isError ? (
+              <div className="border-border/60 border-b bg-destructive/5 p-4 text-destructive text-sm">
+                {presentCoreError(
+                  messages,
+                  locale,
+                  fileQuery.error,
+                  messages.nodeDetail.couldNotReadFile,
+                )}
+              </div>
+            ) : fileQuery.data &&
+              fileQuery.data.encoding !== "utf8" &&
+              fileQuery.data.assetUrl &&
+              isPreviewableAssetMime(fileQuery.data.mimeType) ? (
+              <div className="grid h-full min-h-[320px] place-items-center overflow-hidden p-4">
+                <AssetMediaPreview
+                  mediaClassName="max-h-[65vh] w-full object-contain"
+                  mimeType={fileQuery.data.mimeType}
+                  name={fileQuery.data.displayName ?? openPath}
+                  url={fileQuery.data.assetUrl}
+                />
+              </div>
+            ) : fileQuery.data && fileQuery.data.encoding !== "utf8" ? (
+              <div className="p-5 text-muted-foreground text-sm">
+                {messages.nodeDetail.assetFilePreview}
+              </div>
+            ) : (
+              <CodeBlock
+                className="min-h-[calc(100vh-15rem)] min-w-0 !rounded-none !border-0 !bg-transparent [&>div>pre]:min-w-full [&>div>pre]:w-max"
+                code={fileQuery.data?.content ?? ""}
+                language={guessFileTreeLanguage(openPath)}
+                showLineNumbers
               />
-            </div>
-          ) : fileQuery.data && fileQuery.data.encoding !== "utf8" ? (
-            <div className="p-5 text-muted-foreground text-sm">
-              {messages.nodeDetail.assetFilePreview}
-            </div>
-          ) : (
-            <CodeBlock
-              className="min-h-[calc(100vh-15rem)] min-w-0 !rounded-none !border-0 !bg-transparent [&>div>pre]:min-w-full [&>div>pre]:w-max"
-              code={fileQuery.data?.content ?? ""}
-              language={guessFileTreeLanguage(openPath)}
-              showLineNumbers
-            />
-          )}
-        </AirAppFileViewer>
-      </main>
-    </div>
+            )}
+          </AirAppFileViewer>
+        </main>
+      </div>
+    </SubmitPermissionProvider>
   );
 }

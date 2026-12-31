@@ -100,6 +100,7 @@ import { asNodeDetail } from "../helpers/node-detail";
 import { NodeAvatar } from "../helpers/node-icons";
 import { useNodeLocator } from "../hooks/use-copy-locator";
 import { useNodeAgentPrompts } from "../hooks/use-node-agent-prompts";
+import { useNodePermissionLevel } from "../hooks/use-node-permission-level";
 import { useRegisterTopbarNodeActions } from "../hooks/use-register-topbar-node-actions";
 import { useRegisterTopbarNodeInfo } from "../hooks/use-register-topbar-node-info";
 import { useReportLoadedNode } from "../hooks/use-report-loaded-node";
@@ -154,7 +155,11 @@ import { PreviewFullscreenButton, usePreviewFullscreen } from "./preview-fullscr
 import { EmptyState } from "./primitives";
 import { FileContentSkeleton, NodeDetailSkeleton } from "./skeletons";
 import { SkillOverviewActionBar } from "./skill-overview-action-bar";
-import { SplitSubmitButton, useWorkspacePermissionLevel } from "./split-submit-button";
+import {
+  SplitSubmitButton,
+  SubmitPermissionProvider,
+  useWorkspacePermissionLevel,
+} from "./split-submit-button";
 
 // Re-exported for backward compat — these building blocks moved to
 // `./file-tree-browser` so `AirAppDetailView` can reuse them without a
@@ -361,14 +366,6 @@ export function FileTreeDetailView({
   const isPublicShareVisitor = useIsPublicShareVisitor();
   const buildDownloadUrl = useAssetDownloadUrlBuilder();
   const resolveAssetUrl = useAssetContentUrlResolver();
-  const permissionLevel = useWorkspacePermissionLevel();
-  const canChangeFiles =
-    nodeType === "drive" &&
-    !hideActions &&
-    !isAnonymous &&
-    hasApiKeyLevel(permissionLevel, "changeRequest");
-  const canSelectDrive =
-    nodeType === "drive" && !hideActions && !isAnonymous && hasApiKeyLevel(permissionLevel, "read");
   const uploadTasks = useOptionalFileUploadTasks();
 
   const fileTreeQuery = useQuery({
@@ -376,8 +373,13 @@ export function FileTreeDetailView({
     enabled: Boolean(slug) && !source,
   });
   // `nodes.get` is one route for every node type, so narrow to this view's branch.
-  const fileTree =
-    source?.tree ?? asNodeDetail(fileTreeQuery.isError ? undefined : fileTreeQuery.data, nodeType);
+  const loadedTree = asNodeDetail(fileTreeQuery.isError ? undefined : fileTreeQuery.data, nodeType);
+  const fileTree = source?.tree ?? loadedTree;
+  const permissionLevel = useNodePermissionLevel(loadedTree);
+  const canPropose = !isAnonymous && hasApiKeyLevel(permissionLevel, "changeRequest");
+  const canChangeFiles = nodeType === "drive" && !hideActions && canPropose;
+  const canSelectDrive =
+    nodeType === "drive" && !hideActions && !isAnonymous && hasApiKeyLevel(permissionLevel, "read");
   useReportLoadedNode(source ? undefined : fileTree?.node, onNodeLoaded);
   // `enabled: !hideActions` keeps the side-panel preview instance of this
   // same component (rendered with `hideActions`) from ever touching the
@@ -1407,8 +1409,9 @@ export function FileTreeDetailView({
 
   // One wrapper for both shapes: `Tabs` when there is a tab besides the files,
   // a plain div otherwise — so a Drive renders the identical markup it always did.
+  // Every file action below submits through this level, not the workspace one.
   const browserPane = (inTabs: boolean) => (
-    <>
+    <SubmitPermissionProvider permissionLevel={permissionLevel}>
       <FileTreeBrowserPane compactTree={nodeType === "drive" && parsedTextOpen} hasTabs={inTabs}>
         <aside className="min-h-[220px] border-border/60 border-b bg-muted/20 lg:min-h-0 lg:border-r lg:border-b-0">
           <div className="flex h-full min-h-0 flex-col">
@@ -1669,7 +1672,7 @@ export function FileTreeDetailView({
                 ) : null}
                 {fileQuery.data.encoding === "utf8" &&
                 !isAnonymous &&
-                (!source || source.saveFile) ? (
+                (source ? source.saveFile : canPropose) ? (
                   isEditing ? (
                     <div className="flex shrink-0 flex-wrap items-center gap-2">
                       <button
@@ -1913,7 +1916,7 @@ export function FileTreeDetailView({
         onSubmit={renameFolder}
         open={folderRenameTarget !== null}
       />
-    </>
+    </SubmitPermissionProvider>
   );
 
   return hasTabs ? (
@@ -2339,7 +2342,11 @@ export function FileNodeDetailView({
           tabType="file-preview"
           title={detail.node.name}
         />
-        <FileVersionsButton nodeId={detail.node.id} orpc={orpc} />
+        <FileVersionsButton
+          nodeId={detail.node.id}
+          orpc={orpc}
+          viewerPermissionLevel={detail.viewerPermissionLevel}
+        />
         <FileDownloadButton assetId={detail.asset.id} fileName={detail.asset.name} />
         <PreviewFullscreenButton
           available={fullscreenAvailable}
@@ -2459,6 +2466,8 @@ export function DocDetailView({
     enabled: Boolean(slug),
   });
   const doc = asNodeDetail(docQuery.isError ? undefined : docQuery.data, "doc");
+  const permissionLevel = useNodePermissionLevel(doc);
+  const canPropose = hasApiKeyLevel(permissionLevel, "changeRequest");
   useReportLoadedNode(doc?.node, onNodeLoaded);
   // Reading only: the editor starts from the stored body, never from this.
   const readingBody = useResolvedAssetBody(doc?.body ?? "");
@@ -2525,21 +2534,24 @@ export function DocDetailView({
               onSubmit: save,
               isLoading: busy === "save",
             }}
+            permissionLevel={permissionLevel}
           />
         </>
       ) : (
         <>
-          <button
-            className="rounded-button border px-3 py-1.5 text-sm hover:bg-muted"
-            onClick={() => {
-              setDraft(doc.body);
-              setError(null);
-              setIsEditing(true);
-            }}
-            type="button"
-          >
-            {messages.common.edit}
-          </button>
+          {canPropose ? (
+            <button
+              className="rounded-button border px-3 py-1.5 text-sm hover:bg-muted"
+              onClick={() => {
+                setDraft(doc.body);
+                setError(null);
+                setIsEditing(true);
+              }}
+              type="button"
+            >
+              {messages.common.edit}
+            </button>
+          ) : null}
           <NodeAgentPromptsButton
             orpc={orpc}
             nodeId={doc.node.id}
@@ -2765,7 +2777,9 @@ export function DocDetailView({
             onOutlineChange={handleOutlineChange}
           />
         ) : (
-          <div className="flex-1 text-muted-foreground text-sm">{messages.nodeDetail.emptyDoc}</div>
+          <div className="flex-1 text-muted-foreground text-sm">
+            {canPropose ? messages.nodeDetail.emptyDoc : messages.spaceWelcome.emptyDoc}
+          </div>
         )}
       </div>
     </div>

@@ -25,12 +25,14 @@ import {
 } from "../db/schema";
 import { busabaseTasks } from "../domains/tasks/schema/tasks";
 import {
+  type AclPlan,
   buildAuditSubjectAclSql,
   buildChangeRequestAclSql,
   buildRecordRowAclSql,
 } from "./acl-list-sql";
 import { type AuditSubjectRef, assertAuditSubjectPermission, isAuditVisibilityMiss } from "./audit";
 import { hydrateAuditEvents, loadActivityNodes } from "./audit-hydrate";
+import { readNewestFirst } from "./newest-first";
 import { ensureReady } from "./seed";
 
 /**
@@ -147,128 +149,147 @@ export const listActivityPaged = async (
   // Access is decided in each source's WHERE — the same rule
   // `assertAuditSubjectPermission(event, "read")` applies per event (see
   // acl-list-sql.ts) — so a window only carries rows the caller can see. A row
-  // the predicate flags is re-checked in JS below.
-  const changeRequestAcl = buildChangeRequestAclSql(db, busabaseChangeRequests.id, "permission");
-  const operationAcl = buildChangeRequestAclSql(
-    db,
-    busabaseOperations.changeRequestId,
-    "permission",
-  );
-  if (!changeRequestAcl || !operationAcl) throw new Error("permission ACL is never null");
-  const auditAcl = buildAuditSubjectAclSql(
-    db,
-    {
-      baseId: busabaseAuditEvents.baseId,
-      recordId: busabaseAuditEvents.recordId,
-      changeRequestId: busabaseAuditEvents.changeRequestId,
-      operationId: busabaseAuditEvents.operationId,
-      commitId: busabaseAuditEvents.commitId,
-      taskId: busabaseAuditEvents.taskId,
-      nodeId: busabaseAuditEvents.nodeId,
-    },
-    "permission",
-    // Walked through the (space, created_at, id) index until a page is full:
-    // probe row by row. The other sources sort on a column no index covers,
-    // so they examine every row anyway and let PostgreSQL hash.
-    "probe",
-  );
+  // the predicate flags is re-checked in JS below. Each source is read newest
+  // first through its own (space, time, id) index, see `readNewestFirst`.
+  const changeRequestAcl = (changeRequestId: Column, plan: AclPlan) => {
+    const acl = buildChangeRequestAclSql(db, changeRequestId, "permission", plan);
+    if (!acl) throw new Error("permission ACL is never null");
+    return acl;
+  };
+  const auditAcl = (plan: AclPlan) =>
+    buildAuditSubjectAclSql(
+      db,
+      {
+        baseId: busabaseAuditEvents.baseId,
+        recordId: busabaseAuditEvents.recordId,
+        changeRequestId: busabaseAuditEvents.changeRequestId,
+        operationId: busabaseAuditEvents.operationId,
+        commitId: busabaseAuditEvents.commitId,
+        taskId: busabaseAuditEvents.taskId,
+        nodeId: busabaseAuditEvents.nodeId,
+      },
+      "permission",
+      plan,
+    );
 
   const fetchWindow = async (cursor: typeof initialCursor) => {
-    const [crRows, opRows, recordRows, auditRows] = await Promise.all([
-      recordId
-        ? Promise.resolve([])
-        : db
+    const readChangeRequests = () => {
+      const { id, spaceId: inSpace, updatedAt } = busabaseChangeRequests;
+      const where = and(eq(inSpace, spaceId), keysetFor("change_request", updatedAt, id, cursor));
+      return readNewestFirst(
+        db,
+        { table: busabaseChangeRequests, at: updatedAt, id, where },
+        batchSize,
+        ({ newest, plan, within }) => {
+          const acl = changeRequestAcl(id, plan);
+          return db
             .select({
-              ts: busabaseChangeRequests.updatedAt,
-              tsKey: tsKeySql(busabaseChangeRequests.updatedAt),
-              id: busabaseChangeRequests.id,
-              needsScopeCheck: sql<boolean>`${changeRequestAcl.needsScopeCheck}`,
+              ts: updatedAt,
+              tsKey: tsKeySql(updatedAt),
+              id,
+              needsScopeCheck: sql<boolean>`${acl.needsScopeCheck}`,
             })
             .from(busabaseChangeRequests)
-            .where(
-              and(
-                eq(busabaseChangeRequests.spaceId, spaceId),
-                changeRequestAcl.visible,
-                keysetFor(
-                  "change_request",
-                  busabaseChangeRequests.updatedAt,
-                  busabaseChangeRequests.id,
-                  cursor,
-                ),
-              ),
+            .where(and(where, within, acl.visible))
+            .orderBy(newest, desc(id))
+            .limit(batchSize);
+        },
+      );
+    };
+    const readOperations = () => {
+      const { changeRequestId, id, spaceId: inSpace, updatedAt } = busabaseOperations;
+      const where = and(
+        eq(inSpace, spaceId),
+        recordId
+          ? or(
+              eq(busabaseOperations.targetRecordId, recordId),
+              eq(busabaseOperations.sourceRecordId, recordId),
+              eq(busabaseOperations.mergedRecordId, recordId),
             )
-            .orderBy(desc(busabaseChangeRequests.updatedAt), desc(busabaseChangeRequests.id))
-            .limit(batchSize),
-      db
-        .select({
-          ts: busabaseOperations.updatedAt,
-          tsKey: tsKeySql(busabaseOperations.updatedAt),
-          id: busabaseOperations.id,
-          changeRequestId: busabaseOperations.changeRequestId,
-          needsScopeCheck: sql<boolean>`${operationAcl.needsScopeCheck}`,
-        })
-        .from(busabaseOperations)
-        .where(
-          and(
-            eq(busabaseOperations.spaceId, spaceId),
-            operationAcl.visible,
-            recordId
-              ? or(
-                  eq(busabaseOperations.targetRecordId, recordId),
-                  eq(busabaseOperations.sourceRecordId, recordId),
-                  eq(busabaseOperations.mergedRecordId, recordId),
-                )
-              : undefined,
-            keysetFor("operation", busabaseOperations.updatedAt, busabaseOperations.id, cursor),
-          ),
-        )
-        .orderBy(desc(busabaseOperations.updatedAt), desc(busabaseOperations.id))
-        .limit(batchSize),
-      recordId
-        ? Promise.resolve([])
-        : db
+          : undefined,
+        keysetFor("operation", updatedAt, id, cursor),
+      );
+      return readNewestFirst(
+        db,
+        { table: busabaseOperations, at: updatedAt, id, where },
+        batchSize,
+        ({ newest, plan, within }) => {
+          const acl = changeRequestAcl(changeRequestId, plan);
+          return db
             .select({
-              ts: busabaseRecords.updatedAt,
-              tsKey: tsKeySql(busabaseRecords.updatedAt),
-              id: busabaseRecords.id,
+              ts: updatedAt,
+              tsKey: tsKeySql(updatedAt),
+              id,
+              changeRequestId,
+              needsScopeCheck: sql<boolean>`${acl.needsScopeCheck}`,
             })
+            .from(busabaseOperations)
+            .where(and(where, within, acl.visible))
+            .orderBy(newest, desc(id))
+            .limit(batchSize);
+        },
+      );
+    };
+    const readRecords = () => {
+      const { id, spaceId: inSpace, status, updatedAt } = busabaseRecords;
+      const where = and(
+        eq(inSpace, spaceId),
+        // Match the feed's record source (records.list is active-only), so
+        // archived records don't flood the activity feed with new events.
+        eq(status, "active"),
+        keysetFor("record", updatedAt, id, cursor),
+      );
+      return readNewestFirst(
+        db,
+        { table: busabaseRecords, at: updatedAt, id, where },
+        batchSize,
+        ({ newest, plan, within }) =>
+          db
+            .select({ ts: updatedAt, tsKey: tsKeySql(updatedAt), id })
             .from(busabaseRecords)
-            .where(
-              and(
-                eq(busabaseRecords.spaceId, spaceId),
-                // Match the feed's record source (records.list is active-only), so
-                // archived records don't flood the activity feed with new events.
-                eq(busabaseRecords.status, "active"),
-                buildRecordRowAclSql(db),
-                keysetFor("record", busabaseRecords.updatedAt, busabaseRecords.id, cursor),
-              ),
-            )
-            .orderBy(desc(busabaseRecords.updatedAt), desc(busabaseRecords.id))
+            .where(and(where, within, buildRecordRowAclSql(db, plan)))
+            .orderBy(newest, desc(id))
             .limit(batchSize),
-      db
-        .select({
-          ts: busabaseAuditEvents.createdAt,
-          tsKey: tsKeySql(busabaseAuditEvents.createdAt),
-          id: busabaseAuditEvents.id,
-          baseId: busabaseAuditEvents.baseId,
-          recordId: busabaseAuditEvents.recordId,
-          changeRequestId: busabaseAuditEvents.changeRequestId,
-          operationId: busabaseAuditEvents.operationId,
-          commitId: busabaseAuditEvents.commitId,
-          nodeId: busabaseAuditEvents.nodeId,
-          needsScopeCheck: sql<boolean>`${auditAcl.needsScopeCheck}`,
-        })
-        .from(busabaseAuditEvents)
-        .where(
-          and(
-            eq(busabaseAuditEvents.spaceId, spaceId),
-            auditAcl.visible,
-            recordId ? eq(busabaseAuditEvents.recordId, recordId) : undefined,
-            keysetFor("audit", busabaseAuditEvents.createdAt, busabaseAuditEvents.id, cursor),
-          ),
-        )
-        .orderBy(desc(busabaseAuditEvents.createdAt), desc(busabaseAuditEvents.id))
-        .limit(batchSize),
+      );
+    };
+    const readAuditEvents = () => {
+      const { createdAt, id, spaceId: inSpace } = busabaseAuditEvents;
+      const where = and(
+        eq(inSpace, spaceId),
+        recordId ? eq(busabaseAuditEvents.recordId, recordId) : undefined,
+        keysetFor("audit", createdAt, id, cursor),
+      );
+      return readNewestFirst(
+        db,
+        { table: busabaseAuditEvents, at: createdAt, id, where },
+        batchSize,
+        ({ newest, plan, within }) => {
+          const acl = auditAcl(plan);
+          return db
+            .select({
+              ts: createdAt,
+              tsKey: tsKeySql(createdAt),
+              id,
+              baseId: busabaseAuditEvents.baseId,
+              recordId: busabaseAuditEvents.recordId,
+              changeRequestId: busabaseAuditEvents.changeRequestId,
+              operationId: busabaseAuditEvents.operationId,
+              commitId: busabaseAuditEvents.commitId,
+              nodeId: busabaseAuditEvents.nodeId,
+              needsScopeCheck: sql<boolean>`${acl.needsScopeCheck}`,
+            })
+            .from(busabaseAuditEvents)
+            .where(and(where, within, acl.visible))
+            .orderBy(newest, desc(id))
+            .limit(batchSize);
+        },
+      );
+    };
+    const [crRows, opRows, recordRows, auditRows] = await Promise.all([
+      recordId ? [] : readChangeRequests(),
+      readOperations(),
+      recordId ? [] : readRecords(),
+      readAuditEvents(),
     ]);
     const events: RawEvent[] = [
       ...crRows.map((row) => ({

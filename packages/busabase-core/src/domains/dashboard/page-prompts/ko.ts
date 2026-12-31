@@ -19,6 +19,7 @@ export const copy: PagePromptCopy = {
     "settings-space-integrations": "스페이스에 연결된 외부 서비스",
     "settings-webhooks": "스페이스 웹훅",
     "settings-people": "스페이스 구성원",
+    "settings-permissions": "스페이스 구성원이 할 수 있는 일과 볼 수 있는 내용",
     "settings-billing": "스페이스 요금제",
   },
   titled: {
@@ -401,6 +402,16 @@ export const copy: PagePromptCopy = {
       pending: [
         "아직 안 들어온 사람 보기",
         "수락하지 않은 초대, 초대 링크, 참여 요청을 알려 주고 오래된 것을 짚어 주세요. 바꾸지 마세요.",
+      ],
+    },
+    "settings-permissions": {
+      review: [
+        "누가 무엇을 할 수 있는지 보기",
+        "이 스페이스의 구성원이 기본적으로 무엇을 할 수 있고 무엇을 볼 수 있는지, 어떤 콘텐츠에서 더 높은 권한을 가진 사람이 있는지 쉬운 말로 알려 주세요. 너무 느슨해 보이는 곳도 짚어 주세요. 바꾸지 마세요.",
+      ],
+      change: [
+        "구성원이 할 수 있는 일 바꾸기",
+        "이 스페이스의 구성원이 기본적으로 할 수 있는 일을 바꿔 주세요: 쓰기 가능, 변경 제안만 가능, 읽기만 가능. 어느 것으로 할지 저에게 묻고, 바꾸면 더 이상 할 수 없는 일을 알려 준 다음, 제가 좋다고 하면 바꿔 주세요.",
       ],
     },
     "settings-billing": {

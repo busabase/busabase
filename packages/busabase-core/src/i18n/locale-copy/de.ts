@@ -792,6 +792,10 @@ export const localeCopyDe: {
     calendarCut: "Nur die ersten {count} werden angezeigt.",
     firstDay: "Erster Tag",
     addFirstDay: "Ersten Tag hinzufügen",
+    unsentTitle: "Schließen, ohne zu senden?",
+    unsentBody: "Was Sie geschrieben haben, geht verloren.",
+    unsentKeep: "Weiterschreiben",
+    unsentClose: "Trotzdem schließen",
     alreadyTaken: "{name} war schneller und hat diese Aufgabe jetzt.",
     alreadyHandedOver:
       "Das haben Sie schon erledigt oder abgegeben, es wurde niemand noch einmal gefragt.",

@@ -481,8 +481,8 @@ export const dashboardVi: CoreI18nMessages = {
     roleManage: "Quản lý",
     roleApprovalHint:
       "“Có thể ghi” và “Quản lý” cũng cho phép người dùng duyệt và hợp nhất các yêu cầu thay đổi trên nút này — không cần quản trị viên không gian.",
-    readGrantNoopHint:
-      "Mọi người trong không gian này đã có thể xem nút này, và các thành viên đã có thể đề xuất thay đổi cho nút. Cấp quyền “Đọc” ở đây không thêm gì và sẽ KHÔNG hạn chế bất kỳ ai — quyền truy cập ở đây chỉ được thêm vào, không bao giờ bị thu hồi. Để giới hạn ai có thể truy cập nút này, hãy dùng “Hạn chế quyền truy cập” ở trên.",
+    grantNoopHint:
+      "Theo mặc định, thành viên đã có quyền này ở đây, hoặc cao hơn. Hiện tại, cấp quyền “{role}” không thêm gì và sẽ KHÔNG hạn chế bất kỳ ai — quyền truy cập ở đây chỉ được thêm vào, không bao giờ bị thu hồi. Để giới hạn ai có thể truy cập nút này, hãy dùng “Hạn chế quyền truy cập” ở trên. Chủ sở hữu và quản trị viên chọn những gì thành viên có thể làm trong “Cài đặt không gian → Quyền”.",
     requiresReadOnNode: "Yêu cầu quyền đọc trên nút này",
     requiresChangeRequestOnNode: "Yêu cầu quyền changeRequest trên nút này",
     requiresWriteOnNode: "Yêu cầu quyền ghi trên nút này",
@@ -2836,6 +2836,9 @@ export const dashboardVi: CoreI18nMessages = {
       'Chọn loại và đặt tên — mục sẽ được tạo trong "{name}". Chọn hợp nhất ngay hoặc giữ dưới dạng yêu cầu thay đổi để xem xét.',
     description:
       "Chọn loại và đặt tên. Chọn hợp nhất ngay hoặc giữ dưới dạng yêu cầu thay đổi để xem xét.",
+    descriptionRequestInParent:
+      'Chọn loại và đặt tên. Mục sẽ được tạo trong "{name}" khi có người phê duyệt.',
+    descriptionRequest: "Chọn loại và đặt tên. Mục sẽ được tạo khi có người phê duyệt.",
     nameRequired: "Vui lòng nhập tên.",
     slugRequired: "Nhập slug — nó được dùng trong URL của mục này.",
     couldNotCreate: "Không thể tạo",
