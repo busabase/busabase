@@ -217,6 +217,7 @@ async function startServer(argv) {
   await import(pathToFileURL(entry).href);
 }
 
+/** The exit code, or undefined when there is nothing left to do but let the process end. */
 async function runClientCli(argv) {
   let runCli;
   try {
@@ -226,8 +227,9 @@ async function runClientCli(argv) {
     if (existsSync(siblingBin)) {
       process.env.BUSABASE_CLI_DELEGATED_ARGV = JSON.stringify(argv);
       // Same Windows drive-letter rule as the server entry above.
+      // That bin prints, flushes and sets the exit code itself.
       await import(pathToFileURL(siblingBin).href);
-      return 0;
+      return undefined;
     }
     const message = error instanceof Error ? error.message : String(error);
     console.error(
@@ -238,7 +240,8 @@ async function runClientCli(argv) {
         "For one-off npm usage, prefer:\n" +
         "  npm exec -y --package busabase@latest -- busabase <command>\n",
     );
-    return 1;
+    process.exitCode = 1;
+    return undefined;
   }
   return await runCli(argv);
 }
@@ -250,6 +253,7 @@ async function main() {
     return;
   }
   const code = await runClientCli(argv);
+  if (code === undefined) return;
   // The delegated client help doesn't know about the server role — append it.
   const wantsHelp = argv.length === 0 || ["-h", "--help", "help"].includes(argv[0]);
   if (wantsHelp && code === 0) {
@@ -260,7 +264,8 @@ async function main() {
   // stderr only, same reasoning as busabase-cli's own bin — a delegated
   // command's stdout is the contract a caller's `--output json` parses.
   await printUpdateNoticeIfAny();
-  process.exit(code);
+  const { exitAfterFlush } = await import("busabase-cli");
+  await exitAfterFlush(code);
 }
 
 await main();

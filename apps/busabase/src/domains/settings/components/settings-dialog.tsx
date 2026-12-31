@@ -2,6 +2,7 @@
 
 import { createBusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import { PageAgentPromptsButton } from "busabase-core/dashboard/page-agent-prompts-button";
+import type { PromptPage } from "busabase-core/dashboard/page-prompts/catalog";
 import type { AppBrandingSettingsLabels } from "busabase-core/domains/settings/components/app-branding-settings-tab";
 import { AppBrandingSettingsTab } from "busabase-core/domains/settings/components/app-branding-settings-tab";
 import { SpaceInstructionsSettings } from "busabase-core/domains/space-instructions/components/space-instructions-settings";
@@ -38,9 +39,6 @@ import type { WebhookSettingsLabels } from "~/domains/webhook/components/webhook
 import { WebhookSettingsTab } from "~/domains/webhook/components/webhook-settings-tab";
 import type { TranslationFunctions } from "~/i18n/i18n-types";
 
-/** One local server, no account and a single space: nothing to pin a prompt to. */
-const AGENT_INTEGRATION = { edition: "desktop" } as const;
-
 export type SettingsDialogLabels = TranslationFunctions["settingsDialog"];
 
 interface LanguageOption {
@@ -57,6 +55,20 @@ type SettingsTab =
   | "vault"
   | "webhook"
   | "cloudConnect";
+
+/** What each tab's Agent Prompts button is about; `null` where only the person themselves can act. */
+const TAB_PROMPTS: Record<SettingsTab, PromptPage | null> = {
+  language: null,
+  spaceInstructions: "settings-space-instructions",
+  branding: null,
+  filePreview: null,
+  vault: null,
+  webhook: "settings-webhooks",
+  cloudConnect: null,
+};
+
+/** One local server, no account and a single space: nothing to pin a prompt to. */
+const AGENT_INTEGRATION = { edition: "desktop" } as const;
 
 interface Props {
   labels: SettingsDialogLabels;
@@ -149,13 +161,15 @@ export function SettingsDialog({
     { id: "cloudConnect", icon: Cloud, label: labels.cloudConnectTab() },
   ];
 
+  const promptPage = TAB_PROMPTS[activeTab];
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className="flex max-h-[85vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl"
         showCloseButton={false}
       >
-        <DialogHeader className="border-b px-6 py-4">
+        <DialogHeader className="border-b py-4 pr-32 pl-6 text-left sm:pr-60">
           <DialogTitle>{labels.title()}</DialogTitle>
           <DialogDescription>{labels.description()}</DialogDescription>
         </DialogHeader>
@@ -185,13 +199,6 @@ export function SettingsDialog({
             ) : null}
             {activeTab === "spaceInstructions" ? (
               <div className="space-y-8">
-                <div className="-mb-5 flex justify-end">
-                  <PageAgentPromptsButton
-                    agentIntegration={AGENT_INTEGRATION}
-                    page="settings-space-instructions"
-                    path="/home"
-                  />
-                </div>
                 <SpaceInstructionsSettings canManage orpc={instructionsOrpc} spaceId="local" />
                 {/* The other piece of space configuration a customer meets first:
                     which Doc/HTML page Home opens with. */}
@@ -217,16 +224,7 @@ export function SettingsDialog({
               <VaultSettingsTab labels={vaultLabels} active={activeTab === "vault"} />
             ) : null}
             {activeTab === "webhook" ? (
-              <>
-                <div className="mb-3 flex justify-end">
-                  <PageAgentPromptsButton
-                    agentIntegration={AGENT_INTEGRATION}
-                    page="settings-webhooks"
-                    path="/home"
-                  />
-                </div>
-                <WebhookSettingsTab labels={webhookLabels} active={activeTab === "webhook"} />
-              </>
+              <WebhookSettingsTab labels={webhookLabels} active={activeTab === "webhook"} />
             ) : null}
             {activeTab === "cloudConnect" ? (
               <CloudConnectSettingsTab
@@ -237,6 +235,16 @@ export function SettingsDialog({
             ) : null}
           </div>
         </div>
+        {promptPage ? (
+          <div className="absolute top-2 right-12">
+            <PageAgentPromptsButton
+              agentIntegration={AGENT_INTEGRATION}
+              key={promptPage}
+              page={promptPage}
+              path="/home"
+            />
+          </div>
+        ) : null}
         <DialogClose
           aria-label={labels.close()}
           className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:bg-accent focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none"

@@ -44,14 +44,16 @@ test("desktop sidebar identifies the active workspace without marketing copy", a
   await expect(page.getByRole("menuitem", { name: "Add workspace" })).toHaveCount(0);
 });
 
-test("mobile Inbox views stay in one bounded, horizontally scrollable row", async ({ page }) => {
+test("mobile change request lists stay in one bounded, horizontally scrollable row", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/dashboard/local/inbox?demo=1");
+  await page.goto("/dashboard/local/change-requests?demo=1");
 
-  const toolbar = page.getByTestId("inbox-toolbar");
+  const toolbar = page.getByTestId("list-toolbar");
   await expect(toolbar).toBeVisible({ timeout: RENDER_TIMEOUT });
   expect((await toolbar.boundingBox())?.height).toBeLessThanOrEqual(52);
-  await expectSingleLineScroller(page.getByTestId("inbox-view-tabs"));
+  await expectSingleLineScroller(page.getByTestId("list-tabs"));
 });
 
 test("mobile Base separates record actions from horizontally scrollable views", async ({

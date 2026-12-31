@@ -151,23 +151,11 @@ test("record detail exposes the Agent dropdown without losing the prompts handof
     timeout: 45_000,
   });
 
+  // The record toolbar has one compact button; the dropdown is in the dialog it opens.
   const primary = page.getByTestId("node-agent-prompts-button");
   const dropdown = page.getByTestId("node-agent-actions-trigger");
   await expect(primary).toBeVisible();
-  await expect(dropdown).toBeVisible();
-  await dropdown.click();
-
-  const menu = page.getByRole("menu");
-  await expect(menu).toBeVisible();
-  await expect(menu.getByRole("menuitem").first()).toBeVisible();
-  const menuScreenshot = testInfo.outputPath("01-record-agent-dropdown.png");
-  await page.screenshot({ path: menuScreenshot });
-  await testInfo.attach("record Agent dropdown", {
-    path: menuScreenshot,
-    contentType: "image/png",
-  });
-
-  await page.keyboard.press("Escape");
+  await expect(dropdown).toHaveCount(0);
   await primary.click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
@@ -175,12 +163,27 @@ test("record detail exposes the Agent dropdown without losing the prompts handof
   await expect(
     dialog.getByRole("button", { name: "Connect an agent first", exact: true }),
   ).toBeVisible();
-  const dialogScreenshot = testInfo.outputPath("02-record-prompts-handoff.png");
+  const dialogScreenshot = testInfo.outputPath("01-record-prompts-handoff.png");
   await page.screenshot({ path: dialogScreenshot });
   await testInfo.attach("record prompts handoff", {
     path: dialogScreenshot,
     contentType: "image/png",
   });
+
+  await dialog.getByTestId("node-agent-actions-trigger").click();
+  const menu = page.getByRole("menu");
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole("menuitem").first()).toBeVisible();
+  const menuScreenshot = testInfo.outputPath("02-record-agent-dropdown.png");
+  await page.screenshot({ path: menuScreenshot });
+  await testInfo.attach("record Agent dropdown", {
+    path: menuScreenshot,
+    contentType: "image/png",
+  });
+
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(dialog).toBeVisible();
 });
 
 test("custom prompts reach the dialog without riding along on the node listing", async ({

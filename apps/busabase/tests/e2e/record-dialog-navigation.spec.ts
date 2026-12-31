@@ -249,3 +249,167 @@ test.describe("record dialog on a phone", () => {
     await expect(dialog).toHaveCount(0);
   });
 });
+
+test("edit in the dialog, expand repeatedly and return to the original view", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(180_000);
+  const slug = `details-${Date.now()}`;
+  const base = await json<BaseVO>(
+    await request.post("/api/v1/bases", {
+      data: {
+        autoMerge: true,
+        slug,
+        name: "Supplier reviews",
+        fields: [{ name: "Company", slug: "company", type: "text", required: true }],
+      },
+    }),
+  );
+  await json(
+    await request.post(`/api/v1/bases/${base.id}/records/bulk-change-request`, {
+      data: {
+        autoMerge: true,
+        records: [{ company: "Ferry Studio" }, { company: "Magnolia Studio" }],
+      },
+    }),
+  );
+  await page.goto(`/dashboard/local/base/${slug}?lang=en&recordPageSize=25`);
+  const rows = page.locator("[data-expand-record]");
+  await rows.first().waitFor();
+  await page.getByTestId("base-record-find-input").fill("Studio");
+  await expect(page).toHaveURL(/recordFind=Studio/);
+  const original = page.url();
+  await rows.first().click();
+  const dialog = page.getByTestId("record-detail-dialog");
+  const edit = page.getByTestId("record-edit");
+  const heading = page.getByTestId("record-page-heading");
+  const title = heading.locator('[aria-current="page"]');
+  const company = page.getByLabel("Company", { exact: true });
+  const save = page.getByRole("button", { name: "Save changes", exact: true });
+  const expand = dialog.getByRole("link", { name: "Open full page" });
+  await edit.waitFor();
+  const preview = page.url();
+  await edit.click();
+  await expect(page).toHaveURL(preview);
+  await expect(dialog.getByTestId("record-next")).toHaveCount(0);
+  await company.fill("Oriole Studio");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Keep editing" }).click();
+  await expect(company).toHaveValue("Oriole Studio");
+  await save.click();
+  await expect(dialog).toHaveAccessibleName("Oriole Studio");
+  await expect(page).toHaveURL(preview);
+  await dialog.getByTestId("record-next").click();
+  await expect(dialog).not.toHaveAccessibleName("Oriole Studio");
+  await expect(dialog.getByTestId("record-previous")).toBeEnabled();
+  const last = page.url();
+  const id = new URL(last).searchParams.get("record");
+  const dialogTitle = await dialog.getByRole("heading", { level: 1 }).innerText();
+  await expand.click();
+  await title.waitFor();
+  const length = await page.evaluate(() => history.length);
+  for (let cycle = 0; cycle < 10; cycle++) {
+    await page.getByTestId("record-minimize").click();
+    await expect(page).toHaveURL(last);
+    await expand.click();
+    await title.waitFor();
+    expect(await page.evaluate(() => history.length)).toBe(length);
+  }
+  const full = page.url();
+  const baseLink = heading.getByRole("link", { name: "Supplier reviews", exact: true });
+  await expect(baseLink).toBeVisible();
+  await expect(title).toHaveText(dialogTitle);
+  await baseLink.click();
+  await expect(page).toHaveURL(original);
+  await expect(page.locator(`[data-expand-record="${id}"]`)).toBeFocused();
+  expect(await page.evaluate(() => history.length)).toBe(length);
+  await page.locator(`[data-expand-record="${id}"]`).click();
+  await expand.click();
+  await expect(page).toHaveURL(full);
+  await edit.click();
+  await expect(page).toHaveURL(/\/edit\?/);
+  await company.fill("Unsubmitted");
+  await page.getByTestId("record-back").click();
+  await page.getByRole("button", { name: "Discard changes", exact: true }).click();
+  await expect(page).toHaveURL(full);
+  await expect(title).not.toHaveText("Unsubmitted");
+  await page.getByTestId("record-close").click();
+  await expect(page).toHaveURL(original);
+  await expect(page.locator(`[data-expand-record="${id}"]`)).toBeFocused();
+  await rows.first().click();
+  await expand.click();
+  await page.getByTestId("record-back").click();
+  await expect(page).toHaveURL(original);
+  await expect(dialog).toHaveCount(0);
+
+  // An action on the host toaster must stay clickable through the modal's focus trap.
+  await rows.first().click();
+  await edit.click();
+  await company.fill("Pending Studio");
+  await page.getByRole("button", { name: "More submit options" }).click();
+  await page.getByRole("menuitem", { name: "Submit change request", exact: true }).click();
+  await expect(dialog.getByTestId("record-edit")).toBeVisible();
+  await expect(dialog).not.toHaveAccessibleName("Pending Studio");
+  await page.getByText("View request", { exact: true }).click();
+  await expect(page).toHaveURL(/\/inbox\/crq/);
+});
+
+for (const presentation of ["dialog", "page"]) {
+  for (const decision of ["Keep editing", "Discard changes"]) {
+    test(`View request protects a newer ${presentation} draft: ${decision}`, async ({
+      page,
+      request,
+    }) => {
+      const base = await json<BaseVO>(
+        await request.post("/api/v1/bases", {
+          data: {
+            autoMerge: true,
+            slug: `proposal-${presentation}-${Date.now()}`,
+            name: "Supplier proposals",
+            fields: [{ name: "Company", slug: "company", type: "text", required: true }],
+          },
+        }),
+      );
+      await json(
+        await request.post(`/api/v1/bases/${base.id}/change-requests`, {
+          data: { autoMerge: true, fields: { company: "Harbor Studio" } },
+        }),
+      );
+      await page.goto(`/dashboard/local/base/${base.slug}?lang=en`);
+      await page.getByRole("button", { name: "Open: Harbor Studio", exact: true }).click();
+      if (presentation === "page") {
+        await page.getByRole("link", { name: "Open full page" }).click();
+        await expect(page.getByTestId("record-page-heading")).toBeVisible();
+      }
+      const edit = page.getByTestId("record-edit");
+      const company = page.getByLabel("Company", { exact: true });
+      await edit.click();
+      await company.fill("First proposal");
+      await page.getByRole("button", { name: "More submit options" }).click();
+      const submitted = page.waitForResponse("**/api/rpc/records/changeRequest");
+      await page.getByRole("menuitem", { name: "Submit change request" }).click();
+      const response = await submitted;
+      expect(response.ok()).toBe(true);
+      const { json: proposal }: { json: { id: string } } = await response.json();
+
+      // The toast belongs to the first submission, but the guard belongs to the new editor.
+      await edit.click();
+      await company.fill("New draft");
+      const editingUrl = page.url();
+      await page.getByText("View request", { exact: true }).click();
+      await expect(page.getByText("Discard unsaved changes?", { exact: true })).toBeVisible();
+      await expect(page).toHaveURL(editingUrl);
+      await page.getByRole("button", { name: decision, exact: true }).click();
+      if (decision === "Keep editing") {
+        await expect(company).toHaveValue("New draft");
+        await expect(company).toBeFocused();
+        await expect(page).toHaveURL(editingUrl);
+      } else {
+        await expect(page).toHaveURL(
+          (url) => url.pathname === `/dashboard/local/inbox/${proposal.id}`,
+        );
+      }
+    });
+  }
+}

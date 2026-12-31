@@ -27,12 +27,14 @@ import {
   CalendarClock,
   CalendarDays,
   ExternalLink,
+  GitPullRequest,
   Globe,
   Images,
   Inbox,
   LayoutGrid,
   Link2,
   ListTodo,
+  MessageCircle,
   MessagesSquare,
   Network,
   Shapes,
@@ -222,7 +224,7 @@ export function BusabaseDashboardShell({
       <>
         <DropdownMenuItem
           onSelect={() => navigateInWorkspace("/inbox")}
-          className={currentPath.startsWith("/inbox") ? "bg-accent" : undefined}
+          className={currentPath === "/inbox" ? "bg-accent" : undefined}
         >
           <Inbox />
           <span>{coreMessages.nav.inbox}</span>
@@ -233,6 +235,21 @@ export function BusabaseDashboardShell({
         >
           <ListTodo />
           <span>{coreMessages.nav.tasks}</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => navigateInWorkspace("/change-requests")}
+          // One change keeps its address under /inbox, and belongs to this page.
+          className={/^\/(change-requests|inbox\/)/.test(currentPath) ? "bg-accent" : undefined}
+        >
+          <GitPullRequest />
+          <span>{coreMessages.nav.changeRequests}</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => navigateInWorkspace("/comments")}
+          className={currentPath.startsWith("/comments") ? "bg-accent" : undefined}
+        >
+          <MessageCircle />
+          <span>{coreMessages.nav.comments}</span>
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => navigateInWorkspace(openCalendarHref)}>
           <CalendarDays />

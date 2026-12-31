@@ -44,7 +44,7 @@ const jobs = [
 // Optional title shown centered in the window bar, keyed by filename.
 const titles = {
   "busabase-workspace-home.png": "Workspace — Home",
-  "busabase-inbox-review.png": "Inbox — Change Requests",
+  "busabase-inbox-review.png": "Change requests",
   "busabase-agent-output-preview.png": "Change Request — Review",
   "busabase-record-detail-audit.png": "Record — History & Audit",
   "busabase-base-table.png": "Base",

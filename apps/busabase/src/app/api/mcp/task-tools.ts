@@ -2,7 +2,7 @@ import {
   BUSABASE_TASKS,
   type BusabaseTaskClient,
   type TaskDefinition,
-  taskInputSchema,
+  taskMcpInputSchema,
 } from "busabase-contract/tasks";
 import type { McpCustomTool } from "openlib/mcp";
 
@@ -24,7 +24,7 @@ const toCustomTool = (
   name: task.name,
   title: task.summary,
   description: describeTask(task),
-  inputSchema: taskInputSchema(task.params, { omitCliOnly: true }),
+  inputSchema: taskMcpInputSchema(task),
   keyPath: ["tasks", task.name],
   annotations: {
     readOnlyHint: task.annotations.readOnly,

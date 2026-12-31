@@ -2,7 +2,9 @@
 // Usage: pnpm --filter busabase dev (port 15419) running, then `node scripts/capture-readme-screenshots.mjs`
 // Other locales: `CAPTURE_LANG=zh-CN node scripts/capture-readme-screenshots.mjs`, then
 // `node scripts/generate-window-frames.mjs` to frame them. `CAPTURE_ONLY=key1,key2`
-// limits the scenario pass to those scenario keys.
+// limits the scenario pass to those scenario keys, `CAPTURE_KINDS=inbox,review` to
+// those pages of them. `CAPTURE_SHOTS=busabase-inbox-review.png` takes only those of
+// the single pictures, and none when it is empty.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -503,7 +505,7 @@ const routeForScenarioShot = (scenario, kind) => {
     return `${BASE}/dashboard/local/base/${scenario.base}${suffix}`;
   }
   if (kind === "inbox") {
-    return `${BASE}/dashboard/local/inbox${suffix}`;
+    return `${BASE}/dashboard/local/change-requests${suffix}&changeList=review`;
   }
   if (kind === "review") {
     return `${BASE}/dashboard/local/inbox/${scenario.cr}${suffix}`;
@@ -524,7 +526,7 @@ const shots = [
   },
   {
     file: "busabase-inbox-review.png",
-    url: `${BASE}/dashboard/local/inbox?view=review&demo=1`,
+    url: `${BASE}/dashboard/local/change-requests?changeList=review&demo=1`,
     waitFor: "text=For review",
   },
   {
@@ -675,7 +677,9 @@ const waitForImages = async () => {
     .catch(() => console.warn("! some images in view never loaded"));
 };
 
+const onlyShots = process.env.CAPTURE_SHOTS?.split(",").map((file) => file.trim());
 for (const shot of LANG === "en" ? shots : []) {
+  if (onlyShots && !onlyShots.includes(shot.file)) continue;
   await gotoShot(shot.url);
   try {
     await page.waitForSelector(shot.waitFor, { timeout: 15000 });
@@ -690,7 +694,7 @@ for (const shot of LANG === "en" ? shots : []) {
 }
 
 // Agent Integration dialog tabs (English-only; the demo dialog is not localized).
-if (LANG === "en") {
+if (LANG === "en" && !onlyShots) {
   await gotoShot(`${BASE}/dashboard/local/inbox?demo=1`);
   await page.waitForTimeout(800);
   // Open the dialog from the sidebar footer button (before it opens, the only
@@ -718,8 +722,9 @@ if (LANG === "en") {
 
 // CAPTURE_ONLY=key1,key2 re-captures just those scenarios (e.g. after a timeout).
 const only = process.env.CAPTURE_ONLY?.split(",").map((key) => key.trim());
+const onlyKinds = process.env.CAPTURE_KINDS?.split(",").map((kind) => kind.trim());
 for (const scenario of scenarioShots.filter((s) => !only || only.includes(s.key))) {
-  for (const cell of scenario.cells) {
+  for (const cell of scenario.cells.filter((c) => !onlyKinds || onlyKinds.includes(c.kind))) {
     const file = `${scenario.key}-${cell.kind}.png`;
     const url = routeForScenarioShot(scenario, cell.kind);
     await gotoShot(url);

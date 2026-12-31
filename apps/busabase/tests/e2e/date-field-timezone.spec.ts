@@ -157,10 +157,9 @@ test("Beijing turns on Include time and sets a Friday 18:00 deadline", async ({
       .getByTestId("base-records-grid")
       .getByRole("button", { name: `Open: ${title}`, exact: true })
       .click({ timeout: 60_000 });
-    // An icon in the dialog's toolbar: it has a name, but no text.
     await page
       .getByRole("dialog", { name: title })
-      .getByRole("link", { name: "Edit", exact: true })
+      .getByRole("button", { name: "Edit", exact: true })
       .click();
     // The picker opens on the value's month (or today's), so steer it to the target day.
     const [day, time] = wallTime.split("T") as [string, string];
@@ -181,8 +180,8 @@ test("Beijing turns on Include time and sets a Friday 18:00 deadline", async ({
     if (title === "Launch landing page") {
       await page.screenshot({ path: test.info().outputPath("04-beijing-enters-18-00.png") });
     }
-    await page.getByRole("button", { name: "Update Now", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Update Now", exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Save changes", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Save changes", exact: true })).toHaveCount(0);
     // The button is gone while it still saves, and closing the browser would cut that off.
     await expect.poll(() => storedDeadlines(request)).toContain(`${wallTime}:00+08:00`);
   }

@@ -89,13 +89,13 @@ test("a relation switched to two-way can be edited from either side", async ({
 
   // 2. Edit from the other side: add Pilot to Acme.
   await page.goto(`/dashboard/base/${companies.slug}/${acme.id}`);
-  await page.getByRole("link", { name: "Edit", exact: true }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
   await expect(page.getByText("Both sides can be edited and always stay in sync.")).toBeVisible();
   await page.getByRole("button", { name: deals.name, exact: true }).click();
   await page.getByRole("checkbox", { name: "Pilot", exact: true }).check();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("searchbox")).toBeHidden();
-  await page.getByRole("button", { name: "Update Now" }).click();
+  await page.getByRole("button", { name: "Save changes" }).click();
 
   // Single-value Company: Pilot MOVED from Globex to Acme; both sides agree.
   await expect.poll(async () => (await payload(pilot.id)).company).toEqual([acme.id]);

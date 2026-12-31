@@ -463,6 +463,13 @@
       "when": 1798575929789,
       "tag": "0065_flippant_giant_man",
       "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1798629299860,
+      "tag": "0066_bizarre_wasp",
+      "breakpoints": true
     }
   ]
 }
