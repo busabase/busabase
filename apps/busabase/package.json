@@ -20,7 +20,7 @@
     "pglite",
     "cli"
   ],
-  "version": "1.22.0",
+  "version": "1.23.0",
   "private": false,
   "license": "MIT",
   "homepage": "https://github.com/busabase/busabase/tree/main/apps/busabase",
@@ -73,7 +73,7 @@
     "demo:airapps": "tsx scripts/demo/14-airapps.ts",
     "demo:zh-CN": "tsx scripts/demo/zh-CN.ts",
     "db:migrate": "drizzle-kit migrate",
-    "db:migrate:deploy": "drizzle-kit migrate",
+    "db:migrate:deploy": "node dist/seed/prepare-postgres.cjs && drizzle-kit migrate",
     "db:seed": "NODE_OPTIONS='--conditions react-server' tsx src/db/seed/main.ts",
     "db:seed:build": "tsdown --config tsdown.seed.config.ts --concurrency 1",
     "db:seed:prod": "node dist/seed/main.cjs",
