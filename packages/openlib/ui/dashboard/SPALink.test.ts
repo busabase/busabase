@@ -28,6 +28,10 @@ describe("mergeSearchIntoHref", () => {
     const calendar = "space=a&taskLayout=calendar&taskWeek=2027-01-10";
     expect(mergeSearchIntoHref("/tasks/tsk1", calendar)).toBe(`/tasks/tsk1?${calendar}`);
     expect(mergeSearchIntoHref("/tasks/personal", calendar)).toBe(`/tasks/personal?${calendar}`);
+    // What is open over the calendar stays there, also on the way to its own page.
+    expect(mergeSearchIntoHref("/tasks/tsk1", `${calendar}&openTask=tsk1`)).toBe(
+      `/tasks/tsk1?${calendar}`,
+    );
     for (const page of ["/home", "/doc/a", "/tasks-of-old"]) {
       expect(mergeSearchIntoHref(page, calendar)).toBe(`${page}?space=a`);
     }
