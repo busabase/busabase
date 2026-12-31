@@ -19,26 +19,13 @@ if (!existsSync(builtCli)) {
 try {
   if (delegatedArgvJson) {
     delete process.env.BUSABASE_CLI_DELEGATED_ARGV;
-    const { runCli } = await import(programmaticEntry.href);
+    const { exitAfterFlush, runCli } = await import(programmaticEntry.href);
     const delegatedArgv = JSON.parse(delegatedArgvJson);
     if (!Array.isArray(delegatedArgv) || delegatedArgv.some((arg) => typeof arg !== "string")) {
       throw new Error("BUSABASE_CLI_DELEGATED_ARGV must be a JSON string array.");
     }
     const delegatedExit = await runCli(delegatedArgv);
-    // process.exit() drops whatever stdout has not flushed, and stdout is async when
-    // it is a pipe — so a large `--output json` body would arrive truncated at one
-    // pipe buffer. Inlined rather than imported from dist: this file is the entry
-    // point and must keep working even when dist is mid-build. See src/flush-stdio.ts.
-    for (const stream of [process.stdout, process.stderr]) {
-      if (stream.writableLength > 0) await new Promise((done) => stream.write("", done));
-    }
-    // Same Windows exception as src/cli.ts: exiting mid-fetch can abort Node there.
-    if (process.platform === "win32") {
-      process.exitCode = delegatedExit;
-      setTimeout(() => process.exit(delegatedExit), 1000).unref();
-    } else {
-      process.exit(delegatedExit);
-    }
+    await exitAfterFlush(delegatedExit);
   } else {
     await import(builtCli.href);
   }

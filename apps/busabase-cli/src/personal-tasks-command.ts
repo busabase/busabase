@@ -28,7 +28,7 @@ export function registerPersonalTaskCommands(program: Command, deps: PeopleTaskC
     .command("create")
     .description("Remind your user. Nobody else is told")
     .requiredOption("--title <text>", "what to do")
-    .option("--note <text>", "anything they will need then")
+    .option("--note <text>", "anything they will need then, in Markdown")
     .option(
       "--due-date <YYYY-MM-DD>",
       "the day to remind them (default: today, or when the task it follows ends)",
@@ -85,7 +85,7 @@ Requires Agent key level: read`,
       ]),
     )
     .option("--title <text>", "what to do")
-    .option("--note <text>", "anything they will need then")
+    .option("--note <text>", "anything they will need then, in Markdown")
     .option("--due-date <YYYY-MM-DD>", "the new day")
     .option("--clear-due-date", "no day any more")
     .option("--start-date <YYYY-MM-DD>", "the new first day, when it takes several")

@@ -8,6 +8,7 @@ export {
   DEFAULT_BASE_URL,
   normalizeBaseUrl,
 } from "busabase-sdk";
+export { exitAfterFlush } from "./flush-stdio.js";
 export { render } from "./format.js";
 export { HELP, pkgVersion, runCli } from "./run.js";
 export { checkForUpdate } from "./update-check.js";

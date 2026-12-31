@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { BusabaseClient } from "busabase-sdk";
 import { type Command, Option, type OptionValues } from "commander";
 import { CliOutcomeError } from "./errors.js";
@@ -53,12 +54,23 @@ export const changedDays = (opts: OptionValues) => {
   };
 };
 
+const BRIEF_PARTS = [
+  ["why", "why"],
+  ["materials", "materials"],
+  ["doneWhen", "done-when"],
+] as const;
+
+/** Each part as written in its flag or in a file. */
 const briefOf = (opts: OptionValues) => {
-  const brief = {
-    ...(opts.why === undefined ? {} : { why: text(opts, "why") }),
-    ...(opts.materials === undefined ? {} : { materials: text(opts, "materials") }),
-    ...(opts.doneWhen === undefined ? {} : { doneWhen: text(opts, "doneWhen") }),
-  };
+  const brief: Partial<Record<(typeof BRIEF_PARTS)[number][0], string>> = {};
+  for (const [key, flag] of BRIEF_PARTS) {
+    const file = text(opts, `${key}File`);
+    if (file !== undefined && opts[key] !== undefined) {
+      throw usage(`Pass --${flag} or --${flag}-file, not both.`);
+    }
+    const words = file === undefined ? text(opts, key) : readFileSync(file, "utf8");
+    if (words !== undefined) brief[key] = words;
+  }
   return Object.keys(brief).length > 0 ? brief : undefined;
 };
 
@@ -67,9 +79,12 @@ const addBriefFlags = (cmd: Command) =>
     .option("--why <text>", "why it needs doing (Markdown)")
     .option(
       "--materials <text>",
-      "where the material is: links, records, file names, pictures (Markdown)",
+      "what they need for it: steps, links, records, file names, pictures (Markdown)",
     )
-    .option("--done-when <text>", "what counts as done (Markdown)");
+    .option("--done-when <text>", "what counts as done (Markdown)")
+    .option("--why-file <path>", "read --why from a Markdown file")
+    .option("--materials-file <path>", "read --materials from a Markdown file")
+    .option("--done-when-file <path>", "read --done-when from a Markdown file");
 
 const ONE_TASK_FLAGS = [
   "title",
@@ -80,6 +95,9 @@ const ONE_TASK_FLAGS = [
   "why",
   "materials",
   "doneWhen",
+  "whyFile",
+  "materialsFile",
+  "doneWhenFile",
   "visibility",
   "nodeId",
   "recordId",
@@ -171,9 +189,24 @@ Examples:
   busabase-cli tasks create --group-title "Price change" --tasks-json \\
     '[{"title":"Update the site","assignee":"Lin"},{"title":"New poster","team":"Design","dueDate":"2026-12-31"}]'
 
---why, --materials and --done-when are Markdown. To show a picture, run
-\`busabase-cli assets upload --file shelf.png\` first, then write
-![the shelf](/api/assets/<assetId>/raw) in one of them. Whoever sees the task sees it.
+--why, --materials and --done-when are Markdown and shown formatted: lists, tables and
+\`- [ ]\` checklists. A fenced mermaid block is drawn as a diagram and a fenced svg block as a
+picture, so branches, hand-overs and causes need no image file. Put these in a file, because in
+quotes the shell would run the backticks. In steps.md, for example:
+
+  \`\`\`mermaid
+  flowchart LR
+    accTitle: From the order to the table
+    A[Order] --> B{Paid?} -- yes --> C[Kitchen] --> D[Table]
+    B -- no --> E[Ask the guest]
+  \`\`\`
+
+  busabase-cli tasks create --title "Set up the new till" --assignee Lin \\
+    --why-file why.md --materials-file steps.md --done-when "One real order went through"
+
+To send a file along, whatever it is, run \`busabase-cli assets upload --file offer.pdf\` first, then
+write [offer.pdf](/api/assets/<assetId>/raw), or ![the shelf](/api/assets/<assetId>/raw) for a photo or a
+screenshot. Whoever sees the task can open it. Comments take files the same way.
 
 A reminder for the user alone is not a task: \`personal-tasks create\`.
 

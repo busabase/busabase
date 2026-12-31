@@ -67,12 +67,16 @@ export const waitingText = ({
 }: WaitingVO): string => {
   const elsewhere = needsYou.inOtherSpaces ?? [];
   return [
-    [
-      ...listLines("Waiting for you", needsYou),
-      ...(elsewhere.length > 0
-        ? [`Of these in other spaces: ${elsewhere.map((s) => `${s.name} ${s.count}`).join(", ")}`]
-        : []),
-    ],
+    listLines("Waiting for you", needsYou),
+    ...(elsewhere.length > 0
+      ? [
+          [
+            "Waiting for you in your other spaces, about:",
+            ...elsewhere.map(({ count, id, name }) => `- ${oneLine(name)}: ${count} (${id})`),
+            "  Read one: waiting list --space-id <id>",
+          ],
+        ]
+      : []),
     listLines("You are waiting for", youWaitFor),
     listLines("Answered or finished", answered),
     ...(openReviews?.count

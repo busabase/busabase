@@ -379,4 +379,27 @@ describe("site-set-primary-domain on a server without the route", () => {
     expect(stderr).toContain("AirApp not found");
     expect(stderr).not.toContain("primary custom domains");
   });
+
+  it("says the server predates short website addresses", async () => {
+    const { exitCode, stderr } = await run(
+      Response.json(
+        { error: "Not found", path: "/api/v1/airapps/app_1/site/address" },
+        { status: 404 },
+      ),
+      [
+        "--base-url",
+        "https://busabase.com",
+        "airapps",
+        "site-set-address",
+        "--node-id",
+        "app_1",
+        "--slug",
+        "haoke",
+      ],
+    );
+
+    expect(exitCode).toBe(EXIT_CODES.NOT_FOUND);
+    expect(stderr).toContain("does not support short website addresses yet");
+    expect(stderr).toContain("keeps the address it was given");
+  });
 });

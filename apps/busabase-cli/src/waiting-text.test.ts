@@ -79,7 +79,9 @@ describe("what is waiting, as text", () => {
     expect(text).toContain(
       "  task tsk_1 · Poster text · in Spring Bakery (org_1) · due 2027-01-08",
     );
-    expect(text).toContain("Of these in other spaces: Print Shop 3");
+    expect(text).toContain(
+      "Waiting for you in your other spaces, about:\n- Print Shop: 3 (org_2)\n  Read one: waiting list --space-id <id>",
+    );
     expect(text).toContain("could not be read just now");
   });
 
