@@ -1,7 +1,7 @@
 {
   "name": "busabase-contract",
   "description": "Client-safe Busabase surface: oRPC contracts (OSS + cloud), node-type kernel, VO types, and the oRPC client factories. Pure leaf — no db/logic/server deps. Consumed by busabase-cli, busabase-mobile, busabase-core, busabase, and busabase-cloud.",
-  "version": "1.21.0",
+  "version": "1.22.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -106,6 +106,14 @@
     "./contract/activity-schemas": {
       "types": "./src/contract/activity-schemas.ts",
       "default": "./src/contract/activity-schemas.ts"
+    },
+    "./contract/audit-actions": {
+      "types": "./src/contract/audit-actions.ts",
+      "default": "./src/contract/audit-actions.ts"
+    },
+    "./contract/audit-coverage": {
+      "types": "./src/contract/audit-coverage.ts",
+      "default": "./src/contract/audit-coverage.ts"
     },
     "./contract/embed-link-schemas": {
       "types": "./src/contract/embed-link-schemas.ts",
