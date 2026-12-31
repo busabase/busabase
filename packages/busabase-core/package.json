@@ -1,7 +1,7 @@
 {
   "name": "busabase-core",
   "description": "Shared Busabase open-core protocol, local store, API helpers, and dashboard components.",
-  "version": "1.21.0",
+  "version": "1.22.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -29,6 +29,10 @@
       "types": "./src/logic/store.ts",
       "default": "./src/logic/store.ts"
     },
+    "./logic/audit-writer": {
+      "types": "./src/logic/audit-writer.ts",
+      "default": "./src/logic/audit-writer.ts"
+    },
     "./logic/request-attribution": {
       "types": "./src/logic/request-attribution.ts",
       "default": "./src/logic/request-attribution.ts"
@@ -36,6 +40,10 @@
     "./logic/shared-page-text": {
       "types": "./src/logic/shared-page-text.ts",
       "default": "./src/logic/shared-page-text.ts"
+    },
+    "./logic/remembered-reads": {
+      "types": "./src/logic/remembered-reads.ts",
+      "default": "./src/logic/remembered-reads.ts"
     },
     "./logic/node-share": {
       "types": "./src/logic/node-share.ts",
@@ -180,6 +188,10 @@
     "./domains/waiting/hooks/use-waiting": {
       "types": "./src/domains/waiting/hooks/use-waiting.ts",
       "default": "./src/domains/waiting/hooks/use-waiting.ts"
+    },
+    "./domains/waiting/hooks/use-opens-on-waiting": {
+      "types": "./src/domains/waiting/hooks/use-opens-on-waiting.ts",
+      "default": "./src/domains/waiting/hooks/use-opens-on-waiting.ts"
     },
     "./domains/tasks/hooks/use-stand-back": {
       "types": "./src/domains/tasks/hooks/use-stand-back.ts",
@@ -364,6 +376,10 @@
     "./domains/vault/logic": {
       "types": "./src/domains/vault/logic/vault-logic.ts",
       "default": "./src/domains/vault/logic/vault-logic.ts"
+    },
+    "./domains/vault/utils/changed-vault-keys": {
+      "types": "./src/domains/vault/utils/changed-vault-keys.ts",
+      "default": "./src/domains/vault/utils/changed-vault-keys.ts"
     },
     "./domains/vault/crypto": {
       "types": "./src/domains/vault/logic/vault-crypto.ts",
@@ -756,6 +772,10 @@
     "./i18n/waiting": {
       "types": "./src/i18n/waiting.ts",
       "default": "./src/i18n/waiting.ts"
+    },
+    "./i18n/discussions": {
+      "types": "./src/i18n/discussions.ts",
+      "default": "./src/i18n/discussions.ts"
     },
     "./i18n/zh-cn": {
       "types": "./src/i18n/zh-CN.ts",
