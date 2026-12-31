@@ -1,7 +1,7 @@
 {
   "name": "busabase-core",
   "description": "Shared Busabase open-core protocol, local store, API helpers, and dashboard components.",
-  "version": "1.22.0",
+  "version": "1.23.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -946,6 +946,7 @@
     "sonner": "^2.0.7",
     "streamdown": "^2.3.0",
     "ts7-i18n": "workspace:*",
+    "undici": "^7.24.8",
     "wouter": "^3.9.0",
     "ws": "^8.21.0",
     "yaml": "^2.9.0",
