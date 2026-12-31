@@ -1,6 +1,13 @@
 import type { TestInfo } from "@playwright/test";
 import type { BaseVO, RecordVO } from "busabase-contract/types";
-import { type APIRequestContext, expect, json, type Page, test } from "./_fixtures";
+import {
+  type APIRequestContext,
+  expect,
+  json,
+  type Page,
+  retryDroppedRead,
+  test,
+} from "./_fixtures";
 
 test.setTimeout(180_000);
 test.use({ video: "on", viewport: { width: 1440, height: 900 } });
@@ -60,26 +67,13 @@ async function fixture(request: APIRequestContext, label: string, sku = "ORIGINA
   return { base, record, name };
 }
 
-// The API context reuses keep-alive connections. When a UI step leaves one idle
-// for about the server's 5 s keep-alive timeout, the server can close it just as
-// this read goes out. The read then fails with ECONNRESET or "socket hang up"
-// before it reaches the app (seen in about 1 of 5 local runs, always on the first
-// read). records.get only reads, so one retry of a dropped connection is safe;
-// any other error still fails the test.
-async function readRecord(request: APIRequestContext, recordId: string): Promise<RecordVO> {
-  const read = async () => {
+const readRecord = (request: APIRequestContext, recordId: string): Promise<RecordVO> =>
+  retryDroppedRead(async () => {
     const result = await json<{ json: RecordVO }>(
       await request.post("/api/rpc/records/get", { data: { json: { recordId } } }),
     );
     return result.json;
-  };
-  try {
-    return await read();
-  } catch (error) {
-    if (!(error instanceof Error && /ECONNRESET|socket hang up/.test(error.message))) throw error;
-    return read();
-  }
-}
+  });
 
 const cell = (page: Page, recordId: string, slug: string) =>
   page.locator(`[data-grid-cell="${recordId}::${slug}"]`);

@@ -1,0 +1,7 @@
+CREATE INDEX IF NOT EXISTS "busabase_audit_events_change_request_idx" ON "busabase_audit_events" USING btree ("change_request_id") WHERE "busabase_audit_events"."change_request_id" is not null;--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "busabase_change_requests_space_updated_id_idx" ON "busabase_change_requests" USING btree ("space_id","updated_at","id");--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "busabase_comments_space_author_created_idx" ON "busabase_comments" USING btree ("space_id","author_id","created_at");--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "busabase_operations_merged_record_idx" ON "busabase_operations" USING btree ("merged_record_id") WHERE "busabase_operations"."merged_record_id" is not null;--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "busabase_operations_source_record_idx" ON "busabase_operations" USING btree ("source_record_id") WHERE "busabase_operations"."source_record_id" is not null;--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "busabase_operations_space_updated_id_idx" ON "busabase_operations" USING btree ("space_id","updated_at","id");--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "busabase_records_space_updated_id_idx" ON "busabase_records" USING btree ("space_id","updated_at","id");

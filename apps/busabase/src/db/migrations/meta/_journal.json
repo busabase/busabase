@@ -470,6 +470,13 @@
       "when": 1798629299860,
       "tag": "0066_bizarre_wasp",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1798720423994,
+      "tag": "0067_nice_chameleon",
+      "breakpoints": true
     }
   ]
 }

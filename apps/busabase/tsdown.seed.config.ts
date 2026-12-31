@@ -5,6 +5,7 @@ const serverOnlyStub = resolve("src/db/seed/server-only-stub.ts");
 
 const entries = [
   ["main", "src/db/seed/main.ts"],
+  ["prepare-postgres", "src/db/seed/prepare-postgres.ts"],
   ["seed-all", "src/db/seed/seed-all.ts"],
   ["seed-zh-cn", "src/db/seed/seed-zh-cn.ts"],
 ] as const;

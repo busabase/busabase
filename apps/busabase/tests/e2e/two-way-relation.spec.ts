@@ -1,5 +1,5 @@
 import type { BaseVO, RecordVO } from "busabase-contract/types";
-import { expect, json, mergeOne, reviewOne, test } from "./_fixtures";
+import { expect, json, mergeOne, retryDroppedRead, reviewOne, test } from "./_fixtures";
 
 // Enable the pair in field settings, then exercise the record form and both
 // table cells. Read both ends over the API so a local draft cannot pass as sync.
@@ -48,9 +48,13 @@ test("a relation switched to two-way can be edited from either side", async ({
   const globex = await createRecord(companies.id, { name: "Globex" });
   const pilot = await createRecord(deals.id, { name: "Pilot", company: [globex.id] });
   const rollout = await createRecord(deals.id, { name: "Rollout", company: [acme.id] });
-  const payload = async (recordId: string) =>
-    (await json<RecordVO>(await request.get(`/api/v1/records/get?recordId=${recordId}`))).headCommit
-      .payload;
+  const payload = (recordId: string) =>
+    retryDroppedRead(async () => {
+      const record = await json<RecordVO>(
+        await request.get(`/api/v1/records/get?recordId=${recordId}`),
+      );
+      return record.headCommit.payload;
+    });
   const companyField = deals.fields.find((field) => field.slug === "company");
   if (!companyField) throw new Error("Expected the Company field");
 
@@ -96,6 +100,9 @@ test("a relation switched to two-way can be edited from either side", async ({
   await page.keyboard.press("Escape");
   await expect(page.getByRole("searchbox")).toBeHidden();
   await page.getByRole("button", { name: "Save changes" }).click();
+  // The API has the new value before the page hears back. The page then steps back
+  // from /edit, which cancels a navigation started in between (net::ERR_ABORTED).
+  await expect(page).toHaveURL(new RegExp(`/${acme.id}$`));
 
   // Single-value Company: Pilot MOVED from Globex to Acme; both sides agree.
   await expect.poll(async () => (await payload(pilot.id)).company).toEqual([acme.id]);

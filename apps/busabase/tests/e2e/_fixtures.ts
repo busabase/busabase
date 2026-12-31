@@ -107,6 +107,20 @@ export const json = async <T>(response: APIResponse): Promise<T> => {
   return response.json() as Promise<T>;
 };
 
+// The API context reuses keep-alive connections. When a UI step leaves one idle
+// for about the server's 5 s keep-alive timeout, the server can close it just as
+// the next read goes out. The read then fails with ECONNRESET or "socket hang up"
+// before it reaches the app. Pass reads only: one retry of a dropped connection is
+// safe for them; any other error still fails the test.
+export const retryDroppedRead = async <T>(read: () => Promise<T>): Promise<T> => {
+  try {
+    return await read();
+  } catch (error) {
+    if (!(error instanceof Error && /ECONNRESET|socket hang up/.test(error.message))) throw error;
+    return read();
+  }
+};
+
 // Single and multi select fields are a choice picker, not a native <select>: a trigger
 // button labelled with the field name opens a listbox, and a single select closes on
 // pick. `option` is the choice's full display name, e.g. "Draft / 草稿" for the bilingual CMS demo.
