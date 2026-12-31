@@ -3,6 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import type { APIRequestContext, Page, TestInfo } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import type { BaseVO, RecordVO } from "busabase-contract/types";
+import { emptyPreviewFixture, selectPreviewFile } from "./_attachment-preview";
 
 test.skip(
   process.env.TEXT_PREVIEW_E2E !== "1",
@@ -75,7 +76,7 @@ async function upload(
     "assets/confirm",
     { ...input, storageKey: issued.storageKey },
   );
-  if (!bytes.length) expect((await request.put(issued.uploadUrl, { data: bytes })).ok()).toBe(true);
+  if (!bytes.length) await emptyPreviewFixture(request, issued.uploadUrl);
   const ref: AttachmentRef = {
     id: confirmed.assetId,
     assetId: confirmed.assetId,
@@ -201,8 +202,13 @@ test("review TXT and source, recover reading, and download unchanged originals",
   await baseLink.click();
   await expect(page.locator(`[data-record-id="${record.id}"]`)).toBeVisible();
   await shot(page, info, "01-find-handoff-files-from-the-workspace");
-  await page.getByRole("link", { name: "Handoff files awaiting review", exact: true }).click();
-  await page.getByRole("link", { name: "Edit", exact: true }).click();
+  await page.locator(`[data-record-id="${record.id}"] [data-expand-record]`).click();
+  const phone = (page.viewportSize()?.width ?? 0) < 640;
+  if (phone) await page.getByTestId("record-more").click();
+  await page.getByRole(phone ? "menuitem" : "link", { name: "Open full page" }).click();
+  await expect(page.getByTestId("record-page-heading")).toBeVisible();
+  if (phone) await page.getByTestId("record-more").click();
+  await page.getByRole(phone ? "menuitem" : "button", { name: "Edit", exact: true }).click();
   await page.locator('input[type="file"][aria-label="Review files"]').setInputFiles([
     { name: primaryName, mimeType: "text/plain", buffer: Buffer.from(text) },
     { name: sourceName, mimeType: "text/html", buffer: Buffer.from(html) },
@@ -210,8 +216,8 @@ test("review TXT and source, recover reading, and download unchanged originals",
   for (const name of [primaryName, sourceName])
     await expect(page.getByRole("link", { name, exact: true })).toBeVisible();
   await shot(page, info, "02-upload-the-original-txt-and-source");
-  await page.getByRole("button", { name: "Update Now", exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`${record.id}$`));
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`${record.id}(?:[?].*)?$`));
   await page.reload({ waitUntil: "commit" });
   const saved = await rpc<RecordVO>(page.request, cloud, "records/get", { recordId: record.id });
   const savedRefs = saved.headCommit?.payload.files as AttachmentRef[];
@@ -230,10 +236,7 @@ test("review TXT and source, recover reading, and download unchanged originals",
   const dialog = page.getByTestId("attachment-preview-dialog");
   const surface = dialog.getByTestId("attachment-text-preview");
   const content = surface.getByTestId("attachment-text-content");
-  const choose = async (name: string) => {
-    await dialog.getByRole("button", { name, exact: true }).click();
-    await expect(dialog.getByRole("heading", { name, exact: true })).toBeVisible();
-  };
+  const choose = (name: string) => selectPreviewFile(dialog, name);
   const expectText = async (expected: string) => {
     await expect(surface).toHaveAttribute("data-text-state", "ready");
     expect(await content.textContent()).toBe(expected);
@@ -262,7 +265,9 @@ test("review TXT and source, recover reading, and download unchanged originals",
   expect(digest(await readFile(downloadedPath))).toBe(digest(Buffer.from(text)));
 
   await choose(sourceName);
-  await expectText(html);
+  await surface.getByRole("button", { name: "Source", exact: true }).click();
+  // Highlighted HTML renders one span per line, including the trailing empty line.
+  await expect(content.locator("code > span")).toHaveText(html.split("\n"));
   await expect(surface.getByRole("heading")).toHaveCount(0);
   await assertInert();
   await shot(page, info, "04-inspect-html-source-without-executing-it");
@@ -270,6 +275,9 @@ test("review TXT and source, recover reading, and download unchanged originals",
   expect(digest(await storedSource.body())).toBe(digest(Buffer.from(html)));
   for (const sample of samples.slice(0, 6)) {
     await choose(sample.name);
+    if (/\.(json|yaml|js)$/.test(sample.name)) {
+      await surface.getByRole("button", { name: "Source", exact: true }).click();
+    }
     await expectText(sample.bytes.toString("utf8"));
     await assertInert();
     if (sample.name === "legacy-handoff.TXT")
@@ -299,7 +307,7 @@ test("review TXT and source, recover reading, and download unchanged originals",
   await expect(surface.getByRole("alert")).toBeVisible();
   await shot(page, info, "11-recover-from-a-temporary-read-failure");
   await page.unroute(pattern);
-  await surface.getByRole("button", { name: "Retry", exact: true }).click();
+  await surface.getByRole("button", { name: "Try Again", exact: true }).click();
   await expectText(text);
   await shot(page, info, "12-retry-reads-the-stored-original");
   await choose("empty.txt");

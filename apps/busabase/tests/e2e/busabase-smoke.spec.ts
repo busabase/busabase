@@ -35,13 +35,15 @@ test("dashboard routes render the review-first seeded experience", async ({ page
   await expect(page.getByRole("link", { exact: true, name: "Home" })).toBeVisible();
   // What needs the reader is on Home itself. The pages behind it are
   // workspace-menu destinations, not permanent sidebar rows.
-  await expect(page.getByRole("link", { exact: true, name: "Inbox" })).toHaveCount(0);
-  await expect(page.getByRole("link", { exact: true, name: "Tasks" })).toHaveCount(0);
-  await expect(page.getByRole("link", { exact: true, name: "Activity" })).toHaveCount(0);
-  await expect(page.getByRole("link", { exact: true, name: "Assets" })).toHaveCount(0);
+  const sidebar = page.locator('[data-sidebar="sidebar"]');
+  for (const name of ["Inbox", "Tasks", "Change requests", "Comments", "Activity", "Assets"]) {
+    await expect(sidebar.getByRole("link", { exact: true, name })).toHaveCount(0);
+  }
   await page.getByRole("button", { name: /Local Busabase.*Local/ }).click();
   await expect(page.getByRole("menuitem", { name: "Inbox" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Tasks" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Change requests" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Comments" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Calendar" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Activity" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Archive" })).toBeVisible();
@@ -49,9 +51,8 @@ test("dashboard routes render the review-first seeded experience", async ({ page
   await expect(page.getByRole("menuitem", { name: "Graph View" })).toBeVisible();
   await page.getByRole("menuitem", { name: "Assets" }).click();
   await expect(page).toHaveURL(/\/dashboard\/local\/assets$/);
-  // Back to the review queue explicitly — Inbox is no longer what a bare
-  // `/dashboard/local` resolves to, and the "For review N" tab below is its content.
-  await page.goto("/dashboard/local/inbox");
+  // The review queue has a page of its own; the "For review N" tab below is its content.
+  await page.goto("/dashboard/local/change-requests");
   // Seeded tree: CMS holds the four standard CMS Bases; Marketing also holds Agent Integrations.
   // Folders collapse by default, each with its own "Toggle" — expand per folder.
   await expect(page.getByRole("link", { exact: true, name: "CMS" })).toBeVisible();
@@ -69,7 +70,7 @@ test("dashboard routes render the review-first seeded experience", async ({ page
   await expect(page.getByRole("link", { exact: true, name: "Newsletter" })).toBeVisible();
   await expect(page.getByRole("link", { exact: true, name: "Agent Integrations" })).toBeVisible();
 
-  // The inbox lists review items (count is client-rendered). Assert the structural
+  // The page lists review items (count is client-rendered). Assert the structural
   // "For review N" tab rather than specific CR risk-badge previews, whose copy churns
   // with the seed.
   await expect(page.getByRole("link", { name: /For review \d+/ })).toBeVisible();
@@ -170,14 +171,12 @@ test("dashboard routes render the review-first seeded experience", async ({ page
   await expect(page.getByRole("heading", { name: "Smoke direct merge AI note" })).toBeVisible();
   await expect(page.getByText("Lineage", { exact: true })).toBeVisible();
 
-  // Edit opens the record form; delete lives behind the record "⋯" (<details>) menu.
-  await page.getByRole("link", { exact: true, name: "Edit" }).click();
+  await page.getByTestId("record-edit").click();
   await expect(page.getByLabel("Title", { exact: true })).toBeVisible();
-  await page.goBack();
-  await page.locator("details").filter({ hasText: "Delete change request" }).first().click();
-  await page.getByRole("button", { name: "Delete & Merge" }).click();
-  await expect(page.getByText("Delete and merge now?")).toBeVisible();
-  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.getByTestId("record-more").click();
+  await expect(page.getByRole("menuitem", { name: "Delete record" })).toBeEnabled();
+  await page.keyboard.press("Escape");
   await expect(page.getByRole("heading", { name: "Smoke direct merge AI note" })).toBeVisible();
 
   await page.goto("/dashboard/local/inbox/crq_seed_newsletter_html_brief");

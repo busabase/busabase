@@ -1,0 +1,3 @@
+ALTER TABLE "busabase_audit_events" ADD COLUMN "node_id" text;--> statement-breakpoint
+ALTER TABLE "busabase_audit_events" ADD CONSTRAINT "busabase_audit_events_node_id_busabase_nodes_id_fk" FOREIGN KEY ("node_id") REFERENCES "public"."busabase_nodes"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "busabase_audit_events_node_created_idx" ON "busabase_audit_events" USING btree ("node_id","created_at") WHERE "busabase_audit_events"."node_id" is not null;

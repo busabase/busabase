@@ -490,7 +490,9 @@ function DashboardClientContent({
           onReviewChangeRequests={() =>
             navigate(
               addDemoParam(
-                buildDashboardUrl(keepFolderMode(currentDashboardPath(), "/inbox?view=review")),
+                buildDashboardUrl(
+                  keepFolderMode(currentDashboardPath(), "/change-requests?changeList=review"),
+                ),
               ),
             )
           }

@@ -45,8 +45,10 @@ test("reviewer moves through the current inbox queue and returns to the same pag
     );
   }
 
+  // An address from before the changes had a page of their own still leads there.
   await page.goto("/dashboard/local/inbox?view=review&inboxPage=1&inboxPageSize=25");
-  const rows = page.getByTestId("inbox-change-request-row");
+  await expect(page).toHaveURL(/\/change-requests\?/);
+  const rows = page.getByTestId("change-request-row");
   await expect(rows.first()).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("01-review-queue.png"), fullPage: true });
   const ids = await rows.evaluateAll((elements) =>
@@ -80,8 +82,8 @@ test("reviewer moves through the current inbox queue and returns to the same pag
   await page.keyboard.press("k");
   await expect(page).toHaveURL(new RegExp(`/inbox/${second}\\?`));
 
-  await page.getByRole("button", { name: "Inbox" }).click();
-  await expect(page).toHaveURL(/inbox\?view=review&inboxPage=1&inboxPageSize=25$/);
+  await page.getByRole("button", { name: "Change requests" }).click();
+  await expect(page).toHaveURL(/\/change-requests\?.*changeList=review/);
   await rows.nth(1).click();
   await page.getByRole("button", { exact: true, name: "Approve" }).click();
   await expect(page).toHaveURL(new RegExp(`/inbox/${third}\\?`));
@@ -93,7 +95,7 @@ test("reviewer moves through the current inbox queue and returns to the same pag
   await page.getByRole("radio", { name: "Request changes" }).check();
   await page.getByLabel("Review summary").fill("Please cite the source before resubmitting.");
   await page.getByRole("button", { exact: true, name: "Request changes" }).click();
-  await expect(page).toHaveURL(/\/inbox\/[^?]+\?view=review&inboxPage=1&inboxPageSize=25/);
+  await expect(page).toHaveURL(/\/inbox\/[^?]+\?.*changeList=review/);
   await expect(page).not.toHaveURL(new RegExp(`/inbox/${third}\\?`));
   await page.screenshot({
     path: testInfo.outputPath("04-after-request-changes.png"),
@@ -120,8 +122,10 @@ test("the last item on one page advances into the next page after approval", asy
     );
   }
 
-  await page.goto("/dashboard/local/inbox?view=review&inboxPage=1&inboxPageSize=25");
-  const rows = page.getByTestId("inbox-change-request-row");
+  await page.goto(
+    "/dashboard/local/change-requests?changeList=review&inboxPage=1&inboxPageSize=25",
+  );
+  const rows = page.getByTestId("change-request-row");
   await expect(rows).toHaveCount(25);
   const lastHref = await rows.last().getAttribute("href");
   const lastId = lastHref?.match(/\/inbox\/([^?]+)/)?.[1];
@@ -139,11 +143,15 @@ test("the last item on one page advances into the next page after approval", asy
   await expect(page).toHaveURL(new RegExp(`/inbox/${page2Id}\\?`));
   await expect(page).toHaveURL(/inboxPage=1&inboxPageSize=25/);
 
-  await page.getByRole("button", { name: "Inbox" }).click();
+  await page.getByRole("button", { name: "Change requests" }).click();
   await page.getByRole("link", { name: "Go to next page" }).click();
-  await expect(page).toHaveURL(/\/inbox\?view=review&inboxPage=2&inboxPageSize=25$/);
+  await expect(page).toHaveURL(
+    /\/change-requests\?changeList=review&inboxPage=2&inboxPageSize=25$/,
+  );
   await rows.first().click();
   await expect(page).toHaveURL(/inboxPage=2&inboxPageSize=25&inboxItem=/);
-  await page.getByRole("button", { name: "Inbox" }).click();
-  await expect(page).toHaveURL(/\/inbox\?view=review&inboxPage=2&inboxPageSize=25$/);
+  await page.getByRole("button", { name: "Change requests" }).click();
+  await expect(page).toHaveURL(
+    /\/change-requests\?changeList=review&inboxPage=2&inboxPageSize=25$/,
+  );
 });

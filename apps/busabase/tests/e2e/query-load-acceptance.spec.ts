@@ -227,7 +227,7 @@ test("a 360-operation proposal keeps comments, approval, merge and refreshed rec
   ).toBeVisible();
   await shot(page, info, "11-merged-records-after-refresh");
   await page
-    .getByRole("navigation", { name: "Breadcrumb" })
+    .getByTestId("record-page-heading")
     .getByRole("link", { name: "Query load acceptance", exact: true })
     .click();
   await expect(page.getByRole("grid")).toBeVisible();

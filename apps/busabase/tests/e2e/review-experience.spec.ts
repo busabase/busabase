@@ -183,44 +183,79 @@ test("same-field merge conflict stays visible and recoverable", async ({ page, r
   await expect(page.getByRole("heading", { name: `${title} B` })).toBeVisible();
 });
 
-test("record delete request explains impact and preserves the canonical record", async ({
+test("a pending deletion follows the record and can be resubmitted after rejection", async ({
   page,
   request,
 }) => {
-  const blogBase = await getBlogBase(request);
-  const title = unique("E2E delete request record");
-
-  const createCr = await json<ChangeRequestVO>(
-    await request.post(`/api/v1/bases/${blogBase.id}/change-requests`, {
+  const base = await json<BaseVO>(
+    await request.post("/api/v1/bases", {
       data: {
-        fields: cmsPostFields({ title, body: "Delete should be reviewable first." }),
-        message: "Create delete request test record",
-        submittedBy: "e2e-agent",
-        autoMerge: false,
+        autoMerge: true,
+        name: "Delete review",
+        slug: `review-delete-${Date.now()}`,
+        fields: [{ name: "Title", slug: "title", type: "text", required: true }],
       },
     }),
   );
-  await reviewOne(request, createCr.id, "approved");
-  const merged = await mergeOne(request, createCr.id);
-  if (!merged.record) throw new Error("Expected create merge to return a record");
+  const title = unique("Reviewable deletion");
+  const record = await json<RecordVO>(
+    await request.post(`/api/v1/bases/${base.id}/change-requests`, {
+      data: { autoMerge: true, fields: { title } },
+    }),
+  );
 
-  await page.goto(`/dashboard/local/base/blog/${merged.record.id}`);
-  await expect(page.getByRole("heading", { name: title })).toBeVisible();
-  // Delete actions live behind the record's "⋯" menu (a <details> disclosure).
-  await page.locator("details").filter({ hasText: "Delete change request" }).first().click();
-  await page.getByRole("button", { name: "Delete Change Request" }).click();
-  await expect(page.getByText("Create delete request?")).toBeVisible();
-  await expect(page.getByText("The canonical record stays visible")).toBeVisible();
-  await page.getByRole("button", { name: "Cancel" }).click();
-  await expect(page.getByRole("heading", { name: title })).toBeVisible();
+  // Local dashboard sessions have write access. Forward their actual delete
+  // through the same server's permission-scoped API to exercise the proposal path.
+  const proposals: string[] = [];
+  await page.route("**/api/rpc/records/changeRequest", async (route) => {
+    const { recordId, ...operation } = route.request().postDataJSON().json;
+    expect(recordId).toBe(record.id);
+    expect(operation).toEqual({ operation: "delete", deleteMode: "archive" });
+    const result = await json<ChangeRequestVO & { materialized: boolean }>(
+      await request.post(`/api/v1/records/${recordId}/change-requests`, {
+        headers: { "x-busabase-relay-permission-level": "changeRequest" },
+        data: operation,
+      }),
+    );
+    expect(result.materialized).toBe(false);
+    expect(result.status).toBe("in_review");
+    proposals.push(result.id);
+    await route.fulfill({ json: { json: result } });
+  });
 
-  await page.locator("details").filter({ hasText: "Delete change request" }).first().click();
-  await page.getByRole("button", { name: "Delete Change Request" }).click();
-  await page.getByRole("button", { name: "Create delete request" }).click();
-  await expect(page).toHaveURL(/\/dashboard\/local\/inbox\/crq/);
-  await expect(page.getByText("Waiting for your review")).toBeVisible();
-  await expect(page.getByText("destructive", { exact: true })).toBeVisible();
-
-  await page.goto(`/dashboard/local/base/blog/${merged.record.id}`);
+  const path = `/dashboard/local/base/${base.slug}/${record.id}`;
+  await page.goto(path);
+  await page.getByTestId("record-more").click();
+  const remove = page.getByRole("menuitem", { name: "Delete record" });
+  await remove.click();
+  await expect(page.getByText("Record deletion submitted for review").first()).toBeVisible();
+  await expect(page).toHaveURL(path);
   await expect(page.getByRole("heading", { name: title })).toBeVisible();
+  await page.getByTestId("record-minimize").click();
+  const dialog = page.getByTestId("record-detail-dialog");
+  await dialog.getByTestId("record-more").click();
+  await expect(remove).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(proposals).toHaveLength(1);
+
+  // Close is a terminal rejection. A reviewer requesting revisions instead
+  // would leave a live, editable proposal.
+  const closed = await json<ChangeRequestVO>(
+    await request.post(`/api/v1/change-requests/${proposals[0]}/close`, { data: {} }),
+  );
+  expect(closed.status).toBe("rejected");
+  await page.locator(`[data-record-id="${record.id}"] [data-expand-record]`).click();
+  await dialog.getByTestId("record-more").click();
+  await expect(remove).toBeEnabled();
+  await remove.click();
+  await expect.poll(() => proposals.length).toBe(2);
+  expect(proposals[1]).not.toBe(proposals[0]);
+  await expect(dialog.getByRole("heading", { name: title, level: 1 })).toBeVisible();
+  const current = await json<RecordVO>(
+    await request.get(`/api/v1/records/get?recordId=${record.id}`),
+  );
+  expect(current.headCommit.payload.title).toBe(title);
+  await json(await request.post(`/api/v1/change-requests/${proposals[1]}/close`, { data: {} }));
 });

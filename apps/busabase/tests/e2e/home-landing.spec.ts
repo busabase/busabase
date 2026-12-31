@@ -45,8 +45,9 @@ test("Home surfaces the seeded review queue and links out to Inbox", async ({ pa
     .innerText();
   await needsYou.getByRole("link", { name: "Open Inbox" }).click();
   await expect(page).toHaveURL(/\/dashboard\/local\/inbox/);
-  await expect(page.getByRole("link", { name: `Waiting for you ${count}` })).toBeVisible();
-  await expect(page.getByRole("link", { name: /For review \d+/ })).toBeVisible();
+  await expect(
+    page.getByTestId("list-tabs").getByRole("link", { name: `All ${count}` }),
+  ).toBeVisible();
 });
 
 test("the resting sidebar is Home and Search, the rest is in the workspace menu", async ({
@@ -110,5 +111,37 @@ test("Recently visited fills in from nodes you open", async ({ page }) => {
 
 test("Inbox remains a fully working page of its own", async ({ page }) => {
   await page.goto("/dashboard/local/inbox");
-  await expect(page.getByRole("link", { name: /For review \d+/ })).toBeVisible();
+  await expect(page.getByTestId("list-tabs").getByRole("link", { name: /^All/ })).toBeVisible();
+});
+
+test("each kind in the Inbox leads to the page that has all of it", async ({ page }) => {
+  await page.goto("/dashboard/local/inbox");
+  const kinds = page.getByTestId("list-tabs");
+  for (const [kind, all, path, title] of [
+    [/^Tasks/, "All tasks", /\/tasks\?/, "Tasks"],
+    [/^Change requests/, "All change requests", /\/change-requests\?/, "Change requests"],
+    [/^Comments/, "All comments", /\/comments\?/, "Comments"],
+  ] as const) {
+    await kinds.getByRole("link", { name: kind }).click();
+    await page.getByTestId("list-toolbar").getByRole("link", { name: all }).click();
+    await expect(page).toHaveURL(path);
+    await expect(page.locator("[data-topbar-current-item]")).toHaveText(title);
+    await page.goBack();
+    await expect(kinds.getByRole("link", { name: kind })).toHaveAttribute("aria-current", "page");
+  }
+});
+
+test("addresses from before the pages were split still open the right list", async ({ page }) => {
+  for (const [old, now, tab] of [
+    ["inbox?view=review", /\/change-requests\?.*changeList=review/, /^For review/],
+    ["inbox?view=merged", /\/change-requests\?.*changeList=merged/, /^Merged/],
+    ["inbox?view=mentions", /\/comments\?.*commentList=mentions/, /^Mentions you/],
+  ] as const) {
+    await page.goto(`/dashboard/local/${old}`);
+    await expect(page).toHaveURL(now);
+    await expect(page.getByTestId("list-tabs").getByRole("link", { name: tab })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+  }
 });

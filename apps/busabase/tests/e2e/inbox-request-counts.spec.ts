@@ -91,9 +91,9 @@ test("Home and the Inbox read one list, and follow what is decided elsewhere", a
 
     calls.length = 0;
     await needsYou.getByRole("link", { name: "Open Inbox" }).click();
-    await expect(page.getByTestId("inbox-view-tabs")).toBeVisible();
+    await expect(page.getByTestId("list-tabs")).toBeVisible();
     await expect(
-      page.getByRole("link", { name: `Waiting for you ${baseline + 1}`, exact: true }),
+      page.getByTestId("list-tabs").getByRole("link", { name: `All ${baseline + 1}`, exact: true }),
     ).toBeVisible();
     expect(calls.filter(reviewCountRequest)).toHaveLength(0);
     await page.screenshot({ path: testInfo.outputPath("03-inbox-same-count.png"), fullPage: true });
@@ -109,15 +109,18 @@ test("Home and the Inbox read one list, and follow what is decided elsewhere", a
   }
 });
 
-test("Inbox refreshes one snapshot per user-visible reconciliation", async ({ page, request }) => {
+test("Change requests refresh one snapshot per user-visible reconciliation", async ({
+  page,
+  request,
+}) => {
   test.setTimeout(120_000);
   const calls: string[] = [];
   page.on("request", (browserRequest) => {
     calls.push(...logicalRpcUrls(browserRequest.url(), browserRequest.postData()));
   });
 
-  await page.goto("/dashboard/local/inbox?view=review");
-  await expect(page.getByTestId("inbox-view-tabs")).toBeVisible({ timeout: 45_000 });
+  await page.goto("/dashboard/local/change-requests?changeList=review");
+  await expect(page.getByTestId("list-tabs")).toBeVisible({ timeout: 45_000 });
   await expect.poll(() => calls.filter(snapshotRequest).length).toBe(1);
   expect(calls.filter(legacyInboxRequest)).toHaveLength(0);
 
@@ -185,14 +188,24 @@ test("Inbox refreshes one snapshot per user-visible reconciliation", async ({ pa
 
   // The local host sits outside SPAWrapper, so its counts observer has to follow
   // Wouter's client navigation explicitly. Home may own the standalone counts
-  // query; navigating back to Inbox must disable it before the snapshot mounts.
+  // query; navigating back to the changes must disable it before the snapshot mounts.
   await page.getByRole("link", { exact: true, name: "Home" }).click();
   await expect(page).toHaveURL(/\/dashboard\/local\/home(\?|$)/);
   await page.waitForTimeout(1_000);
   calls.length = 0;
-  await page.getByRole("link", { exact: true, name: "Inbox" }).click();
-  await expect(page.getByTestId("inbox-view-tabs")).toBeVisible();
-  await page.getByRole("link", { name: /^For review/ }).click();
+  await page
+    .locator('[data-sidebar="sidebar"]')
+    .getByRole("link", { exact: true, name: "Change requests" })
+    .click();
+  await expect(page.getByTestId("list-tabs")).toBeVisible();
+  // "Your turn" shows no list of its own, so the tabs ask for their numbers once.
+  const forReview = page.getByTestId("list-tabs").getByRole("link", { name: /^For review \d+/ });
+  await expect(forReview).toBeVisible();
+  expect(calls.filter(legacyInboxRequest).length).toBeLessThanOrEqual(1);
+  calls.length = 0;
+  await forReview.click();
   await expect.poll(() => calls.filter(snapshotRequest).length).toBe(1);
+  await page.waitForTimeout(500);
+  expect(calls.filter(snapshotRequest)).toHaveLength(1);
   expect(calls.filter(legacyInboxRequest)).toHaveLength(0);
 });

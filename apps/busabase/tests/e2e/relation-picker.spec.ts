@@ -173,7 +173,7 @@ test("selected relations survive searching, saving, list navigation and reload",
   await expect(row.getByRole("link", { name: "Biology", exact: true })).toBeVisible();
   // The first column edits in place; the record opens from its expand button.
   await row.getByRole("button", { name: "Open: Zhang San", exact: true }).click();
-  await page.getByRole("link", { name: "Edit", exact: true }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
   await page.locator(`#record-field-${relationField.id}`).click();
   const search = page.getByRole("searchbox", { name: /Subjects/ });
   await page.getByRole("button", { name: "Go to next page", exact: true }).click();
@@ -212,20 +212,23 @@ test("selected relations survive searching, saving, list navigation and reload",
     singleTrigger.locator("..").getByRole("button", { name: /Remove.*Biology/ }),
   ).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("selected-relations.png"), fullPage: true });
-  await page.getByRole("button", { name: "Update Now", exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`${basePath}/${student.id}(?:\\?.*)?$`));
-  await expect(page.getByRole("link", { name: "Mathematics", exact: true }).first()).toBeVisible();
-  await expect(page.getByRole("link", { name: "Biology", exact: true }).first()).toBeVisible();
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  const preview = page.getByTestId("record-detail-dialog");
+  await expect(
+    preview.getByRole("heading", { name: "Zhang San", level: 1, exact: true }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`[?&]record=${student.id}(?:&|$)`));
+  await expect(
+    preview.getByRole("link", { name: "Mathematics", exact: true }).first(),
+  ).toBeVisible();
+  await expect(preview.getByRole("link", { name: "Biology", exact: true }).first()).toBeVisible();
   const saved = await json<RecordVO>(
     await request.get(`/api/v1/records/get?recordId=${student.id}`),
   );
   expect(saved.headCommit.payload.subjects).toEqual(targets.map((record) => record.id));
   expect(saved.headCommit.payload.primary_subject).toEqual([targets[1]!.id]);
-  // The Base crumb returns to the view the record was opened from, not the bare route.
-  await page
-    .getByRole("navigation", { name: "Breadcrumb" })
-    .getByRole("link", { name: "Students" })
-    .click();
+  await preview.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(preview).toBeHidden();
   await expect(row.getByRole("link", { name: "Mathematics", exact: true })).toBeVisible();
   await expect(row.getByRole("link", { name: "Biology", exact: true }).first()).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("saved-relations-list.png"), fullPage: true });
@@ -245,17 +248,17 @@ test("selected relations survive searching, saving, list navigation and reload",
   });
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: /Remove.*Mathematics/ }).click();
-  page.once("dialog", (dialog) => dialog.dismiss());
-  await page.getByRole("link", { name: "Cancel", exact: true }).click();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.getByRole("button", { name: "Keep editing", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`${basePath}/${student.id}/edit$`));
   await expect(page.getByRole("button", { name: /Remove.*Mathematics/ })).toHaveCount(0);
   await page.route("**/api/rpc/records/changeRequest", (route) => route.abort(), { times: 1 });
-  await page.getByRole("button", { name: "Update Now", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Update Now", exact: true })).toBeEnabled();
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Save changes", exact: true })).toBeEnabled();
   await expect(page).toHaveURL(new RegExp(`${basePath}/${student.id}/edit$`));
   await expect(page.getByRole("button", { name: /Remove.*Mathematics/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Remove.*Biology/ }).first()).toBeVisible();
-  await page.getByRole("button", { name: "Update Now", exact: true }).click();
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`${basePath}/${student.id}$`));
   const retried = await json<RecordVO>(
     await request.get(`/api/v1/records/get?recordId=${student.id}`),
@@ -267,8 +270,9 @@ test("selected relations survive searching, saving, list navigation and reload",
   await page.getByRole("checkbox", { name: /Mathematics/ }).check();
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "More submit options" }).click();
-  await page.getByRole("menuitem", { name: "Update Request", exact: true }).click();
-  await expect(page).toHaveURL(/\/inbox\/[^/]+$/);
+  await page.getByRole("menuitem", { name: "Submit change request", exact: true }).click();
+  await expect(page.getByText("Change request submitted for review.").first()).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`${basePath}/${student.id}$`));
   const pending = await json<RecordVO>(
     await request.get(`/api/v1/records/get?recordId=${student.id}`),
   );

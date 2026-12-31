@@ -3,6 +3,8 @@ import { readFile, writeFile } from "node:fs/promises";
 import type { APIRequestContext, Locator, Page, TestInfo } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import type { BaseVO, RecordVO } from "busabase-contract/types";
+import { buildAssetDownloadUrl } from "busabase-core/domains/assets/asset-content-url";
+import { emptyPreviewFixture, selectPreviewFile } from "./_attachment-preview";
 
 test.skip(
   process.env.UNIFIED_PREVIEW_E2E !== "1",
@@ -68,8 +70,7 @@ async function upload(request: APIRequestContext, cloud: boolean, sample: Sample
     "assets/confirm",
     { ...input, storageKey: issued.storageKey },
   );
-  // The normal upload contract rejects empty files; exercise a genuine old empty object.
-  if (!bytes.length) expect((await request.put(issued.uploadUrl, { data: bytes })).ok()).toBe(true);
+  if (!bytes.length) await emptyPreviewFixture(request, issued.uploadUrl);
   const ref: Ref = {
     id: confirmed.assetId,
     assetId: confirmed.assetId,
@@ -169,13 +170,17 @@ test("review a mixed delivery through one PreviewFile modal and keep every origi
   await page.route(imagePattern, (route) =>
     route.fulfill({ status: 503, body: "Temporary image failure" }),
   );
-  const refs = uploaded.map((x) =>
-    x.ref.fileName === "empty.md"
-      ? { ...x.ref, id: x.ref.attachmentId, assetId: undefined }
-      : x.ref,
-  );
-  if (!refs[0]) throw Error("No samples");
-  refs[0] = { ...refs[0], id: refs[0].attachmentId, assetId: undefined };
+  // Old references carry only the URL and attachment ID. Give the fixture a named
+  // download URL because a bare storage URL serves the opaque storage key as its filename.
+  const refs = uploaded.map(({ ref }, index) => {
+    if (index !== 0 && ref.fileName !== "empty.md") return ref;
+    return {
+      ...ref,
+      id: ref.attachmentId,
+      assetId: undefined,
+      url: buildAssetDownloadUrl(ref.id, ref.fileName),
+    };
+  });
   const suffix = `${info.project.name}-${Date.now()}`;
   const base = await rpc<BaseVO>(page.request, cloud, "bases/create", {
     name: `Delivery review ${suffix}`,
@@ -200,8 +205,13 @@ test("review a mixed delivery through one PreviewFile modal and keep every origi
   await baseLink.click();
   await expect(page.locator(`[data-record-id="${record.id}"]`)).toBeVisible();
   await shot(page, info, "01-find-the-customer-delivery");
-  await page.getByRole("link", { name: "Review the mixed customer delivery", exact: true }).click();
-  await page.getByRole("link", { name: "Edit", exact: true }).click();
+  await page.locator(`[data-record-id="${record.id}"] [data-expand-record]`).click();
+  const phone = (page.viewportSize()?.width ?? 0) < 640;
+  if (phone) await page.getByTestId("record-more").click();
+  await page.getByRole(phone ? "menuitem" : "link", { name: "Open full page" }).click();
+  await expect(page.getByTestId("record-page-heading")).toBeVisible();
+  if (phone) await page.getByTestId("record-more").click();
+  await page.getByRole(phone ? "menuitem" : "button", { name: "Edit", exact: true }).click();
   const original = await readFile(samples[0]!.path);
   const primaryName = "uploaded-review-中文.md";
   await page
@@ -209,8 +219,8 @@ test("review a mixed delivery through one PreviewFile modal and keep every origi
     .setInputFiles({ name: primaryName, mimeType: "text/markdown", buffer: original });
   await expect(page.getByRole("link", { name: primaryName, exact: true })).toBeVisible();
   await shot(page, info, "02-upload-and-save-the-original");
-  await page.getByRole("button", { name: "Update Now", exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`${record.id}$`));
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`${record.id}(?:[?].*)?$`));
   await page.reload({ waitUntil: "commit" });
   const saved = await rpc<RecordVO>(page.request, cloud, "records/get", { recordId: record.id });
   const savedRefs = saved.headCommit?.payload.files as Ref[];
@@ -227,8 +237,7 @@ test("review a mixed delivery through one PreviewFile modal and keep every origi
   const dialog = page.getByTestId("attachment-preview-dialog");
   const viewer = dialog.locator("[data-previewfile-type]");
   const choose = async (name: string, type?: string) => {
-    await dialog.getByRole("button", { name, exact: true }).click();
-    await expect(dialog.getByRole("heading", { name, exact: true })).toBeVisible();
+    await selectPreviewFile(dialog, name);
     if (type) await expect(viewer).toHaveAttribute("data-previewfile-type", type);
   };
   const md = dialog.getByTestId("attachment-markdown-preview");
@@ -265,7 +274,9 @@ test("review a mixed delivery through one PreviewFile modal and keep every origi
     } else if (sample.type === "markdown") {
       await expect(md.getByRole("heading", { name: sample.marker, exact: true })).toBeVisible();
     } else if (sample.type === "code") {
-      await expect(dialog.getByTestId("attachment-text-preview")).toContainText(sample.marker);
+      const code = dialog.getByTestId("attachment-text-preview");
+      await code.getByRole("button", { name: "Source", exact: true }).click();
+      await expect(code).toContainText(sample.marker);
       await shot(page, info, `06-${sample.name}-readable-source`);
     } else if (sample.type === "image") {
       await expect(

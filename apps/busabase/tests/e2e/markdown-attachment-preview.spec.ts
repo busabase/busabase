@@ -3,6 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import type { APIRequestContext, Page, TestInfo } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import type { BaseVO, RecordVO } from "busabase-contract/types";
+import { emptyPreviewFixture, selectPreviewFile } from "./_attachment-preview";
 
 // Explicit opt-in: this writes fixtures to two disposable local instances.
 test.skip(
@@ -88,9 +89,7 @@ async function upload(
     "assets/confirm",
     { ...input, storageKey: issued.storageKey },
   );
-  // The current upload contract rejects zero-byte files. Exercise a legacy empty object
-  // by truncating our own confirmed fixture through the real storage upload route.
-  if (!bytes.length) expect((await request.put(issued.uploadUrl, { data: bytes })).ok()).toBe(true);
+  if (!bytes.length) await emptyPreviewFixture(request, issued.uploadUrl);
   const ref: Ref = {
     id: confirmed.assetId,
     assetId: confirmed.assetId,
@@ -202,8 +201,13 @@ test("review uploaded Markdown, recover failures, switch attachments and downloa
   await baseLink.click();
   await expect(page.locator(`[data-record-id="${record.id}"]`)).toBeVisible();
   await shot(page, info, "01-find-the-audit-in-the-workspace");
-  await page.getByRole("link", { name: "Audit documents awaiting review", exact: true }).click();
-  await page.getByRole("link", { name: "Edit", exact: true }).click();
+  await page.locator(`[data-record-id="${record.id}"] [data-expand-record]`).click();
+  const phone = (page.viewportSize()?.width ?? 0) < 640;
+  if (phone) await page.getByTestId("record-more").click();
+  await page.getByRole(phone ? "menuitem" : "link", { name: "Open full page" }).click();
+  await expect(page.getByTestId("record-page-heading")).toBeVisible();
+  if (phone) await page.getByTestId("record-more").click();
+  await page.getByRole(phone ? "menuitem" : "button", { name: "Edit", exact: true }).click();
   await page.locator('input[type="file"][aria-label="Review files"]').setInputFiles({
     name: "uploaded-audit-中文.md",
     mimeType: "text/markdown",
@@ -213,8 +217,8 @@ test("review uploaded Markdown, recover failures, switch attachments and downloa
     page.getByRole("link", { name: "uploaded-audit-中文.md", exact: true }),
   ).toBeVisible();
   await shot(page, info, "02-upload-the-original-markdown");
-  await page.getByRole("button", { name: "Update Now", exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`${record.id}$`));
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`${record.id}(?:[?].*)?$`));
   await page.reload({ waitUntil: "commit" });
   const saved = await rpc<RecordVO>(page.request, cloud, "records/get", { recordId: record.id });
   const savedRefs = saved.headCommit?.payload.files as Ref[];
@@ -249,10 +253,7 @@ test("review uploaded Markdown, recover failures, switch attachments and downloa
   const downloadPath = await download.path();
   if (!downloadPath) throw new Error("Download did not complete");
   expect(hash(await readFile(downloadPath))).toBe(hash(Buffer.from(body)));
-  const choose = async (name: string) => {
-    await dialog.getByRole("button", { name, exact: true }).click();
-    await expect(dialog.getByRole("heading", { name, exact: true })).toBeVisible();
-  };
+  const choose = (name: string) => selectPreviewFile(dialog, name);
   await choose("legacy-audit.MD");
   await expect(surface.getByRole("heading", { name: "审计报告 🧭", exact: true })).toBeVisible();
   await shot(page, info, "05-read-a-legacy-attachment-reference");
@@ -286,7 +287,7 @@ test("review uploaded Markdown, recover failures, switch attachments and downloa
   await expect(surface.getByRole("alert")).toBeVisible();
   await shot(page, info, "09-recover-from-a-storage-read-failure");
   await page.unroute(pattern);
-  await surface.getByRole("button", { name: "Retry", exact: true }).click();
+  await surface.getByRole("button", { name: "Try Again", exact: true }).click();
   await expect(surface.getByRole("heading", { name: "审计报告 🧭", exact: true })).toBeVisible();
   await shot(page, info, "10-retry-reads-the-stored-original");
   // Preserve real response bytes while deliberately mislabelling HTTP charset.

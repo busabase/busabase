@@ -107,7 +107,7 @@ test("demo writes are synthetic and never persist (refresh resets)", async ({ re
 test("dashboard renders the demo review queue from ?demo=1", async ({ page }) => {
   // proxy.ts turns the document's `?demo` into the `x-demo-mode` header the
   // server render reads — purely server-side, no client code or cookie.
-  await page.goto("/dashboard/local/inbox?demo=1");
+  await page.goto("/dashboard/local/change-requests?demo=1");
   await expect(page.getByText("Local Busabase", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Local", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Trusted Intelligent Database", { exact: true })).toHaveCount(0);
