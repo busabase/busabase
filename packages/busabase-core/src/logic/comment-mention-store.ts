@@ -179,6 +179,7 @@ const describeMentionSubject = async (
         context: clampContext(
           `Status: ${changeRequest.status}${focus}\n\n${operations.join("\n")}`,
         ),
+        sentBack: changeRequest.status === "changes_requested",
       };
     }
   }

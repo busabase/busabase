@@ -63,6 +63,42 @@ export const copy: PagePromptCopy = {
         "Regardez les automatisations qui ont échoué ou se sont arrêtées. Dites-moi ce que chacune devait faire, pourquoi elle s'est arrêtée et comment la réparer. Ne modifiez rien pour l'instant.",
       ],
     },
+    "change-requests": {
+      sort: [
+        "Trier ce qui est ouvert",
+        "Répartissez les demandes de modification ouvertes en trois groupes : à approuver sans risque, à regarder de plus près, dépassées. Une phrase simple pour chacune. N'en approuvez et n'en refusez aucune.",
+      ],
+      together: [
+        "Les relire avec moi",
+        "Passez en revue avec moi les demandes de modification ouvertes, une à la fois : ce qui serait différent, ce que vous feriez et pourquoi. Attendez ma réponse avant la suivante et ne faites que ce que je réponds.",
+      ],
+      stuck: [
+        "Trouver ce qui est bloqué",
+        "Trouvez les demandes de modification qui attendent depuis le plus longtemps ou que personne ne relit. Dites à quoi sert chacune, qui devrait décider et si elle correspond encore au contenu actuel. Lecture seule.",
+      ],
+      recent: [
+        "Me dire ce qui a été fusionné",
+        "Listez ce qui a été fusionné ces {{slot:Période|7 derniers jours|3 derniers jours,7 derniers jours,30 derniers jours}} : ce qui a changé, qui l'a proposé et qui l'a approuvé. Signalez ce qui semble anormal. Lecture seule.",
+      ],
+    },
+    comments: {
+      answer: [
+        "Répondre à ce qui m'attend",
+        "Pour chaque commentaire qui attend ma réponse, lisez le contenu concerné et rédigez une courte réponse. Montrez-moi tous les brouillons et ne publiez que ceux que j'accepte.",
+      ],
+      open: [
+        "Voir ce qui n'est pas résolu",
+        "Listez les discussions non résolues, les plus anciennes d'abord : quelle est la question, qui doit répondre et depuis quand. Lecture seule.",
+      ],
+      decided: [
+        "Réunir ce qui a été décidé",
+        "Lisez les discussions de ces {{slot:Période|7 derniers jours|3 derniers jours,7 derniers jours,30 derniers jours}} et listez ce qui a été décidé et par qui, avec un lien vers chacune. Mettez à part ce qui reste à décider. Lecture seule.",
+      ],
+      close: [
+        "Clore ce qui est réglé",
+        "Trouvez les discussions non résolues dont la question a déjà sa réponse. Dites pour chacune pourquoi elle est réglée et ne la marquez comme résolue que lorsque je dis oui.",
+      ],
+    },
     "change-request": {
       explain: [
         "Expliquer cette modification",

@@ -3,6 +3,7 @@ import "server-only";
 import { ORPCError } from "@orpc/server";
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { BusabaseDatabase } from "../../../context";
+import { type AuditDb, changedFields, insertAuditEvent } from "../../../logic/audit-writer";
 import { id, now } from "../../../logic/kernel";
 import { busabaseWebhookDeliveries } from "../schema/webhook-deliveries";
 import {
@@ -188,6 +189,31 @@ export const getWebhookRule = async (
   return row ? toWebhookRuleVO(row) : null;
 };
 
+/** Never the address or the secret: whoever may see those opens the rule itself. */
+const recordRuleChange = (
+  tx: AuditDb,
+  action: "webhook.created" | "webhook.updated" | "webhook.deleted",
+  rule: WebhookRuleRow,
+  actorId: string,
+) =>
+  insertAuditEvent(
+    tx,
+    {
+      action,
+      actorId,
+      metadata: {
+        ruleId: rule.id,
+        name: rule.name,
+        eventType: rule.eventType,
+        enabled: rule.enabled,
+      },
+    },
+    undefined,
+    rule.spaceId,
+  );
+
+const RULE_PARTS = ["baseId", "name", "eventType", "actionKind", "config", "enabled"] as const;
+
 export const createWebhookRule = async (
   db: BusabaseDatabase,
   spaceId: string,
@@ -207,37 +233,36 @@ export const createWebhookRule = async (
 
   const timestamp = now();
   const config = buildConfigPO(input);
-  const [row] = await db
-    .insert(busabaseWebhookRules)
-    .values({
-      id: id("wh"),
-      spaceId,
-      baseId: input.baseId ?? null,
-      name: input.name,
-      eventType: input.eventType,
-      actionKind: input.actionKind,
-      config,
-      enabled: input.enabled,
-      createdBy: actorId,
-      createdAt: timestamp,
-      updatedAt: timestamp,
-      lastTriggeredAt: null,
-      lastStatus: null,
-    })
-    .returning();
-  if (!row) {
-    throw new Error("Failed to create webhook rule");
-  }
+  const row = await db.transaction(async (tx) => {
+    const [created] = await tx
+      .insert(busabaseWebhookRules)
+      .values({
+        id: id("wh"),
+        spaceId,
+        baseId: input.baseId ?? null,
+        name: input.name,
+        eventType: input.eventType,
+        actionKind: input.actionKind,
+        config,
+        enabled: input.enabled,
+        createdBy: actorId,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+        lastTriggeredAt: null,
+        lastStatus: null,
+      })
+      .returning();
+    if (!created) throw new Error("Failed to create webhook rule");
+    await recordRuleChange(tx, "webhook.created", created, actorId);
+    return created;
+  });
   return toWebhookRuleVO(row);
 };
 
 export const updateWebhookRule = async (
   db: BusabaseDatabase,
   spaceId: string,
-  // Reserved for future audit-log parity with the rest of the kernel (every
-  // other mutation in this codebase threads an actor through); not needed by
-  // the update itself since `createdBy` never changes on edit.
-  _actorId: string,
+  actorId: string,
   ruleId: string,
   // Takes the full (discriminated-union) input including `id` — `Omit<T, "id">`
   // does not distribute over a union and would collapse the actionKind/config
@@ -251,35 +276,45 @@ export const updateWebhookRule = async (
   }
   await assertTargetUrlIsSafe(input);
   const config = buildConfigPO(input, existing.config);
-  const [row] = await db
-    .update(busabaseWebhookRules)
-    .set({
-      baseId: input.baseId ?? null,
-      name: input.name,
-      eventType: input.eventType,
-      actionKind: input.actionKind,
-      config,
-      enabled: input.enabled,
-      updatedAt: now(),
-    })
-    .where(and(eq(busabaseWebhookRules.id, ruleId), eq(busabaseWebhookRules.spaceId, spaceId)))
-    .returning();
-  if (!row) {
-    throw new ORPCError("NOT_FOUND", { message: `Webhook rule not found: ${ruleId}` });
-  }
+  const row = await db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(busabaseWebhookRules)
+      .set({
+        baseId: input.baseId ?? null,
+        name: input.name,
+        eventType: input.eventType,
+        actionKind: input.actionKind,
+        config,
+        enabled: input.enabled,
+        updatedAt: now(),
+      })
+      .where(and(eq(busabaseWebhookRules.id, ruleId), eq(busabaseWebhookRules.spaceId, spaceId)))
+      .returning();
+    if (!updated) {
+      throw new ORPCError("NOT_FOUND", { message: `Webhook rule not found: ${ruleId}` });
+    }
+    if (changedFields(existing, updated, RULE_PARTS).length > 0)
+      await recordRuleChange(tx, "webhook.updated", updated, actorId);
+    return updated;
+  });
   return toWebhookRuleVO(row);
 };
 
 export const deleteWebhookRule = async (
   db: BusabaseDatabase,
   spaceId: string,
+  actorId: string,
   ruleId: string,
 ): Promise<{ success: boolean }> => {
-  const result = await db
-    .delete(busabaseWebhookRules)
-    .where(and(eq(busabaseWebhookRules.id, ruleId), eq(busabaseWebhookRules.spaceId, spaceId)))
-    .returning({ id: busabaseWebhookRules.id });
-  return { success: result.length > 0 };
+  const deleted = await db.transaction(async (tx) => {
+    const [rule] = await tx
+      .delete(busabaseWebhookRules)
+      .where(and(eq(busabaseWebhookRules.id, ruleId), eq(busabaseWebhookRules.spaceId, spaceId)))
+      .returning();
+    if (rule) await recordRuleChange(tx, "webhook.deleted", rule, actorId);
+    return rule;
+  });
+  return { success: deleted !== undefined };
 };
 
 export const listWebhookDeliveries = async (

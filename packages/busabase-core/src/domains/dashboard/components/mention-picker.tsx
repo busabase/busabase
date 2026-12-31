@@ -14,8 +14,9 @@
  */
 
 import type { UserRefVO } from "busabase-contract/types";
-import { Bot, UserRound } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { Bot, Plus, UserRound } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCoreI18n } from "../../../i18n";
 import {
   applyMentionPick,
   type DraftCommentMention,
@@ -139,6 +140,7 @@ export function MentionPicker({
   isError,
   isLoading,
   loadingLabel,
+  onConnectAgent,
   onPick,
   onRetry,
   query,
@@ -152,12 +154,15 @@ export function MentionPicker({
   isError: boolean;
   isLoading: boolean;
   loadingLabel: string;
+  /** Given when there is no agent to mention yet. */
+  onConnectAgent?: () => void;
   onPick: (candidate: MentionCandidate) => void;
   onRetry: () => void;
   query: string;
   retryLabel: string;
   usedAgentIds: readonly string[];
 }) {
+  const messages = useCoreI18n();
   const needle = query.trim().toLowerCase();
   const filtered = useMemo(
     () =>
@@ -172,8 +177,17 @@ export function MentionPicker({
     [candidates, needle],
   );
 
+  // The box may be the last thing on the page, and the list grows as answers come in.
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    listRef.current?.scrollIntoView?.({ block: "nearest" });
+  });
+
   return (
-    <div className="absolute z-30 mt-1 w-72 overflow-hidden rounded-md border bg-card shadow-lg">
+    <div
+      className="absolute top-full z-30 w-72 overflow-hidden rounded-md border bg-card shadow-lg"
+      ref={listRef}
+    >
       {/* The agent half failed to load. Shown ABOVE any member results rather
           than instead of them: the members are still perfectly pickable, and
           the user needs to know the agent list is missing, not empty. */}
@@ -191,6 +205,10 @@ export function MentionPicker({
             {retryLabel}
           </button>
         </div>
+      ) : null}
+      {/* Where the agents will be, so that the people do not look like everybody there is. */}
+      {isLoading && filtered.length > 0 ? (
+        <p className="px-3 pt-2 text-muted-foreground text-xs">{loadingLabel}</p>
       ) : null}
       {filtered.length === 0 ? (
         <p className="px-3 py-2 text-muted-foreground text-sm">
@@ -229,6 +247,19 @@ export function MentionPicker({
           })}
         </div>
       )}
+      {onConnectAgent ? (
+        <button
+          className="flex w-full items-center gap-2 border-t px-3 py-2 text-left text-sm hover:bg-muted"
+          onMouseDown={(event) => {
+            event.preventDefault();
+            onConnectAgent();
+          }}
+          type="button"
+        >
+          <Plus className="size-4 shrink-0 text-ai-strong dark:text-ai-soft" />
+          {messages.sidebarFilter.connectAgent}
+        </button>
+      ) : null}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import "server-only";
 
 /**
- * The Inbox's Mentions tab — the read half of `@`-mentioning a teammate.
+ * The comments that mention somebody — the read half of `@`-mentioning a teammate.
  *
  * The write half (PR #6981) already records every mention in
  * `busabase_comment_mentions` with a nullable `readAt`, and deliberately
@@ -54,6 +54,7 @@ export interface MentionInboxItem {
   createdAt: string;
   unread: boolean;
   href: string | null;
+  place: string | null;
 }
 
 export interface MentionInboxPage {
@@ -306,6 +307,7 @@ export const listMentionInbox = async (
       createdAt: comment.createdAt.toISOString(),
       unread,
       href: places.get(comment.id)?.href ?? null,
+      place: places.get(comment.id)?.name ?? null,
     });
   }
   return { items, total, unreadCount };

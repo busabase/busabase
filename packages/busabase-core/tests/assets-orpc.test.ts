@@ -1008,7 +1008,11 @@ describe("Assets + attachment dedup — oRPC integration", () => {
       await client.changeRequests.review({ changeRequestIds: [cr.id], verdict: "approved" });
       await client.changeRequests.merge({ changeRequestIds: [cr.id] });
 
-      await expect(client.assets.delete({ assetId: asset.id })).rejects.toThrow(/still referenced/);
+      // With a code of its own: a plain Error reaches the caller as "Internal server error".
+      await expect(client.assets.delete({ assetId: asset.id })).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: "Asset is still referenced by 1 place(s); remove those references first.",
+      });
     });
 
     it("does not delete the Attachment while another Asset row still points at it", async () => {

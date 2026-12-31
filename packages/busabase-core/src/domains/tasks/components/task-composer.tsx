@@ -105,6 +105,8 @@ export function TaskComposer({ inputRef, isPage = false, orpc, task }: Props) {
       {send.error ? <TaskProblem>{whyFailed(send.error)}</TaskProblem> : null}
       <CommentComposer
         autoFocus={isPage && mode === "answer"}
+        // The reason for a change is words only: nobody else could open a file in it.
+        canAttach={mode !== "agent"}
         client={client}
         describeTarget={describeTarget}
         inputRef={inputRef}

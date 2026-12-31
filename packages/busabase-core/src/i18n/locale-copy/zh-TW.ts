@@ -4,19 +4,23 @@
 
 import type { copy as agentPromptContextCopy_copy } from "../agent-prompt-context-copy";
 import type { airAppToolbarMessages as airappToolbar_airAppToolbarMessages } from "../airapp-toolbar";
+import type { attachedFileMessages } from "../attached-files";
 import type { translations as budaAcpCopy_translations } from "../buda-acp-copy";
 import type { translations as budaOauthCopy_translations } from "../buda-oauth-copy";
 import type { choiceFieldMessages as choiceField_choiceFieldMessages } from "../choice-field";
 import type { detailValuesMessages as detailValues_detailValuesMessages } from "../detail-values";
+import type { discussionMessages } from "../discussions";
 import type { fieldVisibilityMessages as fieldVisibility_fieldVisibilityMessages } from "../field-visibility";
 import type { fileVersionsMessages as fileVersions_fileVersionsMessages } from "../file-versions";
 import type { folderModeMessages as folderMode_folderModeMessages } from "../folder-mode";
 import type { gridGroupSummaryMessages as gridGroupSummary_gridGroupSummaryMessages } from "../grid-group-summary";
 import type { gridRowHeightMessages as gridRowHeight_gridRowHeightMessages } from "../grid-row-height";
 import type { inlineCellEditMessages as inlineCellEdit_inlineCellEditMessages } from "../inline-cell-edit";
+import type { recordEditMessages } from "../record-edit";
 import type { recordFindMessages as recordFind_recordFindMessages } from "../record-find";
 import type { recordReadingMessages } from "../record-reading";
 import type { recordRevertMessages as recordRevert_recordRevertMessages } from "../record-revert";
+import type { recordToolbarMessages } from "../record-toolbar";
 import type { relationFieldMessages as relationField_relationFieldMessages } from "../relation-field";
 import type { reviewerMessages } from "../reviewers";
 import type {
@@ -30,9 +34,12 @@ import type { waitingMessages } from "../waiting";
 
 export const localeCopyZhTW: {
   "site-environment:siteEnvironmentMessages": (typeof siteEnvironment_siteEnvironmentMessages)["en"];
+  "record-edit:recordEditMessages": (typeof recordEditMessages)["en"];
   "record-reading:recordReadingMessages": (typeof recordReadingMessages)["en"];
   "tasks:taskMessages": (typeof taskMessages)["en"];
   "waiting:waitingMessages": (typeof waitingMessages)["en"];
+  "attached-files:attachedFileMessages": (typeof attachedFileMessages)["en"];
+  "discussions:discussionMessages": (typeof discussionMessages)["en"];
   "reviewers:reviewerMessages": (typeof reviewerMessages)["en"];
   "record-revert:recordRevertMessages": (typeof recordRevert_recordRevertMessages)["en"];
   "grid-group-summary:gridGroupSummaryMessages": (typeof gridGroupSummary_gridGroupSummaryMessages)["en"];
@@ -44,6 +51,7 @@ export const localeCopyZhTW: {
   "file-versions:fileVersionsMessages": (typeof fileVersions_fileVersionsMessages)["en"];
   "airapp-toolbar:airAppToolbarMessages": (typeof airappToolbar_airAppToolbarMessages)["en"];
   "buda-oauth-copy:translations": (typeof budaOauthCopy_translations)["en"];
+  "record-toolbar:recordToolbarMessages": (typeof recordToolbarMessages)["en"];
   "choice-field:choiceFieldMessages": (typeof choiceField_choiceFieldMessages)["en"];
   "buda-acp-copy:translations": (typeof budaAcpCopy_translations)["en"];
   "field-visibility:fieldVisibilityMessages": (typeof fieldVisibility_fieldVisibilityMessages)["en"];
@@ -119,6 +127,20 @@ export const localeCopyZhTW: {
     runtimeDisabled: "此項目不允許執行階段使用，請選擇其他項目或移除此綁定。",
     invalid: "名稱必須唯一，只能包含英文字母、數字及底線，不能以數字開頭或使用平台保留名稱。",
     limit: "最多可以設定 100 個項目。",
+  },
+  "record-edit:recordEditMessages": {
+    save: "儲存變更",
+    submit: "送交審核",
+    request: "提交變更請求",
+    saved: "記錄已儲存",
+    submitted: "已提交變更請求，待審核。",
+    viewRequest: "檢視請求",
+    refreshFailed: "變更已提交。請重新整理頁面查看最新紀錄。",
+    uploading: "請等待附件上傳完成。",
+    discardTitle: "放棄未儲存的變更？",
+    discardBody: "你對這筆記錄的修改尚未儲存。",
+    keep: "繼續編輯",
+    discard: "放棄變更",
   },
   "record-reading:recordReadingMessages": {
     grid: "網格",
@@ -408,6 +430,15 @@ export const localeCopyZhTW: {
     "授權視窗已關閉。請查看已儲存的連線，或重試。",
     "請在新視窗完成 Buda 授權…",
   ],
+  "record-toolbar:recordToolbarMessages": {
+    back: "返回「{name}」",
+    minimize: "收合為對話框",
+    location: "所在位置",
+    baseInfo: "Base 資訊",
+    openDetails: "展開詳細資料側欄",
+    collapseDetails: "收合詳細資料側欄",
+    finishEditing: "離開這筆記錄前，請先完成或取消編輯。",
+  },
   "choice-field:choiceFieldMessages": {
     select: "請選擇…",
     selectMultiple: "請選擇，可複選…",
@@ -480,7 +511,7 @@ export const localeCopyZhTW: {
     emptyTitle: "還沒有任務",
     emptyBody: "請同事辦一件事：對方會收到通知，TA 的 Agent 可以先準備好，辦完了會告訴你。",
     noMatch: "沒有找到任務。",
-    needsYou: "等你處理",
+    needsYou: "輪到你",
     yours: "你在辦",
     youWait: "你在等",
     others: "其他人的",
@@ -517,12 +548,14 @@ export const localeCopyZhTW: {
     locked: "只有當事兩個人和空間管理員看得到。",
     look: "看一眼",
     complete: "完成",
+    finishWithout: "不等這份改動，直接辦完",
     reply: "回覆",
     notDone: "還沒好",
     stillNeeded: "還是要辦",
     more: "更多",
     changeDay: "改日期",
     handOver: "換個人辦",
+    changeDoer: "換人",
     callOff: "不辦了",
     limit: "改成只給當事兩個人看",
     limitBody: "除了空間管理員，別人以後都看不到。改了就改不回來，已經寄出去的郵件也收不回來。",
@@ -644,6 +677,9 @@ export const localeCopyZhTW: {
     eventAssigned: "{who}請{name}來辦",
     eventToGroup: "{who}請群組「{group}」來辦",
     eventPutBack: "{who}放回去了，現在沒人接",
+    eventClaimed: "{who}開始辦了",
+    eventReleased: "{who}停下不辦了",
+    eventHandedIn: "{who}辦好了，變更等人審核",
     addPersonOrGroup: "選人或群組",
     findPersonOrGroup: "找人或群組",
     groupCount: "群組，{count} 個人",
@@ -711,7 +747,36 @@ export const localeCopyZhTW: {
     defaultHint: "這裡和裡面的變更都等他們審核。其他有權核准的人照樣能核准。",
     failed: "沒有成功，請再試一次。",
   },
+  "discussions:discussionMessages": {
+    mentions: "提到你的",
+    joined: "你參與的",
+    open: "還沒解決的",
+    joinedEmpty: "你還沒有在哪裡評論過",
+    joinedEmptyBody: "你說過話的討論都會列在這裡，不管它在哪一頁。",
+    openEmpty: "沒有還沒解決的討論",
+    openEmptyBody: "還沒人標記為已解決的討論會出現在這裡，不管是誰寫的。",
+    loadFailed: "評論沒載入出來。",
+    ended: "已結束",
+  },
+  "attached-files:attachedFileMessages": {
+    attach: "加入附件",
+    attachHint: "加入附件，也可以把檔案拖到這裡，或直接貼上",
+    drop: "放開即可加入附件",
+    uploading: "正在上傳…",
+    uploadingPercent: "正在上傳… {percent}%",
+    failed: "沒有上傳成功，請重試",
+    retry: "重新上傳 {name}",
+    remove: "移除 {name}",
+    inTask: "任務",
+    inComment: "留言",
+    outOfSight: "它用在一個你無法開啟的任務或留言裡。",
+  },
   "waiting:waitingMessages": {
+    all: "全部",
+    other: "其他",
+    yourTurn: "輪到你",
+    yourTurnEmpty: "這裡沒有事等你處理",
+    yourTurnEmptyBody: "這一頁上輪到你的事會出現在這裡，收件匣裡也有。",
     title: "等你處理",
     empty: "現在沒有事等你處理",
     emptyBody: "別人請你辦的、等你點頭的、你要人提醒的，還有壞了等你處理的，都會出現在這裡。",
@@ -720,6 +785,9 @@ export const localeCopyZhTW: {
     viewAll: "檢視全部",
     toInbox: "前往收件匣",
     toTasks: "前往任務",
+    allTasks: "全部任務",
+    allChanges: "全部變更請求",
+    allComments: "全部評論",
     allClear: "沒有事等你處理",
     more: "還有 {count} 件",
     youWait: "你在等",

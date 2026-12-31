@@ -41,6 +41,7 @@ const show = (
     visitorKind?: DashboardVisitorKind;
     edition?: "cloud" | "desktop" | null;
     changeRequestTitle?: string;
+    productName?: string;
     client?: QueryClient;
   } = {},
 ) => {
@@ -48,7 +49,7 @@ const show = (
   const client = options.client ?? new QueryClient();
   return render(
     <QueryClientProvider client={client}>
-      <CoreI18nProvider locale={locale}>
+      <CoreI18nProvider locale={locale} productName={options.productName}>
         <TooltipProvider>
           <DashboardVisitorProvider visitorKind={visitorKind}>
             <AgentIntegrationProvider
@@ -117,6 +118,13 @@ describe("where the button is", () => {
 });
 
 describe("what it copies", () => {
+  it("calls the product what a white-label host calls it", async () => {
+    show("/tasks", { productName: "VikaBase" });
+    openDialog();
+    expect((await screen.findAllByText(/"Tasks" page in VikaBase:/)).length).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toContain("Busabase");
+  });
+
   it("copies the page's address together with the chosen request", async () => {
     show("/tasks");
     openDialog();

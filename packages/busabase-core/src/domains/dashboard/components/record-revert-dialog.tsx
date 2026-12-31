@@ -15,6 +15,7 @@ import { Button } from "kui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "kui/dialog";
 import { AlertTriangle, Clock, Info, Undo2 } from "lucide-react";
 import { iStringParse } from "openlib/i18n/i-string";
+import { markdownOneLine } from "openlib/utils/markdown-preview";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { fmt, useCoreI18n, useCoreLocale } from "../../../i18n";
@@ -133,7 +134,9 @@ function ChangeRequestSummaryRow({
   return (
     <li className="flex items-start justify-between gap-3 px-3 py-2.5">
       <div className="min-w-0">
-        <div className="truncate font-medium text-sm">{summary.message || summary.id}</div>
+        <div className="truncate font-medium text-sm">
+          {markdownOneLine(summary.message) || summary.id}
+        </div>
         <div className="mt-0.5 text-muted-foreground text-xs">
           {formatUserRefLabel(summary.submittedByUser, summary.submittedBy, messages)}
           {" · "}
@@ -231,7 +234,7 @@ function RevertPreviewBody({
           <ul className="mt-2 flex flex-col gap-1.5">
             {preview.pendingChangeRequests.map((summary) => (
               <li className="flex items-center justify-between gap-2 text-xs" key={summary.id}>
-                <span className="truncate">{summary.message || summary.id}</span>
+                <span className="truncate">{markdownOneLine(summary.message) || summary.id}</span>
                 <StatusBadge status={summary.status} />
               </li>
             ))}

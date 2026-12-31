@@ -11,9 +11,12 @@ import {
   CornerUpRight,
   Lock,
   type LucideIcon,
+  Pause,
   Pencil,
+  Play,
   Plus,
   RotateCcw,
+  Send,
   Undo2,
   UserMinus,
   UserPlus,
@@ -23,6 +26,7 @@ import { type ReactNode, useMemo, useState } from "react";
 import { useCoreI18n } from "../../../i18n";
 import { CommentComposer } from "../../dashboard/components/comment-composer";
 import { CommentItem } from "../../dashboard/components/comments";
+import { RichText } from "../../dashboard/components/rich-text";
 import { commentsClientFromOrpc } from "../../dashboard/helpers/comments-client";
 import { formatFullTime, formatMoment } from "../../dashboard/helpers/format";
 import { useRefreshTasks } from "../hooks/use-task-actions";
@@ -35,6 +39,9 @@ const EVENT_ICONS: Record<string, LucideIcon> = {
   "task.completed": Check,
   "task.reopened": RotateCcw,
   "task.cancelled": X,
+  "task.claimed": Play,
+  "task.released": Pause,
+  "task.handed_in": Send,
   "task.joined": UserPlus,
   "task.left": UserMinus,
   "task.limited": Lock,
@@ -127,9 +134,11 @@ export function TaskTimeline({ orpc, task }: Props) {
                   {formatMoment(event.createdAt, locale)}
                 </time>
               </p>
-              {words ? (
+              {!words ? null : event.action === "task.edited" ? (
                 <p className="whitespace-pre-wrap break-words text-foreground">{words}</p>
-              ) : null}
+              ) : (
+                <RichText className="text-foreground">{words}</RichText>
+              )}
             </div>
           </div>
         ),

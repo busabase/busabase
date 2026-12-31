@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import * as React from "react";
@@ -36,7 +38,7 @@ const ASSET = {
   attachmentId: "att_1",
 };
 
-const detail = { asset: ASSET, usages: [] };
+const detail = { asset: ASSET, mentions: [], usages: [] };
 
 const query = (data: unknown) => ({
   queryOptions: () => ({ queryKey: ["stub"], queryFn: async () => data }),
@@ -59,10 +61,11 @@ const orpcStub = {
 const render = (
   visitorKind: "anonymous" | "member",
   permissionLevel: "read" | "changeRequest" | "write" | "manage",
+  shown: unknown = detail,
 ) => {
   const client = new QueryClient();
   // Prime the detail read so the view renders its loaded state synchronously.
-  client.setQueryData(["stub"], detail);
+  client.setQueryData(["stub"], shown);
   return renderToStaticMarkup(
     <QueryClientProvider client={client}>
       <CoreI18nProvider locale="en">
@@ -105,5 +108,21 @@ describe("AssetDetailView delete gate", () => {
     // so a logged-out visitor inherits `"manage"`. A level-only gate would still
     // render the button for them.
     expect(render("anonymous", "manage")).not.toContain(DELETE_LABEL);
+  });
+
+  it("names the tasks and comments that show the file, and does not delete it from under them", () => {
+    const task = { kind: "task", id: "tsk_1", title: "Check the offer", href: "/tasks/tsk_1" };
+    const isBlocked = (html: string) =>
+      /<button[^>]*disabled=""[^>]*>(?:(?!<\/button>).)*Delete asset/.test(html);
+    const used = { ...detail, asset: { ...ASSET, usageCount: 1 } };
+    const seen = render("member", "write", { ...used, mentions: [task] });
+    expect(seen).toContain("Check the offer");
+    expect(seen).toContain('href="/tasks/tsk_1"');
+    expect(isBlocked(seen)).toBe(true);
+    // Somewhere this person cannot look: it is in use all the same.
+    const unseen = render("member", "write", used);
+    expect(unseen).toContain("a task or a comment that you cannot open");
+    expect(isBlocked(unseen)).toBe(true);
+    expect(isBlocked(render("member", "write"))).toBe(false);
   });
 });

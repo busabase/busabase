@@ -19,7 +19,6 @@ import {
   type PromptPage,
 } from "./catalog";
 
-const PRODUCT = "Busabase";
 const TITLE_LIMIT = 80;
 
 export interface PagePromptContext {
@@ -29,6 +28,8 @@ export interface PagePromptContext {
   /** The title of the one thing the page is about, once it is loaded. */
   title?: string;
   spaceId?: string;
+  /** What a white-label host calls the product. */
+  product?: string;
 }
 
 export interface PagePrompts {
@@ -48,6 +49,8 @@ export interface PagePrompts {
 export const promptPageNames = (messages: CoreI18nMessages): Record<NamedPage, string> => ({
   home: messages.nav.home,
   inbox: messages.inbox.title,
+  "change-requests": messages.nav.changeRequests,
+  comments: messages.nav.comments,
   tasks: messages.nav.tasks,
   assets: messages.nav.assets,
   agents: messages.nav.agents,
@@ -70,7 +73,7 @@ const cleanTitle = (title: string | undefined): string => {
 };
 
 export const buildPagePrompts = (
-  { page, path, title, spaceId }: PagePromptContext,
+  { page, path, title, spaceId, product = "Busabase" }: PagePromptContext,
   copy: PagePromptCopy,
   names: Record<NamedPage, string>,
 ): PagePrompts => {
@@ -83,7 +86,7 @@ export const buildPagePrompts = (
       ? fmt(titleTemplate, { title: itsTitle })
       : copy.things[page as OtherPage];
   const guide: AgentGuide = {
-    lead: fmt(copy.lead, { what: target, product: PRODUCT }),
+    lead: fmt(copy.lead, { what: target, product }),
     target: { path },
     spaceId,
   };

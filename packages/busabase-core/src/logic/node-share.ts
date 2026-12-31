@@ -24,6 +24,7 @@ import {
   type NodeSharePO,
 } from "../db/schema";
 import { decodeVaultValue, encodeVaultValue } from "../domains/vault/logic/vault-crypto";
+import { insertAuditEvent } from "./audit-writer";
 import { id, now } from "./kernel";
 import {
   assertNodePermission,
@@ -954,33 +955,52 @@ export async function setNodeShare(
             passwordCiphertext: encodeVaultValue(input.password),
           };
 
-  if (existing) {
-    await db
-      .update(busabaseNodeShares)
-      .set({
-        scope: input.scope,
-        capability: input.capability ?? existing.capability,
-        ...password,
-        expiresAt: input.expiresAt === undefined ? existing.expiresAt : input.expiresAt,
-        updatedBy: actorId,
-        updatedAt: timestamp,
-      })
-      .where(eq(busabaseNodeShares.id, existing.id));
-  } else {
-    await db.insert(busabaseNodeShares).values({
-      id: id("shr"),
-      spaceId,
+  const next = {
+    scope: input.scope,
+    capability: input.capability ?? existing?.capability ?? ("read" as const),
+    ...password,
+    expiresAt: input.expiresAt === undefined ? (existing?.expiresAt ?? null) : input.expiresAt,
+    updatedBy: actorId,
+    updatedAt: timestamp,
+  };
+  // What a visitor of the link would notice; the password itself never.
+  const isPublic = next.scope === "public";
+  const wasPublic = existing?.scope === "public";
+  const changed =
+    isPublic !== wasPublic ||
+    (isPublic &&
+      (typeof input.password === "string" ||
+        next.capability !== existing?.capability ||
+        Boolean(next.passwordHash) !== Boolean(existing?.passwordHash) ||
+        next.expiresAt?.getTime() !== existing?.expiresAt?.getTime()));
+
+  await db.transaction(async (tx) => {
+    if (existing) {
+      await tx.update(busabaseNodeShares).set(next).where(eq(busabaseNodeShares.id, existing.id));
+    } else {
+      await tx.insert(busabaseNodeShares).values({
+        id: id("shr"),
+        spaceId,
+        nodeId,
+        ...next,
+        createdBy: actorId,
+        createdAt: timestamp,
+      });
+    }
+    if (!changed) return;
+    await insertAuditEvent(tx, {
+      action: isPublic ? "node.share_updated" : "node.share_stopped",
+      actorId,
       nodeId,
-      scope: input.scope,
-      capability: input.capability ?? "read",
-      ...password,
-      expiresAt: input.expiresAt ?? null,
-      createdBy: actorId,
-      updatedBy: actorId,
-      createdAt: timestamp,
-      updatedAt: timestamp,
+      metadata: isPublic
+        ? {
+            capability: next.capability,
+            hasPassword: Boolean(next.passwordHash),
+            expiresAt: next.expiresAt?.toISOString() ?? null,
+          }
+        : {},
     });
-  }
+  });
 
   await recomputeEffectivePublicScope(nodeId);
   return getNodeShare(nodeId);

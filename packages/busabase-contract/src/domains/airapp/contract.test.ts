@@ -12,6 +12,8 @@ import {
   airAppSiteReleasesSchema,
   airAppSiteRollbackInputSchema,
   airAppSiteSaveEnvironmentInputSchema,
+  airAppSiteSetAddressInputSchema,
+  airAppSiteSlugSchema,
 } from "./contract";
 
 describe("agent runtime preview boundary", () => {
@@ -284,6 +286,47 @@ describe("custom website domain inputs", () => {
     for (const name of ["siteDomains", "siteUnbindDomain"]) {
       expect(resolveProcedurePermissionPolicy(["airapps", name])).toEqual({
         level: "write",
+        scope: "node",
+      });
+    }
+  });
+});
+
+describe("short website address inputs", () => {
+  it("normalizes a name and accepts one DNS label only", () => {
+    expect(airAppSiteSetAddressInputSchema.parse({ nodeId: "app", slug: " HaoKe-2 " })).toEqual({
+      nodeId: "app",
+      slug: "haoke-2",
+    });
+    for (const slug of ["abc", "a1b", "123", "x".repeat(63)]) {
+      expect(airAppSiteSlugSchema.safeParse(slug).success, slug).toBe(true);
+    }
+    for (const slug of [
+      "",
+      "ab",
+      "x".repeat(64),
+      "-shop",
+      "shop-",
+      "xn--80ak6aa92e",
+      "my shop",
+      "my_shop",
+      "my.shop",
+      "店铺店铺",
+      "https://haoke.busabase.app",
+    ]) {
+      expect(airAppSiteSlugSchema.safeParse(slug).success, slug).toBe(false);
+    }
+  });
+
+  it("needs node manage to choose a name, and node write to read or remove it", () => {
+    for (const [name, level] of [
+      ["siteAddress", "write"],
+      ["siteClearAddress", "write"],
+      ["siteCheckAddress", "manage"],
+      ["siteSetAddress", "manage"],
+    ] as const) {
+      expect(resolveProcedurePermissionPolicy(["airapps", name]), name).toEqual({
+        level,
         scope: "node",
       });
     }

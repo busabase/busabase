@@ -1,3 +1,4 @@
+import { viewFilterOperatorSchema } from "../domains/base/contract/view-schemas";
 import { RECORD_PAGE_FIELD_GUIDANCE } from "./record-page-fields";
 import type { BusabaseTaskClient, TaskDefinition } from "./types";
 
@@ -55,12 +56,18 @@ export const recordQueryTask: TaskDefinition<RecordQueryInput> = {
     {
       name: "filters",
       kind: "json",
+      jsonType: "array",
       description:
-        "View filters pushed down to the server. With countOnly, requires baseId; not every filter is a cheap SQL count (see the records.count API description) but the result is always exact.",
+        'Conditions a record must all meet, e.g. [{"fieldSlug":"status","operator":"equals","value":"published"}]. ' +
+        `\`operator\` is one of: ${viewFilterOperatorSchema.options.join(", ")}. There is no ` +
+        "greater-than or date range: filter on what you can and compare the rest yourself. With " +
+        "countOnly, requires baseId; not every filter is a cheap SQL count (see the records.count " +
+        "API description) but the result is always exact.",
     },
     {
       name: "sort",
       kind: "json",
+      jsonType: "object",
       description:
         'One-field sort, e.g. {"fieldSlug":"due","direction":"asc"}. Number and date fields sort ' +
         "on the server; other types come back in the default order. Needs baseId unless you pass " +

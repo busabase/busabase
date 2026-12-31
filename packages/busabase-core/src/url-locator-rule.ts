@@ -66,10 +66,10 @@ export const URL_LOCATOR_TABLE_MARKDOWN = `| Path after the space | Target | Wha
 | \`/base/<slug>/<viewId>\` (\`viw…\`) | one view of the Base | the Base, then the view id |
 | \`/base/<slug>/<recordId>\` (\`rec…\`; also \`/edit\`, \`/activity\`) | one record | the record id |
 | \`/<type>/<slug>\` (also \`/activity\`) for \`doc\`, \`folder\`, \`skill\`, \`drive\`, \`file\`, \`airapp\`, \`form\`, \`whiteboard\`, \`workflow\`, \`html\` | that node | type + slug |
-| \`/inbox/<changeRequestId>\` (\`crq…\`), \`/inbox/<changeRequestId>/<operationId>\` | a change request (one of its operations) | the change request id |
+| \`/inbox/<changeRequestId>\` (\`crq…\`; also \`/change-requests/<changeRequestId>\`), \`/inbox/<changeRequestId>/<operationId>\` | a change request (one of its operations) | the change request id |
 | \`/assets/<assetId>\` | one uploaded asset | the asset id |
 | \`/tasks/<taskId>\` (\`tsk…\`) | one task | the task id |
-| \`/home\`, \`/inbox\`, \`/tasks\`, \`/schedules\`, \`/assets\`, \`/search\`, \`/playbooks\`, \`/activity\`, \`/archived\`, \`/graph\`, \`/apps\`, \`/agents/…\`, \`/templates/…\`, \`/shared\`, \`/embed-links\`, \`/insights\`, \`/spaces\` | a space-level page, not one object | the space only — work from what the user asks |
+| \`/home\`, \`/inbox\`, \`/change-requests\`, \`/comments\`, \`/tasks\`, \`/schedules\`, \`/assets\`, \`/search\`, \`/playbooks\`, \`/activity\`, \`/archived\`, \`/graph\`, \`/apps\`, \`/agents/…\`, \`/templates/…\`, \`/shared\`, \`/embed-links\`, \`/insights\`, \`/spaces\` | a space-level page, not one object | the space only — work from what the user asks |
 | \`/embed/emb_…?token=…\` (no space in the path) | a read-only embed of one node, record, or change request | the \`emb_…\` id only, never the token |
 
 A \`/base/<slug>/<id>\` child is a view when it is one of that Base's view ids, otherwise a record.

@@ -133,7 +133,13 @@ export function RecordLayoutProvider({ children, scope, baseId = "", orpc }: Pro
     scrollRef.current?.scrollTo?.(0, 0);
     const params = new URLSearchParams(search);
     params.set("layout", next);
-    navigate(`${location.split("?")[0]}?${params.toString()}`, { replace: true });
+    navigate(`${location.split("?")[0]}?${params.toString()}`, {
+      replace: true,
+      state: {
+        recordTransition: window.history.state?.recordTransition,
+        recordSource: window.history.state?.recordSource,
+      },
+    });
   };
 
   return (

@@ -138,6 +138,8 @@ describe("asking what waits stays cheap", () => {
       () => client.waiting.list({ scope: "everywhere", limit: 1 }),
     ],
     ["the reminder every agent gets with its instructions", () => client.spaceInstructions.get()],
+    ["what somebody took part in", () => client.comments.listDiscussions({ view: "joined" })],
+    ["the open discussions", () => client.comments.listDiscussions({ view: "open" })],
     ["the mentions", () => client.comments.listMentions({ page: 1, pageSize: 20 })],
     [
       "the comments of one page",

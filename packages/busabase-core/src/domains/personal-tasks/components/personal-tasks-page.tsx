@@ -23,6 +23,7 @@ import { useAgentIntegrationTarget } from "../../dashboard/agent-integration-con
 import { DayTimePicker } from "../../dashboard/components/day-time-picker";
 import { PaginationNav } from "../../dashboard/components/pagination-nav";
 import { ConfirmActionDialog, EmptyState } from "../../dashboard/components/primitives";
+import { RichText } from "../../dashboard/components/rich-text";
 import { DaysPicker, useAddFirstDay } from "../../tasks/components/days-picker";
 import { NewTaskDialog } from "../../tasks/components/new-task-dialog";
 import type { TaskContent } from "../../tasks/components/person-picker";
@@ -87,7 +88,7 @@ export function PersonalTasksPage({ orpc }: PageProps) {
     <Frame wide={isCalendar}>
       <h1 className="sr-only">{copy.tabPersonal}</h1>
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <TaskTabs active="personal" />
+        <TaskTabs active="personal" orpc={orpc} />
         {tasks.length > 0 ? <LayoutSwitch path="/tasks/personal" /> : null}
         <p className="w-full text-muted-foreground text-sm">
           {isAlone ? copy.personalIntroAlone : copy.personalIntro}
@@ -304,9 +305,7 @@ export function PersonalTaskRow({
           )}
           <PersonalMeta isAmongOthers={isAmongOthers} task={task} />
           {task.note ? (
-            <p className="whitespace-pre-wrap break-words text-muted-foreground text-xs leading-5">
-              {task.note}
-            </p>
+            <RichText className="text-muted-foreground text-xs leading-5">{task.note}</RichText>
           ) : null}
         </div>
         <div className="flex min-w-0 items-center gap-2 max-sm:w-full max-sm:pl-11">

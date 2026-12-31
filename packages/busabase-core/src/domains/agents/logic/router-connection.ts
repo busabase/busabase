@@ -4,6 +4,7 @@ import type { AgentConnectionDetailVO } from "busabase-contract/domains/agents/t
 import { and, eq } from "drizzle-orm";
 import { getContextActorId, getContextSpaceId, resolveUserRefs } from "../../../context";
 import { getDb } from "../../../db";
+import { insertAuditEvent } from "../../../logic/audit-writer";
 import { decodeVaultValue } from "../../vault/logic/vault-crypto";
 import { busabaseVaultItems } from "../../vault/schema/vault-items";
 import {
@@ -16,6 +17,7 @@ import {
   connectionDisplayName,
   connectionNameOwner,
   listConnectionNames,
+  ownConnectionName,
 } from "./agent-connection-name";
 import { getRouterGrantTokens, trustedFetch } from "./router-oauth";
 
@@ -63,12 +65,7 @@ export async function getRouterConnectionDetail(
     (await resolveUserRefs([found.grant.busabaseActorId])).get(found.grant.busabaseActorId) ?? null;
   return {
     slug,
-    agentName: connectionDisplayName(
-      await listConnectionNames(),
-      connectionNameOwner(),
-      slug,
-      found.connection.agentSlug,
-    ),
+    agentName: await ownConnectionName(slug, found.connection.agentSlug),
     provider: "acprouter",
     providerAgentName: found.connection.agentSlug,
     agentId: found.connection.acprouterAgentId,
@@ -319,6 +316,7 @@ export async function disconnectRouterConnection(slug: string): Promise<boolean>
 
   const acprouterOrigin = resolveAcprouterEnrollmentOrigin();
   const database = await getDb();
+  const name = await ownConnectionName(slug, found.connection.agentSlug);
 
   await database
     .update(busabaseRouterConnections)
@@ -370,6 +368,10 @@ export async function disconnectRouterConnection(slug: string): Promise<boolean>
           ),
         ),
       );
+    await insertAuditEvent(tx, {
+      action: "agent.disconnected",
+      metadata: { agentSlug: slug, name },
+    });
   });
   return true;
 }

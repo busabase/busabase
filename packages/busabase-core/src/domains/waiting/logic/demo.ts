@@ -50,16 +50,18 @@ const toItem = (change: ChangeRequestVO): WaitingItemVO => {
  */
 export const listDemoWaiting = (
   changeRequests: readonly ChangeRequestVO[],
-  { limit }: Pick<ListWaitingInput, "limit">,
+  { kinds, limit }: Pick<ListWaitingInput, "kinds" | "limit">,
 ): WaitingVO => {
-  const toReview = changeRequests
+  const all = changeRequests
     .filter(({ status }) => status === "in_review")
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const toReview = !kinds || kinds.includes("change_request") ? all : [];
   return {
     needsYou: {
       count: toReview.length,
       items: toReview.slice(0, limit).map(toItem),
       inOtherSpaces: [],
+      byKind: all.length > 0 ? { change_request: all.length } : {},
     },
     youWaitFor: { count: 0, items: [] },
     answered: { count: 0, items: [] },

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useReducer } from "react";
-import { useCoreI18n, useCoreLocale } from "../../../i18n";
+import { useCoreI18n, useCoreLocale, useCoreProductName } from "../../../i18n";
 import {
   buildPagePrompts,
   type PagePromptContext,
@@ -19,9 +19,10 @@ export const usePagePrompts = ({
   path,
   title,
   spaceId,
-}: PagePromptContext): { prompts: PagePrompts | null; load: () => void } => {
+}: Omit<PagePromptContext, "product">): { prompts: PagePrompts | null; load: () => void } => {
   const locale = useCoreLocale();
   const messages = useCoreI18n();
+  const product = useCoreProductName();
   const [, redraw] = useReducer((count: number) => count + 1, 0);
   const load = useCallback(() => {
     if (loadedPagePromptCopy(locale)) return;
@@ -36,9 +37,9 @@ export const usePagePrompts = ({
   const prompts = useMemo(
     () =>
       copy
-        ? buildPagePrompts({ page, path, title, spaceId }, copy, promptPageNames(messages))
+        ? buildPagePrompts({ page, path, title, spaceId, product }, copy, promptPageNames(messages))
         : null,
-    [copy, messages, page, path, spaceId, title],
+    [copy, messages, page, path, product, spaceId, title],
   );
   return { prompts, load };
 };

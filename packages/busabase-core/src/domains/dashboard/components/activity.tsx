@@ -11,7 +11,7 @@ import {
   PencilLine,
 } from "lucide-react";
 import { SPALink as Link } from "openlib/ui/dashboard";
-import { useMemo } from "react";
+import { type ReactNode, useMemo } from "react";
 import { useCoreI18n, useCoreLocale } from "../../../i18n";
 import { presentCoreError } from "../../../i18n/localize-error";
 import {
@@ -104,13 +104,35 @@ function ActivityProvenanceByline({ event }: { event: ActivityEvent }) {
   );
 }
 
+/** The row as a link, or as plain text when the event has nothing to open. */
+function ActivityRowShell({
+  children,
+  className,
+  href,
+  linkClassName,
+}: {
+  children: ReactNode;
+  className: string;
+  href: string | null;
+  linkClassName: string;
+}) {
+  return href ? (
+    <Link className={`${className} ${linkClassName}`} href={href}>
+      {children}
+    </Link>
+  ) : (
+    <div className={className}>{children}</div>
+  );
+}
+
 export function ActivityRow({ event }: { event: ActivityEvent }) {
   const locale = useCoreLocale();
 
   return (
-    <Link
-      className="group block rounded-md px-2 text-sm transition-colors hover:bg-accent/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+    <ActivityRowShell
+      className="group block rounded-md px-2 text-sm"
       href={event.href}
+      linkClassName="transition-colors hover:bg-accent/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
     >
       <div className="flex min-w-0 gap-3">
         <div className="relative flex w-11 shrink-0 justify-center pt-3">
@@ -120,7 +142,9 @@ export function ActivityRow({ event }: { event: ActivityEvent }) {
           />
           <ActivityAvatar event={event} />
         </div>
-        <div className="min-w-0 flex-1 border-border/50 border-b py-3.5 pr-2 transition-colors group-hover:border-transparent group-last:border-b-0">
+        <div
+          className={`min-w-0 flex-1 border-border/50 border-b py-3.5 pr-2 transition-colors group-last:border-b-0 ${event.href ? "group-hover:border-transparent" : ""}`}
+        >
           <div className="flex min-w-0 items-start gap-2">
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
@@ -138,9 +162,10 @@ export function ActivityRow({ event }: { event: ActivityEvent }) {
               <time dateTime={event.timestamp} title={formatFullTime(event.timestamp, locale)}>
                 {formatRelativeTime(event.timestamp, locale)}
               </time>
+              {/* Kept in place when there is nothing to open, so the times line up. */}
               <ChevronRight
                 aria-hidden="true"
-                className="shrink-0 transition-colors group-hover:text-foreground"
+                className={`shrink-0 transition-colors group-hover:text-foreground ${event.href ? "" : "invisible"}`}
                 size={14}
               />
             </div>
@@ -159,7 +184,7 @@ export function ActivityRow({ event }: { event: ActivityEvent }) {
           ) : null}
         </div>
       </div>
-    </Link>
+    </ActivityRowShell>
   );
 }
 
@@ -264,10 +289,11 @@ export function NodeActivitySummary({
           {activityEvents.map((event) => {
             const detail = event.title && event.title !== event.actionLabel ? event.title : null;
             return (
-              <Link
-                className="flex min-w-0 items-baseline justify-between gap-3 rounded-md px-1 py-1.5 text-xs hover:bg-accent/40"
+              <ActivityRowShell
+                className="flex min-w-0 items-baseline justify-between gap-3 rounded-md px-1 py-1.5 text-xs"
                 href={event.href}
                 key={event.id}
+                linkClassName="hover:bg-accent/40"
               >
                 <span className="min-w-0 truncate">
                   <span className="font-medium text-foreground">{event.actorName}</span>
@@ -281,7 +307,7 @@ export function NodeActivitySummary({
                 >
                   {formatRelativeTime(event.timestamp, locale)}
                 </time>
-              </Link>
+              </ActivityRowShell>
             );
           })}
         </div>

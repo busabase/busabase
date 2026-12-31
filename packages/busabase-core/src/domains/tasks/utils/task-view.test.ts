@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { taskMessages } from "../../../i18n/tasks";
 import { draftFixture, LIN, person, taskFixture, ZHE } from "./task-fixture";
 import {
+  canFinishInMenu,
   canFinishToo,
   canPassOn,
   describeDay,
@@ -14,6 +15,7 @@ import {
   fill,
   listenersOf,
   mainTaskAction,
+  nameFinish,
   nextInTask,
   passesTurnTo,
   sortIntoSections,
@@ -116,6 +118,48 @@ describe("how a task reads", () => {
     expect(taskReplyMode(taskFixture({ participants }))).toBe("say");
   });
 
+  it("keeps finishing in sight for whoever may do it, whoever's turn it is", () => {
+    // Lin asked for it, and heard from Zhe elsewhere that it is done.
+    expect(mainTaskAction(taskFixture({ you: theirs }))).toBeNull();
+    expect(canFinishToo(taskFixture({ you: theirs }))).toBe(true);
+    // Nobody has it: taking it comes first.
+    const { permissions } = taskFixture();
+    const nobodys = taskFixture({
+      assignee: null,
+      turn: null,
+      you: theirs,
+      permissions: { ...permissions, take: true },
+    });
+    expect(mainTaskAction(nobodys)).toBe("take");
+    expect(canFinishToo(nobodys)).toBe(true);
+    // It is the main button already, or not theirs to press.
+    expect(canFinishToo(taskFixture())).toBe(false);
+    expect(
+      canFinishToo(taskFixture({ you: theirs, permissions: { ...permissions, complete: false } })),
+    ).toBe(false);
+  });
+
+  it("does not offer going past a prepared change like any other button, but says what it is", () => {
+    for (const state of ["needs_yes", "redoing"] as const) {
+      const task = taskFixture({ you: theirs, drafts: [draftFixture({ state })] });
+      expect(canFinishToo(task), state).toBe(false);
+      expect(canFinishInMenu(task), state).toBe(true);
+      expect(nameFinish(task, copy), state).toBe("Finish without waiting for the change");
+    }
+    expect(nameFinish(taskFixture(), copy)).toBe("Done");
+  });
+
+  it("does not offer finishing while a reviewer has a change, because it would change nothing", () => {
+    for (const state of ["in_review", "returned"] as const) {
+      const drafts = [draftFixture(), draftFixture({ changeRequestId: "crq_2", state })];
+      for (const some of [drafts, drafts.slice(1)]) {
+        const task = taskFixture({ you: theirs, drafts: some });
+        expect(canFinishToo(task), state).toBe(false);
+        expect(canFinishInMenu(task), state).toBe(false);
+      }
+    }
+  });
+
   it("offers finishing beside the answer to whoever was named in a relay", () => {
     const you = { ...theirs, requester: false, joined: true, turn: true, needed: true };
     const named = taskFixture({ status: "waiting", turn: MIA, participants: [MIA, LIN], you });
@@ -123,9 +167,9 @@ describe("how a task reads", () => {
     expect(canFinishToo(named)).toBe(true);
     expect(canPassOn(named)).toBe(true);
     expect(nextInTask(named)).toEqual([LIN]);
-    // Somebody asked who is not in it, such as whoever wanted it done, only answers.
+    // Whoever wanted it done and is asked something finishes it too, but hands it to nobody.
     const asked = { ...named, participants: [LIN], you: { ...you, joined: false } };
-    expect(canFinishToo(asked)).toBe(false);
+    expect(canFinishToo(asked)).toBe(true);
     expect(canPassOn(asked)).toBe(false);
   });
 
@@ -277,7 +321,13 @@ describe("how a task reads", () => {
         from: { why: "## Now\n\n| Pot | Price |\n| --- | ---: |\n| Big | **39** |" },
         to: { why: "- [the list](/a)\n- ![the shelf](/api/assets/ast_1/raw)" },
       }),
-    ).toBe("Why: Now Pot | Price Big | 39 → the list [the shelf]");
+    ).toBe("Why: Now → the list [the shelf]");
+    expect(
+      words({
+        from: { why: "Old" },
+        to: { why: "Look:\n\n```mermaid\nflowchart TD\naccTitle: Who pays\nA --> B\n```" },
+      }),
+    ).toBe("Why: Old → Look: [Who pays]");
     expect(words({ from: { why: "[list](/a)" }, to: { why: "[list](/b)" } })).toBe(
       "Why: [list](/a) → [list](/b)",
     );

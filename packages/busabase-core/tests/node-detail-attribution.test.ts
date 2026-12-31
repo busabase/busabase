@@ -119,9 +119,16 @@ describe("Node Info attribution against a real database", () => {
       raw.nodes.updateMetadata({ nodeId: docId, metadata: { note: "edited" } }),
     );
     expect((await read()).attribution?.updatedBy).toBe("bob");
-    await as("alice", () => raw.nodes.updateSettings({ nodeId: docId, settings: {} }));
+    await as("alice", () =>
+      raw.nodes.updateSettings({ nodeId: docId, settings: { airappEngine: "browser" } }),
+    );
     expect((await read()).attribution?.updatedBy).toBe("alice");
-    await as("bob", () => raw.nodes.updateAgentPrompts({ nodeId: docId, agentPrompts: [] }));
+    await as("bob", () =>
+      raw.nodes.updateAgentPrompts({
+        nodeId: docId,
+        agentPrompts: [{ key: "summary", label: "Summarize", body: "Summarize {target}." }],
+      }),
+    );
     expect((await read()).attribution?.updatedBy).toBe("bob");
   });
 

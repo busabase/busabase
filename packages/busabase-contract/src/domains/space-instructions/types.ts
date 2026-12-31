@@ -24,7 +24,7 @@ export const SpaceInstructionsVOSchema = z.object({
  */
 export const SpaceInstructionsReadVOSchema = SpaceInstructionsVOSchema.extend({
   waiting: WaitingSummaryVOSchema.optional().describe(
-    "Present only when something waits for the caller. Read it with waiting.list.",
+    "Present only when something waits for the caller, here or in another space of theirs. Read it with waiting.list.",
   ),
 });
 

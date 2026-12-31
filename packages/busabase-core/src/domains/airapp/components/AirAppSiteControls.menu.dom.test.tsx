@@ -49,6 +49,12 @@ it("finishes a side-panel publication and updates cached release state after its
   const orpc = {
     airapps: {
       siteState: { queryOptions: () => ({ queryKey: ["site", "app"], queryFn: read }) },
+      siteAddress: {
+        queryOptions: () => ({
+          queryKey: ["site-address"],
+          queryFn: async () => ({ available: false, suffix: null, slug: null }),
+        }),
+      },
       siteDomains: {
         queryOptions: () => ({
           queryKey: ["domains", "app"],
@@ -127,6 +133,12 @@ it("rechecks saved source edits while the runner is idle without fetching domain
   const orpc = {
     airapps: {
       siteState: { queryOptions: () => ({ queryKey: ["site", "app"], queryFn: read }) },
+      siteAddress: {
+        queryOptions: () => ({
+          queryKey: ["site-address"],
+          queryFn: async () => ({ available: false, suffix: null, slug: null }),
+        }),
+      },
       siteDomains: {
         queryOptions: () => ({ queryKey: ["domains", "app"], queryFn: readDomains }),
       },

@@ -13,7 +13,7 @@ export const taskButtonsOf = (task: TaskVO, isOpen: boolean) => {
   const main = mainTaskAction(task);
   return {
     main,
-    // In a list, somebody who was named gets one button: it opens the words they were sent.
+    // In a list there is one button. For somebody who was asked, it opens the words they were sent.
     finishesToo: isOpen && canFinishToo(task),
     passesOn: canPassOn(task) && (isOpen || main === "complete"),
     joins: isOpen && task.permissions.join,
@@ -65,6 +65,11 @@ export function TaskButtons({
               <Link href={task.place.href}>{copy.look}</Link>
             </Button>
           ) : null}
+          {main === "take" ? (
+            <Button {...button} onClick={() => actions.change({ take: true })}>
+              {copy.take}
+            </Button>
+          ) : null}
           {main === "complete" || finishesToo ? (
             <Button {...button} onClick={complete} variant={finishesToo ? "outline" : undefined}>
               {copy.complete}
@@ -78,11 +83,6 @@ export function TaskButtons({
           {joins ? (
             <Button {...button} onClick={() => actions.change({ join: true })} variant="outline">
               {copy.join}
-            </Button>
-          ) : null}
-          {main === "take" ? (
-            <Button {...button} onClick={() => actions.change({ take: true })}>
-              {copy.take}
             </Button>
           ) : null}
           {main === "reply" && !isOpen ? (

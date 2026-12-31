@@ -315,6 +315,22 @@ describe("permanent deletion — scoped to the purged subtree", () => {
     expect(left.attachments.has(other.attachmentId)).toBe(false);
   });
 
+  it("keeps the files other comments show, not those on the Doc that goes", async () => {
+    const [elsewhere, here] = await seedFiles("comment_file", 2);
+    if (!elsewhere || !here) throw new Error("Expected two files");
+    const url = (assetId: string) => `[offer.pdf](/api/assets/${assetId}/raw)`;
+    const doc = await createDoc("purge-scope-comments", url(elsewhere.assetId) + url(here.assetId));
+    const stays = await createDoc("purge-scope-comments-stay", "Nothing here.");
+    const comment = (subjectId: string, assetId: string) =>
+      client.comments.create({ subjectType: "node", subjectId, body: url(assetId) });
+    await comment(stays, elsewhere.assetId);
+    await comment(doc, here.assetId);
+    await archiveNode(doc);
+    await expect(client.nodes.purge({ nodeId: doc })).resolves.toEqual({ purged: true });
+    const { assets } = await fileIdsLeft();
+    expect([assets.has(elsewhere.assetId), assets.has(here.assetId)]).toEqual([true, false]);
+  });
+
   it.each([
     ["a short body that names no file", "short", "Agenda: nothing attached yet.\n"],
     ["an empty body", "empty", ""],

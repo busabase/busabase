@@ -7,9 +7,17 @@ import { Button } from "kui/button";
 import { Dialog, DialogContent, DialogTitle } from "kui/dialog";
 import { Input } from "kui/input";
 import { ChevronDown } from "lucide-react";
-import { type FormEvent, useId, useRef, useState } from "react";
+import { type FormEvent, useId, useMemo, useRef, useState } from "react";
 import { useCoreI18n } from "../../../i18n";
 import { newCommentIdempotencyKey } from "../../../logic/comment-mentions";
+import {
+  AttachFilesButton,
+  DraftFileList,
+  DropFilesHint,
+} from "../../dashboard/components/draft-files";
+import { assetUploadClientFromOrpc } from "../../dashboard/helpers/asset-upload-client";
+import { useDraftFiles } from "../../dashboard/hooks/use-draft-files";
+import { splitAttachedFiles } from "../../dashboard/utils/attached-files";
 import { localTimeZone, useRefreshTasks } from "../hooks/use-task-actions";
 import { useTaskCopy } from "../hooks/use-task-copy";
 import type { TaskDays } from "../utils/task-days";
@@ -32,6 +40,7 @@ interface Props {
 }
 
 const LABEL_CLASS_NAME = "font-medium text-sm";
+const MAX_BRIEF_CHARS = 5000;
 const DETAILS = ["why", "materials", "doneWhen"] as const satisfies readonly (keyof TaskBrief)[];
 
 /** Asking somebody: what, who and by when. The rest is folded away. */
@@ -55,12 +64,15 @@ export function NewTaskDialog({
   });
   const firstDay = useAddFirstDay(days);
   // What others are about to read must be in sight before it is sent.
-  const [showDetails, setShowDetails] = useState(Boolean(initial?.materials));
+  const [written] = useState(() => splitAttachedFiles(initial?.materials ?? ""));
+  const [showDetails, setShowDetails] = useState(Boolean(written.words));
   const [brief, setBrief] = useState({
     why: "",
-    materials: initial?.materials ?? "",
+    materials: written.words,
     doneWhen: "",
   });
+  const client = useMemo(() => assetUploadClientFromOrpc(orpc), [orpc]);
+  const files = useDraftFiles(client, written.files);
   const [involved, setInvolved] = useState(false);
   // Two people is what "only the two of us" takes.
   const canLimit = asked.length > 0 && asked.every(({ person }) => person);
@@ -69,8 +81,10 @@ export function NewTaskDialog({
 
   const create = useMutation({
     mutationFn: async () => {
-      const written = Object.fromEntries(
-        DETAILS.flatMap((part) => (brief[part].trim() ? [[part, brief[part].trim()]] : [])),
+      // The files are part of what the work needs.
+      const parts = { ...brief, materials: files.withFiles(brief.materials.trim()) };
+      const filled = Object.fromEntries(
+        DETAILS.flatMap((part) => (parts[part].trim() ? [[part, parts[part].trim()]] : [])),
       );
       const whom = asked.map(({ person, team }) =>
         person ? { assignee: person.id } : { team: team.id },
@@ -79,7 +93,7 @@ export function NewTaskDialog({
       const tasks = (whom.length > 0 ? whom : [{}]).map((one) => ({
         ...one,
         title: title.trim(),
-        brief: written,
+        brief: filled,
         ...days,
         visibility: involved && canLimit ? ("involved" as const) : ("public" as const),
         nodeId: content?.nodeId,
@@ -103,7 +117,7 @@ export function NewTaskDialog({
   });
 
   const [first, second] = asked;
-  const canSubmit = title.trim().length > 0 && !create.isPending;
+  const canSubmit = title.trim().length > 0 && files.isReady && !create.isPending;
   const whoHint = !first
     ? copy.nobodyHint
     : second
@@ -136,7 +150,8 @@ export function NewTaskDialog({
         data-new-task=""
       >
         <DialogTitle className="text-base">{copy.newTask}</DialogTitle>
-        <form className="grid gap-4" onSubmit={submit}>
+        <form className="relative grid gap-4" onSubmit={submit} {...files.targetProps}>
+          <DropFilesHint draft={files} />
           {hint ? <p className="text-muted-foreground text-sm">{hint}</p> : null}
           {content?.name ? (
             <p className="text-muted-foreground text-sm">
@@ -186,6 +201,14 @@ export function NewTaskDialog({
               ) : null}
             </div>
           </div>
+          {files.canAttach || files.files.length > 0 ? (
+            <div className="grid gap-1.5">
+              <DraftFileList draft={files} />
+              <div className="-ml-1.5">
+                <AttachFilesButton draft={files} withLabel />
+              </div>
+            </div>
+          ) : null}
           {showDetails ? (
             <div className="grid gap-4">
               {DETAILS.map((part) => (
@@ -196,7 +219,11 @@ export function NewTaskDialog({
                   <textarea
                     className="max-h-48 min-h-16 w-full resize-none field-sizing-content rounded-md border border-border/70 bg-card px-2.5 py-2 text-sm leading-6 outline-none transition-colors focus:border-primary"
                     id={`${fieldId}-${part}`}
-                    maxLength={5000}
+                    maxLength={
+                      part === "materials"
+                        ? MAX_BRIEF_CHARS - files.withFiles("…").length
+                        : MAX_BRIEF_CHARS
+                    }
                     onChange={(event) =>
                       setBrief((current) => ({ ...current, [part]: event.target.value }))
                     }

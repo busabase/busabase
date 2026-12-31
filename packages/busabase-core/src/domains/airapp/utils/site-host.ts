@@ -14,6 +14,8 @@
  */
 
 import type {
+  AirAppSiteAddressCheckVO,
+  AirAppSiteAddressVO,
   AirAppSiteDirectValueInput,
   AirAppSiteDomainsVO,
   AirAppSiteEnvironmentBinding,
@@ -25,7 +27,7 @@ import type {
 import type { SiteBundle } from "./site-bundle";
 
 export interface AirAppSiteRecord {
-  /** Where the site is served once live, or `null` before an address is configured. */
+  /** Where the site is served once live (its short address when it has one), or `null` before an address is configured. */
   address: string | null;
   previewVersion: string | null;
   liveVersion: string | null;
@@ -83,6 +85,12 @@ export interface AirAppSiteHost {
   /** Read-only production logs; older/local hosts may omit this capability. */
   readLogs?(nodeId: string, version: string, signal?: AbortSignal): Promise<AirAppSiteLogsVO>;
   rollback?(nodeId: string, version: string, appName: string): Promise<AirAppSiteRecord>;
+  /** Optional provider capability: a host without it only gives sites a generated address. */
+  readAddress?(nodeId: string): Promise<AirAppSiteAddressVO>;
+  /** Whether this site could take `slug` now. The host knows the reserved and taken names. */
+  checkAddress?(nodeId: string, slug: string): Promise<AirAppSiteAddressCheckVO>;
+  /** Takes `slug` and frees the previous one, or with `null` goes back to the generated address. */
+  setAddress?(nodeId: string, slug: string | null): Promise<AirAppSiteAddressVO>;
   /** Optional provider capability; older or local hosts can keep offering sites without domains. */
   readDomains?(nodeId: string): Promise<AirAppSiteDomainsVO>;
   bindDomain?(nodeId: string, hostname: string): Promise<AirAppSiteDomainsVO>;

@@ -17,6 +17,7 @@ import type {
 } from "open-domains/attachments/types";
 import type { iString } from "openlib/i18n/i-string";
 import type { z } from "zod";
+import type { ReportableAuditAction } from "../contract/audit-actions";
 import { type BusabaseContract, busabaseContract } from "../contract/busabase";
 import type { NodeContentInput } from "../contract/node-content-schemas";
 import type { NodeDetailVO } from "../contract/node-detail-schemas";
@@ -110,11 +111,17 @@ export type ViewChangeRequestResult =
  * that, not an "approve failed" error.
  */
 
+/** The people and agents the words of a review are for. */
+export interface ReviewMentions {
+  mentions: CommentMentionInputDTO[];
+  idempotencyKey: string;
+}
+
 export interface BusabaseDashboardApiClient {
   search: (options: BusabaseSearchOptions) => Promise<SearchResponseVO>;
   listAuditEvents: (options?: BusabaseListOptions) => Promise<AuditEventVO[]>;
   createAuditEvent: (payload: {
-    action: AuditEventVO["action"];
+    action: ReportableAuditAction;
     actorId?: string;
     baseId?: string | null;
     recordId?: string | null;
@@ -524,8 +531,16 @@ export interface BusabaseDashboardApiClient {
     },
   ) => Promise<ViewChangeRequestResult>;
   createDeleteViewChangeRequest: (viewId: string) => Promise<ChangeRequestVO>;
-  approveChangeRequest: (changeRequestId: string, reason?: string) => Promise<ChangeRequestVO>;
-  rejectChangeRequest: (changeRequestId: string, reason?: string) => Promise<ChangeRequestVO>;
+  approveChangeRequest: (
+    changeRequestId: string,
+    reason?: string,
+    naming?: ReviewMentions,
+  ) => Promise<ChangeRequestVO>;
+  rejectChangeRequest: (
+    changeRequestId: string,
+    reason?: string,
+    naming?: ReviewMentions,
+  ) => Promise<ChangeRequestVO>;
   closeChangeRequest: (changeRequestId: string, reason?: string) => Promise<ChangeRequestVO>;
   reviewChangeRequestsMany: (
     changeRequestIds: string[],
@@ -880,10 +895,10 @@ export const createBusabaseRestApiClient = (
         operation: "delete",
         autoMerge: false,
       }) as Promise<ChangeRequestVO>,
-    approveChangeRequest: async (changeRequestId, reason) => {
+    approveChangeRequest: async (changeRequestId, reason, naming) => {
       const { results } = await client.changeRequests.review(
         reason
-          ? { changeRequestIds: [changeRequestId], reason, verdict: "approved" }
+          ? { changeRequestIds: [changeRequestId], reason, verdict: "approved", ...naming }
           : { changeRequestIds: [changeRequestId], verdict: "approved" },
       );
       const result = results[0];
@@ -893,11 +908,13 @@ export const createBusabaseRestApiClient = (
     rejectChangeRequest: async (
       changeRequestId,
       reason = "Requested changes from Busabase dashboard",
+      naming,
     ) => {
       const { results } = await client.changeRequests.review({
         changeRequestIds: [changeRequestId],
         reason,
         verdict: "rejected",
+        ...naming,
       });
       const result = results[0];
       if (!result?.ok) throw batchItemError(result);

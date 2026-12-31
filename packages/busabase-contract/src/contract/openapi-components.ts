@@ -123,7 +123,7 @@ import {
   ScheduleVOSchema,
 } from "../domains/workflow/schedules";
 import { NodeIconSchema } from "../types/node-icon";
-import { activityItemSchema, activityTaskSchema } from "./activity-schemas";
+import { activityItemSchema, activityNodeSchema, activityTaskSchema } from "./activity-schemas";
 import { AgentClientVOSchema } from "./agent-client";
 import {
   changeRequestMergeBatchResultSchema,
@@ -165,6 +165,7 @@ import {
   commentPermissionsSchema,
   commentSchema,
   commitSchema,
+  discussionCommentSchema,
   nodeAgentPromptsSchema,
   nodeOperationInputSchema,
   nodeSchema,
@@ -746,10 +747,12 @@ export const busabaseOpenApiCommonSchemas = {
   },
   RecordActivity: { strategy: "output", schema: variantOf(activityItemSchema, "kind", "record") },
   ActivityTask: { strategy: "output", schema: activityTaskSchema },
+  ActivityNode: { strategy: "output", schema: activityNodeSchema },
   AuditActivity: { strategy: "output", schema: variantOf(activityItemSchema, "kind", "audit") },
   AuditEvent: { strategy: "output", schema: auditEventSchema },
   Comment: { strategy: "output", schema: commentSchema },
   CommentMention: { strategy: "output", schema: commentMentionSchema },
+  DiscussionComment: { strategy: "output", schema: discussionCommentSchema },
   CommentPermissions: { strategy: "output", schema: commentPermissionsSchema },
   // Search, grep, playbooks
   SearchResult: { strategy: "output", schema: searchResultSchema },

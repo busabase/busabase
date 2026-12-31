@@ -1,6 +1,7 @@
 import "server-only";
 
 import { ORPCError } from "@orpc/server";
+import type { AuditAction } from "busabase-contract/contract/audit-actions";
 import {
   type CustomAgentPrompts,
   customAgentPromptsSchema,
@@ -17,6 +18,7 @@ import { fieldNameSchema } from "busabase-contract/domains/base/contract/base-sc
 import type { NodeSearchResultVO, NodeVO } from "busabase-contract/types";
 import { NodeIconSchema } from "busabase-contract/types";
 import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import {
   assertContextCreationAllowed,
@@ -40,7 +42,7 @@ import { assertAssetPermission } from "../domains/assets/logic/asset-permissions
 import { releasePurgedNodeAssets } from "../domains/assets/logic/purge-assets-logic";
 import { notifySpaceStorageChanged } from "../domains/assets/logic/space-storage-changes";
 import { processStorageCleanupJobs } from "../domains/assets/logic/storage-cleanup-logic";
-import { insertAuditEvent } from "./audit";
+import { changedFields, insertAuditEvent } from "./audit-writer";
 import { insertCommit } from "./commits";
 import { idInList } from "./id-in-list";
 import { id, now, rootNodeIdForSpace } from "./kernel";
@@ -1067,6 +1069,72 @@ const assertValidNodeMetadata = (
   }
 };
 
+type DirectNodePatch = Pick<
+  PgUpdateSetSource<typeof busabaseNodes>,
+  "metadata" | "settings" | "agentPrompts"
+>;
+
+/**
+ * The end of every write to a node that has no change request behind it: the
+ * change and its activity in one transaction, then a signal to open dashboards.
+ *
+ * `before` is the node as it was read for the permission check.
+ */
+const saveNodeDirectly = async (
+  before: Pick<NodePO, "id"> & Partial<NodePO>,
+  patch: DirectNodePatch,
+  activity: {
+    action: Extract<AuditAction, `node.${string}`>;
+    actorId: string;
+    metadata: Record<string, unknown>;
+  },
+): Promise<NodeVO> => {
+  const db = await getDb();
+  const spaceId = getContextSpaceId();
+  const saved = await db.transaction(async (tx) => {
+    const [node] = await tx
+      .update(busabaseNodes)
+      .set({ ...patch, updatedAt: now() })
+      .where(
+        and(
+          eq(busabaseNodes.id, before.id),
+          eq(busabaseNodes.spaceId, spaceId),
+          isNull(busabaseNodes.archivedAt),
+          isNull(busabaseNodes.deletedAt),
+        ),
+      )
+      .returning();
+    if (!node) throw new ORPCError("NOT_FOUND", { message: `Node not found: ${before.id}` });
+    const [base] = await tx
+      .select({ id: busabaseBases.id })
+      .from(busabaseBases)
+      .where(
+        and(
+          eq(busabaseBases.nodeId, node.id),
+          eq(busabaseBases.spaceId, spaceId),
+          isNull(busabaseBases.deletedAt),
+        ),
+      )
+      .limit(1);
+    const baseId = base?.id ?? null;
+    const patched = Object.keys(patch) as (keyof DirectNodePatch)[];
+    if (changedFields(before, node, patched).length > 0)
+      await insertAuditEvent(tx, { ...activity, baseId, nodeId: node.id });
+    return { node, baseId };
+  });
+
+  // Tell every connected dashboard the node changed. With no change request there
+  // is no other realtime signal, and open whiteboard/workflow/HTML editors would
+  // keep showing a stale document (see publishNodeMetadataUpdated).
+  await publishNodeMetadataUpdated({
+    spaceId,
+    nodeId: saved.node.id,
+    actorId: activity.actorId,
+    baseId: saved.baseId,
+  });
+  return toNodeVO(saved.node, saved.baseId);
+};
+
 /** Direct, audited top-level metadata merge for SDK-managed node identities. */
 export const updateNodeMetadata = async (
   input: z.input<typeof updateNodeMetadataInputSchema>,
@@ -1146,63 +1214,18 @@ export const updateNodeMetadata = async (
   assertValidNodeMetadata(parsed.metadata, `node ${parsed.nodeId}`, parsed.nodeId);
 
   await assertNodePermission(node.id, "write", actorId);
-  const timestamp = now();
   const metadataPatch = JSON.stringify(parsed.metadata);
-  const [updatedNode] = await db
-    .update(busabaseNodes)
+  return saveNodeDirectly(
+    node,
     // PostgreSQL's jsonb concatenation is an atomic top-level merge, so
     // concurrent patches to different keys cannot overwrite one another.
-    .set({
-      metadata: sql<typeof node.metadata>`${busabaseNodes.metadata} || ${metadataPatch}::jsonb`,
-      updatedAt: timestamp,
-    })
-    .where(
-      and(
-        eq(busabaseNodes.id, node.id),
-        eq(busabaseNodes.spaceId, spaceId),
-        isNull(busabaseNodes.archivedAt),
-        isNull(busabaseNodes.deletedAt),
-      ),
-    )
-    .returning();
-  if (!updatedNode) {
-    throw new ORPCError("NOT_FOUND", { message: `Node not found: ${parsed.nodeId}` });
-  }
-
-  const [base] = await db
-    .select({ id: busabaseBases.id })
-    .from(busabaseBases)
-    .where(
-      and(
-        eq(busabaseBases.nodeId, updatedNode.id),
-        eq(busabaseBases.spaceId, spaceId),
-        isNull(busabaseBases.deletedAt),
-      ),
-    )
-    .limit(1);
-
-  await insertAuditEvent(db, {
-    action: "node.metadata_updated",
-    actorId,
-    baseId: base?.id ?? null,
-    metadata: {
-      nodeId: updatedNode.id,
-      updatedKeys: Object.keys(parsed.metadata).sort(),
+    { metadata: sql<NodePO["metadata"]>`${busabaseNodes.metadata} || ${metadataPatch}::jsonb` },
+    {
+      action: "node.metadata_updated",
+      actorId,
+      metadata: { updatedKeys: Object.keys(parsed.metadata).sort() },
     },
-  });
-
-  // Tell every connected dashboard the node changed. This is the only node
-  // write with no change request behind it, so it was also the only one that
-  // produced no realtime signal — leaving open whiteboard/workflow/HTML
-  // editors showing a stale document (see publishNodeMetadataUpdated).
-  await publishNodeMetadataUpdated({
-    spaceId,
-    nodeId: updatedNode.id,
-    actorId,
-    baseId: base?.id ?? null,
-  });
-
-  return toNodeVO(updatedNode, base?.id ?? null);
+  );
 };
 
 /**
@@ -1257,43 +1280,15 @@ export const updateNodeSettings = async (
     Object.entries(parsed.settings).filter(([, value]) => value !== null && value !== undefined),
   ) as typeof node.settings;
 
-  const timestamp = now();
-  const [updatedNode] = await db
-    .update(busabaseNodes)
-    .set({ settings, updatedAt: timestamp })
-    .where(and(eq(busabaseNodes.id, parsed.nodeId), eq(busabaseNodes.spaceId, spaceId)))
-    .returning();
-  if (!updatedNode) {
-    throw new ORPCError("NOT_FOUND", { message: `Node not found: ${parsed.nodeId}` });
-  }
-
-  const [base] = await db
-    .select({ id: busabaseBases.id })
-    .from(busabaseBases)
-    .where(
-      and(
-        eq(busabaseBases.nodeId, updatedNode.id),
-        eq(busabaseBases.spaceId, spaceId),
-        isNull(busabaseBases.deletedAt),
-      ),
-    )
-    .limit(1);
-
-  await insertAuditEvent(db, {
-    action: "node.settings_updated",
-    actorId,
-    baseId: base?.id ?? null,
-    metadata: { nodeId: updatedNode.id, updatedKeys: Object.keys(settings).sort() },
-  });
-
-  await publishNodeMetadataUpdated({
-    spaceId,
-    nodeId: updatedNode.id,
-    actorId,
-    baseId: base?.id ?? null,
-  });
-
-  return toNodeVO(updatedNode, base?.id ?? null);
+  return saveNodeDirectly(
+    node,
+    { settings },
+    {
+      action: "node.settings_updated",
+      actorId,
+      metadata: { updatedKeys: Object.keys(settings).sort() },
+    },
+  );
 };
 
 /**
@@ -1361,7 +1356,7 @@ export const updateNodeAgentPrompts = async (
   const actorId = resolveActorId("local-user");
 
   const [node] = await db
-    .select({ id: busabaseNodes.id })
+    .select({ id: busabaseNodes.id, agentPrompts: busabaseNodes.agentPrompts })
     .from(busabaseNodes)
     .where(
       and(
@@ -1378,45 +1373,18 @@ export const updateNodeAgentPrompts = async (
 
   await assertNodePermission(node.id, "write", actorId);
 
-  const timestamp = now();
-  const [updatedNode] = await db
-    .update(busabaseNodes)
-    .set({ agentPrompts: parsed.agentPrompts, updatedAt: timestamp })
-    .where(and(eq(busabaseNodes.id, parsed.nodeId), eq(busabaseNodes.spaceId, spaceId)))
-    .returning();
-  if (!updatedNode) {
-    throw new ORPCError("NOT_FOUND", { message: `Node not found: ${parsed.nodeId}` });
-  }
-
-  const [base] = await db
-    .select({ id: busabaseBases.id })
-    .from(busabaseBases)
-    .where(
-      and(
-        eq(busabaseBases.nodeId, updatedNode.id),
-        eq(busabaseBases.spaceId, spaceId),
-        isNull(busabaseBases.deletedAt),
-      ),
-    )
-    .limit(1);
-
-  await insertAuditEvent(db, {
-    action: "node.agent_prompts_updated",
-    actorId,
-    baseId: base?.id ?? null,
-    // The prompt bodies are the user's own text and can be large; the audit log
-    // records that the list changed and how long it now is, not its contents.
-    metadata: { nodeId: updatedNode.id, promptCount: parsed.agentPrompts?.length ?? null },
-  });
-
-  await publishNodeMetadataUpdated({
-    spaceId,
-    nodeId: updatedNode.id,
-    actorId,
-    baseId: base?.id ?? null,
-  });
-
-  return { nodeId: updatedNode.id, agentPrompts: parsed.agentPrompts };
+  await saveNodeDirectly(
+    node,
+    { agentPrompts: parsed.agentPrompts },
+    {
+      action: "node.agent_prompts_updated",
+      actorId,
+      // The prompt bodies are the user's own text and can be large; the activity
+      // says that the list changed and how long it now is, not its contents.
+      metadata: { promptCount: parsed.agentPrompts?.length ?? null },
+    },
+  );
+  return { nodeId: node.id, agentPrompts: parsed.agentPrompts };
 };
 
 /**

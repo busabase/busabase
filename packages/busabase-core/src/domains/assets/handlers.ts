@@ -41,6 +41,7 @@ import { isFileFieldType, isFolderFieldType } from "../base/field-types";
 import { driveEntryPath } from "../base/utils/drive-field-value";
 import { dispatchWebhookEvent } from "../webhook/logic/dispatch";
 import { resolveAssetContent } from "./logic/asset-content-logic";
+import { countAssetMentions, listVisibleAssetMentions } from "./logic/asset-mentions";
 import { assertAssetPermission } from "./logic/asset-permissions";
 import {
   autoRegisterAssetText,
@@ -556,6 +557,11 @@ const filterVisibleAssets = async (
       visibleRows.push({ row, usageCount: visibleUsageCount });
     }
   }
+  const mentions = await countAssetMentions(
+    db,
+    visibleRows.map(({ row }) => row),
+  );
+  for (const visible of visibleRows) visible.usageCount += mentions.get(visible.row.id) ?? 0;
   return visibleRows;
 };
 
@@ -721,10 +727,16 @@ export const getAsset = async (assetId: string): Promise<AssetDetailVO> => {
     createdAt: u.createdAt.toISOString(),
   }));
 
-  const uploaderOf = await resolveUploaders([row.createdBy]);
+  const [uploaderOf, mentions, mentionCounts] = await Promise.all([
+    resolveUploaders([row.createdBy]),
+    listVisibleAssetMentions(db, row),
+    countAssetMentions(db, [row]),
+  ]);
+  const usageCount = usages.length + (mentionCounts.get(assetId) ?? 0);
   return {
-    asset: { ...toAssetVO(row, usages.length), ...uploaderOf(row.createdBy) },
+    asset: { ...toAssetVO(row, usageCount), ...uploaderOf(row.createdBy) },
     usages,
+    mentions,
   };
 };
 
@@ -732,8 +744,9 @@ export const getAsset = async (assetId: string): Promise<AssetDetailVO> => {
  * `GET /assets/{assetId}/content` — see `AssetDownloadVOSchema` for why this
  * resolves a URL instead of streaming raw bytes through oRPC. Reuses the same
  * `storage.getPublicUrl` the library list/detail views already return in
- * `AssetVO.url`; in a presigned-URL storage backend this naturally becomes a
- * time-bounded signed URL instead of a static one, with no caller changes.
+ * `AssetVO.url`. No current storage backend presigns here, so the URL is
+ * static and non-expiring; persist the asset id, not
+ * this URL.
  */
 export const downloadAsset = async (assetId: string): Promise<AssetDownloadVO> => {
   // The ACL + location resolution itself lives in `logic/asset-content-logic.ts`
@@ -828,8 +841,9 @@ export const updateAssetMetadata = async (
 };
 
 /**
- * Delete an Asset row. Refused while it is still referenced (the Where-Used
- * index doubles as the delete guard). `attachmentId` is a loose text ref, not
+ * Delete an Asset row. Refused while it is still referenced: by content (the
+ * Where-Used index doubles as the delete guard), or by a task or a comment that
+ * shows it (`logic/asset-mentions.ts`). `attachmentId` is a loose text ref, not
  * an FK — other Asset rows (e.g. two file names deduped onto one Attachment,
  * or the row we just repointed onto this Attachment during a file-tree
  * replace) can legitimately still point at the same bytes, so the physical
@@ -844,7 +858,11 @@ export const deleteAssetRow = async (
   const spaceId = getContextSpaceId();
 
   const [asset] = await db
-    .select({ id: busabaseAssets.id, attachmentId: busabaseAssets.attachmentId })
+    .select({
+      id: busabaseAssets.id,
+      attachmentId: busabaseAssets.attachmentId,
+      createdBy: busabaseAssets.createdBy,
+    })
     .from(busabaseAssets)
     .where(and(eq(busabaseAssets.id, assetId), eq(busabaseAssets.spaceId, spaceId)))
     .limit(1);
@@ -856,10 +874,13 @@ export const deleteAssetRow = async (
     .select({ count: sql<number>`count(*)::int` })
     .from(busabaseAssetUsages)
     .where(eq(busabaseAssetUsages.assetId, assetId));
-  if ((usageCount?.count ?? 0) > 0) {
-    throw new Error(
-      `Asset is still referenced by ${usageCount?.count} place(s); remove those references first.`,
-    );
+  const mentions = await countAssetMentions(db, [asset]);
+  const references = (usageCount?.count ?? 0) + (mentions.get(assetId) ?? 0);
+  if (references > 0) {
+    // A reason the caller can act on: a plain Error reaches them as "Internal server error, retry".
+    throw new ORPCError("CONFLICT", {
+      message: `Asset is still referenced by ${references} place(s); remove those references first.`,
+    });
   }
 
   // Drive Grep Retrieval: `busabase_asset_texts.assetId` cascade-deletes with

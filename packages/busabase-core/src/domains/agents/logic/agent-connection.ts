@@ -1,3 +1,5 @@
+import { noteAuditEvent } from "../../../logic/audit-writer";
+import { shownAgentName } from "./agent-connection-detail";
 import { closeAgentSessions, listLiveAgentSessionIds } from "./agent-session-manager";
 import {
   deleteSessionsBySlug,
@@ -44,16 +46,22 @@ export async function deleteAgentHistory(
   const identity = isBudaConnection(slug) ? await getOwnedBudaConnectionIdentity(slug) : null;
   if (identity?.legacy) await normalizeLegacyBudaSessions(identity.canonicalSlug);
   const sessionSlug = identity?.canonicalSlug ?? slug;
-  const sessionIds = new Set(
-    (await loadSessions())
-      .filter((session) => session.slug === sessionSlug)
-      .map((session) => session.id),
-  );
+  const sessions = (await loadSessions()).filter((session) => session.slug === sessionSlug);
+  const sessionIds = new Set(sessions.map((session) => session.id));
   for (const sessionId of listLiveAgentSessionIds(sessionSlug)) {
     sessionIds.add(sessionId);
   }
   await endSessionsBySlug(sessionSlug);
   const deletedSessionCount = await deleteSessionsBySlug(sessionSlug);
   await closeAgentSessions([...sessionIds]);
+  if (deletedSessionCount > 0)
+    await noteAuditEvent({
+      action: "agent.history_deleted",
+      metadata: {
+        agentSlug: sessionSlug,
+        name: await shownAgentName(sessionSlug, sessions[0]?.agentName ?? sessionSlug),
+        count: deletedSessionCount,
+      },
+    });
   return { ok: true, deletedSessionCount };
 }

@@ -4,13 +4,14 @@ import { Popover, PopoverContent, PopoverTrigger } from "kui/popover";
 import { Info } from "lucide-react";
 import { useId, useState } from "react";
 import { fmt, useCoreI18n } from "../../../i18n";
+import { RichText } from "./rich-text";
 
 export type FieldHelpValue = { description?: string; example?: string };
 
 export const hasFieldHelp = (help?: FieldHelpValue) =>
   Boolean(help?.description?.trim() || help?.example?.trim());
 
-/** Persistent plain-text guidance. Examples are never input defaults. */
+/** Persistent guidance. Examples are never input defaults. */
 export function FieldHelp({ help, id }: { help?: FieldHelpValue; id?: string }) {
   const messages = useCoreI18n();
   const [expanded, setExpanded] = useState(false);
@@ -25,9 +26,9 @@ export function FieldHelp({ help, id }: { help?: FieldHelpValue; id?: string }) 
       data-testid={id}
     >
       {description ? (
-        <p className="whitespace-pre-wrap">
-          {long && !expanded ? `${description.slice(0, 240)}…` : description}
-        </p>
+        <div className={long && !expanded ? "line-clamp-4" : undefined}>
+          <RichText className="">{description}</RichText>
+        </div>
       ) : null}
       {long ? (
         <button

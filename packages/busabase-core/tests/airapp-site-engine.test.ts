@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { createRouterClient } from "@orpc/server";
 import type {
+  AirAppSiteAddressVO,
   AirAppSiteDomainsVO,
   AirAppSiteEnvironmentVO,
   AirAppSiteReleasesVO,
@@ -301,7 +302,8 @@ describe("AirApp site engine", () => {
           }),
         ).toEqual(environment);
       });
-      expect(readEnvironment).toHaveBeenCalledExactlyOnceWith(nodeId);
+      // Looked at once, and once more before the save to know what it changes.
+      expect(readEnvironment.mock.calls).toEqual([[nodeId], [nodeId]]);
       expect(saveEnvironment).toHaveBeenCalledExactlyOnceWith(nodeId, [
         { envName: "PAYMENT_API_KEY", vaultItemId: "vault-payment" },
       ]);
@@ -1326,6 +1328,365 @@ describe("AirApp site engine", () => {
     });
   });
 
+  describe("what a website leaves in Activity", () => {
+    const domainsHost = () => {
+      let hostnames: string[] = [];
+      let primaryHostname: string | null = null;
+      const view = (): AirAppSiteDomainsVO => ({
+        available: true,
+        cnameTarget: "sites.company.test",
+        bindings: hostnames.map((hostname) => ({
+          hostname,
+          url: `https://${hostname}`,
+          status: "active",
+          hostnameStatus: "active",
+          sslStatus: "active",
+          dnsRecords: [],
+          errors: [],
+          issues: [],
+          isPrimary: hostname === primaryHostname,
+          redirectsTo: null,
+        })) as AirAppSiteDomainsVO["bindings"],
+        primaryHostname,
+        primarySupported: true,
+      });
+      const readDomains = vi.fn(async () => view());
+      return {
+        readDomains,
+        overrides: {
+          readDomains,
+          bindDomain: async (_nodeId: string, hostname: string) => {
+            hostnames = [...new Set([...hostnames, hostname])];
+            return view();
+          },
+          unbindDomain: async (_nodeId: string, hostname: string) => {
+            hostnames = hostnames.filter((entry) => entry !== hostname);
+            if (primaryHostname === hostname) primaryHostname = null;
+            return view();
+          },
+          setPrimaryDomain: async (_nodeId: string, hostname: string | null) => {
+            primaryHostname = hostname;
+            return view();
+          },
+        } satisfies Partial<AirAppSiteHost>,
+      };
+    };
+
+    /** The site events of one app, oldest first, without who and when. */
+    const siteEvents = async (nodeId: string) =>
+      (await client.activity.listForNode({ nodeId, limit: 100 }))
+        .flatMap((item) => (item.kind === "audit" && item.auditEvent ? [item.auditEvent] : []))
+        .filter((event) => event.action.startsWith("site."))
+        .reverse()
+        .map(({ action, metadata }) => {
+          const { nodeId: _nodeId, sourceMeta: _sourceMeta, ...rest } = metadata ?? {};
+          return [action, rest];
+        });
+
+    it("records every change of the public website once, and no repeat of it", async () => {
+      const nodeId = await createApp();
+      const { overrides } = domainsHost();
+      const { host } = createFakeHost(overrides);
+      let version: string | null = null;
+      await runWithBusabaseContext({ airAppSiteHost: host }, async () => {
+        const twice = async (act: () => Promise<unknown>) => {
+          await act();
+          await act();
+        };
+        await client.airapps.siteUnpublish({ nodeId }); // Never was live.
+        await client.airapps.siteDeployPreview({ nodeId });
+        version = (await client.airapps.siteGoLive({ nodeId })).state.liveVersion;
+        await client.airapps.siteRepublish({ nodeId }); // Is live already.
+        await twice(() => client.airapps.siteBindDomain({ nodeId, hostname: "a.company.test" }));
+        await client.airapps.siteBindDomain({ nodeId, hostname: "b.company.test" });
+        await twice(() =>
+          client.airapps.siteSetPrimaryDomain({ nodeId, hostname: "b.company.test" }),
+        );
+        await twice(() => client.airapps.siteSetPrimaryDomain({ nodeId, hostname: null }));
+        await twice(() => client.airapps.siteUnbindDomain({ nodeId, hostname: "a.company.test" }));
+        await twice(() => client.airapps.siteUnpublish({ nodeId }));
+        await twice(() => client.airapps.siteRepublish({ nodeId }));
+      });
+      expect(version).toEqual(expect.any(String));
+      expect(await siteEvents(nodeId)).toEqual([
+        ["site.published", { version }],
+        ["site.domain_connected", { hostname: "a.company.test" }],
+        ["site.domain_connected", { hostname: "b.company.test" }],
+        ["site.primary_domain_updated", { hostname: "b.company.test" }],
+        ["site.primary_domain_updated", { hostname: null }],
+        ["site.domain_disconnected", { hostname: "a.company.test" }],
+        ["site.unpublished", {}],
+        ["site.published", { version }],
+      ]);
+    });
+
+    it("still acts and records when the website cannot be read first", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const nodeId = await createApp();
+      const { overrides, readDomains } = domainsHost();
+      const { host } = createFakeHost(overrides);
+      await runWithBusabaseContext({ airAppSiteHost: host }, async () => {
+        await client.airapps.siteDeployPreview({ nodeId });
+        await client.airapps.siteGoLive({ nodeId });
+        readDomains.mockRejectedValueOnce(new Error("provider is down"));
+        const domains = await client.airapps.siteBindDomain({
+          nodeId,
+          hostname: "a.company.test",
+        });
+        expect(domains.bindings.map((binding) => binding.hostname)).toEqual(["a.company.test"]);
+      });
+      expect((await siteEvents(nodeId)).at(-1)).toEqual([
+        "site.domain_connected",
+        { hostname: "a.company.test" },
+      ]);
+    });
+
+    it("counts the variables that are set, typed ones included, and names none", async () => {
+      const nodeId = await createApp();
+      let saved: AirAppSiteEnvironmentVO = {
+        available: true,
+        sources: [],
+        bindings: [],
+        directValues: [],
+      };
+      const { host } = createFakeHost({
+        readEnvironment: async () => saved,
+        saveEnvironmentWithValues: async (_nodeId, { bindings, directValues = [] }) => {
+          saved = {
+            ...saved,
+            bindings: bindings.map((entry) => ({
+              ...entry,
+              sourceKey: "PAYMENT_TOKEN",
+              kind: "secret",
+              status: "ready",
+            })),
+            directValues: directValues.map((entry) => ({
+              vaultItemId: entry.vaultItemId ?? `vault-${entry.envName}`,
+              envName: entry.envName,
+              kind: entry.kind,
+              hasValue: true,
+              status: "ready",
+            })),
+          };
+          return saved;
+        },
+      });
+      const bindings = [{ envName: "PAYMENT_API_KEY", vaultItemId: "vault-payment" }];
+      const typed = { envName: "PLAUSIBLE_DOMAIN", kind: "variable" as const };
+      const kept = { ...typed, vaultItemId: "vault-PLAUSIBLE_DOMAIN" };
+      await runWithBusabaseContext({ airAppSiteHost: host }, async () => {
+        const save = client.airapps.siteSaveEnvironment;
+        await save({ nodeId, bindings, directValues: [{ ...typed, value: "shop.test" }] });
+        await save({ nodeId, bindings, directValues: [kept] }); // Saved again as it is.
+        await save({ nodeId, bindings, directValues: [{ ...kept, value: "www.shop.test" }] });
+        await save({ nodeId, bindings: [], directValues: [kept] });
+      });
+      const events = await siteEvents(nodeId);
+      expect(events).toEqual([
+        ["site.environment_updated", { variables: 2 }],
+        ["site.environment_updated", { variables: 2 }],
+        ["site.environment_updated", { variables: 1 }],
+      ]);
+      expect(JSON.stringify(events)).not.toMatch(/PAYMENT|PLAUSIBLE|shop\.test/);
+    });
+  });
+
+  describe("a website's short address through the real router", () => {
+    /** Holds one name, like the real host, and remembers what it was asked. */
+    const addressHost = () => {
+      let slug: string | null = null;
+      const view = (): AirAppSiteAddressVO => ({
+        available: true,
+        suffix: "sites.test",
+        slug,
+        address: `https://${slug ?? "site-x"}.sites.test`,
+        generatedAddress: "https://site-x.sites.test",
+      });
+      const readAddress = vi.fn(async () => view());
+      const checkAddress = vi.fn(async (_nodeId: string, name: string) => ({
+        slug: name,
+        available: true,
+        reason: null,
+      }));
+      const setAddress = vi.fn(async (_nodeId: string, next: string | null) => {
+        slug = next;
+        return view();
+      });
+      return {
+        ...createFakeHost({ readAddress, checkAddress, setAddress }),
+        readAddress,
+        checkAddress,
+        setAddress,
+      };
+    };
+    const publish = async (nodeId: string) => {
+      await client.airapps.siteDeployPreview({ nodeId });
+      await client.airapps.siteGoLive({ nodeId });
+    };
+
+    it("offers an unavailable state for hosts without short addresses", async () => {
+      const nodeId = await createApp();
+      const none = {
+        available: false,
+        suffix: null,
+        slug: null,
+        address: null,
+        generatedAddress: null,
+      };
+      expect(await client.airapps.siteAddress({ nodeId })).toEqual(none);
+      const { host } = createFakeHost();
+      await runWithBusabaseContext({ airAppSiteHost: host }, async () => {
+        expect(await client.airapps.siteAddress({ nodeId })).toEqual(none);
+        await publish(nodeId);
+        for (const action of [
+          () => client.airapps.siteCheckAddress({ nodeId, slug: "haoke" }),
+          () => client.airapps.siteSetAddress({ nodeId, slug: "haoke" }),
+          () => client.airapps.siteClearAddress({ nodeId }),
+        ]) {
+          await expect(action()).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+        }
+      });
+    });
+
+    it("sets a normalized name once live, and records each real change once", async () => {
+      const nodeId = await createApp();
+      const { host, setAddress } = addressHost();
+      await runWithBusabaseContext({ airAppSiteHost: host }, async () => {
+        await client.airapps.siteDeployPreview({ nodeId });
+        await expect(
+          client.airapps.siteSetAddress({ nodeId, slug: "haoke" }),
+        ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+        expect(setAddress).not.toHaveBeenCalled();
+        await client.airapps.siteGoLive({ nodeId });
+        await expect(
+          client.airapps.siteSetAddress({ nodeId, slug: " HaoKe " }),
+        ).resolves.toMatchObject({ slug: "haoke", address: "https://haoke.sites.test" });
+        await client.airapps.siteSetAddress({ nodeId, slug: "haoke" });
+        await client.airapps.siteClearAddress({ nodeId });
+        await client.airapps.siteClearAddress({ nodeId });
+      });
+      expect(setAddress.mock.calls.map(([, slug]) => slug)).toEqual(["haoke", "haoke", null, null]);
+      const recorded = (await client.activity.listForNode({ nodeId, limit: 100 }))
+        .flatMap((item) => (item.kind === "audit" && item.auditEvent ? [item.auditEvent] : []))
+        .filter((event) => event.action === "site.address_updated")
+        .reverse();
+      expect(recorded.map((event) => event.metadata?.address)).toEqual([
+        "https://haoke.sites.test",
+        "https://site-x.sites.test",
+      ]);
+    });
+
+    it("rejects a malformed name before the provider, but answers a check of one", async () => {
+      const nodeId = await createApp();
+      const { host, checkAddress, setAddress } = addressHost();
+      await runWithBusabaseContext({ airAppSiteHost: host }, async () => {
+        await publish(nodeId);
+        for (const slug of ["ab", "-haoke", "ha--oke", "a.b.c", "x".repeat(64)]) {
+          await expect(client.airapps.siteSetAddress({ nodeId, slug }), slug).rejects.toMatchObject(
+            { code: "BAD_REQUEST" },
+          );
+        }
+        await client.airapps.siteCheckAddress({ nodeId, slug: "a.b.c" });
+      });
+      expect(setAddress).not.toHaveBeenCalled();
+      expect(checkAddress).toHaveBeenCalledExactlyOnceWith(nodeId, "a.b.c");
+    });
+
+    it("lets a lapsed plan read and remove the name but not choose one", async () => {
+      const nodeId = await createApp();
+      const { host, setAddress, checkAddress } = addressHost();
+      await runWithBusabaseContext({ airAppSiteHost: host }, async () => {
+        await publish(nodeId);
+        await client.airapps.siteSetAddress({ nodeId, slug: "haoke" });
+      });
+      setAddress.mockClear();
+      for (const lock of [
+        {
+          scope: {
+            resolveAirAppEngineLock: async () => ({
+              lockedEngines: ["site" as const],
+              planLabel: "Plus",
+            }),
+          },
+          reason: "AIRAPP_ENGINE_PLAN_REQUIRED",
+        },
+        {
+          scope: {
+            resolveAirAppEngineLock: async () => ({
+              lockedEngines: ["remote" as const],
+              sitePublishingLocked: true,
+              planLabel: "Plus",
+            }),
+          },
+          reason: "AIRAPP_SITE_PUBLISH_PLAN_REQUIRED",
+        },
+      ]) {
+        await runWithBusabaseContext({ airAppSiteHost: host, ...lock.scope }, async () => {
+          await expect(client.airapps.siteAddress({ nodeId })).resolves.toMatchObject({
+            slug: "haoke",
+          });
+          for (const action of [
+            () => client.airapps.siteCheckAddress({ nodeId, slug: "other" }),
+            () => client.airapps.siteSetAddress({ nodeId, slug: "other" }),
+          ]) {
+            await expect(action()).rejects.toMatchObject({ data: { reason: lock.reason } });
+          }
+        });
+      }
+      expect(checkAddress).not.toHaveBeenCalled();
+      expect(setAddress).not.toHaveBeenCalled();
+      await runWithBusabaseContext(
+        {
+          airAppSiteHost: host,
+          resolveAirAppEngineLock: async () => ({ lockedEngines: ["site"], planLabel: "Plus" }),
+        },
+        async () => {
+          await expect(client.airapps.siteClearAddress({ nodeId })).resolves.toMatchObject({
+            slug: null,
+          });
+        },
+      );
+    });
+
+    it("needs manage to choose a name, write to see or remove it, and the right space", async () => {
+      const nodeId = await createApp();
+      const { host, readAddress, setAddress, checkAddress } = addressHost();
+      await runWithBusabaseContext({ airAppSiteHost: host }, () => publish(nodeId));
+      const actions = {
+        read: () => client.airapps.siteAddress({ nodeId }),
+        clear: () => client.airapps.siteClearAddress({ nodeId }),
+        check: () => client.airapps.siteCheckAddress({ nodeId, slug: "haoke" }),
+        set: () => client.airapps.siteSetAddress({ nodeId, slug: "haoke" }),
+      };
+      const writer = { isSpaceManager: false, permissionLevel: "write" as const };
+      await runWithBusabaseContext({ airAppSiteHost: host, ...writer }, async () => {
+        for (const name of ["check", "set"] as const) {
+          await expect(actions[name](), name).rejects.toMatchObject({
+            code: "FORBIDDEN",
+            data: { required: "manage" },
+          });
+        }
+        await expect(actions.read()).resolves.toMatchObject({ available: true });
+        await expect(actions.clear()).resolves.toMatchObject({ slug: null });
+      });
+      readAddress.mockClear();
+      setAddress.mockClear();
+      for (const scope of [
+        { isSpaceManager: false, permissionLevel: "read" as const },
+        { spaceId: "other-space" },
+      ]) {
+        await runWithBusabaseContext({ airAppSiteHost: host, ...scope }, async () => {
+          for (const [name, action] of Object.entries(actions)) {
+            await expect(action(), name).rejects.toBeTruthy();
+          }
+        });
+      }
+      expect(readAddress).not.toHaveBeenCalled();
+      expect(checkAddress).not.toHaveBeenCalled();
+      expect(setAddress).not.toHaveBeenCalled();
+    });
+  });
+
   describe("custom website domains through the real router", () => {
     const state: AirAppSiteDomainsVO = {
       available: true,
@@ -1462,7 +1823,8 @@ describe("AirApp site engine", () => {
           ).rejects.toMatchObject({ data: { reason: "AIRAPP_ENGINE_PLAN_REQUIRED" } });
         },
       );
-      expect(readDomains).toHaveBeenCalledExactlyOnceWith(nodeId);
+      // Looked at once, and once more before the removal to know what it changes.
+      expect(readDomains.mock.calls).toEqual([[nodeId], [nodeId]]);
       expect(unbindDomain).toHaveBeenCalledExactlyOnceWith(nodeId, "shop.company.test");
       expect(bindDomain).not.toHaveBeenCalled();
       expect(setPrimaryDomain).not.toHaveBeenCalled();

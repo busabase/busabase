@@ -139,12 +139,14 @@ export const baseFieldChangeTask: TaskDefinition<BaseFieldChangeInput> = {
     {
       name: "options",
       kind: "json",
+      jsonType: "object",
       appliesWhen: { param: "operation", values: ["add"] },
       description: 'Field type options, e.g. {"choices":[{"id":"live","name":"Live"}]} (add only).',
     },
     {
       name: "patch",
       kind: "json",
+      jsonType: "object",
       appliesWhen: { param: "operation", values: ["update"] },
       description: 'Changes to apply, e.g. {"name":"Status","required":true} (update only).',
     },

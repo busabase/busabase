@@ -440,6 +440,7 @@ describe("record revert through the Change Request lifecycle", () => {
     await client.operations.revise({
       operationId: operation.id,
       fields: { amount: 7 },
+      removeFields: ["notes"],
       message: "rvp revised",
     });
     await client.changeRequests.review({ changeRequestIds: [proposal.id], verdict: "approved" });

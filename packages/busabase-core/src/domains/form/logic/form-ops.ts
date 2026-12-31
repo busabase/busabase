@@ -32,6 +32,7 @@ import {
   busabaseForms,
   busabaseNodes,
 } from "../../../db/schema";
+import { changedFields, insertAuditEvent } from "../../../logic/audit-writer";
 import type { MergeCtx } from "../../../logic/cr-lifecycle";
 import { id, now } from "../../../logic/kernel";
 import { type MaterializeArgs, registerMaterializer } from "../../../logic/materialize";
@@ -514,6 +515,8 @@ export const getFormFieldOptions = async (input: FormOptionsDTO): Promise<FormOp
   };
 };
 
+const FORM_PARTS = ["name", "description", "bindings", "page", "share"] as const;
+
 export const createForm = async (input: CreateFormDTO): Promise<FormVO> => {
   await ensureReady();
   await expireElapsedNodeShares();
@@ -543,28 +546,34 @@ export const createForm = async (input: CreateFormDTO): Promise<FormVO> => {
   await assertFormSupported(db, input.targetBaseId, input.bindings ?? []);
   const timestamp = now();
   const formId = id("fom");
-  const [created] = await db
-    .insert(busabaseForms)
-    .values({
-      id: formId,
-      spaceId: getContextSpaceId(),
-      nodeId: input.nodeId,
-      targetBaseId: input.targetBaseId,
-      name: input.name,
-      description: input.description ?? "",
-      bindings: input.bindings ?? [],
-      page: input.page ?? {},
-      share: { ...DEFAULT_SHARE, showSubmitAnother: true, ...(input.share ?? {}) },
-      status: "active",
-      createdBy: resolveActorId("local-producer"),
-      archivedAt: null,
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    })
-    .returning();
-  if (!created) {
-    throw new Error("Failed to create form");
-  }
+  const created = await db.transaction(async (tx) => {
+    const [form] = await tx
+      .insert(busabaseForms)
+      .values({
+        id: formId,
+        spaceId: getContextSpaceId(),
+        nodeId: input.nodeId,
+        targetBaseId: input.targetBaseId,
+        name: input.name,
+        description: input.description ?? "",
+        bindings: input.bindings ?? [],
+        page: input.page ?? {},
+        share: { ...DEFAULT_SHARE, showSubmitAnother: true, ...(input.share ?? {}) },
+        status: "active",
+        createdBy: resolveActorId("local-producer"),
+        archivedAt: null,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      })
+      .returning();
+    if (!form) throw new Error("Failed to create form");
+    await insertAuditEvent(tx, {
+      action: "form.created",
+      nodeId: form.nodeId,
+      metadata: { formId: form.id, isPublic: form.share.isPublic },
+    });
+    return form;
+  });
   if (created.share.isPublic) await publishFormNodeLink(db, created.nodeId);
   return withPublicUrl(toFormVO(created), await readFormNodeLinkState(db, created.nodeId));
 };
@@ -610,32 +619,45 @@ export const updateForm = async (nodeId: string, input: UpdateFormDTO): Promise<
   if (input.bindings !== undefined) {
     await assertFormSupported(db, existing.targetBaseId, input.bindings);
   }
-  const [updated] = await db
-    .update(busabaseForms)
-    .set({
-      name: input.name ?? existing.name,
-      description: input.description ?? existing.description,
-      bindings: input.bindings ?? existing.bindings,
-      page: input.page ?? existing.page,
-      share: input.share
-        ? {
-            ...DEFAULT_SHARE,
-            ...input.share,
-            // Older clients know nothing about this policy. Preserve an
-            // explicit choice when they replace the other sharing settings.
-            ...(input.share.submissionMode === undefined &&
-            existing.share.submissionMode !== undefined
-              ? { submissionMode: existing.share.submissionMode }
-              : {}),
-          }
-        : existing.share,
-      updatedAt: now(),
-    })
-    .where(eq(busabaseForms.id, existing.id))
-    .returning();
-  if (!updated) {
-    throw formNotFound(nodeId);
-  }
+  const updated = await db.transaction(async (tx) => {
+    const [form] = await tx
+      .update(busabaseForms)
+      .set({
+        name: input.name ?? existing.name,
+        description: input.description ?? existing.description,
+        bindings: input.bindings ?? existing.bindings,
+        page: input.page ?? existing.page,
+        share: input.share
+          ? {
+              ...DEFAULT_SHARE,
+              ...input.share,
+              // Older clients know nothing about this policy. Preserve an
+              // explicit choice when they replace the other sharing settings.
+              ...(input.share.submissionMode === undefined &&
+              existing.share.submissionMode !== undefined
+                ? { submissionMode: existing.share.submissionMode }
+                : {}),
+            }
+          : existing.share,
+        updatedAt: now(),
+      })
+      .where(eq(busabaseForms.id, existing.id))
+      .returning();
+    if (!form) throw formNotFound(nodeId);
+    const changed = changedFields(existing, form, FORM_PARTS);
+    if (changed.length > 0)
+      await insertAuditEvent(tx, {
+        action: "form.updated",
+        nodeId: form.nodeId,
+        metadata: {
+          formId: form.id,
+          changed,
+          isPublic: form.share.isPublic,
+          wasPublic: existing.share.isPublic,
+        },
+      });
+    return form;
+  });
   // Any write that leaves the Form public makes sure its link is published —
   // including one that only repeats `isPublic: true` on a Form whose link was
   // never turned on, which is how an agent repairs that state.

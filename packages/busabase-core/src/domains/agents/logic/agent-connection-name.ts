@@ -90,6 +90,11 @@ export function connectionDisplayName(
   return names.get(identity(ownerId, slug)) ?? fallback;
 }
 
+/** What the caller calls their own connection: the name they gave it, or the provider's. */
+export async function ownConnectionName(slug: string, fallback: string): Promise<string> {
+  return connectionDisplayName(await listConnectionNames(), connectionNameOwner(), slug, fallback);
+}
+
 export async function saveConnectionName(slug: string, name: string): Promise<void> {
   const database = await getDb();
   const actorId = connectionNameOwner();

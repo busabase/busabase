@@ -3,7 +3,7 @@ import "server-only";
 import type { activityItemSchema } from "busabase-contract/contract/activity-schemas";
 import { and, desc, eq, inArray, or } from "drizzle-orm";
 import type { z } from "zod";
-import { getContextSpaceId, resolveUserRefs } from "../context";
+import { getContextSpaceId } from "../context";
 import { getDb } from "../db";
 import {
   busabaseAuditEvents,
@@ -13,12 +13,11 @@ import {
   busabaseOperations,
   busabaseRecords,
 } from "../db/schema";
-import { applyPlaybookAttributionVisibility } from "../domains/playbooks/logic/playbook-attribution";
 import { assertAuditSubjectPermission, isAuditVisibilityMiss } from "./audit";
+import { hydrateAuditEvents, loadActivityNodes } from "./audit-hydrate";
 import { listInputSchema } from "./kernel";
 import { assertNodePermission } from "./node-acl";
 import { ensureReady } from "./seed";
-import { toAuditEventVO } from "./vo";
 
 // oRPC handlers return values matching the contract output schema's INPUT type
 // (looser than z.infer/z.output) — same convention `listActivityPaged` uses.
@@ -28,8 +27,8 @@ export { listInputSchema };
 
 /**
  * Simple, node-scoped raw activity stream — a flat, newest-first list of the
- * events this ONE node participated in (change requests, operations, and,
- * only when the node is a Base, audit events on that Base). Unlike
+ * events this ONE node participated in (change requests, operations, and the
+ * audit events about it or, for a Base, about its content). Unlike
  * `listActivityPaged` this is offset/limit only (no keyset pagination) and
  * does NOT aggregate into version numbers (v1/v2/v3) — it's the raw stream,
  * reusing the exact `ActivityItem` shape the global feed produces so the
@@ -99,16 +98,19 @@ export const listNodeActivity = async (
       )
       .orderBy(desc(busabaseOperations.updatedAt), desc(busabaseOperations.id))
       .limit(limit),
-    isBase && base
-      ? db
-          .select()
-          .from(busabaseAuditEvents)
-          .where(
-            and(eq(busabaseAuditEvents.baseId, base.id), eq(busabaseAuditEvents.spaceId, spaceId)),
-          )
-          .orderBy(desc(busabaseAuditEvents.createdAt), desc(busabaseAuditEvents.id))
-          .limit(limit)
-      : Promise.resolve([] as (typeof busabaseAuditEvents.$inferSelect)[]),
+    db
+      .select()
+      .from(busabaseAuditEvents)
+      .where(
+        and(
+          eq(busabaseAuditEvents.spaceId, spaceId),
+          isBase && base
+            ? or(eq(busabaseAuditEvents.nodeId, nodeId), eq(busabaseAuditEvents.baseId, base.id))
+            : eq(busabaseAuditEvents.nodeId, nodeId),
+        ),
+      )
+      .orderBy(desc(busabaseAuditEvents.createdAt), desc(busabaseAuditEvents.id))
+      .limit(limit),
   ]);
 
   // Load every change request the rows need (a CR row's own subject, an
@@ -193,8 +195,6 @@ export const listNodeActivity = async (
     crVOs.map((cr) => [cr.id, new Set(cr.operations.map((operation) => operation.id))]),
   );
 
-  const auditUsers = await resolveUserRefs(visibleAuditRows.map((event) => event.actorId));
-
   const items: (ActivityItem & { timestamp: string })[] = [];
 
   for (const row of crRows) {
@@ -216,17 +216,19 @@ export const listNodeActivity = async (
     }
   }
 
-  const auditVOs = await applyPlaybookAttributionVisibility(
-    visibleAuditRows.map((event) => toAuditEventVO(event, auditUsers)),
-  );
-  for (const auditEvent of auditVOs) {
+  const [auditVOs, nodeById] = await Promise.all([
+    hydrateAuditEvents(visibleAuditRows),
+    loadActivityNodes(visibleAuditRows),
+  ]);
+  auditVOs.forEach((auditEvent, index) => {
     items.push({
       kind: "audit",
       timestamp: auditEvent.createdAt,
       auditEvent,
       record: auditEvent.recordId ? (auditRecordById.get(auditEvent.recordId) ?? null) : null,
+      node: nodeById.get(visibleAuditRows[index].nodeId ?? "") ?? null,
     });
-  }
+  });
 
   items.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
   return items.slice(0, limit);
@@ -334,8 +336,6 @@ export const listRecordActivity = async (
     crVOs.map((cr) => [cr.id, new Set(cr.operations.map((operation) => operation.id))]),
   );
 
-  const auditUsers = await resolveUserRefs(visibleAuditRows.map((event) => event.actorId));
-
   const items: (ActivityItem & { timestamp: string })[] = [];
 
   for (const row of opRows) {
@@ -350,10 +350,7 @@ export const listRecordActivity = async (
     }
   }
 
-  const auditVOs = await applyPlaybookAttributionVisibility(
-    visibleAuditRows.map((event) => toAuditEventVO(event, auditUsers)),
-  );
-  for (const auditEvent of auditVOs) {
+  for (const auditEvent of await hydrateAuditEvents(visibleAuditRows)) {
     items.push({
       kind: "audit",
       timestamp: auditEvent.createdAt,

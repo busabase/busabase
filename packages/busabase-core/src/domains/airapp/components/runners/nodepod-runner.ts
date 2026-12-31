@@ -14,6 +14,14 @@ import {
   loadCachedDependencies,
   storeCachedDependencies,
 } from "./dependency-cache";
+import {
+  type LeanInstall,
+  leanInstallManifest,
+  packagesToWarm,
+  rememberInstalledHere,
+  warmRegistry,
+  wasInstalledHere,
+} from "./lean-install";
 import type { AirAppMountedFile, AirAppRunner } from "./types";
 
 /**
@@ -64,6 +72,9 @@ export const NODEPOD_RESERVED_HOST_PATHS: readonly string[] = [
   "/embed/",
 ];
 
+/** The dev process ended before the app was listening. */
+class DevServerExitedError extends Error {}
+
 /**
  * `AirAppRunner` implementation backed by the `@r1ck404/nodepod` in-browser
  * Node.js runtime (github.com/R1ck404/Nodepod, published to npm as
@@ -109,8 +120,14 @@ export class NodepodRunner implements AirAppRunner {
   private plan: RunPlan | null = null;
   /** See `./dependency-cache.ts`. Null when this run's install is not cacheable. */
   private dependencyKey: string | null = null;
+  /** The key of the tree installed exactly as the app declares it. */
+  private fullDependencyKey: string | null = null;
   /** How many `node_modules` files `mount()` restored from the cache, if any. */
   private restoredDependencyFiles: number | null = null;
+  /** The app's own `package.json`, put back after installing from a trimmed one. */
+  private packageJson: string | null = null;
+  /** See `./lean-install.ts`. Null when the install runs exactly as declared. */
+  private leanInstall: LeanInstall | null = null;
 
   /**
    * `runtimeKind` is what the running app sees in `BUSABASE_AIRAPP_RUNTIME` —
@@ -203,7 +220,7 @@ export class NodepodRunner implements AirAppRunner {
         }
         const detail = stderr.trim().slice(-500);
         finish(
-          new Error(
+          new DevServerExitedError(
             `Dev server exited with code ${exitCode} before opening a preview port${detail ? `: ${detail}` : ""}`,
           ),
         );
@@ -229,15 +246,39 @@ export class NodepodRunner implements AirAppRunner {
     // A cached `node_modules` for exactly this manifest is mounted alongside
     // the app's files, and `install()` then has nothing to do. The app's own
     // files win any path clash: they were just read from the server.
-    this.dependencyKey = await dependencyCacheKey(files, this.plan);
+    this.packageJson = textFiles["package.json"] ?? null;
+    this.leanInstall = leanInstallManifest(files, this.plan);
+    this.fullDependencyKey = await dependencyCacheKey(files, this.plan);
+    // Keyed by what is really installed: once the app's code starts loading a
+    // package that used to be skipped, a tree without it must not be restored.
+    this.dependencyKey = this.leanInstall
+      ? await dependencyCacheKey(
+          { ...files, "package.json": this.leanInstall.packageJson },
+          this.plan,
+        )
+      : this.fullDependencyKey;
     this.restoredDependencyFiles = null;
-    const cachedDependencies = this.dependencyKey
+    let cachedDependencies = this.dependencyKey
       ? await loadCachedDependencies(this.dependencyKey)
       : null;
+    if (!cachedDependencies && this.leanInstall && this.fullDependencyKey) {
+      // A complete tree has everything the trimmed one would.
+      cachedDependencies = await loadCachedDependencies(this.fullDependencyKey);
+      if (cachedDependencies) this.dependencyKey = this.fullDependencyKey;
+    }
     let bootFiles = files;
     if (cachedDependencies) {
       bootFiles = { ...cachedDependencies, ...files };
       this.restoredDependencyFiles = Object.keys(cachedDependencies).length;
+    }
+    if (
+      !cachedDependencies &&
+      this.dependencyKey &&
+      this.packageJson !== null &&
+      !wasInstalledHere(this.packageJson)
+    ) {
+      // Before the runtime boots, so the answers are in by the time it asks.
+      warmRegistry(packagesToWarm(files, this.leanInstall?.packageJson ?? this.packageJson));
     }
 
     const { Nodepod } = await import("@r1ck404/nodepod");
@@ -347,6 +388,25 @@ export class NodepodRunner implements AirAppRunner {
       );
       return;
     }
+    const lean = this.leanInstall;
+    if (!lean || this.packageJson === null) {
+      await this.runInstall(nodepod, plan);
+      this.cacheInstalledDependencies(nodepod);
+      return;
+    }
+    this.emitLog(
+      `[busabase] Skipping development packages the app does not load: ${lean.skipped.join(", ")}\n`,
+    );
+    await nodepod.fs.writeFile("/package.json", lean.packageJson);
+    try {
+      await this.runInstall(nodepod, plan);
+    } finally {
+      await nodepod.fs.writeFile("/package.json", this.packageJson);
+    }
+    this.cacheInstalledDependencies(nodepod);
+  }
+
+  private async runInstall(nodepod: NodepodInstance, plan: RunPlan): Promise<void> {
     const argv = tokenizeCommand(plan.install);
     this.emitLog(`$ ${plan.install}\n`);
     const proc = await nodepod.spawn(argv[0], argv.slice(1));
@@ -357,7 +417,7 @@ export class NodepodRunner implements AirAppRunner {
     if (exitCode !== 0) {
       throw new Error(`${plan.install} exited with code ${exitCode}`);
     }
-    this.cacheInstalledDependencies(nodepod);
+    if (this.packageJson !== null) rememberInstalledHere(this.packageJson);
   }
 
   /**
@@ -383,6 +443,36 @@ export class NodepodRunner implements AirAppRunner {
     if (!nodepod) {
       throw new Error("NodepodRunner: mount() must be called before start()");
     }
+    if (!this.leanInstall) {
+      await this.startDevProcess(nodepod);
+      return;
+    }
+    // The app was installed without the development packages it does not appear
+    // to load. If it dies on the way up, that reading may have been wrong, so
+    // install everything as declared and let that attempt decide the outcome.
+    try {
+      await this.startDevProcess(nodepod, { reportEarlyExit: false });
+    } catch (error) {
+      if (!(error instanceof DevServerExitedError) || this.nodepod !== nodepod) throw error;
+      if (this.dependencyKey) void evictCachedDependencies(this.dependencyKey).catch(() => {});
+      this.dependencyKey = this.fullDependencyKey;
+      this.leanInstall = null;
+      this.restoredDependencyFiles = null;
+      this.emitLog("[busabase] The app did not start; installing every declared package.\n");
+      await this.runInstall(nodepod, this.requirePlan());
+      this.cacheInstalledDependencies(nodepod);
+      await this.startDevProcess(nodepod);
+    }
+  }
+
+  /**
+   * `reportEarlyExit: false` keeps an exit before the app was ready from
+   * `onExit` listeners, for a start that is retried rather than given up on.
+   */
+  private async startDevProcess(
+    nodepod: NodepodInstance,
+    { reportEarlyExit = true }: { reportEarlyExit?: boolean } = {},
+  ): Promise<void> {
     const plan = this.requirePlan();
     // Nodepod serves the pod's own port through its Service Worker, so there is
     // no host port to allocate; the app's declared port (or Node's habitual
@@ -400,6 +490,7 @@ export class NodepodRunner implements AirAppRunner {
     proc.on("error", (chunk: string) => this.emitLog(chunk));
     proc.on("exit", (code: number) => {
       this.emitLog(`\n[dev server exited with code ${code}]\n`);
+      if (!reportEarlyExit && !this.lastReadyUrl) return;
       for (const cb of this.exitCallbacks) cb(code);
     });
     // The process can bind its port before spawn() resolves. Normally the

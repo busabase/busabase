@@ -1,8 +1,19 @@
 import "server-only";
 
 import { ORPCError } from "@orpc/server";
+import { SPACE_AUDIT_ACTIONS } from "busabase-contract/contract/audit-actions";
 import type { DumpTable } from "busabase-contract/domains/dump/types";
-import { and, eq, exists, getTableColumns, inArray, isNull, or, type SQL } from "drizzle-orm";
+import {
+  and,
+  eq,
+  exists,
+  getTableColumns,
+  inArray,
+  isNull,
+  notInArray,
+  or,
+  type SQL,
+} from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { BusabaseDatabase } from "../../../context";
 import {
@@ -175,6 +186,11 @@ export const dumpSpaceScope = (
             ),
         ),
       ),
+    ) as SQL;
+  if (table === "auditEvents")
+    return and(
+      eq(busabaseAuditEvents.spaceId, spaceId),
+      notInArray(busabaseAuditEvents.action, [...SPACE_AUDIT_ACTIONS]),
     ) as SQL;
   if (table === "commentMentions")
     return exists(

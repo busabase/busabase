@@ -11,7 +11,7 @@ import { type Db, MAX_PER_KIND } from "./types";
 /** Older than this, nobody is waiting any more. The Inbox still lists the mention. */
 export const WAITING_DAYS = 30;
 
-const CLOSED_CHANGE_REQUESTS = ["merged", "rejected", "abandoned"] as const;
+export const CLOSED_CHANGE_REQUESTS = ["merged", "rejected", "abandoned"] as const;
 
 /** The comment that opened the discussion a comment is in. */
 export const rootId: SQL<string> = sql<string>`coalesce(${busabaseComments.rootCommentId}, ${busabaseComments.id})`;
@@ -30,6 +30,22 @@ export const closedChangeRequest = (db: Db) =>
       and(
         eq(busabaseChangeRequests.id, busabaseComments.changeRequestId),
         inArray(busabaseChangeRequests.status, [...CLOSED_CHANGE_REQUESTS]),
+      ),
+    );
+
+/**
+ * The words a change was sent back with, for whoever sent it in. What waits for them is
+ * the change itself (`changes.ts`), and reworking it answers these words.
+ */
+export const sentBackTo = (db: Db, personId: AnyColumn | string) =>
+  db
+    .select({ id: busabaseChangeRequests.id })
+    .from(busabaseChangeRequests)
+    .where(
+      and(
+        sql`${busabaseComments.sourceMeta} ->> 'review' = 'rejected'`,
+        eq(busabaseChangeRequests.id, busabaseComments.changeRequestId),
+        eq(busabaseChangeRequests.submittedBy, personId),
       ),
     );
 

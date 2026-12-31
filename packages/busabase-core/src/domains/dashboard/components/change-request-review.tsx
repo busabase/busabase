@@ -3,6 +3,7 @@ import type { BusabaseDashboardApiClient } from "busabase-contract/api-client";
 import type {
   AuditEventVO,
   ChangeRequestVO,
+  CommentMentionInputDTO,
   FieldType,
   OperationVO,
   ReviewVO,
@@ -19,9 +20,14 @@ import {
   X,
 } from "lucide-react";
 import { SPALink as Link } from "openlib/ui/dashboard";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { fmt, useCoreI18n, useCoreLocale } from "../../../i18n";
 import { taskMessages } from "../../../i18n/tasks";
+import {
+  hasAgentMention,
+  isSaidInComment,
+  trimmedSubmission,
+} from "../../../logic/comment-mentions";
 import { isPeopleFieldType } from "../../base/field-types";
 import { PreparedForTask, WaitsForTheirOk, YourOk } from "../../tasks/components/draft-review";
 import {
@@ -39,10 +45,12 @@ import {
   getOperationTargetHref,
   getOperationTargetLabel,
   getOperationTitle,
+  getPeopleOnChangeRequest,
   getRestoredSlugChanges,
   operationMeta,
   statusTone,
 } from "../helpers/change-request";
+import { type CommentsClient, commentsOn } from "../helpers/comments-client";
 import { formatDetailTime, formatUserRefLabel } from "../helpers/format";
 import { getOperationPillClass } from "../helpers/operation-tone";
 import { resolveSubmissionIdentity } from "../helpers/source-attribution";
@@ -52,6 +60,8 @@ import { SubjectCommentThread } from "./comments";
 import { FieldConversionPreview } from "./field-conversion-preview";
 import { UserRefButton } from "./identity";
 import { memberUserMap, useSpaceMemberRoster } from "./member-field";
+import { useMentionComposer } from "./mention-picker";
+import { AgentStartsHint, MentionTextarea } from "./mention-textarea";
 import { OperationFieldChanges } from "./operation-diff";
 import { isChangeRequestRevisable, OperationReviseForm } from "./operation-revise";
 import { PlaybookChip } from "./playbook-chip";
@@ -64,6 +74,7 @@ import {
   SidebarRow,
 } from "./primitives";
 import { ChangeReviewer } from "./reviewer-field";
+import { RichText } from "./rich-text";
 import { SourceAttributionInline } from "./source-attribution";
 import { INACTIVE_VIEW_CONTROL_CLASS_NAME } from "./view-control-styles";
 
@@ -488,9 +499,9 @@ export function OperationReviewSection({
       {open ? (
         <div className="px-4 pb-4">
           {changeRequest.operationCount > 1 && getOperationMessage(operation) ? (
-            <p className="mb-3 border-primary/30 border-l-2 pl-3 text-sm leading-6">
+            <RichText className="mb-3 border-primary/30 border-l-2 pl-3 text-sm leading-6">
               {getOperationMessage(operation)}
-            </p>
+            </RichText>
           ) : null}
           {editing ? (
             <OperationReviseForm
@@ -579,7 +590,14 @@ export function OperationReviewList({
   );
 }
 
-export function ReviewTimelineEntry({ review }: { review: ReviewVO }) {
+export function ReviewTimelineEntry({
+  review,
+  showReason = true,
+}: {
+  review: ReviewVO;
+  /** Off when the same words are right below, as a comment. */
+  showReason?: boolean;
+}) {
   const messages = useCoreI18n();
   const locale = useCoreLocale();
   const approved = review.verdict === "approved";
@@ -606,10 +624,8 @@ export function ReviewTimelineEntry({ review }: { review: ReviewVO }) {
             {formatDetailTime(review.createdAt, locale)}
           </span>
         </div>
-        {review.reason ? (
-          <div className="mt-1 whitespace-pre-wrap break-words text-sm leading-6">
-            {review.reason}
-          </div>
+        {review.reason && showReason ? (
+          <RichText className="mt-1 text-sm leading-6">{review.reason}</RichText>
         ) : null}
       </div>
     </div>
@@ -741,13 +757,11 @@ export function ChangeRequestDiscussion({
    * has no space-member endpoint by design, so the mentionable set is whoever
    * the VOs on screen already identify.
    */
-  const mentionCandidates = useMemo(
-    () => [
-      { id: changeRequest.submittedBy, user: changeRequest.submittedByUser },
-      ...changeRequest.reviews.map((review) => ({ id: review.reviewerId, user: review.reviewer })),
-    ],
-    [changeRequest.reviews, changeRequest.submittedBy, changeRequest.submittedByUser],
-  );
+  const mentionCandidates = useMemo(() => getPeopleOnChangeRequest(changeRequest), [changeRequest]);
+  const { data: comments = [] } = useQuery({
+    ...commentsOn(client, "change_request", changeRequest.id),
+    enabled: !isAnonymous,
+  });
 
   return (
     <section className="mt-8 max-w-4xl">
@@ -757,7 +771,10 @@ export function ChangeRequestDiscussion({
           {timeline.map((item) => (
             <Fragment key={item.type === "review" ? item.review.id : item.event.id}>
               {item.type === "review" ? (
-                <ReviewTimelineEntry review={item.review} />
+                <ReviewTimelineEntry
+                  review={item.review}
+                  showReason={!isSaidInComment(item.review, comments)}
+                />
               ) : item.type === "merge" ? (
                 <MergeTimelineEntry event={item.event} />
               ) : (
@@ -788,6 +805,12 @@ export function ChangeRequestDiscussion({
 
 export type ReviewAction = "approve" | "reject" | "merge" | "close";
 
+export type SendReview = (
+  changeRequestId: string,
+  reason?: string,
+  mentions?: CommentMentionInputDTO[],
+) => void;
+
 interface InboxQueueNavigation {
   onBack: () => void;
   canPrevious: boolean;
@@ -799,6 +822,7 @@ interface InboxQueueNavigation {
 
 export function FinishReviewComposer({
   changeRequest,
+  client,
   currentUserId = null,
   pendingAction,
   onApprove,
@@ -807,24 +831,28 @@ export function FinishReviewComposer({
   onReject,
 }: {
   changeRequest: ChangeRequestVO;
+  client: CommentsClient;
   currentUserId?: string | null;
   pendingAction: ReviewAction | null;
-  onApprove: (changeRequestId: string, reason?: string) => void;
+  onApprove: SendReview;
   onClose: (changeRequestId: string, reason?: string) => void;
   onMerge: (changeRequestId: string) => void;
-  onReject: (changeRequestId: string, reason?: string) => void;
+  onReject: SendReview;
 }) {
   const messages = useCoreI18n();
   const [verdict, setVerdict] = useState<"approve" | "reject" | null>(
     changeRequest.status === "changes_requested" ? null : "approve",
   );
-  const [summary, setSummary] = useState("");
+  const summary = useMentionComposer();
+  const { reset: clearSummary } = summary;
+  const summaryRef = useRef<HTMLTextAreaElement>(null);
+  const knownPeople = useMemo(() => getPeopleOnChangeRequest(changeRequest), [changeRequest]);
   const isPending = pendingAction !== null;
 
   useEffect(() => {
     setVerdict(changeRequest.status === "changes_requested" ? null : "approve");
-    setSummary("");
-  }, [changeRequest.status]);
+    clearSummary();
+  }, [changeRequest.status, clearSummary]);
 
   // Approve / request changes / merge / close all share one server gate. When
   // the detail read says the viewer fails it, offer none of them — a button
@@ -936,20 +964,20 @@ export function FinishReviewComposer({
     );
   }
 
-  const rejectNeedsReason = verdict === "reject" && summary.trim().length === 0;
+  const rejectNeedsReason = verdict === "reject" && summary.body.trim().length === 0;
   const verdictRequired = verdict === null;
   const submit = () => {
     if (!verdict) {
       return;
     }
-    const note = summary.trim();
+    const { body: note, mentions } = trimmedSubmission(summary.body, summary.mentions);
     if (verdict === "reject") {
       if (!note) {
         return;
       }
-      onReject(changeRequest.id, note);
+      onReject(changeRequest.id, note, mentions);
     } else {
-      onApprove(changeRequest.id, note || undefined);
+      onApprove(changeRequest.id, note || undefined, mentions);
     }
   };
 
@@ -984,18 +1012,29 @@ export function FinishReviewComposer({
           {messages.review.requestChanges}
         </label>
       </div>
-      <textarea
-        aria-label={messages.review.reviewSummary}
-        className="max-h-64 min-h-20 w-full resize-none field-sizing-content rounded-md border border-border/70 bg-card px-2.5 py-2 text-sm leading-6 outline-none transition-colors focus:border-primary disabled:cursor-not-allowed disabled:opacity-60"
-        disabled={isPending}
-        onChange={(event) => setSummary(event.target.value)}
-        placeholder={
-          verdict === "reject"
-            ? messages.review.requestChangesPlaceholder
-            : messages.review.approveNotePlaceholder
-        }
-        value={summary}
-      />
+      <div className="flex flex-col">
+        <MentionTextarea
+          className="min-h-20"
+          client={client}
+          composer={summary}
+          disabled={isPending}
+          knownPeople={knownPeople}
+          label={messages.review.reviewSummary}
+          placeholder={
+            verdict === "reject"
+              ? messages.review.requestChangesPlaceholder
+              : messages.review.approveNotePlaceholder
+          }
+          subjectId={changeRequest.id}
+          subjectType="change_request"
+          textareaRef={summaryRef}
+        />
+        {hasAgentMention(summary.mentions) ? (
+          <AgentStartsHint />
+        ) : (
+          <span className="text-[11px] text-muted-foreground">{messages.comments.mentionHint}</span>
+        )}
+      </div>
       <button
         aria-busy={pendingAction === "approve" || pendingAction === "reject"}
         className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-3 py-2.5 font-semibold text-primary-foreground text-sm disabled:cursor-not-allowed disabled:opacity-60"
@@ -1041,10 +1080,10 @@ export function ChangeRequestDetailPage({
   currentUserId?: string | null;
   focusOperationId: string | null;
   pendingAction: ReviewAction | null;
-  onApprove: (changeRequestId: string, reason?: string) => void;
+  onApprove: SendReview;
   onClose: (changeRequestId: string, reason?: string) => void;
   onMerge: (changeRequestId: string) => void;
-  onReject: (changeRequestId: string, reason?: string) => void;
+  onReject: SendReview;
   onRevised?: () => void | Promise<void>;
   queueNavigation?: InboxQueueNavigation;
   readOnly?: boolean;
@@ -1082,7 +1121,7 @@ export function ChangeRequestDetailPage({
     return (
       <div className="flex-1 p-4">
         <section className="mx-auto max-w-4xl">
-          <BackLink href="/inbox" label={messages.nav.inbox} />
+          <BackLink href="/change-requests" label={messages.nav.changeRequests} />
           <EmptyState title={messages.review.notFoundTitle} body={messages.review.notFoundBody} />
         </section>
       </div>
@@ -1133,10 +1172,10 @@ export function ChangeRequestReviewLayout({
   currentUserId?: string | null;
   focusOperationId: string | null;
   pendingAction: ReviewAction | null;
-  onApprove: (changeRequestId: string, reason?: string) => void;
+  onApprove: SendReview;
   onClose: (changeRequestId: string, reason?: string) => void;
   onMerge: (changeRequestId: string) => void;
-  onReject: (changeRequestId: string, reason?: string) => void;
+  onReject: SendReview;
   onRevised?: () => void | Promise<void>;
   queueNavigation?: InboxQueueNavigation;
   readOnly?: boolean;
@@ -1199,7 +1238,7 @@ export function ChangeRequestReviewLayout({
             type="button"
           >
             <ArrowLeft size={14} />
-            {messages.nav.inbox}
+            {messages.nav.changeRequests}
           </button>
         ) : (
           <span />
@@ -1300,9 +1339,9 @@ export function ChangeRequestReviewLayout({
               ))}
             </div>
             {getChangeRequestMessage(changeRequest) ? (
-              <p className="mt-2 border-primary/30 border-l-2 pl-3 text-sm leading-6">
+              <RichText className="mt-2 border-primary/30 border-l-2 pl-3 text-sm leading-6">
                 {getChangeRequestMessage(changeRequest)}
-              </p>
+              </RichText>
             ) : null}
             <p className="mt-2 text-muted-foreground text-sm leading-6">
               {getChangeRequestBrief(changeRequest, messages)}
@@ -1355,6 +1394,7 @@ export function ChangeRequestReviewLayout({
                   {task ? <PreparedForTask task={task} /> : null}
                   <FinishReviewComposer
                     changeRequest={changeRequest}
+                    client={client}
                     currentUserId={currentUserId}
                     pendingAction={pendingAction}
                     onApprove={onApprove}

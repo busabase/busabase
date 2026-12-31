@@ -6,7 +6,7 @@ import type { ApproveTaskInput, TaskVO } from "busabase-contract/domains/tasks/t
 import { inArray } from "drizzle-orm";
 import { runWithContextTask } from "../../../context";
 import { busabaseChangeRequests } from "../../../db/schema";
-import { insertAuditEvent } from "../../../logic/audit";
+import { insertAuditEvent } from "../../../logic/audit-writer";
 import { assertCanWriteAsPerson } from "../../../logic/authorship";
 import { now } from "../../../logic/kernel";
 import {
@@ -87,7 +87,7 @@ export const approveTask = async (db: Db, input: ApproveTaskInput): Promise<Task
         me,
       );
       await saveTask(tx, task.id, isLast ? awaitReview(task, at) : markKnown(task, me, at), at);
-      await insertAuditEvent(tx as unknown as Db, {
+      await insertAuditEvent(tx, {
         action: "task.draft_approved",
         actorId: me,
         taskId: task.id,

@@ -358,6 +358,8 @@ export const PROCEDURE_PERMISSION_POLICY: Record<string, ProcedurePermissionPoli
   // holding it to `write` would mean a read-only member could see an unread
   // badge they are not allowed to clear.
   "comments.listMentions": node("read"),
+  // Only what the caller may open, checked per discussion by the handler.
+  "comments.listDiscussions": node("read"),
   // Tasks follow comments: a read-only member may ask somebody for something or
   // finish what they were asked, a read-only KEY may not. Who may see and change
   // which task is decided per task by the handlers.
@@ -401,10 +403,11 @@ export const PROCEDURE_PERMISSION_POLICY: Record<string, ProcedurePermissionPoli
   "airapps.previewState": node("read"),
   "airapps.previewStop": node("write"),
   // Website actions that change what the PUBLIC sees — go live, turn the site
-  // back on, roll the live address back, bind a domain or make one primary —
-  // need `manage`, the level `nodes.share.set` needs: a live site is at least
-  // as public as a share link. Preview, logs, environment and the two ways of
-  // taking a site down (unpublish, unbind) stay at `write`. Mirrors
+  // back on, roll the live address back, choose a short address, bind a domain
+  // or make one primary — need `manage`, the level `nodes.share.set` needs: a
+  // live site is at least as public as a share link. Preview, logs, environment
+  // and the ways of taking a site or an address down (unpublish, unbind a
+  // domain, clear the short address) stay at `write`. Mirrors
   // `SITE_PUBLISH_LEVEL` in busabase-core's site-engine.
   "airapps.siteState": node("write"),
   "airapps.siteEnvironment": node("write"),
@@ -412,6 +415,10 @@ export const PROCEDURE_PERMISSION_POLICY: Record<string, ProcedurePermissionPoli
   "airapps.siteReleases": node("write"),
   "airapps.siteLogs": node("write"),
   "airapps.siteRollback": node("manage"),
+  "airapps.siteAddress": node("write"),
+  "airapps.siteCheckAddress": node("manage"),
+  "airapps.siteSetAddress": node("manage"),
+  "airapps.siteClearAddress": node("write"),
   "airapps.siteDomains": node("write"),
   "airapps.siteBindDomain": node("manage"),
   "airapps.siteUnbindDomain": node("write"),

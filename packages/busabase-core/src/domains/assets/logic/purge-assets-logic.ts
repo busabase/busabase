@@ -16,6 +16,7 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { storage } from "openlib/storage";
 import type { BusabaseDatabase } from "../../../context";
 import { getContextSpaceId } from "../../../context";
@@ -24,6 +25,7 @@ import {
   busabaseAssets,
   busabaseAssetUsages,
   busabaseBases,
+  busabaseComments,
   busabaseCommits,
   busabaseNodes,
   busabaseOperations,
@@ -601,6 +603,26 @@ const findProtectedReferences = async (
       ),
     );
   for (const { brief } of tasks) inspector.inspectFields(brief, protectedRefs);
+
+  // So does a comment, unless it goes with the content it is on.
+  const recordBase = alias(busabaseBases, "comment_base");
+  const goesToo = or(
+    anyText(busabaseComments.nodeId, subtreeIds),
+    anyText(recordBase.nodeId, subtreeIds),
+  );
+  const comments = await db
+    .select({ body: busabaseComments.body })
+    .from(busabaseComments)
+    .leftJoin(busabaseRecords, eq(busabaseRecords.id, busabaseComments.recordId))
+    .leftJoin(recordBase, eq(recordBase.id, busabaseRecords.baseId))
+    .where(
+      and(
+        eq(busabaseComments.spaceId, spaceId),
+        sql`strpos(${busabaseComments.body}, ${`${ASSET_CONTENT_ROUTE_PREFIX}/`}) > 0`,
+        sql`${goesToo} is not true`,
+      ),
+    );
+  for (const { body } of comments) inspector.inspectBody(body, protectedRefs);
   return protectedRefs;
 };
 

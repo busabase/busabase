@@ -21,6 +21,7 @@ import { docBodyKey } from "../../doc/handlers";
 import { resolveFolderReadme } from "../../folder/handlers";
 import { richNodeDocumentKey } from "../../rich-node/handlers";
 import { requireSpaceManagerForDump } from "./_guard";
+import { recordDataExport } from "./export-audit";
 import { prepareWebhookBackupRow } from "./row-policy";
 import {
   DUMP_TABLE_REGISTRY,
@@ -76,6 +77,7 @@ export const exportAttachmentBlob = async (
  */
 export const exportTableRows = async (input: ExportTablesInput): Promise<ExportTablesVO> => {
   requireSpaceManagerForDump();
+  if (!input.cursor) await recordDataExport();
   const table = DUMP_TABLE_REGISTRY[input.table];
   const spaceId = getContextSpaceId();
   const db = await getDb();

@@ -3,8 +3,8 @@ import { CodeBlock } from "kui/ai-elements/code-block";
 import { Dialog, DialogDescription, DialogHeader, DialogTitle } from "kui/dialog";
 import { ExternalLink, List, Maximize2, PlaySquare } from "lucide-react";
 import { SPALink as Link } from "openlib/ui/dashboard";
-import { markdownPreviewSource } from "openlib/utils/markdown-preview";
-import { type ComponentProps, type ReactNode, useState } from "react";
+import { markdownDrawing, markdownPreviewSource } from "openlib/utils/markdown-preview";
+import { type ComponentProps, isValidElement, type ReactNode, useState } from "react";
 import type { Components as StreamdownComponents } from "streamdown";
 import { useSearch } from "wouter";
 import { fmt, useCoreI18n, useCoreLocale, useIString } from "../../../i18n";
@@ -45,6 +45,7 @@ import { FormulaValue } from "./formula-value";
 import { GridCellCollection, GridCellText } from "./grid-cell-presentation";
 import { LazyStreamdown } from "./lazy-streamdown";
 import { DialogContent } from "./localized-dialog-content";
+import { InsideLink, MarkdownDiagram, MarkdownPicture } from "./markdown-picture";
 import { MemberChips } from "./member-field";
 import { CheckboxBadge } from "./primitives";
 import { SkillCellValue } from "./skill-cell";
@@ -127,13 +128,28 @@ export function FieldBadgeList({
   );
 }
 
+/** The language and the text of a fenced block, from the `<code>` in its `<pre>`. */
+const fencedCode = (block: ReactNode): { language?: string; text: string } | null => {
+  if (!isValidElement<{ className?: string; children?: ReactNode }>(block)) return null;
+  const { className, children } = block.props;
+  const text = Array.isArray(children) ? children.join("") : children;
+  return typeof text === "string"
+    ? { language: /language-(\S+)/.exec(className ?? "")?.[1], text }
+    : null;
+};
+
 export const mdComponents: StreamdownComponents = {
   p: ({ children }) => <p className="mb-2 last:mb-0 leading-7">{children as ReactNode}</p>,
+  // A checkbox stands where the bullet would be.
   ul: ({ children }) => (
-    <ul className="mb-2 ml-5 list-disc space-y-0.5 [&>li]:pl-1">{children as ReactNode}</ul>
+    <ul className="mb-2 ml-5 list-disc space-y-0.5 [&>li:has(>input,>p>input)]:-ml-5 [&>li:has(>input,>p>input)]:list-none [&>li]:pl-1">
+      {children as ReactNode}
+    </ul>
   ),
-  ol: ({ children }) => (
-    <ol className="mb-2 ml-5 list-decimal space-y-0.5 [&>li]:pl-1">{children as ReactNode}</ol>
+  ol: ({ children, start }) => (
+    <ol className="mb-2 ml-5 list-decimal space-y-0.5 [&>li]:pl-1" start={start}>
+      {children as ReactNode}
+    </ol>
   ),
   li: ({ children }) => <li className="leading-6">{children as ReactNode}</li>,
   blockquote: ({ children }) => (
@@ -172,7 +188,7 @@ export const mdComponents: StreamdownComponents = {
         rel="noreferrer"
         target="_blank"
       >
-        {children as ReactNode}
+        <InsideLink.Provider value>{children as ReactNode}</InsideLink.Provider>
       </a>
     ) : (
       <span>{children as ReactNode}</span>
@@ -183,10 +199,9 @@ export const mdComponents: StreamdownComponents = {
       return alt ? <span className="text-muted-foreground text-xs">{alt}</span> : null;
     }
     return (
-      <img
+      <MarkdownPicture
         alt={typeof alt === "string" ? alt : ""}
-        className="my-2 max-h-72 max-w-full rounded-md border object-contain"
-        loading="lazy"
+        className="max-h-72"
         src={safeSrc}
         title={typeof title === "string" ? title : undefined}
       />
@@ -197,23 +212,38 @@ export const mdComponents: StreamdownComponents = {
       {children as ReactNode}
     </code>
   ),
-  pre: ({ children }) => (
-    <pre className="my-2 overflow-x-auto rounded-lg border bg-muted/50 p-3 font-mono text-sm [&>code]:bg-transparent [&>code]:p-0">
-      {children as ReactNode}
-    </pre>
-  ),
+  pre: ({ children }) => {
+    const code = fencedCode(children as ReactNode);
+    const drawing = markdownDrawing(code?.language);
+    const block = (
+      <pre className="my-2 overflow-x-auto rounded-lg border bg-muted/50 p-3 font-mono text-sm [&>code]:bg-transparent [&>code]:p-0">
+        {children as ReactNode}
+      </pre>
+    );
+    return code && drawing ? (
+      <MarkdownDiagram kind={drawing} source={code.text}>
+        {block}
+      </MarkdownDiagram>
+    ) : (
+      block
+    );
+  },
   table: ({ children }) => (
     <div className="my-2 overflow-x-auto rounded-lg border">
       <table className="min-w-full text-sm">{children as ReactNode}</table>
     </div>
   ),
   thead: ({ children }) => <thead className="bg-muted/50">{children as ReactNode}</thead>,
-  th: ({ children }) => (
-    <th className="min-w-20 border-b px-3 py-1.5 text-left font-semibold">
+  th: ({ children, style }) => (
+    <th className="min-w-20 border-b px-3 py-1.5 text-left font-semibold" style={style}>
       {children as ReactNode}
     </th>
   ),
-  td: ({ children }) => <td className="min-w-20 border-b px-3 py-1.5">{children as ReactNode}</td>,
+  td: ({ children, style }) => (
+    <td className="min-w-20 border-b px-3 py-1.5" style={style}>
+      {children as ReactNode}
+    </td>
+  ),
 };
 
 /**

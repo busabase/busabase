@@ -207,7 +207,7 @@ describe("node settings info tab", () => {
     expect(dialog.textContent).toContain(messages.common.updated);
     expect(dialog.textContent).toContain("Brand");
     expect(dialog.textContent).toContain("Casey");
-    expect(dialog.textContent).toContain(messages.activity.auditActions.nodeMetadataUpdated);
+    expect(dialog.textContent).toContain(messages.activity.actions["node.metadata_updated"]);
     expect(dialog.textContent).toContain(messages.share.enabled);
     expect(dialog.textContent).toContain(messages.share.passwordLabel);
     expect(dialog.textContent).toContain(messages.nav.workspace);

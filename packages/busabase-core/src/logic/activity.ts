@@ -15,7 +15,7 @@ import type { z } from "zod";
 // interfaces — the same contract the other paged endpoints rely on.
 type ActivityItem = z.input<typeof activityItemSchema>;
 
-import { getContextSpaceId, resolveUserRefs } from "../context";
+import { getContextSpaceId } from "../context";
 import { getDb } from "../db";
 import {
   busabaseAuditEvents,
@@ -23,7 +23,6 @@ import {
   busabaseOperations,
   busabaseRecords,
 } from "../db/schema";
-import { applyPlaybookAttributionVisibility } from "../domains/playbooks/logic/playbook-attribution";
 import { busabaseTasks } from "../domains/tasks/schema/tasks";
 import {
   buildAuditSubjectAclSql,
@@ -31,8 +30,8 @@ import {
   buildRecordRowAclSql,
 } from "./acl-list-sql";
 import { type AuditSubjectRef, assertAuditSubjectPermission, isAuditVisibilityMiss } from "./audit";
+import { hydrateAuditEvents, loadActivityNodes } from "./audit-hydrate";
 import { ensureReady } from "./seed";
-import { toAuditEventVO } from "./vo";
 
 /**
  * Server-side, keyset-paginated activity feed. It reproduces the exact event set
@@ -165,6 +164,7 @@ export const listActivityPaged = async (
       operationId: busabaseAuditEvents.operationId,
       commitId: busabaseAuditEvents.commitId,
       taskId: busabaseAuditEvents.taskId,
+      nodeId: busabaseAuditEvents.nodeId,
     },
     "permission",
     // Walked through the (space, created_at, id) index until a page is full:
@@ -255,6 +255,7 @@ export const listActivityPaged = async (
           changeRequestId: busabaseAuditEvents.changeRequestId,
           operationId: busabaseAuditEvents.operationId,
           commitId: busabaseAuditEvents.commitId,
+          nodeId: busabaseAuditEvents.nodeId,
           needsScopeCheck: sql<boolean>`${auditAcl.needsScopeCheck}`,
         })
         .from(busabaseAuditEvents)
@@ -309,6 +310,7 @@ export const listActivityPaged = async (
         changeRequestId: row.changeRequestId,
         operationId: row.operationId,
         commitId: row.commitId,
+        nodeId: row.nodeId,
         needsScopeCheck: row.needsScopeCheck,
       })),
     ];
@@ -359,6 +361,7 @@ export const listActivityPaged = async (
         changeRequestId: lastAudit.changeRequestId,
         operationId: lastAudit.operationId,
         commitId: lastAudit.commitId,
+        nodeId: lastAudit.nodeId,
       });
     }
     return { events, continuation };
@@ -499,10 +502,10 @@ export const listActivityPaged = async (
     crVOs.map((cr) => [cr.id, new Set(cr.operations.map((operation) => operation.id))]),
   );
   const recordById = new Map(recordVOs.map((record) => [record.id, record]));
-  const auditUsers = await resolveUserRefs(auditPOs.map((event) => event.actorId));
-  const auditVOs = await applyPlaybookAttributionVisibility(
-    auditPOs.map((event) => toAuditEventVO(event, auditUsers)),
-  );
+  const [auditVOs, nodeById] = await Promise.all([
+    hydrateAuditEvents(auditPOs),
+    loadActivityNodes(page),
+  ]);
   const auditById = new Map(auditVOs.map((event) => [event.id, event]));
   const taskIdOf = new Map(auditPOs.map((event) => [event.id, event.taskId]));
   const taskIds = [...new Set(auditPOs.flatMap((event) => event.taskId ?? []))];
@@ -542,6 +545,7 @@ export const listActivityPaged = async (
           auditEvent,
           record: event.recordId ? (recordById.get(event.recordId) ?? null) : null,
           task: taskById.get(taskIdOf.get(event.id) ?? "") ?? null,
+          node: nodeById.get(event.nodeId ?? "") ?? null,
         });
     }
   }

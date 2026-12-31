@@ -30,6 +30,7 @@ import {
 } from "../../context";
 import { getDb } from "../../db";
 import { busabaseBases, busabaseEmbedLinks, busabaseNodes, busabaseRecords } from "../../db/schema";
+import { insertAuditEvent } from "../../logic/audit-writer";
 import { assertChangeRequestPermission, getChangeRequest } from "../../logic/cr-lifecycle";
 import { rootNodeIdForSpace } from "../../logic/kernel";
 import { buildBaseVisibilityExists, getEffectiveNodeLevel } from "../../logic/node-acl";
@@ -380,6 +381,14 @@ export const createChangeRequestPreviewLink = async (
   );
 };
 
+/** What a link opens, as the subject of an activity event. */
+const embedAuditSubject = ({ type, typeId }: { type: EmbedTargetType; typeId: string }) =>
+  type === "node"
+    ? { nodeId: typeId }
+    : type === "record-detail"
+      ? { recordId: typeId }
+      : { changeRequestId: typeId };
+
 const mintEmbedLink = async (
   input: CreateEmbedLinkDTO,
   target: Pick<EmbedTargetMetadata, "targetName" | "nodeType">,
@@ -395,23 +404,31 @@ const mintEmbedLink = async (
   const now = new Date();
   const expiresAt = new Date(now.getTime() + input.expiresInMinutes * 60_000);
   const source = getContextSourceProvenance();
-  const [created] = await db
-    .insert(busabaseEmbedLinks)
-    .values({
-      id,
-      spaceId: getContextSpaceId(),
-      type: input.type,
-      typeId: input.typeId,
-      secretHash: hashEmbedSecret(secret),
-      createdBy: resolveActorId("local-admin"),
-      createdByApiKeyId: source?.apiKey?.id ?? LOCAL_API_KEY_ID,
-      frameMode: input.framePolicy.mode,
-      allowedOrigins: input.framePolicy.allowedOrigins,
-      expiresAt,
-      createdAt: now,
-      updatedAt: now,
-    })
-    .returning();
+  const created = await db.transaction(async (tx) => {
+    const [link] = await tx
+      .insert(busabaseEmbedLinks)
+      .values({
+        id,
+        spaceId: getContextSpaceId(),
+        type: input.type,
+        typeId: input.typeId,
+        secretHash: hashEmbedSecret(secret),
+        createdBy: resolveActorId("local-admin"),
+        createdByApiKeyId: source?.apiKey?.id ?? LOCAL_API_KEY_ID,
+        frameMode: input.framePolicy.mode,
+        allowedOrigins: input.framePolicy.allowedOrigins,
+        expiresAt,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning();
+    await insertAuditEvent(tx, {
+      action: "embed_link.created",
+      ...embedAuditSubject(input),
+      metadata: { embedLinkId: id, expiresAt: expiresAt.toISOString() },
+    });
+    return link;
+  });
 
   const vo = toEmbedLinkVO({
     ...created,
@@ -600,10 +617,25 @@ export const revokeEmbedLink = async (id: string): Promise<{ revoked: true }> =>
     throw new ORPCError("NOT_FOUND", { message: "Embed target not found" });
   }
 
-  await db
-    .update(busabaseEmbedLinks)
-    .set({ revokedAt: new Date(), updatedAt: new Date() })
-    .where(and(eq(busabaseEmbedLinks.id, id), eq(busabaseEmbedLinks.spaceId, getContextSpaceId())));
+  await db.transaction(async (tx) => {
+    const revoked = await tx
+      .update(busabaseEmbedLinks)
+      .set({ revokedAt: new Date(), updatedAt: new Date() })
+      .where(
+        and(
+          eq(busabaseEmbedLinks.id, id),
+          eq(busabaseEmbedLinks.spaceId, getContextSpaceId()),
+          isNull(busabaseEmbedLinks.revokedAt),
+        ),
+      )
+      .returning();
+    if (revoked.length === 0) return;
+    await insertAuditEvent(tx, {
+      action: "embed_link.revoked",
+      ...embedAuditSubject(link),
+      metadata: { embedLinkId: id },
+    });
+  });
   return { revoked: true };
 };
 

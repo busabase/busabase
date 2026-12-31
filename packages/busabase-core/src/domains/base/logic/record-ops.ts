@@ -1,8 +1,8 @@
 import "server-only";
 
 import { ORPCError } from "@orpc/server";
-import type { BaseVO, ChangeRequestVO } from "busabase-contract/types";
-import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import type { ChangeRequestVO } from "busabase-contract/types";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { iStringToText } from "openlib/i18n/i-string";
 import type { z } from "zod";
 import {
@@ -67,13 +67,13 @@ import type { FieldDef } from "../field-types";
 import { FormulaError } from "../formula";
 import { colorNewChoices } from "../utils/choice-colors";
 import { coerceNumberFieldValues } from "../utils/number-field-values";
-import { describeRecordFieldKeyProblem, resolveRecordFieldKeys } from "../utils/record-field-keys";
 import { assertValidDateFieldOptionsOrThrow } from "./date-options";
 import { insertDefaultGridView } from "./default-view";
 import { baseNotFound } from "./errors";
 import { resolveLookupFieldOptions } from "./field-ops";
 import { lockNewBaseLookupTargets } from "./lookup-merge-targets";
 import { getBase, getRecord } from "./queries";
+import { createRecordFieldKeyResolver } from "./record-field-key-resolver";
 import { assertRelationOnlyOptionsOrThrow, resolveRelationFieldOptions } from "./relation-options";
 import {
   assertNoReverseOnNewBaseOrThrow,
@@ -141,38 +141,6 @@ const isWrappedValue = (value: unknown): boolean =>
   value !== null &&
   "value" in value &&
   Object.keys(value).every((key) => key === "type" || key === "value");
-
-/**
- * Record writes' `fields` keys → field slugs (see `utils/record-field-keys.ts`
- * for the rules and why mixed unknown keys stay tolerated). One resolver per
- * request: the deleted-field slugs are read once, and only when some key is
- * not already a live slug — the common, all-slug write costs no query.
- * Number fields come out holding numbers (`utils/number-field-values.ts`).
- */
-const createRecordFieldKeyResolver = (base: BaseVO) => {
-  const liveSlugs = new Set(base.fields.map((field) => field.slug));
-  let deletedSlugs: Promise<Set<string>> | null = null;
-  const loadDeletedSlugs = async () => {
-    const db = await getDb();
-    const rows = await db
-      .select({ slug: busabaseBaseFields.slug })
-      .from(busabaseBaseFields)
-      .where(and(eq(busabaseBaseFields.baseId, base.id), isNotNull(busabaseBaseFields.deletedAt)));
-    return new Set(rows.map((row) => row.slug));
-  };
-  return async (fields: Record<string, unknown>, label?: string) => {
-    if (Object.keys(fields).every((key) => liveSlugs.has(key))) {
-      return coerceNumberFieldValues(fields, base.fields);
-    }
-    deletedSlugs ??= loadDeletedSlugs();
-    const result = resolveRecordFieldKeys(fields, base.fields, await deletedSlugs);
-    if (result.ok) return coerceNumberFieldValues(result.fields, base.fields);
-    throw new ORPCError("BAD_REQUEST", {
-      message: `${label ? `${label}: ` : ""}${describeRecordFieldKeyProblem(result.problem, base)}`,
-      data: { problem: result.problem, fieldSlugs: [...liveSlugs] },
-    });
-  };
-};
 
 /**
  * A reverse-column edit writes the forward field on ANOTHER Base (or this one,

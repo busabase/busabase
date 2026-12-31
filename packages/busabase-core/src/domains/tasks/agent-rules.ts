@@ -40,15 +40,27 @@ A question or a note with nothing to finish stays a comment.
 - **Write it so nobody has to ask back**: what, why, where the material is, what counts as done, which
   day, or the first and the last when it takes several. Take it from this conversation and the content;
   ask only for what you cannot find.
-- **Make it easy to read**: why, material and what counts as done are Markdown. Several things are a
-  list, prices or dates a table, a place or a layout a picture. Upload the picture for this task and put
-  it in by its asset, as in a document: then whoever sees the task sees it too.
+- **Show it, do not only tell it**: why, material and what counts as done are Markdown and are shown
+  formatted. Let what it says choose the form. You write all of these yourself, without a picture file:
+  - several things or steps in a row are a list; prices, dates or options a table; what has to be true at
+    the end a checklist
+  - a way that branches, who hands what to whom, what causes what: a diagram, in a code block marked
+    mermaid. It says what a list cannot, so never draw what a list there says already
+  - a layout, a place or anything else you can draw: a picture, in a code block marked svg
+  Name every diagram and picture, because an email shows only the name. What one sentence says stays one
+  sentence.
+- **A file goes along with it**, whatever it is: a photo, a real screen, a PDF, a sheet, an installer.
+  Upload it for this task and link it by its asset, as in a document: then whoever sees the task can open
+  it, and the other person's agent can too. A place on this computer is of no use to them. A comment takes
+  files the same way.
 - **One question, then send**: who, what and which day together ("I'll ask Zhou to put 39 on the
   poster by Friday. Send it?"). Ask even when your user named all three: everybody in it gets an email,
   and an email cannot be taken back. Your first try sends nothing: it answers with what to show and a
   code, and after their yes the same with that code goes out. **A yes is what they write or pick after
   they saw it**: a question tool that comes back at once with "accepted" or "pending" has only shown
   the question, so end your turn there. More than 10 people? Say how many first.
+- **Several people, each their own thing** ("the poster is for Mei, the price list for Zhou"): a task each,
+  all of them in that one question and one yes.
 - **Nobody in particular?** Ask a group when one fits: everybody in it is told, and whoever takes it
   first has it. Else leave the person out: nobody is told, and it is listed until somebody takes it.
 - **Only your user?** "Remind me to pay the printer on Friday" is a personal task, not a task: write it

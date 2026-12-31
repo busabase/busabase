@@ -5,6 +5,7 @@ import { dashboardZhCN } from "../../../i18n/zh-CN";
 import {
   ancestorFolderBreadcrumbItems,
   ancestorFoldersFromTree,
+  getNodeActivityBreadcrumbItems,
   getNodeDetailBreadcrumbItems,
   narrowCollapsedBreadcrumbIndexes,
   scopeBreadcrumbToFolder,
@@ -260,5 +261,39 @@ describe("scopeBreadcrumbToFolder", () => {
     expect(scopeBreadcrumbToFolder(deepDoc, null, { isHome: false })).toEqual(deepDoc);
     const inbox = [{ label: "Inbox" }];
     expect(scopeBreadcrumbToFolder(inbox, sales, { isHome: false })).toEqual(inbox);
+  });
+});
+
+describe("getNodeActivityBreadcrumbItems", () => {
+  const acme = { id: "fld_acme", name: "Acme", slug: "acme", type: "folder" };
+
+  it("ends in Activity, behind a node that opens", () => {
+    expect(
+      getNodeActivityBreadcrumbItems(
+        { slug: "plan", type: "doc" },
+        { name: "Plan", slug: "plan", type: "doc" },
+        dashboardZhCN,
+        [acme],
+      ),
+    ).toEqual([
+      { href: "/home", label: "工作区" },
+      { href: "/folder/acme", label: "Acme" },
+      { href: "/doc/plan", isNode: true, label: "Plan" },
+      { label: "动态" },
+    ]);
+  });
+
+  it("works for a Base, and names the type until the node is loaded", () => {
+    expect(
+      getNodeActivityBreadcrumbItems(
+        { slug: "crm", type: "base" },
+        { name: "CRM", slug: "crm", type: "base" },
+        coreMessagesEn,
+      )?.[1],
+    ).toEqual({ href: "/base/crm", isNode: true, label: "CRM" });
+    expect(
+      getNodeActivityBreadcrumbItems({ slug: "plan", type: "doc" }, null, coreMessagesEn)?.[1],
+    ).toEqual({ href: undefined, isNode: true, label: "Doc" });
+    expect(getNodeActivityBreadcrumbItems(null, null, coreMessagesEn)).toBeNull();
   });
 });

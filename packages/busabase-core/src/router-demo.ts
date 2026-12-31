@@ -78,6 +78,7 @@ import { readScheduleWorkflow } from "./domains/workflow/utils/schedule-graph";
 import { buildActivityItemsFromVOs } from "./logic/activity";
 import {
   demoCloseChangeRequest,
+  demoCommentHref,
   demoCountComments,
   demoCreateAuditEvent,
   demoCreateChangeRequest,
@@ -102,6 +103,7 @@ import {
   demoListBases,
   demoListChangeRequests,
   demoListComments,
+  demoListDiscussions,
   demoListForms,
   demoListMentionInbox,
   demoListNodeSummaries,
@@ -770,16 +772,14 @@ export const busabaseDemoRouter: EnhancedRouter<
           author: comment.author ?? null,
           createdAt: comment.createdAt,
           unread: inbox.isUnread(comment.id),
-          href: comment.changeRequestId
-            ? comment.subjectType === "operation"
-              ? `/inbox/${comment.changeRequestId}/${comment.subjectId}`
-              : `/inbox/${comment.changeRequestId}`
-            : null,
+          href: demoCommentHref(comment),
+          place: null,
         })),
         total: inbox.all.length,
         unreadCount: inbox.unreadCount,
       };
     }),
+    listDiscussions: os.comments.listDiscussions.handler(({ input }) => demoListDiscussions(input)),
     markMentionsRead: os.comments.markMentionsRead.handler(({ input }) =>
       demoMarkMentionsRead(input.commentId),
     ),
@@ -963,6 +963,22 @@ export const busabaseDemoRouter: EnhancedRouter<
     })),
     siteRollback: os.airapps.siteRollback.handler(() => {
       throw demoUnsupported("Website rollback");
+    }),
+    siteAddress: os.airapps.siteAddress.handler(() => ({
+      available: false,
+      suffix: null,
+      slug: null,
+      address: null,
+      generatedAddress: null,
+    })),
+    siteCheckAddress: os.airapps.siteCheckAddress.handler(() => {
+      throw demoUnsupported("Short website addresses");
+    }),
+    siteSetAddress: os.airapps.siteSetAddress.handler(() => {
+      throw demoUnsupported("Short website addresses");
+    }),
+    siteClearAddress: os.airapps.siteClearAddress.handler(() => {
+      throw demoUnsupported("Short website addresses");
     }),
     siteDomains: os.airapps.siteDomains.handler(() => ({
       available: false,

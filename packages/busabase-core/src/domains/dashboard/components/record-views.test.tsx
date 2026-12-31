@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { BusabaseDashboardApiClient } from "busabase-contract/api-client";
 import { createBusabaseQueryUtils } from "busabase-contract/api-client/react-query";
-import type { BaseFieldVO, RecordVO } from "busabase-contract/types";
+import type { AssetAttachmentRef, BaseFieldVO, RecordVO } from "busabase-contract/types";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -15,6 +15,7 @@ import { validateRecordFields } from "../../base/field-rules";
 import { normalizeEditorFieldValue } from "../helpers/field";
 import { DashboardOrpcProvider } from "../orpc-context";
 import { DashboardVisitorProvider } from "../visitor-context";
+import { RecordShareDialog } from "./record-share-dialog";
 import { RecordDetailView, RecordEditorView } from "./record-views";
 
 Object.assign(globalThis, { React });
@@ -112,7 +113,6 @@ const renderRecord = (visitorKind: "anonymous" | "member") =>
             <RecordDetailView
               baseSlug="customers"
               client={client}
-              onDeleteChangeRequest={async () => undefined}
               record={record}
               records={[record]}
             />
@@ -186,6 +186,7 @@ describe("Record editor draft", () => {
     recordValue: RecordVO,
     submit = vi.fn().mockResolvedValue(undefined),
     onError = vi.fn(),
+    props: Partial<React.ComponentProps<typeof RecordEditorView>> = {},
   ) {
     return (
       <QueryClientProvider
@@ -201,6 +202,7 @@ describe("Record editor draft", () => {
               records={[recordValue]}
               onSubmitError={onError}
               onSubmitUpdate={submit}
+              {...props}
             />
           </CoreI18nProvider>
         </Router>
@@ -217,7 +219,7 @@ describe("Record editor draft", () => {
       const submit = vi.fn().mockResolvedValue(undefined);
       render(editor(recordWithScore(80), submit));
       fireEvent.change(screen.getByLabelText("Score"), { target: { value: input } });
-      fireEvent.click(screen.getByRole("button", { name: "Update Now" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
       await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
       expect(submit.mock.calls[0]?.[1]).toEqual({ score: value });
     },
@@ -227,7 +229,7 @@ describe("Record editor draft", () => {
     const onError = vi.fn();
     render(editor(recordWithScore(80, true), submit, onError));
     fireEvent.change(screen.getByLabelText("Score"), { target: { value: "" } });
-    fireEvent.click(screen.getByRole("button", { name: "Update Now" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect(onError).toHaveBeenLastCalledWith(expect.stringContaining("Score"));
     expect(submit).not.toHaveBeenCalled();
   });
@@ -252,10 +254,10 @@ describe("Record editor draft", () => {
     const onError = vi.fn();
     render(editor(record, submit, onError));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Keep me" } });
-    fireEvent.click(screen.getByRole("button", { name: "Update Now" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(onError).toHaveBeenCalledWith("offline"));
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Keep me");
-    fireEvent.click(screen.getByRole("button", { name: "Update Now" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
     expect(submit.mock.calls[1]?.[1]).toEqual({ name: "Keep me" });
   });
@@ -292,10 +294,70 @@ describe("Record editor draft", () => {
         submit,
       ),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Update Now" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
     expect(submit.mock.calls[0]?.[1]).toEqual({ name: "Draft name" });
     expect(submit.mock.calls[0]?.[0].headCommitId).toBe("cmt_preview");
+  });
+  it("uses the Base permission and prevents saving an unfinished attachment", async () => {
+    const file = { ...scoreField, slug: "file", name: "File", type: "attachment" as const };
+    const withFile = { ...record, base: { ...record.base, fields: [...record.base.fields, file] } };
+    let finishUpload!: (asset: AssetAttachmentRef) => void;
+    const upload = new Promise<AssetAttachmentRef>((resolve) => {
+      finishUpload = resolve;
+    });
+    const onStateChange = vi.fn();
+    const submit = vi.fn().mockResolvedValue(undefined);
+    const view = render(
+      editor(withFile, submit, vi.fn(), {
+        onStateChange,
+        onCancel: vi.fn(),
+        onUploadAttachment: () => upload,
+        permissionLevel: "changeRequest",
+      }),
+    );
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+    const save = screen.getByRole("button", { name: "Submit for review" });
+    const input = view.container.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(["demo"], "note.txt")] } });
+    expect(onStateChange).toHaveBeenLastCalledWith({
+      dirty: false,
+      uploading: true,
+      saving: false,
+    });
+    expect(save.hasAttribute("disabled")).toBe(true);
+    const asset = {
+      id: "ast_demo",
+      assetId: "ast_demo",
+      fileName: "note.txt",
+      size: 4,
+      url: "/api/assets/ast_demo/raw",
+      mimeType: "text/plain",
+    } as AssetAttachmentRef;
+    finishUpload(asset);
+    await waitFor(() =>
+      expect(onStateChange).toHaveBeenLastCalledWith({
+        dirty: true,
+        uploading: false,
+        saving: false,
+      }),
+    );
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(submit).toHaveBeenCalledWith(withFile, { file: [asset] }, { mergeImmediately: false }),
+    );
+  });
+  it("retains the edited value and reports a localized conflict on save", async () => {
+    const error = Object.assign(new Error("stale write"), { code: "CONFLICT" });
+    const submit = vi.fn().mockRejectedValue(error);
+    const onError = vi.fn();
+    render(editor(record, submit, onError));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "My draft" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() =>
+      expect(onError).toHaveBeenCalledWith(expect.stringContaining("Merge conflict")),
+    );
+    expect(screen.getByDisplayValue("My draft")).toBeTruthy();
   });
   it("cancelling the discard prompt keeps the editor draft", () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
@@ -372,7 +434,6 @@ describe("Record source references", () => {
                 <RecordDetailView
                   baseSlug="customers"
                   client={client}
-                  onDeleteChangeRequest={async () => undefined}
                   record={target}
                   records={[target]}
                 />
@@ -485,20 +546,13 @@ const renderRecordShare = (publicState: "private" | "public" | "inherited") => {
         <Router hook={useStaticLocation} searchHook={() => ""}>
           <CoreI18nProvider locale="en">
             <DashboardVisitorProvider visitorKind="member">
-              <RecordDetailView
-                baseSlug="customers"
-                client={client}
-                onDeleteChangeRequest={async () => undefined}
-                record={record}
-                records={[record]}
-              />
+              <RecordShareDialog record={record} onClose={() => undefined} />
             </DashboardVisitorProvider>
           </CoreI18nProvider>
         </Router>
       </DashboardOrpcProvider>
     </QueryClientProvider>,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Share" }));
 };
 
 describe("Record detail layout", () => {

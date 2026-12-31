@@ -17,6 +17,7 @@ import { Badge } from "kui/badge";
 import { Button } from "kui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "kui/dialog";
 import { Download, History, Upload } from "lucide-react";
+import { markdownOneLine, markdownWithoutMarks } from "openlib/utils/markdown-preview";
 import { type ChangeEvent, useRef, useState } from "react";
 import { toast } from "sonner";
 import { fmt, useCoreI18n, useCoreLocale } from "../../../i18n";
@@ -93,8 +94,11 @@ function VersionRow({
         </div>
         <div className="mt-0.5 text-muted-foreground text-xs">{details.join(" · ")}</div>
         {version.message ? (
-          <div className="mt-0.5 truncate text-muted-foreground text-xs" title={version.message}>
-            {version.message}
+          <div
+            className="mt-0.5 truncate text-muted-foreground text-xs"
+            title={markdownWithoutMarks(version.message)}
+          >
+            {markdownOneLine(version.message)}
           </div>
         ) : null}
       </div>

@@ -28,6 +28,8 @@ const handler = createBusabaseOpenApiHandler({
   changeRequestsList: probe(busabaseContract.changeRequests.list),
   templatesList: probe(busabaseContract.templates.list),
   listMentions: probe(busabaseContract.comments.listMentions),
+  listDiscussions: probe(busabaseContract.comments.listDiscussions),
+  waiting: probe(busabaseContract.waiting.list),
 });
 
 const get = async (pathAndQuery: string) => {
@@ -72,6 +74,13 @@ describe("/api/v1 GET query coercion (shared handler)", () => {
     const bare = await get("/change-requests");
     expect(bare.status).toBe(200);
     expect(bare.body.input).toEqual({ limit: 50 });
+  });
+
+  it("one kind, or several, of what waits", async () => {
+    const one = await get("/waiting?kinds[]=comment&limit=5");
+    expect(one.body.input).toMatchObject({ kinds: ["comment"], limit: 5 });
+    const discussions = await get("/comments/discussions?view=open&page=2");
+    expect(discussions.body.input).toEqual({ view: "open", page: 2, pageSize: 25 });
   });
 
   it("other GET routes with boolean / number query fields are coerced too", async () => {

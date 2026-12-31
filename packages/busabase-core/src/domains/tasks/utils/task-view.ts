@@ -5,6 +5,7 @@
 
 import type { TaskDraftVO, TaskEventVO, TaskVO } from "busabase-contract/domains/tasks/types";
 import type { UserRefVO } from "busabase-contract/types";
+import { markdownOneLine } from "openlib/utils/markdown-preview";
 import type { TaskMessages } from "../../../i18n/tasks";
 
 // A plain range: the phone's engine has no `\p{Script=Han}`.
@@ -225,11 +226,26 @@ export const canPassOn = (task: TaskVO): boolean => {
 };
 
 /**
- * Named by whoever had it, it may be a question or the last part of the work. So finishing stands
- * beside the answer: a box alone would send the finished work back.
+ * Whoever may finish it finds that in sight, also when something else comes first or it is somebody
+ * else's turn: whoever asked for it often hears elsewhere that it is done. The one exception is a
+ * prepared change, see `canFinishInMenu`.
  */
 export const canFinishToo = (task: TaskVO): boolean =>
-  mainTaskAction(task) === "reply" && task.you.joined === true && task.permissions.complete;
+  task.permissions.complete && mainTaskAction(task) !== "complete" && task.drafts.length === 0;
+
+/**
+ * Where finishing is not a button. A change that waits for somebody's yes is thrown away by it, so
+ * it takes a second look. One that a reviewer has is not: the task ends when they approve, and until
+ * then saying "done" changes nothing.
+ */
+export const canFinishInMenu = (task: TaskVO): boolean =>
+  task.permissions.complete &&
+  mainTaskAction(task) !== "complete" &&
+  task.drafts.every(({ state }) => state === "needs_yes" || state === "redoing");
+
+/** Finishing in the menu, where it has to say what it does not wait for. */
+export const nameFinish = ({ drafts }: Pick<TaskVO, "drafts">, copy: TaskMessages): string =>
+  drafts.length > 0 ? copy.finishWithout : copy.complete;
 
 /** Who joined besides the reader when it is their turn: the likely next ones. */
 export const nextInTask = ({ participants, turn, you }: TaskVO): UserRefVO[] =>
@@ -375,18 +391,6 @@ const QUOTED_CHARS = 160;
 
 const onOneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
-/** What Markdown says, on one line and without its marks. A picture is named by what it shows. */
-const withoutMarks = (markdown: string): string =>
-  onOneLine(
-    markdown
-      .replace(/!\[([^\]\n]*)\]\([^)\n]*\)/g, "[$1]")
-      .replace(/\[([^\]\n]+)\]\([^)\n]*\)/g, "$1")
-      .replace(/^[ \t]*\|?[ \t]*:?-{3,}[-:| \t]*$/gm, "")
-      .replace(/^[ \t]*(?:#{1,6}|>|[-*+])[ \t]+/gm, "")
-      .replace(/^[ \t]*\||\|[ \t]*$/gm, "")
-      .replace(/\*\*|__|~~|`+/g, ""),
-  );
-
 /** Each part that was edited, as it was and as it is. */
 const describeEdit = (detail: TaskEventVO["detail"], copy: TaskMessages): string | null => {
   const wordsOf = (side: unknown, part: string) => {
@@ -397,7 +401,7 @@ const describeEdit = (detail: TaskEventVO["detail"], copy: TaskMessages): string
     words.length > QUOTED_CHARS ? `${words.slice(0, QUOTED_CHARS)}…` : words || copy.emptyPart;
   const describe = (part: string) => {
     const [from, to] = [wordsOf(detail.from, part), wordsOf(detail.to, part)];
-    const [plainFrom, plainTo] = [withoutMarks(from), withoutMarks(to)];
+    const [plainFrom, plainTo] = [markdownOneLine(from), markdownOneLine(to)];
     // Another address under the same words has to be seen as well.
     return plainFrom === plainTo
       ? { from: quote(onOneLine(from)), to: quote(onOneLine(to)) }
@@ -444,6 +448,12 @@ export const describeTaskEvent = (
       return fill(copy.eventReopened, { who });
     case "task.cancelled":
       return fill(copy.eventCancelled, { who });
+    case "task.claimed":
+      return fill(copy.eventClaimed, { who });
+    case "task.released":
+      return fill(copy.eventReleased, { who });
+    case "task.handed_in":
+      return fill(copy.eventHandedIn, { who });
     case "task.joined":
       return fill(copy.eventJoined, { who });
     case "task.left": {
@@ -536,4 +546,4 @@ export const describeDraft = ({
   message,
   place,
 }: Pick<TaskDraftVO, "message" | "place">): string | null =>
-  [place, message].filter(Boolean).join(" · ") || null;
+  [place, message && markdownOneLine(message)].filter(Boolean).join(" · ") || null;

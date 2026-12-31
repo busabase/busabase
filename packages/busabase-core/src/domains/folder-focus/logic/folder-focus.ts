@@ -27,6 +27,7 @@ import {
   busabaseNodes,
   busabaseOperations,
 } from "../../../db/schema";
+import { insertAuditEvent } from "../../../logic/audit-writer";
 import { rootNodeIdForSpace } from "../../../logic/kernel";
 import { buildNodeVisibilityCondition } from "../../../logic/node-acl";
 import { channelExpr, HAND_CHANNEL_VALUES, isHandChannel } from "../../../logic/provenance-channel";
@@ -391,13 +392,26 @@ export const setDefaultFocusFolder = async (
   const { folderNodeId } = SetDefaultFocusFolderInputSchema.parse(input);
   if (folderNodeId) await assertFocusableFolder(db, actor, folderNodeId);
   const updatedAt = new Date();
-  await db
-    .insert(busabaseSpaceFolderFocusDefault)
-    .values({ spaceId: actor.spaceId, folderNodeId, updatedAt })
-    .onConflictDoUpdate({
-      target: busabaseSpaceFolderFocusDefault.spaceId,
-      set: { folderNodeId, updatedAt },
-    });
+  await db.transaction(async (tx) => {
+    const [before] = await tx
+      .select({ folderNodeId: busabaseSpaceFolderFocusDefault.folderNodeId })
+      .from(busabaseSpaceFolderFocusDefault)
+      .where(eq(busabaseSpaceFolderFocusDefault.spaceId, actor.spaceId));
+    await tx
+      .insert(busabaseSpaceFolderFocusDefault)
+      .values({ spaceId: actor.spaceId, folderNodeId, updatedAt })
+      .onConflictDoUpdate({
+        target: busabaseSpaceFolderFocusDefault.spaceId,
+        set: { folderNodeId, updatedAt },
+      });
+    if ((before?.folderNodeId ?? null) !== folderNodeId)
+      await insertAuditEvent(
+        tx,
+        { action: "space.default_folder_updated", nodeId: folderNodeId },
+        updatedAt,
+        actor.spaceId,
+      );
+  });
   return getFolderFocus(db, actor);
 };
 

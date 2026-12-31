@@ -12,6 +12,7 @@ import {
 } from "../../assets/hooks/asset-content-url-context";
 import type { FileTreeFileContent, FileTreeSource } from "../components/node-detail-views";
 import { useWorkspacePermissionLevel } from "../components/split-submit-button";
+import { assetUploadClientFromOrpc } from "../helpers/asset-upload-client";
 import { getRecordTitle } from "../helpers/change-request";
 import { getSafeAttachmentUrl } from "../helpers/field";
 import {
@@ -24,7 +25,7 @@ import {
   type SkillCellFile,
 } from "../helpers/skill-cell";
 import { useIsAnonymousVisitor } from "../visitor-context";
-import { type AssetUploadClient, useAttachmentUpload } from "./use-attachment-upload";
+import { useAttachmentUpload } from "./use-attachment-upload";
 
 // An asset's bytes never change under its id: an edit uploads a new asset.
 const FILE_STALE_MS = Number.POSITIVE_INFINITY;
@@ -141,17 +142,7 @@ export const useSkillCell = ({
   const recordTitle = getRecordTitle(record, messages);
   const fieldName = resolveIString(field.name);
 
-  const uploadClient = useMemo<AssetUploadClient>(
-    () => ({
-      createAssetUploadUrl: (input) => orpc.assets.createUploadUrl.call(input),
-      confirmAsset: (input) => orpc.assets.confirm.call(input),
-      createAssetMultipartUpload: (input) => orpc.assets.createMultipartUpload.call(input),
-      signAssetMultipartParts: (input) => orpc.assets.signMultipartParts.call(input),
-      completeAssetMultipartUpload: (input) => orpc.assets.completeMultipartUpload.call(input),
-      abortAssetMultipartUpload: (input) => orpc.assets.abortMultipartUpload.call(input),
-    }),
-    [orpc],
-  );
+  const uploadClient = useMemo(() => assetUploadClientFromOrpc(orpc), [orpc]);
   const uploadFile = useAttachmentUpload(uploadClient);
 
   const readLatest = useCallback(async () => {

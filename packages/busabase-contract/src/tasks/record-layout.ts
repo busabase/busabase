@@ -101,6 +101,7 @@ export const recordLayoutChangeTask: TaskDefinition<LayoutChangeInput> = {
     {
       name: "config",
       kind: "json",
+      jsonType: "object",
       description:
         'Required on create. Example: {"pinnedFieldIds":["stage","owner"],"sections":[{"title":"Next steps","collapsed":false,"fieldIds":["next_action","due"]}]}',
     },

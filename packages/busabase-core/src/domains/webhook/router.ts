@@ -38,7 +38,12 @@ export const webhookRouter = {
     ),
   ),
   delete: os.webhooks.delete.handler(async ({ input }) =>
-    deleteWebhookRule(await getDb(), getContextSpaceId(), input.id),
+    deleteWebhookRule(
+      await getDb(),
+      getContextSpaceId(),
+      resolveActorId(CURRENT_USER_ID),
+      input.id,
+    ),
   ),
   deliveries: os.webhooks.deliveries.handler(async ({ input }) => {
     const db = await getDb();

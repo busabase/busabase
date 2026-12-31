@@ -2,6 +2,7 @@
 
 import { Button } from "kui/button";
 import { useCoreI18n } from "../../../i18n";
+import { RichText } from "../../dashboard/components/rich-text";
 
 interface FormHeadingProps {
   name: string;
@@ -13,9 +14,7 @@ export function FormHeading({ name, description }: FormHeadingProps) {
     <header className="mb-5 space-y-2">
       <h1 className="break-words font-semibold text-2xl text-foreground">{name}</h1>
       {description.trim() ? (
-        <p className="whitespace-pre-line break-words text-muted-foreground text-sm">
-          {description}
-        </p>
+        <RichText className="text-muted-foreground text-sm">{description}</RichText>
       ) : null}
     </header>
   );

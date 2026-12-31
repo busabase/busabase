@@ -125,6 +125,7 @@ export function SidebarRow({ label, value }: { label: string; value: ReactNode }
 
 export function ConfirmActionDialog({
   body,
+  cancelLabel,
   confirmLabel,
   destructive = true,
   onCancel,
@@ -135,6 +136,7 @@ export function ConfirmActionDialog({
   title,
 }: {
   body: string;
+  cancelLabel?: string;
   confirmLabel: string;
   destructive?: boolean;
   onCancel: () => void;
@@ -178,7 +180,7 @@ export function ConfirmActionDialog({
         <DialogDescription className="mt-2 text-muted-foreground text-sm leading-6">
           {body}
         </DialogDescription>
-        <div className="mt-4 flex justify-end gap-2">
+        <div className="mt-4 flex flex-wrap justify-end gap-2">
           <button
             className="rounded-md border border-border/70 bg-card px-3 py-1.5 font-medium text-sm transition-colors hover:bg-accent"
             disabled={pending}
@@ -186,7 +188,7 @@ export function ConfirmActionDialog({
             ref={cancelButtonRef}
             type="button"
           >
-            {messages.common.cancel}
+            {cancelLabel ?? messages.common.cancel}
           </button>
           <button
             className={`rounded-md px-3 py-1.5 font-medium text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${

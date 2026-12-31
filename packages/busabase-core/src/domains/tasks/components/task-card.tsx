@@ -10,6 +10,7 @@ import { ConfirmActionDialog } from "../../dashboard/components/primitives";
 import { useMarkTaskSeen, useTaskActions } from "../hooks/use-task-actions";
 import { useTaskCopy } from "../hooks/use-task-copy";
 import {
+  canFinishInMenu,
   describeTogether,
   explainTaskState,
   fill,
@@ -95,7 +96,7 @@ export function TaskCard({ expanded, hidePlace, onToggle, orpc, task: listed }: 
   const asked =
     !expanded && task.status === "waiting" && task.you.turn ? (task.lastWords ?? null) : null;
   const person = otherPerson(task);
-  const isDoing = main === "complete" || finishesToo;
+  const isDoing = main === "complete" || (finishesToo && main !== "take");
   const buttons = (
     <TaskButtons
       actions={actions}
@@ -146,11 +147,7 @@ export function TaskCard({ expanded, hidePlace, onToggle, orpc, task: listed }: 
               actions={actions}
               firstDay={task.permissions.edit && firstDay.canAdd ? firstDay.menu : undefined}
               hidesHandOver={passesOn}
-              onComplete={
-                task.permissions.complete && main !== "complete" && !finishesToo
-                  ? complete
-                  : undefined
-              }
+              onComplete={!finishesToo && canFinishInMenu(task) ? complete : undefined}
               orpc={orpc}
               task={task}
             />

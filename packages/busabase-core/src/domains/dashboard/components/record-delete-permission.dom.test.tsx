@@ -10,7 +10,7 @@ import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 import { CoreI18nProvider } from "../../../i18n";
 import { DashboardVisitorProvider } from "../visitor-context";
-import { RecordDetailView } from "./record-views";
+import { RecordDetailSurface } from "./record-detail-surface";
 import { SubmitPermissionProvider } from "./split-submit-button";
 
 // The record page's delete actions follow the viewer's level on the Base: the
@@ -111,6 +111,7 @@ const renderDetail = (options: {
 }) => {
   const client = {
     listRecordChangeRequests: vi.fn(async () => []),
+    createDeleteChangeRequest: options.onDeleteChangeRequest,
     listComments: vi.fn(async () => []),
   };
   const location = memoryLocation({ path: "/base/deals/rec_deal" });
@@ -144,11 +145,21 @@ const renderDetail = (options: {
         <CoreI18nProvider locale="en">
           <DashboardVisitorProvider visitorKind="member">
             <SubmitPermissionProvider permissionLevel={options.workspaceLevel}>
-              <RecordDetailView
+              <RecordDetailSurface
                 basePermissionLevel={options.basePermissionLevel}
                 baseSlug="deals"
                 client={client as unknown as BusabaseDashboardApiClient}
-                onDeleteChangeRequest={options.onDeleteChangeRequest ?? (async () => undefined)}
+                page={{
+                  editing: false,
+                  breadcrumbs: [],
+                  renderToolbar: (toolbar) => toolbar,
+                  onEdit: vi.fn(),
+                  onRead: vi.fn(),
+                }}
+                onSubmitUpdate={vi.fn()}
+                onArchived={vi.fn()}
+                onDeleteSubmitted={vi.fn()}
+                deletePending={false}
                 onUpdateRecordCell={options.onUpdateRecordCell}
                 record={displayedRecord}
                 records={[displayedRecord]}
@@ -161,10 +172,14 @@ const renderDetail = (options: {
   );
 };
 
-const deleteItems = () => [
-  screen.queryByRole("button", { name: "Delete change request" }),
-  screen.queryByRole("button", { name: "Delete & merge" }),
-];
+const openMenu = async () => {
+  fireEvent.pointerDown(screen.getByTestId("record-more"), {
+    button: 0,
+    ctrlKey: false,
+    pointerType: "mouse",
+  });
+  return within(await screen.findByRole("menu"));
+};
 
 const statusPicker = () => screen.getByRole("button", { name: "Status" });
 const clearSelection = () => screen.queryByRole("button", { name: "Clear selection" });
@@ -366,24 +381,24 @@ describe("record detail choice permissions", () => {
 });
 
 describe("record page delete actions", () => {
-  it("are not offered to a read-only workspace viewer", () => {
-    renderDetail({ workspaceLevel: "read" });
-    expect(deleteItems()).toEqual([null, null]);
-    // The menu itself (Activity) is still there.
-    expect(screen.getByRole("button", { name: "Activity" })).toBeTruthy();
+  it.each([
+    { workspaceLevel: "read" },
+    { workspaceLevel: "write", basePermissionLevel: "read" },
+  ] as const)("honors read access for $workspaceLevel", async (options) => {
+    renderDetail(options);
+    const menu = await openMenu();
+    expect(menu.queryByTestId("record-delete")).toBeNull();
+    expect(menu.getByText("View activity")).toBeTruthy();
+    expect(screen.queryByTestId("record-edit")).toBeNull();
   });
 
-  it("follow a read grant on the Base even for a workspace member", () => {
-    renderDetail({ workspaceLevel: "write", basePermissionLevel: "read" });
-    expect(deleteItems()).toEqual([null, null]);
-  });
-
-  it("are offered to a member who may propose changes on the Base", () => {
+  it("offers a single action with a proposal grant on the Base", async () => {
     renderDetail({ workspaceLevel: "read", basePermissionLevel: "changeRequest" });
-    expect(deleteItems().every(Boolean)).toBe(true);
+    expect((await openMenu()).getAllByText("Delete record")).toHaveLength(1);
+    expect(screen.getByTestId("record-edit")).toBeTruthy();
   });
 
-  it("show the refusal when the server still says no", async () => {
+  it("shows the refusal when the server still says no", async () => {
     renderDetail({
       workspaceLevel: "write",
       onDeleteChangeRequest: async () => {
@@ -392,10 +407,8 @@ describe("record page delete actions", () => {
         });
       },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Delete change request" }));
-    const dialog = await screen.findByRole("dialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Create delete request" }));
+    fireEvent.click((await openMenu()).getByTestId("record-delete"));
     await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
-    expect(String(toastError.mock.calls[0]?.[0])).toContain("changeRequest");
+    expect(toastError.mock.calls[0]?.[0]).toContain("permission to delete");
   });
 });

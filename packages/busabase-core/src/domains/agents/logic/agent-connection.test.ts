@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   sessions: [
-    { id: "session-1", slug: "buda:agent-1" },
-    { id: "session-2", slug: "codex-acp" },
+    { id: "session-1", slug: "buda:agent-1", agentName: "Rex" },
+    { id: "session-2", slug: "codex-acp", agentName: "Codex" },
   ],
   closeAgentSessions: vi.fn(),
   listLiveAgentSessionIds: vi.fn(),
@@ -14,8 +14,13 @@ const mocks = vi.hoisted(() => ({
   getOwnedBudaConnectionIdentity: vi.fn(),
   disconnectRouterConnection: vi.fn(),
   beginRouterConnectionDisconnect: vi.fn(),
+  noteAuditEvent: vi.fn(),
 }));
 
+vi.mock("../../../logic/audit-writer", () => ({ noteAuditEvent: mocks.noteAuditEvent }));
+vi.mock("./agent-connection-detail", () => ({
+  shownAgentName: async (_slug: string, itself: string) => itself,
+}));
 vi.mock("./agent-session-manager", () => ({
   closeAgentSessions: mocks.closeAgentSessions,
   listLiveAgentSessionIds: mocks.listLiveAgentSessionIds,
@@ -41,8 +46,8 @@ describe("disconnectAgentConnection", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.sessions = [
-      { id: "session-1", slug: "buda:agent-1" },
-      { id: "session-2", slug: "codex-acp" },
+      { id: "session-1", slug: "buda:agent-1", agentName: "Rex" },
+      { id: "session-2", slug: "codex-acp", agentName: "Codex" },
     ];
     mocks.deleteSessionsBySlug.mockResolvedValue(1);
     mocks.endSessionsBySlug.mockImplementation(async (slug: string) =>
@@ -70,7 +75,7 @@ describe("disconnectAgentConnection", () => {
   });
 
   it("tombstones active sessions, revokes Buda, and retains scoped history", async () => {
-    mocks.sessions.push({ id: "session-failed", slug: "buda:agent-1" });
+    mocks.sessions.push({ id: "session-failed", slug: "buda:agent-1", agentName: "Rex" });
     mocks.endSessionsBySlug.mockResolvedValueOnce(["session-1"]);
 
     await expect(disconnectAgentConnection("buda:agent-1")).resolves.toEqual({
@@ -101,8 +106,8 @@ describe("disconnectAgentConnection", () => {
 
   it("does not let canonical agent B claim legacy agent A history", async () => {
     mocks.sessions = [
-      { id: "legacy-a", slug: "buda" },
-      { id: "canonical-b", slug: "buda:agent-b" },
+      { id: "legacy-a", slug: "buda", agentName: "Rex" },
+      { id: "canonical-b", slug: "buda:agent-b", agentName: "Rex" },
     ];
     mocks.getOwnedBudaConnectionIdentity.mockResolvedValue({
       canonicalSlug: "buda:agent-b",
@@ -126,12 +131,16 @@ describe("disconnectAgentConnection", () => {
     expect(mocks.deleteSessionsBySlug).toHaveBeenCalledWith("buda:agent-1");
     expect(mocks.closeAgentSessions).toHaveBeenCalledWith(["session-1"]);
     expect(mocks.disconnectBuda).not.toHaveBeenCalled();
+    expect(mocks.noteAuditEvent).toHaveBeenCalledExactlyOnceWith({
+      action: "agent.history_deleted",
+      metadata: { agentSlug: "buda:agent-1", name: "Rex", count: 1 },
+    });
   });
 
   it("normalizes owned legacy Buda history before deleting it", async () => {
     mocks.sessions = [
-      { id: "legacy-session", slug: "buda" },
-      { id: "other-session", slug: "buda:agent-2" },
+      { id: "legacy-session", slug: "buda", agentName: "Rex" },
+      { id: "other-session", slug: "buda:agent-2", agentName: "Rex" },
     ];
     mocks.getOwnedBudaConnectionIdentity.mockResolvedValue({
       canonicalSlug: "buda:agent-1",

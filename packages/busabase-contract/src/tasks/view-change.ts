@@ -194,6 +194,7 @@ export const viewChangeTask: TaskDefinition<ViewChangeInput> = {
     {
       name: "config",
       kind: "json",
+      jsonType: "object",
       appliesWhen: { param: "action", values: ["create", "update"] },
       description:
         "View configuration — filters, sorts, visible fields. On update only the keys you pass " +
@@ -202,6 +203,7 @@ export const viewChangeTask: TaskDefinition<ViewChangeInput> = {
     {
       name: "patch",
       kind: "json",
+      jsonType: "object",
       appliesWhen: { param: "action", values: ["update"] },
       description:
         "The update as one object (`name`, `type`, `description`, `config`, `position`) — the same " +

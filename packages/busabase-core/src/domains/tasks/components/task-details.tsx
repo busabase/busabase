@@ -9,7 +9,7 @@ import { type ReactNode, useRef, useState } from "react";
 import { UserAvatar } from "../../dashboard/components/identity";
 import { useMarkTaskSeen, useTaskActions } from "../hooks/use-task-actions";
 import { useTaskCopy } from "../hooks/use-task-copy";
-import { doersOf, explainTaskState, fill, isTaskClosed } from "../utils/task-view";
+import { canFinishInMenu, doersOf, explainTaskState, fill, isTaskClosed } from "../utils/task-view";
 import { useAddFirstDay } from "./days-picker";
 import { TaskBrief, TaskDrafts } from "./task-brief";
 import { TaskButtons, taskButtonsOf } from "./task-buttons";
@@ -20,12 +20,46 @@ import { HandOverDialog, TaskMenu } from "./task-menu";
 import { TaskStateChip } from "./task-parts";
 import { TaskTimeline } from "./task-timeline";
 
-function Fact({ children, label }: { children: ReactNode; label: string }) {
+function Fact({
+  action,
+  children,
+  label,
+}: {
+  /** What changes it. It goes below where both do not fit in one line. */
+  action?: ReactNode;
+  children?: ReactNode;
+  label: string;
+}) {
   return (
     <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-2">
       <dt className="break-words text-muted-foreground text-xs leading-6">{label}</dt>
-      <dd className="grid min-w-0 gap-1 text-sm leading-6">{children}</dd>
+      <dd className="flex min-w-0 flex-wrap items-start gap-x-2 text-sm leading-6">
+        {children ? <div className="grid min-w-0 gap-1">{children}</div> : null}
+        {action}
+      </dd>
     </div>
+  );
+}
+
+/** Changes the fact it stands beside, so nobody has to look for that in a menu. */
+function FactButton({
+  children,
+  onClick,
+  title,
+}: {
+  children: string;
+  onClick: () => void;
+  title?: string;
+}) {
+  return (
+    <button
+      className="-mx-1.5 min-h-6 rounded-md px-1.5 text-left text-muted-foreground text-xs underline decoration-border underline-offset-4 transition-colors hover:bg-muted/60 hover:text-foreground"
+      onClick={onClick}
+      title={title}
+      type="button"
+    >
+      {children}
+    </button>
   );
 }
 
@@ -48,26 +82,56 @@ function Person({ hasTurn = false, user }: { hasTurn?: boolean; user: UserRefVO 
 }
 
 /** Who, when and what it is about, each said once. */
-function Facts({ due, task }: { due: ReactNode; task: TaskVO }) {
+function Facts({
+  due,
+  onAddFirstDay,
+  onHandOver,
+  task,
+}: {
+  due: ReactNode;
+  onAddFirstDay?: () => void;
+  onHandOver?: () => void;
+  task: TaskVO;
+}) {
   const { copy } = useTaskCopy();
-  const { group, place, requester, team, turn } = task;
+  const { assignee, group, place, requester, team, turn } = task;
   const doers = doersOf(task);
+  // Below several names, "change" alone would seem to be about the last one.
+  const isAboutOne = assignee !== null && doers.length === 1;
+  const handOver = onHandOver ? (
+    <FactButton onClick={onHandOver} title={isAboutOne ? copy.handOver : undefined}>
+      {isAboutOne ? copy.changeDoer : assignee ? copy.handOver : copy.assign}
+    </FactButton>
+  ) : null;
   return (
     <dl className="grid gap-2">
       {doers.length > 0 ? (
-        <Fact label={copy.doneBy}>
+        <Fact action={handOver} label={copy.doneBy}>
           {doers.map((user) => (
             // With one person the short state above has named them already.
             <Person hasTurn={doers.length > 1 && user.id === turn?.id} key={user.id} user={user} />
           ))}
         </Fact>
-      ) : team ? (
-        <Fact label={copy.doneBy}>{team.name ?? copy.deletedGroup}</Fact>
+      ) : team || handOver ? (
+        <Fact action={handOver} label={copy.doneBy}>
+          {team ? (team.name ?? copy.deletedGroup) : null}
+        </Fact>
       ) : null}
       <Fact label={copy.askedBy}>
         <Person user={requester} />
       </Fact>
-      {task.dueDate || task.permissions.edit ? <Fact label={copy.day}>{due}</Fact> : null}
+      {task.dueDate || task.permissions.edit ? (
+        <Fact
+          action={
+            onAddFirstDay ? (
+              <FactButton onClick={onAddFirstDay}>{copy.addFirstDay}</FactButton>
+            ) : null
+          }
+          label={copy.day}
+        >
+          {due}
+        </Fact>
+      ) : null}
       {place?.name ? (
         <Fact label={copy.about}>
           {place.href ? (
@@ -98,19 +162,20 @@ interface Props {
 /**
  * One task as a page. What it says and what was said about it run down one
  * column; how it stands, what to press and who is in it are beside that, or
- * right under the title where there is no room.
+ * right under the title where there is no room. What changes a fact stands
+ * beside that fact; the menu has only what is rare or cannot be undone.
  */
 export function TaskDetails({ orpc, task }: Props) {
   const { copy } = useTaskCopy();
   const actions = useTaskActions(orpc, task.id);
   const { complete, dialog } = useCompleteTask(task, actions);
   const [reopening, setReopening] = useState(false);
-  const [isPassingOn, setIsPassingOn] = useState(false);
+  const [asking, setAsking] = useState<"next" | "instead" | null>(null);
   const firstDay = useAddFirstDay(task);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   useMarkTaskSeen(orpc, task, true);
 
-  const { finishesToo, main, passesOn } = taskButtonsOf(task, true);
+  const { finishesToo, passesOn } = taskButtonsOf(task, true);
   const explanation = explainTaskState(task, copy);
   const isReopening = reopening && isTaskClosed(task);
 
@@ -125,13 +190,8 @@ export function TaskDetails({ orpc, task }: Props) {
               <TaskStateChip task={task} />
               <TaskMenu
                 actions={actions}
-                firstDay={task.permissions.edit && firstDay.canAdd ? firstDay.menu : undefined}
-                hidesHandOver={passesOn}
-                onComplete={
-                  task.permissions.complete && main !== "complete" && !finishesToo
-                    ? complete
-                    : undefined
-                }
+                hidesHandOver
+                onComplete={!finishesToo && canFinishInMenu(task) ? complete : undefined}
                 orpc={orpc}
                 task={task}
               />
@@ -148,12 +208,20 @@ export function TaskDetails({ orpc, task }: Props) {
             complete={complete}
             isOpen
             isReopening={isReopening}
-            onPassOn={() => setIsPassingOn(true)}
+            onPassOn={() => setAsking("next")}
             onReopen={() => setReopening(true)}
             task={task}
           />
           <Facts
             due={<TaskDue actions={actions} adding={firstDay.adding} isLabelled task={task} />}
+            onAddFirstDay={
+              task.permissions.edit && firstDay.canAdd && !firstDay.adding
+                ? firstDay.add
+                : undefined
+            }
+            onHandOver={
+              task.permissions.reassign && !passesOn ? () => setAsking("instead") : undefined
+            }
             task={task}
           />
           {task.visibility === "involved" ? (
@@ -184,11 +252,11 @@ export function TaskDetails({ orpc, task }: Props) {
           </section>
         </div>
       </div>
-      {isPassingOn ? (
+      {asking ? (
         <HandOverDialog
           actions={actions}
-          isNext
-          onClose={() => setIsPassingOn(false)}
+          isNext={asking === "next"}
+          onClose={() => setAsking(null)}
           orpc={orpc}
           task={task}
         />

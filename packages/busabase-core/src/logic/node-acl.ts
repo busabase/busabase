@@ -29,6 +29,7 @@ import {
 import { getDb } from "../db";
 import { busabaseNodePrincipals, busabaseNodes } from "../db/schema";
 import { busabaseBases } from "../domains/base/schema";
+import { insertAuditEvent } from "./audit-writer";
 import { id, now, rootNodeIdForSpace } from "./kernel";
 import { publishNodeAclUpdated } from "./live-events";
 
@@ -668,7 +669,7 @@ export async function grantNodePrincipal(
   const timestamp = now();
 
   const [existing] = await db
-    .select({ id: busabaseNodePrincipals.id })
+    .select({ id: busabaseNodePrincipals.id, role: busabaseNodePrincipals.role })
     .from(busabaseNodePrincipals)
     .where(
       and(
@@ -680,25 +681,39 @@ export async function grantNodePrincipal(
     )
     .limit(1);
 
-  if (existing) {
-    await db
-      .update(busabaseNodePrincipals)
-      .set({ role: input.role, grantedBy, updatedAt: timestamp })
-      .where(eq(busabaseNodePrincipals.id, existing.id));
-  } else {
-    await db.insert(busabaseNodePrincipals).values({
-      id: id("nap"),
-      spaceId,
+  await db.transaction(async (tx) => {
+    if (existing) {
+      await tx
+        .update(busabaseNodePrincipals)
+        .set({ role: input.role, grantedBy, updatedAt: timestamp })
+        .where(eq(busabaseNodePrincipals.id, existing.id));
+    } else {
+      await tx.insert(busabaseNodePrincipals).values({
+        id: id("nap"),
+        spaceId,
+        nodeId,
+        sourceNodeId: nodeId,
+        principalType: input.principalType,
+        principalId: input.principalId,
+        role: input.role,
+        grantedBy,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      });
+    }
+    if (existing?.role === input.role) return;
+    await insertAuditEvent(tx, {
+      action: "node.access_granted",
+      actorId: grantedBy,
       nodeId,
-      sourceNodeId: nodeId,
-      principalType: input.principalType,
-      principalId: input.principalId,
-      role: input.role,
-      grantedBy,
-      createdAt: timestamp,
-      updatedAt: timestamp,
+      metadata: {
+        principalType: input.principalType,
+        principalId: input.principalId,
+        role: input.role,
+        previousRole: existing?.role ?? null,
+      },
     });
-  }
+  });
   await recomputeSpaceNodeAcl(db, spaceId);
   await publishNodeAclUpdated({ spaceId, nodeId, actorId: grantedBy, baseId: null });
 }
@@ -719,18 +734,33 @@ export async function revokeNodePrincipal(
 ): Promise<void> {
   await assertNodePermission(nodeId, "manage", actorId);
   const db = await getDb();
-  await db
-    .delete(busabaseNodePrincipals)
-    .where(
-      and(
-        eq(busabaseNodePrincipals.nodeId, nodeId),
-        eq(busabaseNodePrincipals.sourceNodeId, nodeId),
-        principalType === "user"
-          ? inArray(busabaseNodePrincipals.principalType, ["user", "team"])
-          : eq(busabaseNodePrincipals.principalType, principalType),
-        eq(busabaseNodePrincipals.principalId, principalId),
-      ),
-    );
+  await db.transaction(async (tx) => {
+    const removed = await tx
+      .delete(busabaseNodePrincipals)
+      .where(
+        and(
+          eq(busabaseNodePrincipals.nodeId, nodeId),
+          eq(busabaseNodePrincipals.sourceNodeId, nodeId),
+          principalType === "user"
+            ? inArray(busabaseNodePrincipals.principalType, ["user", "team"])
+            : eq(busabaseNodePrincipals.principalType, principalType),
+          eq(busabaseNodePrincipals.principalId, principalId),
+        ),
+      )
+      .returning();
+    for (const grant of removed) {
+      await insertAuditEvent(tx, {
+        action: "node.access_revoked",
+        actorId,
+        nodeId,
+        metadata: {
+          principalType: grant.principalType,
+          principalId: grant.principalId,
+          role: grant.role,
+        },
+      });
+    }
+  });
   await recomputeSpaceNodeAcl(db, getContextSpaceId());
   await publishNodeAclUpdated({
     spaceId: getContextSpaceId(),
@@ -798,14 +828,26 @@ export async function updateNodeVisibility(
   // spread it, delete-or-set one key, and write it all again — a read-modify-write
   // over unrelated data just to change one access-control value. `null` clears
   // the declaration (inherit from ancestors) rather than storing a sentinel.
-  const [updated] = await db
-    .update(busabaseNodes)
-    .set({ explicitVisibility: visibility, updatedAt: now() })
-    .where(and(eq(busabaseNodes.id, nodeId), eq(busabaseNodes.spaceId, spaceId)))
-    .returning();
-  if (!updated) {
-    throw new ORPCError("NOT_FOUND", { message: `Node not found: ${nodeId}` });
-  }
+  await db.transaction(async (tx) => {
+    const thisNode = and(eq(busabaseNodes.id, nodeId), eq(busabaseNodes.spaceId, spaceId));
+    const [before] = await tx
+      .select({ visibility: busabaseNodes.explicitVisibility })
+      .from(busabaseNodes)
+      .where(thisNode)
+      .for("update");
+    if (!before) throw new ORPCError("NOT_FOUND", { message: `Node not found: ${nodeId}` });
+    await tx
+      .update(busabaseNodes)
+      .set({ explicitVisibility: visibility, updatedAt: now() })
+      .where(thisNode);
+    if (before.visibility === visibility) return;
+    await insertAuditEvent(tx, {
+      action: "node.visibility_updated",
+      actorId,
+      nodeId,
+      metadata: { from: before.visibility, to: visibility },
+    });
+  });
 
   await recomputeSpaceNodeAcl(db, spaceId);
   await publishNodeAclUpdated({ spaceId, nodeId, actorId, baseId: null });

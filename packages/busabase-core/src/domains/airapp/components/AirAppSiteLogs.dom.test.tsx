@@ -53,6 +53,12 @@ function setup(locale: keyof typeof coreMessagesByLocale = "en") {
   }));
   const orpc = {
     airapps: {
+      siteAddress: {
+        queryOptions: () => ({
+          queryKey: ["site-address"],
+          queryFn: async () => ({ available: false, suffix: null, slug: null }),
+        }),
+      },
       siteState: {
         queryOptions: () => ({
           queryKey: ["site", "shop"],

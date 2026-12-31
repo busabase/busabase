@@ -514,6 +514,16 @@ describe("access filtering in SQL returns what the per-row checks return", () =>
       { changeRequestId: openCrId },
       { changeRequestId: ghostRefCrId },
       { changeRequestId: privateOperation.changeRequestId, recordId: openRecordId },
+      { nodeId: root },
+      { nodeId: bases.open.nodeId },
+      { nodeId: bases.private.nodeId },
+      { nodeId: bases.granted.nodeId },
+      { nodeId: bases.workspace.nodeId },
+      { nodeId: foreign.folderId },
+      { nodeId: bases.open.nodeId, recordId: privateRecordId },
+      { nodeId: bases.private.nodeId, recordId: openRecordId },
+      { nodeId: bases.private.nodeId, baseId: bases.open.id },
+      { nodeId: bases.open.nodeId, changeRequestId: privateOperation.changeRequestId },
     ];
     await db.insert(busabaseAuditEvents).values(
       subjects.map((subject, index) => ({

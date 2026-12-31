@@ -9,9 +9,11 @@ import type {
   ListAgentsOutput,
 } from "busabase-contract/domains/agents/types";
 import type { z } from "zod";
+import { noteAuditEvent } from "../../../logic/audit-writer";
 import { agentListItems } from "../utils/agent-targets";
 import { type AgentTurnPoll, allowBusabaseToolQuestions } from "../utils/agent-turn";
 import { listCatalog } from "./agent-catalog";
+import { shownAgentName } from "./agent-connection-detail";
 import { cancelAgentSession } from "./agent-session-manager";
 import { loadSessionRuntime } from "./agent-session-store";
 import { answerAgentTurn, pollAgentTurn, startAgentTurn } from "./agent-turn";
@@ -121,6 +123,14 @@ export const askAgent = async (
       data: { agentSlug: input.agentSlug, conversationId: started.sessionId },
     });
   }
+  // What was asked stays in the conversation, which is private to whoever asked.
+  await noteAuditEvent({
+    action: "agent.asked",
+    metadata: {
+      agentSlug: input.agentSlug,
+      name: await shownAgentName(input.agentSlug, started.agentName),
+    },
+  });
   return {
     conversationId: started.sessionId,
     messageId,
@@ -219,7 +229,13 @@ export const getAgentAnswer = async (
 };
 
 export const stopAgent = async (conversationId: string): Promise<{ ok: boolean }> => {
-  if (!(await loadSessionRuntime(conversationId))) throw conversationNotFound(conversationId);
+  const session = await loadSessionRuntime(conversationId);
+  if (!session) throw conversationNotFound(conversationId);
   await cancelAgentSession(conversationId);
+  const { slug, agentName } = session.session;
+  await noteAuditEvent({
+    action: "agent.stopped",
+    metadata: { agentSlug: slug, name: await shownAgentName(slug, agentName) },
+  });
   return { ok: true };
 };

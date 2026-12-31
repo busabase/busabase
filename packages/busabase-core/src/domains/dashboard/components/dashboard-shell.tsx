@@ -29,6 +29,7 @@ import {
   Download,
   FolderOpen,
   FolderTree,
+  GitPullRequest,
   Globe,
   House,
   Images,
@@ -39,6 +40,7 @@ import {
   Lock,
   LogIn,
   MapPin,
+  MessageCircle,
   Network,
   Pencil,
   Plus,
@@ -277,6 +279,8 @@ const WORKSPACE_SKELETON_ROWS = [
 const CONTEXTUAL_NAV_KEYS = [
   "inbox",
   "tasks",
+  "change-requests",
+  "comments",
   "activity",
   "schedules",
   "archived",
@@ -309,7 +313,10 @@ export interface HostContextualNavItem {
 /** Maps a wouter location onto its contextual destination, or null for everything else. */
 const contextualNavKeyForPath = (location: string): ContextualNavKey | null => {
   const path = location.split("?")[0] ?? location;
-  if (path === "/inbox" || path.startsWith("/inbox/")) return "inbox";
+  if (path === "/inbox") return "inbox";
+  // One change request is at `/inbox/<id>`, and has been since before they had a page.
+  if (/^\/(inbox\/|change-requests(\/|$))/.test(path)) return "change-requests";
+  if (path === "/comments") return "comments";
   if (path === "/tasks" || path.startsWith("/tasks/")) return "tasks";
   if (path === "/activity") return "activity";
   if (path === "/schedules") return "schedules";
@@ -1670,6 +1677,15 @@ function DashboardShellInner({
         return { title: nav.inbox, url: "/inbox", icon: Inbox };
       case "tasks":
         return { title: nav.tasks, url: "/tasks", icon: ListTodo };
+      case "change-requests":
+        return {
+          title: nav.changeRequests,
+          url: "/change-requests",
+          icon: GitPullRequest,
+          isCurrent: contextualNavKeyForPath(location) === "change-requests",
+        };
+      case "comments":
+        return { title: nav.comments, url: "/comments", icon: MessageCircle };
       case "activity":
         return { title: nav.activity, url: "/activity", icon: Activity };
       case "schedules":
@@ -1705,8 +1721,11 @@ function DashboardShellInner({
   }, [
     lastContextualKey,
     hostContextualNavItems,
+    location,
     nav.inbox,
     nav.tasks,
+    nav.changeRequests,
+    nav.comments,
     nav.activity,
     nav.schedules,
     nav.archive,
@@ -1745,7 +1764,15 @@ function DashboardShellInner({
         { title: nav.search, url: "", icon: Search, onClick: "search" },
         // A folder's own page does not say what waits, so there the Inbox does.
         ...(focusSlug && waitingCount
-          ? [{ title: nav.inbox, url: "/inbox", icon: Inbox, badge: waitingCount }]
+          ? [
+              {
+                title: nav.inbox,
+                url: "/inbox",
+                icon: Inbox,
+                badge: waitingCount,
+                isCurrent: contextualNavKeyForPath(location) === "inbox",
+              },
+            ]
           : []),
       ],
     },

@@ -191,6 +191,9 @@ describe("tasks", () => {
       .filter((event) => !what || event.what === what)
       .map((event) => [event.what, ...event.recipientIds].join(" "));
 
+  /** For notices whose order of people is not the point. */
+  const sorted = (line: string) => line.split(" ").sort().join(" ");
+
   beforeAll(async () => {
     originalCwd = process.cwd();
     process.chdir(MIGRATIONS_CWD);
@@ -1014,8 +1017,19 @@ describe("tasks", () => {
       });
       expect(events.map(({ kind }) => kind)).toContain("change_request.pending_review");
 
+      await as(ZHOU, () => client.tasks.update({ taskId: task.id, join: true }));
+      events = [];
       expect(await decide(OWNER, change.id, "rejected")).toMatchObject({ ok: true });
       expect(await get(LIN, task.id)).toMatchObject({ status: "open", turn: { id: READER } });
+      // Whoever has it hears it once, as the one who submitted the change.
+      expect(told()).toEqual([`sent_back ${LIN} ${ZHOU}`]);
+      expect(events.filter(({ kind }) => kind !== "task.notice")).toMatchObject([
+        { changeRequestId: change.id },
+      ]);
+      // Voted on again, the task is where it was.
+      events = [];
+      await decide(OWNER, change.id, "rejected");
+      expect(told()).toEqual([]);
 
       // As it is after all: only somebody who has seen what was sent back can say so.
       const { draftsVersion } = await get(READER, task.id);
@@ -1028,7 +1042,47 @@ describe("tasks", () => {
       expect(await decide(OWNER, change.id, "merge")).toMatchObject({ ok: true });
       expect(await get(LIN, task.id)).toMatchObject({ status: "done" });
       expect(await recordName()).toBe("38");
-      expect(told("done")).toEqual([`done ${LIN}`]);
+      expect(told("done")).toEqual([`done ${LIN} ${ZHOU}`]);
+    });
+
+    it("tells whoever asked when a reviewer closes the change, not when it is taken back", async () => {
+      const proposer = { permissionLevel: "changeRequest" } as Partial<BusabaseContext>;
+      for (const [actorId, expected] of [
+        [OWNER, [`sent_back ${LIN}`]],
+        [READER, []],
+        // Whoever asked closed it themselves: only the other one has something to hear.
+        [LIN, []],
+      ] as const) {
+        const task = await ask(LIN, READER, { recordId });
+        const change = (await agent(READER, () => rename("Closed"), task.id, proposer)) as {
+          id: string;
+        };
+        await as(READER, () => client.tasks.approve({ taskId: task.id }), proposer);
+        events = [];
+        await as(
+          actorId,
+          () => client.changeRequests.close({ changeRequestId: change.id }),
+          actorId === READER ? proposer : {},
+        );
+        expect(told(), actorId).toEqual(expected);
+        expect(await get(LIN, task.id)).toMatchObject({ status: "open", turn: { id: READER } });
+      }
+    });
+
+    it("tells whoever has the task that their change could not be merged", async () => {
+      const task = await ask(LIN, READER, { recordId });
+      const proposer = { permissionLevel: "changeRequest" } as Partial<BusabaseContext>;
+      const change = (await agent(READER, () => rename("Too late"), task.id, proposer)) as {
+        id: string;
+      };
+      await as(READER, () => client.tasks.approve({ taskId: task.id }), proposer);
+      await decide(OWNER, change.id, "approved");
+      await as(OWNER, () => rename("Faster"));
+      events = [];
+      expect(await decide(OWNER, change.id, "merge")).toMatchObject({ ok: false });
+      expect(await changeRow(change.id)).toMatchObject({ status: "conflict" });
+      // Nothing else tells them, though they submitted it.
+      expect(told()).toEqual([`sent_back ${LIN} ${READER}`]);
     });
 
     it("takes a yes on the review page for the same yes", async () => {
@@ -2497,14 +2551,19 @@ describe("tasks", () => {
         endedBy: OWNER,
       }),
     );
-    // Whoever has something to do again is told once; the one who took over is not asked anything.
-    expect(notices.map(({ what, recipientIds, actorId }) => [what, recipientIds, actorId])).toEqual(
-      expect.arrayContaining([
-        ["returned", [LIN], ZHE],
-        ["returned", [ZHOU], ZHE],
-      ]),
-    );
-    expect(notices).toHaveLength(2);
+    // Each hears once about each task: what is theirs again, what is theirs to follow up,
+    // and who follows up what they have.
+    expect(
+      notices
+        .map(({ what, recipientIds, tasks }) => [what, ...recipientIds, tasks.length].join(" "))
+        .sort(),
+    ).toEqual([
+      `requester_left ${ZHOU} 1`,
+      `returned ${LIN} 2`,
+      `returned ${ZHOU} 1`,
+      `taken_over ${OWNER} 1`,
+    ]);
+    expect(new Set(notices.map(({ actorId }) => actorId))).toEqual(new Set([ZHE]));
     expect(await get(OWNER, theirs.id)).toMatchObject({ assignee: { id: LIN }, status: "open" });
     // What was prepared for them goes with them: Lin may not even be able to open it.
     expect(await changeRow(draft.id)).toMatchObject({ status: "abandoned", heldFor: null });
@@ -2525,6 +2584,24 @@ describe("tasks", () => {
       { by: OWNER, from: { id: ZHE }, to: { id: OWNER }, left: "requester" },
     ]);
     expect(await handedOver(stuck.id)).toEqual([]);
+  });
+
+  it("tells the one who takes over once, whatever the person who left was in a task", async () => {
+    const leave = async (userId: string, takenOverBy: string) =>
+      (
+        await as(OWNER, async () =>
+          handOverTasksOf(await getDb(), { spaceId: SPACE, userId, takenOverBy, endedBy: userId }),
+        )
+      ).map(({ what, recipientIds }) => [what, ...recipientIds].join(" "));
+    // Asked themselves for it, so it is all somebody else's now.
+    await ask(ZHE, ZHE);
+    expect(await leave(ZHE, OWNER)).toEqual([`returned ${OWNER}`]);
+    // Whoever has it is the one who takes over.
+    await ask(ZHOU, LIN);
+    expect(await leave(ZHOU, LIN)).toEqual([`taken_over ${LIN}`]);
+    // Nobody had it yet.
+    await as(READER, () => client.tasks.create({ tasks: [{ title: "For anybody" }] }));
+    expect(await leave(READER, OWNER)).toEqual([`taken_over ${OWNER}`]);
   });
 
   it("reopens for the one who asked when the other has left", async () => {
@@ -2565,7 +2642,7 @@ describe("tasks", () => {
       const taskId = tasks[0]?.id as string;
       await change(ZHE, taskId, { take: true });
       events = [];
-      // Joining takes it from nobody and bothers nobody.
+      // Joining takes it from nobody; the two people see it in the app.
       expect((await get(ZHOU, taskId)).permissions).toMatchObject({ join: true, take: false });
       expect(await change(ZHOU, taskId, { join: true })).toMatchObject({
         assignee: { id: ZHE },
@@ -2574,9 +2651,10 @@ describe("tasks", () => {
         you: { assignee: false, joined: true, turn: false, needed: false },
         permissions: { join: false, leave: true, complete: true, reassign: false, edit: false },
       });
-      expect(told()).toEqual([]);
+      expect(told()).toEqual([`joined ${LIN} ${ZHE}`]);
       expect(await waitsFor(ZHOU, taskId)).toEqual([]);
 
+      events = [];
       await change(ZHE, taskId, { assignee: ZHOU, note: "My part is done" });
       expect(told()).toEqual([`assigned ${ZHOU}`, `handed_over ${LIN}`]);
       expect(await waitsFor(ZHE, taskId)).toEqual([]);
@@ -2680,7 +2758,7 @@ describe("tasks", () => {
       expect(await joinedIn(task.id)).toEqual([ZHOU, READER]);
     });
 
-    it("lets whoever was named and has it now hear what the others say and change", async () => {
+    it("tells everybody in it what the others say and change, for as long as they are in it", async () => {
       const task = await ask(LIN, ZHE);
       await say(ZHE, task.id, "@Zhou your part", ZHOU);
       events = [];
@@ -2690,11 +2768,62 @@ describe("tasks", () => {
       await change(LIN, task.id, { dueDate: "2027-01-08" });
       await change(LIN, task.id, { brief: { why: "We open on Saturday" } });
       expect(told()).toEqual([`due_changed ${ZHE} ${ZHOU}`, `edited ${ZHE} ${ZHOU}`]);
-      // Once it is somebody else's turn, those who are only in it are left alone.
+      // Also when it is somebody else's turn.
       await say(ZHOU, task.id, "My part is done");
+      await change(READER, task.id, { join: true });
       events = [];
       await say(LIN, task.id, "Thank you");
-      expect(told()).toEqual([`message ${ZHE}`]);
+      await change(LIN, task.id, { dueDate: "2027-01-09" });
+      expect(told()).toEqual([
+        `message ${ZHE} ${ZHOU} ${READER}`,
+        `due_changed ${ZHE} ${ZHOU} ${READER}`,
+      ]);
+      // Whoever does not want that leaves.
+      events = [];
+      await change(ZHOU, task.id, { leave: true });
+      await say(LIN, task.id, "And the back");
+      expect(told()).toEqual([`left ${LIN} ${ZHE}`, `message ${ZHE} ${READER}`]);
+    });
+
+    it("tells everybody in it who has it next, and each of them once", async () => {
+      const task = await ask(LIN, ZHE);
+      await change(ZHOU, task.id, { join: true });
+      await change(READER, task.id, { join: true });
+      events = [];
+      await change(LIN, task.id, { assignee: ZHOU });
+      expect(told()).toEqual([`assigned ${ZHOU}`, `handed_over ${ZHE} ${READER}`]);
+      const handedOver = events.find(
+        (event): event is Notice => event.kind === "task.notice" && event.what === "handed_over",
+      );
+      expect(handedOver).toMatchObject({ hadItId: ZHE });
+
+      // Nobody has it, and then one of those who were in it takes it.
+      events = [];
+      await change(ZHOU, task.id, { assignee: null });
+      expect(told().map(sorted)).toEqual([`handed_over ${LIN} ${ZHE} ${READER}`].map(sorted));
+      events = [];
+      await change(READER, task.id, { take: true });
+      expect(told().map(sorted)).toEqual([`taken ${LIN} ${ZHE} ${ZHOU}`].map(sorted));
+
+      const tellsAfter = async (input: Change) => {
+        events = [];
+        await change(READER, task.id, input);
+        return told();
+      };
+      await tellsAfter({ status: "done" });
+      expect((await tellsAfter({ status: "open" })).map(sorted)).toEqual(
+        [`reopened ${LIN} ${ZHE} ${ZHOU}`].map(sorted),
+      );
+    });
+
+    it("says nothing about joining to whoever hears something else of the same step", async () => {
+      const task = await ask(LIN, ZHE);
+      events = [];
+      await change(ZHOU, task.id, { join: true, note: "I can do the photos" });
+      expect(told()).toEqual([`message ${LIN} ${ZHE}`]);
+      events = [];
+      await change(READER, task.id, { join: true, status: "done" });
+      expect(told()).toEqual([`done ${LIN} ${ZHE} ${ZHOU}`]);
     });
 
     it("goes back to whoever passed it on when their words are deleted", async () => {
@@ -2760,7 +2889,17 @@ describe("tasks", () => {
       const task = await ask(LIN, ZHE);
       await change(ZHOU, task.id, { join: true });
       await say(ZHE, task.id, "@Zhou your part", ZHOU);
-      await change(LIN, task.id, { visibility: "involved" });
+      events = [];
+      await change(LIN, task.id, {
+        visibility: "involved",
+        title: "Just between us",
+        note: "Not for Zhou",
+      });
+      expect(told()).toEqual([`limited ${ZHOU}`, `edited ${ZHE}`]);
+      // They hear that they are out, and nothing they could not have read before.
+      const [notice] = events as [Notice];
+      expect(notice).toMatchObject({ path: "/tasks", body: null });
+      expect(JSON.stringify(notice)).not.toMatch(/Just between us|Not for Zhou/);
       expect(await get(LIN, task.id)).toMatchObject({ participants: [], turn: { id: ZHE } });
       await expect(get(ZHOU, task.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
       const listed = await as(ZHOU, () => client.tasks.list({ person: "me", status: "all" }));
@@ -2807,6 +2946,36 @@ describe("tasks", () => {
       const without = { listMembers: async () => ROSTER.filter(({ id }) => id !== ZHOU) as never };
       await as(ZHE, () => client.tasks.update({ taskId: task.id, status: "done" }), without);
       expect(told()).toEqual([`done ${LIN} ${READER}`]);
+      // Nor what is said and changed in it.
+      events = [];
+      await as(LIN, () => client.tasks.update({ taskId: task.id, status: "open" }), without);
+      await say(LIN, task.id, "One more thing", undefined, without);
+      expect(told()).toEqual([`reopened ${ZHE} ${READER}`, `message ${ZHE} ${READER}`]);
+    });
+
+    it("does not write to a crowd: the two people first, then whoever joined before", async () => {
+      const crowd = Array.from({ length: 25 }, (_, index) => `t-crowd-${index}`);
+      const everybody = {
+        listMembers: async () =>
+          [
+            ...ROSTER,
+            ...crowd.map((id) => ({ ...ROSTER[1], id, email: `${id}@example.com` })),
+          ] as never,
+      };
+      const task = await ask(LIN, ZHE);
+      const db = await getDb();
+      await db
+        .update(busabaseTasks)
+        .set({ participantIds: crowd })
+        .where(eq(busabaseTasks.id, task.id));
+      events = [];
+      await as(
+        OWNER,
+        () => client.tasks.update({ taskId: task.id, dueDate: "2099-05-05" }),
+        everybody,
+      );
+      const [notice] = events as [Notice];
+      expect(notice.recipientIds).toEqual([LIN, ZHE, ...crowd.slice(0, 18)]);
     });
 
     it("says that one of several is finished to whoever joined it, not only at the end", async () => {
@@ -3060,6 +3229,98 @@ describe("tasks", () => {
     const price = await upload(OWNER);
     await ask(OWNER, OWNER, { ...show(price), nodeId: finance });
     expect(await canOpen(ZHE, price)).toBe(false);
+  });
+
+  it("keeps a file that a task or a comment shows, and opens it for whoever can read them", async () => {
+    const upload = (actorId: string, fileName = "offer.pdf", mimeType = "application/pdf") =>
+      as(actorId, async () => {
+        const body = Buffer.from(`file ${randomUUID()}`);
+        const file = {
+          fileName,
+          mimeType,
+          sizeBytes: body.byteLength,
+          contentHash: `sha256:${createHash("sha256").update(body).digest("hex")}`,
+        };
+        const { storageKey } = await client.assets.createUploadUrl(file);
+        await storage.uploadFileToKey(body, storageKey, file.mimeType);
+        const { assetId } = await client.assets.confirm({ storageKey, ...file });
+        if (!assetId) throw new Error("Expected an asset");
+        return assetId;
+      });
+    const canOpen = (actorId: string, assetId: string, extra: Partial<BusabaseContext> = {}) =>
+      as(actorId, () => resolveAssetContent(assetId), extra).then(
+        () => true,
+        (error: unknown) => {
+          expect(error).toMatchObject({ code: "NOT_FOUND" });
+          return false;
+        },
+      );
+    const link = (assetId: string) => `[offer.pdf](/api/assets/${assetId}/raw)`;
+    const post = (
+      actorId: string,
+      subject: { subjectId: string; subjectType: "node" | "record" | "task" },
+      body: string,
+      extra = {},
+    ) => as(actorId, () => client.comments.create({ ...subject, body, mentions: [] }), extra);
+    const remove = (assetId: string) => as(OWNER, () => client.assets.delete({ assetId }));
+    const detail = (actorId: string, assetId: string) =>
+      as(actorId, () => client.assets.get({ assetId }));
+
+    // A file in the answer to a task, whatever kind of file it is.
+    const task = await ask(LIN, ZHE, { title: "Check the offer", visibility: "involved" });
+    const onTask = { subjectId: task.id, subjectType: "task" as const };
+    const offer = await upload(ZHE);
+    expect(await canOpen(LIN, offer)).toBe(false);
+    const comment = await post(ZHE, onTask, `Here it is\n\n${link(offer)}`);
+    expect(await canOpen(LIN, offer)).toBe(true);
+    expect(await canOpen(READER, offer)).toBe(false);
+    expect(await canOpen(LIN, offer, { spaceBoundCredential: true } as never)).toBe(false);
+    expect(await detail(LIN, offer)).toMatchObject({
+      asset: { usageCount: 1 },
+      mentions: [{ kind: "comment", id: comment.id, title: "Check the offer" }],
+      usages: [],
+    });
+
+    // It is in use, so nobody can delete it.
+    await expect(remove(offer)).rejects.toThrow("still referenced by 1 place(s)");
+    const listed = await as(ZHE, () => client.assets.list({ limit: 100 }));
+    expect(listed.find(({ id: assetId }) => assetId === offer)?.usageCount).toBe(1);
+
+    // Taking the words back closes the file again, and then it can go.
+    await as(ZHE, () => client.comments.delete({ commentId: comment.id }));
+    expect(await canOpen(LIN, offer)).toBe(false);
+    await remove(offer);
+    await expect(detail(OWNER, offer)).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+    // In the task itself: shown twice in one text is one place.
+    const plan = await upload(LIN);
+    const second = await ask(LIN, ZHE, { brief: { why: link(plan), materials: link(plan) } });
+    expect(await detail(ZHE, plan)).toMatchObject({
+      asset: { usageCount: 1 },
+      mentions: [{ kind: "task", id: second.id, title: second.title, href: `/tasks/${second.id}` }],
+    });
+    await expect(remove(plan)).rejects.toThrow("still referenced by 1 place(s)");
+
+    // Naming somebody else's upload neither opens it nor keeps it.
+    const secret = await upload(LIN);
+    await post(ZHE, onTask, link(secret));
+    expect(await canOpen(ZHE, secret)).toBe(false);
+    await remove(secret);
+
+    // On content, the file is as far as the content is.
+    const price = await upload(OWNER);
+    await post(OWNER, { subjectId: finance, subjectType: "node" }, link(price));
+    expect(await canOpen(OWNER, price)).toBe(true);
+    expect(await canOpen(ZHE, price)).toBe(false);
+
+    // It still counts where its owner can no longer look.
+    const folder = await as(OWNER, () => createFolder("menus"));
+    const menu = await upload(LIN);
+    await post(LIN, { subjectId: folder, subjectType: "node" }, link(menu));
+    expect(await canOpen(ZHE, menu)).toBe(true);
+    await as(OWNER, () => client.nodes.updateVisibility({ nodeId: folder, visibility: "private" }));
+    expect(await canOpen(ZHE, menu)).toBe(false);
+    expect(await detail(LIN, menu)).toMatchObject({ asset: { usageCount: 1 }, mentions: [] });
   });
 
   it("finds a task by its words or by who is in it", async () => {

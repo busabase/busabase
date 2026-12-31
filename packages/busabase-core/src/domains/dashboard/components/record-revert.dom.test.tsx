@@ -251,7 +251,6 @@ const renderDetail = (options: {
                 basePermissionLevel={options.basePermissionLevel}
                 baseSlug="deals"
                 client={client as unknown as BusabaseDashboardApiClient}
-                onDeleteChangeRequest={async () => undefined}
                 onReverted={onReverted}
                 record={record}
                 records={[record]}

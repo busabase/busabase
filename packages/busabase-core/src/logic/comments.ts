@@ -44,6 +44,7 @@ import {
   busabaseRecords,
   type CommentMentionPO,
   type CommentPO,
+  type CommentSourceMeta,
 } from "../db/schema";
 import { listTaskReaders, loadVisibleTask } from "../domains/tasks/logic/access";
 import { refreshTaskPages } from "../domains/tasks/logic/announce";
@@ -64,6 +65,7 @@ import {
   currentAuthorship,
   findPerson,
 } from "./authorship";
+import { recordCommentEvent } from "./comment-audit";
 import {
   dispatchAgentMentions,
   insertCommentMentions,
@@ -431,7 +433,7 @@ const assertMembersCanBeMentioned = async (
   });
 };
 
-const memberTargets = (mentions: readonly NormalizedCommentMention[]): string[] =>
+export const memberTargets = (mentions: readonly NormalizedCommentMention[]): string[] =>
   mentions.filter((mention) => mention.type === "member").map((mention) => mention.targetId);
 
 /** Opens a discussion somebody can settle. A task is settled as a whole instead. */
@@ -666,10 +668,15 @@ const toAnnouncement = async (
   };
 };
 
-// `z.input`, not `z.infer`: `mentions` has `.optional().default([])`, so the
-// inferred OUTPUT type makes it required while callers legitimately omit it.
-// `.parse()` below fills the default in. Matches `createDoc`/`createBase`.
-export const createComment = async (input: z.input<typeof createCommentInputSchema>) => {
+/**
+ * Everything that can refuse a comment, before anything is written. Apart from
+ * `postComment` for a review: its vote must not count when its words are refused.
+ *
+ * `z.input`, not `z.infer`: `mentions` has `.optional().default([])`, so the
+ * inferred OUTPUT type makes it required while callers legitimately omit it.
+ * `.parse()` below fills the default in. Matches `createDoc`/`createBase`.
+ */
+export const checkComment = async (input: z.input<typeof createCommentInputSchema>) => {
   assertCanWriteAsPerson("comments");
   const parsed = createCommentInputSchema.parse(input);
   const { db, links } = await readableSubject(parsed);
@@ -694,8 +701,9 @@ export const createComment = async (input: z.input<typeof createCommentInputSche
   if (parsed.asTask) assertCanBecomeTask(parsed, mentions);
 
   const authorId = resolveActorId(parsed.authorId);
+  const checked = { authorId, body, db, links, mentions, parsed };
   const repeated = await findByIdempotencyKey(db, authorId, parsed.idempotencyKey);
-  if (repeated) return replayComment(db, repeated, parsed, links);
+  if (repeated) return { ...checked, repeated, rootCommentId: null };
 
   await assertMembersCanBeMentioned(db, links, memberTargets(mentions));
   // A task is one conversation, so an answer to one of its comments just joins it.
@@ -703,6 +711,16 @@ export const createComment = async (input: z.input<typeof createCommentInputSche
     parsed.replyToCommentId && !links.taskId
       ? await resolveReplyRoot(db, parsed, parsed.replyToCommentId)
       : null;
+  return { ...checked, repeated: null, rootCommentId };
+};
+
+/** Save a checked comment, start the agents it mentions and tell the people it is for. */
+export const postComment = async (
+  checked: Awaited<ReturnType<typeof checkComment>>,
+  review?: CommentSourceMeta["review"],
+): Promise<CommentVO> => {
+  const { authorId, body, db, links, mentions, parsed, repeated, rootCommentId } = checked;
+  if (repeated) return replayComment(db, repeated, parsed, links);
 
   const timestamp = now();
   // One transaction: a comment without its mentions looks sent and reaches nobody.
@@ -717,7 +735,7 @@ export const createComment = async (input: z.input<typeof createCommentInputSche
         rootCommentId,
         authorId,
         body,
-        sourceMeta: currentAuthorship(),
+        sourceMeta: review ? { ...currentAuthorship(), review } : currentAuthorship(),
         idempotencyKey: parsed.idempotencyKey ?? null,
         createdAt: timestamp,
         updatedAt: timestamp,
@@ -726,6 +744,7 @@ export const createComment = async (input: z.input<typeof createCommentInputSche
       .onConflictDoNothing()
       .returning();
     if (!comment) return null;
+    await recordCommentEvent(tx, "comment.created", comment, timestamp);
     const mentionRows = await insertCommentMentions(tx, {
       commentId: comment.id,
       authorId,
@@ -791,6 +810,9 @@ export const createComment = async (input: z.input<typeof createCommentInputSche
   return toSingleCommentVO(db, comment, links);
 };
 
+export const createComment = async (input: z.input<typeof createCommentInputSchema>) =>
+  postComment(await checkComment(input));
+
 /**
  * Match the mentions of an edited body to the rows already stored, so that a
  * teammate who has read the mention is not told about it again and an agent
@@ -842,6 +864,7 @@ export const updateComment = async (input: z.input<typeof updateCommentInputSche
       .where(and(eq(busabaseComments.id, comment.id), isNull(busabaseComments.deletedAt)))
       .returning();
     if (!row) throw commentSubjectNotFound("Comment", comment.id);
+    if (row.body !== comment.body) await recordCommentEvent(tx, "comment.edited", row, timestamp);
     if (plan.removed.length > 0) {
       await tx.delete(busabaseCommentMentions).where(
         inArray(
@@ -890,10 +913,12 @@ export const deleteComment = async (input: { commentId: string }) => {
       .delete(busabaseCommentMentions)
       .where(eq(busabaseCommentMentions.commentId, comment.id))
       .returning();
-    await tx
+    const [deleted] = await tx
       .update(busabaseComments)
       .set({ body: "", deletedAt: timestamp, updatedAt: timestamp })
-      .where(eq(busabaseComments.id, comment.id));
+      .where(and(eq(busabaseComments.id, comment.id), isNull(busabaseComments.deletedAt)))
+      .returning();
+    if (deleted) await recordCommentEvent(tx, "comment.deleted", deleted, timestamp);
     if (links.taskId) {
       const people = mentioned.filter(({ targetType }) => targetType === "member");
       await withdrawQuestion(
@@ -943,6 +968,19 @@ const loadDiscussion = async (db: Db, commentId: string) => {
   return { root, links };
 };
 
+/** As `setResolved`, by somebody's own decision instead of along with a reply. */
+const changeResolved = (
+  db: Db,
+  action: "comment.resolved" | "comment.reopened",
+  root: CommentPO,
+  resolved: { at: Date; by: string } | null,
+) =>
+  db.transaction(async (tx) => {
+    const row = await setResolved(tx, root.id, resolved);
+    if (row) await recordCommentEvent(tx, action, row, resolved?.at);
+    return row;
+  });
+
 export const resolveComment = async (input: { commentId: string }) => {
   assertCanWriteAsPerson("comments");
   const db = await getDb();
@@ -956,7 +994,10 @@ export const resolveComment = async (input: { commentId: string }) => {
   // Keep the first resolver if two people press the button.
   const row = root.resolvedAt
     ? root
-    : await setResolved(db, root.id, { at: now(), by: resolveActorId(CURRENT_USER_ID) });
+    : await changeResolved(db, "comment.resolved", root, {
+        at: now(),
+        by: resolveActorId(CURRENT_USER_ID),
+      });
   return toSingleCommentVO(db, row ?? root, links);
 };
 
@@ -964,6 +1005,6 @@ export const reopenComment = async (input: { commentId: string }) => {
   assertCanWriteAsPerson("comments");
   const db = await getDb();
   const { root, links } = await loadDiscussion(db, input.commentId);
-  const row = await setResolved(db, root.id, null);
+  const row = root.resolvedAt ? await changeResolved(db, "comment.reopened", root, null) : root;
   return toSingleCommentVO(db, row ?? root, links);
 };

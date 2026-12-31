@@ -1,5 +1,7 @@
 // Form-as-Node DTO/VO schemas. Pure zod leaf — no db, no server imports.
+
 import { z } from "zod";
+import { FORMATTED_TEXT } from "../../contract/create-message";
 import { fieldHelpSchema, fieldNameSchema, fieldTypeSchema } from "../base/contract/base-schemas";
 
 /**
@@ -182,11 +184,13 @@ export type ListFormsVO = z.infer<typeof ListFormsVOSchema>;
 
 // ── DTO inputs ────────────────────────────────────────────────────────────
 
+const FORM_DESCRIPTION = `Under the title, for whoever fills it in: what it is for and what to have at hand. ${FORMATTED_TEXT}`;
+
 export const CreateFormInputSchema = z.object({
   nodeId: z.string().min(1),
   targetBaseId: z.string().min(1),
   name: z.string().min(1),
-  description: z.string().optional().default(""),
+  description: z.string().optional().default("").describe(FORM_DESCRIPTION),
   bindings: z.array(FormFieldBindingSchema).optional().default([]),
   page: FormPageSourceSchema.optional().default({}),
   share: FormShareInputSchema.optional().default({ isPublic: false, anonymousSubmit: false }),
@@ -195,7 +199,7 @@ export type CreateFormDTO = z.input<typeof CreateFormInputSchema>;
 
 export const UpdateFormInputSchema = z.object({
   name: z.string().min(1).optional(),
-  description: z.string().optional(),
+  description: z.string().optional().describe(FORM_DESCRIPTION),
   bindings: z.array(FormFieldBindingSchema).optional(),
   page: FormPageSourceSchema.optional(),
   share: FormShareInputSchema.optional(),

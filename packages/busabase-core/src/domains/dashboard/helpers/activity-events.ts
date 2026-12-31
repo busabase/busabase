@@ -16,7 +16,10 @@ import {
   getRecordTitle,
 } from "./change-request";
 import { formatOpaqueUserId, formatUserRefLabel, shortIdentifier } from "./format";
+import { nodeHref } from "./node-href";
 import { resolveSubmissionIdentity } from "./source-attribution";
+
+type AuditItem = Extract<ActivityItemVO, { kind: "audit" }>;
 
 export type ActivityEventTone = "audit" | "change_request" | "operation" | "commit" | "record";
 
@@ -28,7 +31,8 @@ export interface ActivityEvent {
   provenance?: ActivityProvenance;
   title: string;
   body: string;
-  href: string;
+  /** Where it opens, or null when there is nothing to open. */
+  href: string | null;
   sourceLabel?: string;
   timestamp: string;
   tone: ActivityEventTone;
@@ -114,6 +118,65 @@ const getChangeRequestActionLabel = (
   return messages?.activity.openedChangeRequest ?? "opened a change request";
 };
 
+/** What somebody did, for an action that has words of its own. */
+const wordsOf = (
+  action: string,
+  { activity: { actions } }: CoreI18nMessages = coreMessagesEn,
+): string | null =>
+  Object.hasOwn(actions, action) ? actions[action as keyof typeof actions] : null;
+
+const text = (value: unknown): string | null =>
+  typeof value === "string" && value.trim() ? value : null;
+
+/** What somebody can do now, or who can see it now: "Can edit", "Admin", "Everyone in the space". */
+const levelOf = (
+  { role, capability, to }: Record<string, unknown>,
+  { activity: { levels }, permissions }: CoreI18nMessages,
+): string | null => {
+  const names: Record<string, string> = {
+    ...levels,
+    read: permissions.roleRead,
+    changeRequest: permissions.roleChangeRequest,
+    write: permissions.roleWrite,
+    manage: permissions.roleManage,
+    private: permissions.accessRestrictedDefault,
+    workspace: permissions.everyone,
+  };
+  // A page with no setting of its own follows the folder it is in.
+  const level = to === null ? "inherited" : (role ?? capability ?? to);
+  return typeof level === "string" && Object.hasOwn(names, level) ? names[level] : null;
+};
+
+/** What an event with words of its own is about, and what else it names. */
+const auditSubject = (
+  { auditEvent: { action, metadata, recordId, changeRequestId }, node, record, task }: AuditItem,
+  messages: CoreI18nMessages = coreMessagesEn,
+): { title: string; body: string } => {
+  const named = [
+    text(metadata.principalName),
+    text(metadata.name) ?? text(metadata.agentSlug),
+    text(metadata.hostname),
+  ].filter((name) => name !== null);
+  const level = levelOf(metadata, messages);
+  const content =
+    node?.name ??
+    task?.title ??
+    (record
+      ? getRecordTitle(record, messages)
+      : recordId
+        ? shortIdentifier(recordId)
+        : changeRequestId
+          ? messages.activity.changeRequest
+          : // The node's id stays with the event when the node itself is purged.
+            metadata.nodeId || action === "node.purged"
+            ? (text(metadata.slug) ?? messages.activity.deletedContent)
+            : null);
+  const [title, ...rest] = content
+    ? [content, ...named]
+    : [...named, ...(named.length > 0 ? [] : [messages.activity.wholeSpace])];
+  return { title, body: [...rest, ...(level ? [level] : [])].join(" · ") };
+};
+
 const getAuditActionLabel = (event: AuditEventVO, messages?: CoreI18nMessages) => {
   if (event.action === "record.viewed") {
     return messages?.activity.viewedRecord ?? "viewed a record";
@@ -124,6 +187,8 @@ const getAuditActionLabel = (event: AuditEventVO, messages?: CoreI18nMessages) =
   if (event.action === "change_request.merged") {
     return messages?.activity.mergedChangeRequest ?? "merged a change request";
   }
+  const words = wordsOf(event.action, messages);
+  if (words) return words;
   return messages?.activity.recordedAuditEvent ?? "recorded an audit event";
 };
 
@@ -155,10 +220,6 @@ const directAuditActionKeys = {
   "asset.metadata_updated": "assetMetadataUpdated",
   "asset.text_written": "assetTextWritten",
   "asset.text_marked_none": "assetTextMarkedNone",
-  "node.metadata_updated": "nodeMetadataUpdated",
-  "node.settings_updated": "nodeSettingsUpdated",
-  "node.agent_prompts_updated": "nodeAgentPromptsUpdated",
-  "node.purged": "nodePurged",
 } as const satisfies Partial<
   Record<AuditEventVO["action"], keyof CoreI18nMessages["activity"]["auditActions"]>
 >;
@@ -200,7 +261,7 @@ export const getLocalizedAuditEventTitle = (event: AuditEventVO, messages: CoreI
   const actionKey = directAuditActionKeys[event.action as keyof typeof directAuditActionKeys];
   return actionKey
     ? messages.activity.auditActions[actionKey]
-    : messages.activity.recordedAuditEvent;
+    : (wordsOf(event.action, messages) ?? messages.activity.recordedAuditEvent);
 };
 
 export const getAuditEventTitle = (event: AuditEventVO) =>
@@ -312,6 +373,7 @@ export const buildActivityEventFromItem = (
 
   const event = item.auditEvent;
   const taskAction = taskActionOf(event);
+  const subject = wordsOf(event.action) ? auditSubject(item, messages) : null;
   const actor = buildActivityIdentity(
     event.actor,
     event.actorId,
@@ -324,31 +386,37 @@ export const buildActivityEventFromItem = (
       : getAuditActionLabel(event, messages),
     actorImage: actor.image,
     actorName: actor.name,
-    body: "",
+    body: subject?.body ?? "",
     href: item.task
       ? `/tasks/${item.task.id}`
       : event.recordId
         ? `/base/${item.record?.base.slug ?? "unknown"}/${event.recordId}`
         : event.changeRequestId
           ? `/inbox/${event.changeRequestId}`
-          : "/activity",
+          : item.node
+            ? nodeHref(item.node)
+            : null,
     id: `audit:${event.id}`,
     provenance: actor.provenance,
-    sourceLabel: taskAction
+    sourceLabel: item.task
       ? (messages ?? coreMessagesEn).nav.tasks
       : event.recordId
         ? item.record?.base.name
         : event.changeRequestId
           ? (messages?.activity.changeRequest ?? "change request")
-          : (messages?.activity.audit ?? "audit"),
+          : subject
+            ? undefined
+            : (messages?.activity.audit ?? "audit"),
     timestamp: item.timestamp,
     title: taskAction
       ? (item.task?.title ?? (messages ?? coreMessagesEn).nav.tasks)
-      : event.action === "record.viewed"
-        ? String(event.metadata.title ?? shortIdentifier(event.recordId))
-        : messages
-          ? getLocalizedAuditEventTitle(event, messages)
-          : getAuditEventTitle(event),
+      : subject
+        ? subject.title
+        : event.action === "record.viewed"
+          ? String(event.metadata.title ?? shortIdentifier(event.recordId))
+          : messages
+            ? getLocalizedAuditEventTitle(event, messages)
+            : getAuditEventTitle(event),
     tone: "audit",
   };
 };

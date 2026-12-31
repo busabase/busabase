@@ -741,3 +741,13 @@ export const isDerivedFieldSlug = (name: string, slug: string) =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "") === slug;
+
+/** The people it already names: who sent it in, and who reviewed it. */
+export const getPeopleOnChangeRequest = ({
+  reviews,
+  submittedBy,
+  submittedByUser,
+}: ChangeRequestVO) => [
+  { id: submittedBy, user: submittedByUser },
+  ...reviews.map((review) => ({ id: review.reviewerId, user: review.reviewer })),
+];

@@ -58,7 +58,7 @@ export const AssetVOSchema = z.object({
   size: z.number().int().nonnegative(),
   url: z.string(),
   contentHash: z.string().nullable(),
-  /** How many places reference this asset (Base records + Doc bodies). */
+  /** How many places reference this asset: content (Base records, Doc bodies), tasks and comments. */
   usageCount: z.number().int().nonnegative(),
   /** Drive Grep Retrieval text-slot status — see {@link AssetTextStatusSchema}. */
   textStatus: AssetTextStatusSchema,
@@ -119,10 +119,27 @@ export const AssetUsageVOSchema = z.object({
 });
 export type AssetUsageVO = z.infer<typeof AssetUsageVOSchema>;
 
+/** A task or a comment that shows a file. Only the ones the caller can open are listed. */
+export const AssetMentionVOSchema = z.object({
+  kind: z.enum(["task", "comment"]),
+  id: z.string(),
+  /** The task's title, or the name of what the comment is on. */
+  title: z.string().nullable(),
+  /** Page that shows it, or null when there is none. */
+  href: z.string().nullable(),
+});
+export type AssetMentionVO = z.infer<typeof AssetMentionVOSchema>;
+
 /** Asset detail = the library entry plus every place it is used. */
 export const AssetDetailVOSchema = z.object({
   asset: AssetVOSchema,
   usages: z.array(AssetUsageVOSchema),
+  mentions: z
+    .array(AssetMentionVOSchema)
+    .default([])
+    .describe(
+      "Tasks and comments that show this file, newest first. `asset.usageCount` counts these too, also the ones you cannot open.",
+    ),
 });
 export type AssetDetailVO = z.infer<typeof AssetDetailVOSchema>;
 
@@ -365,9 +382,14 @@ export type EditAssetContentInput = z.infer<typeof EditAssetContentInputSchema>;
  * the assets/drive domains and the Drive Grep Retrieval streaming reads, which
  * all stay server-side/byte-range, never a raw-binary oRPC response), so the
  * pragmatic, consistent-with-`AssetVO.url` shape is a resolved download URL:
- * `storage.getPublicUrl` locally (served by the existing static /uploads
- * route), or a presigned S3 URL in cloud deployments. Callers (browsers,
- * `busabase-dump`) then do a plain HTTP GET against `downloadUrl`.
+ * `storage.getPublicUrl(storageKey)` — a static local/dev-proxy path, or the
+ * public CDN/bucket URL in cloud deployments. It is NOT presigned and does not
+ * expire; it is not re-gated by Busabase permissions once handed out, and it
+ * moves if storage is reconfigured. Callers (browsers, `busabase-dump`) do a
+ * plain HTTP GET against `downloadUrl` right away; anything that persists a
+ * reference stores the assetId and resolves it again. `/api/assets/{assetId}/raw`
+ * is the stable address for browsers (permission check, then 302 to the current
+ * URL); on Cloud it authenticates by session only, not by Agent key.
  */
 export const AssetDownloadInputSchema = z.object({ assetId: z.string() });
 export type AssetDownloadInput = z.infer<typeof AssetDownloadInputSchema>;

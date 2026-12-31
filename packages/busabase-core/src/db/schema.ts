@@ -738,6 +738,8 @@ export const busabaseOperations = pgTable(
 export interface CommentSourceMeta {
   agent?: { id: string; name: string } | null;
   apiKeyName?: string | null;
+  /** The words of a review of the Change Request it is on, and what that review said. */
+  review?: "approved" | "rejected";
 }
 
 export const busabaseComments = pgTable(
@@ -768,7 +770,7 @@ export const busabaseComments = pgTable(
     rootCommentId: text("root_comment_id"),
     authorId: text("author_id").notNull(),
     body: text("body").notNull(),
-    /** The agent client the author wrote through. A self-reported label, never identity. */
+    /** Where it came from. The agent client is a self-reported label, never identity. */
     sourceMeta: jsonb("source_meta").$type<CommentSourceMeta>(),
     /** Discussion state. Only ever set on the comment that opened it. */
     resolvedAt: timestamp("resolved_at", { mode: "date" }),
@@ -912,6 +914,11 @@ export const busabaseAuditEvents = pgTable(
     commitId: text("commit_id").references(() => busabaseCommits.id, { onDelete: "set null" }),
     /** What happened to a task. Read under the task's own access rule, not a node's. */
     taskId: text("task_id").references(() => busabaseTasks.id, { onDelete: "cascade" }),
+    /**
+     * The content itself was changed: who may open it, its settings, its website.
+     * Its id is in `metadata.nodeId` too, for an event that outlives the row.
+     */
+    nodeId: text("node_id").references(() => busabaseNodes.id, { onDelete: "set null" }),
     metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
     createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
   },
@@ -923,6 +930,9 @@ export const busabaseAuditEvents = pgTable(
     index("busabase_audit_events_task_created_idx")
       .on(base.taskId, base.createdAt)
       .where(sql`${base.taskId} is not null`),
+    index("busabase_audit_events_node_created_idx")
+      .on(base.nodeId, base.createdAt)
+      .where(sql`${base.nodeId} is not null`),
   ],
 );
 

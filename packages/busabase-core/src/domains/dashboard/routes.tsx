@@ -108,6 +108,23 @@ export const getBusabaseDashboardRoutes = (
       breadcrumb: messages?.routes.changeRequest ?? "Change Request",
       title: messages?.routes.changeRequest ?? "Change Request",
     },
+    // The list of them, and one of them under the name of the list (`movedTo`).
+    ...[
+      "/change-requests",
+      "/change-requests/:changeRequestId",
+      "/change-requests/:changeRequestId/:operationId",
+    ].map((path) => ({
+      path,
+      component: dashboard,
+      breadcrumb: messages?.nav.changeRequests ?? "Change requests",
+      title: messages?.nav.changeRequests ?? "Change requests",
+    })),
+    {
+      path: "/comments",
+      component: dashboard,
+      breadcrumb: messages?.nav.comments ?? "Comments",
+      title: messages?.nav.comments ?? "Comments",
+    },
     {
       path: "/activity",
       component: dashboard,

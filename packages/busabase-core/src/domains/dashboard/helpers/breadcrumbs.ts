@@ -203,3 +203,25 @@ export const getNodeDetailBreadcrumbItems = (
     ancestors,
   );
 };
+
+/** The Activity page of one node: the way to the node, which opens from here, then "Activity". */
+export const getNodeActivityBreadcrumbItems = (
+  route: NodeDetailRoute | null,
+  node: Pick<LoadedNode, "name" | "slug" | "type"> | null,
+  messages: CoreI18nMessages,
+  ancestors: readonly BreadcrumbAncestor[] = [],
+): BusabaseBreadcrumbItem[] | null => {
+  if (!route) return null;
+  return withAncestorFolders(
+    [
+      { href: "/home", label: messages.nav.workspace },
+      {
+        href: (node && nodeHref(node)) ?? undefined,
+        isNode: true,
+        label: node?.name ?? getLocalizedNodeTypeLabel(messages, route.type),
+      },
+      { label: messages.nav.activity },
+    ],
+    ancestors,
+  );
+};

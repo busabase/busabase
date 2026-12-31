@@ -67,6 +67,7 @@ export const recordChangeTask: TaskDefinition<RecordChangeInput> = {
     {
       name: "fields",
       kind: "json",
+      jsonType: "object",
       appliesWhen: { param: "operation", values: ["update"] },
       description: 'New values keyed by field slug, e.g. {"status":"published"} (update only).',
     },

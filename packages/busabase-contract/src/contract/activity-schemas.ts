@@ -10,6 +10,15 @@ import { auditEventSchema, changeRequestSchema } from "./schemas";
 /** The task an activity event is about. */
 export const activityTaskSchema = z.object({ id: z.string(), title: z.string() });
 
+/** The content an activity event is about, enough to name it and to link to it. */
+export const activityNodeSchema = z.object({
+  id: z.string(),
+  type: z.string(),
+  slug: z.string(),
+  name: z.string(),
+});
+export type ActivityNodeVO = z.infer<typeof activityNodeSchema>;
+
 /**
  * One activity-feed row, discriminated by `kind`. Each carries the VO(s) the
  * client needs to render its title/body/href:
@@ -42,6 +51,10 @@ export const activityItemSchema = z.discriminatedUnion("kind", [
     auditEvent: auditEventSchema,
     record: recordSchema.nullable(),
     task: activityTaskSchema.nullable().optional().describe("The task a `task.*` event is about."),
+    node: activityNodeSchema
+      .nullable()
+      .optional()
+      .describe("The content the event is about, when it is about one node."),
   }),
 ]);
 

@@ -16,6 +16,7 @@ import { RECORD_PAGE_FIELD_GUIDANCE } from "busabase-contract/tasks";
 import { type AgentBrandConfig, renderAgentBrandText } from "./agent-brand";
 import { ATTACHMENT_TEXT_RULE_MARKDOWN } from "./attachment-text-rule";
 import { PEOPLE_RULES } from "./domains/tasks/agent-rules";
+import { FORMATTED_TEXT_RULE } from "./formatted-text-rule";
 import { BUSABASE_ONBOARDING_INTRO, renderOnboardingNextSteps } from "./onboarding-copy";
 import { PLAYBOOK_RULE_SECTION_TITLE, renderPlaybookRuleMarkdown } from "./playbook-rule";
 import { renderInstallOrUpdateSkills } from "./skill-version";
@@ -113,7 +114,7 @@ export function buildSkillMarkdown(origin: string, ctx?: SkillMarkdownContext): 
 
   const markdown = `---
 name: busabase
-description: "Busabase is the open-source database and workspace for AI agents, over HTTP: where the user, their team and their agents share records, docs, files, skills and apps. Use it to message a teammate (tell, ask, reply, give a task): it notifies them, so never leave a text to paste. Use it to remember, save or hand over work facts they will need again (a contact, a decision), and share it. Use it for team trackers, forms, dashboards and tools (as Busabase apps), and \\"from now on\\" procedures saved as skills. Before recurring work (a weekly report), check it for the team's skill. Look there for facts about the user's work before saying you don't know. If they name another place or channel, use that. A code repo's own conventions stay in the repo. Triggers, in any language: \\"tell / ask / reply to Ben\\", \\"get Ben to\\", \\"remind me to / note that I am away\\", \\"what's waiting for me\\", \\"save / track this\\", \\"what did we decide\\", any Busabase URL (*.busabase.com, localhost:15419), read through the API, never the page."
+description: "Busabase is the open-source database and workspace for AI agents, over HTTP: where the user, their team and their agents share records, docs, files, skills and apps. Use it to message a teammate (tell, ask, reply, give tasks): it notifies them, so never leave a text to paste. Use it to remember, save or hand over work facts they will need again (a contact, a decision), and share it. Use it for team trackers, forms, dashboards and tools (Busabase apps), and \\"from now on\\" procedures saved as skills. Before recurring work (a weekly report), check for the team's skill. Look there for facts about the user's work before saying you don't know. If they name another place or channel, use it. A code repo's own conventions stay in the repo. Triggers, in any language: \\"tell / ask / reply to Ben\\", \\"get Ben to\\", \\"Mei does X, Ben Y\\", \\"remind me to / note I am away\\", \\"what's waiting for me\\", \\"save / track this\\", \\"what did we decide\\", any Busabase URL (*.busabase.com, localhost:15419), read through the API, never the page."
 ---
 
 # Busabase Skill
@@ -732,6 +733,10 @@ ${authLine}  -H 'content-type: application/json' \\
   --data '{ "fields": { "title": "…", "body": "revised" }, "author": "agent" }'
 \`\`\`
 
+On a proposed record, send only the fields that change: the others stay as proposed. To take one
+out of the proposal, name it in \`"removeFields": ["stage"]\` (with \`"fields": {}\` when nothing
+else changes). For any other operation, such as a node or a file, send the whole payload.
+
 ## Expected Workflow
 ${
   isLocal
@@ -782,6 +787,8 @@ reads like "Create Acme Corp" or like "Create cmtmr1th34" — get both right on 
    Bad: \`"update"\`, \`"agent change"\`, or omitting it (the API fills a generic default).
 
 If one ChangeRequest bundles several operations, give each operation its own specific message.
+
+${FORMATTED_TEXT_RULE}
 
 ## Leave a node someone can use — scenario prompts
 

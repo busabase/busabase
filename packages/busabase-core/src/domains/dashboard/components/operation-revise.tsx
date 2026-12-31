@@ -89,9 +89,10 @@ export interface PayloadDraftEntry {
  * Seed the editor from the operation's CURRENT head payload — every key, not just
  * the ones the diff highlights as changed.
  *
- * This is load-bearing: `reviseOperation` replaces the commit payload wholesale
- * with what it is handed, so seeding from the diff (which filters out unchanged
- * fields) would silently drop them from the operation on the first save.
+ * This is load-bearing: for anything but a record write, `reviseOperation`
+ * replaces the commit payload wholesale with what it is handed, so seeding from
+ * the diff (which filters out unchanged fields) would silently drop them from the
+ * operation on the first save.
  */
 export const buildPayloadDraft = (
   changeRequest: ChangeRequestVO,

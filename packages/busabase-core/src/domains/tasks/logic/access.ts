@@ -159,7 +159,7 @@ export const listTaskReaders = async (task: TaskPO): Promise<UserRefVO[]> => {
   return [...readers, ...parties.filter((member) => !seen.has(member.id))];
 };
 
-/** Whoever joined and can still open it: only they are told how it ends. */
+/** Whoever joined and can still open it: what they cannot open is only a riddle to them. */
 export const joinedReaders = async (task: TaskPO): Promise<string[]> => {
   const joined = joinedIds(task);
   if (joined.length === 0 || !hasContextMemberRoster()) return joined;
@@ -168,17 +168,14 @@ export const joinedReaders = async (task: TaskPO): Promise<string[]> => {
 };
 
 /**
- * The two people, and whoever was named and has it now: what is said about it, or changed in it,
- * reaches them all.
+ * Everybody in it, the two people first: what is said about it, changed in it or
+ * becomes of it reaches them all. Somebody who does not want that leaves it.
  */
-export const whoHears = async (task: TaskPO): Promise<(string | null)[]> => {
-  const named = task.waitingOnId ? await joinedReaders(task) : [];
-  return [
-    task.requesterId,
-    task.assigneeId,
-    ...named.filter((personId) => personId === task.waitingOnId),
-  ];
-};
+export const whoHears = async (task: TaskPO): Promise<(string | null)[]> => [
+  task.requesterId,
+  task.assigneeId,
+  ...(await joinedReaders(task)),
+];
 
 /** The first of these who is still in the space; the first of them where a host has no members. */
 export const stillHere = async (personIds: readonly (string | null)[]): Promise<string | null> => {

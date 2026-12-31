@@ -38,7 +38,11 @@ const open = (tasks: PersonalTaskVO[], edition: "cloud" | "desktop" = "cloud") =
       teams: vi.fn(async () => []),
     },
     comments: { mentionable: vi.fn(async () => []) },
-    waiting: { list: vi.fn(async () => ({})) },
+    waiting: {
+      list: vi.fn(async () => ({
+        needsYou: { byKind: {}, count: 0, inOtherSpaces: [], items: [] },
+      })),
+    },
   };
   const orpc = createTanstackQueryUtils(server as unknown as BusabaseORPCClient);
   render(

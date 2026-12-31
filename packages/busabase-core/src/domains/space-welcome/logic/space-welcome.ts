@@ -13,6 +13,7 @@ import {
 import { and, eq } from "drizzle-orm";
 import type { BusabaseDatabase } from "../../../context";
 import { busabaseNodes } from "../../../db/schema";
+import { insertAuditEvent } from "../../../logic/audit-writer";
 import { busabaseSpaceWelcome } from "../schema/space-welcome";
 
 /** Resolved by the host/router; the logic never accepts a caller-provided space id. */
@@ -102,29 +103,43 @@ export const updateSpaceWelcome = async (
   const { nodeId, expectedVersion } = UpdateSpaceWelcomeInputSchema.parse(input);
   if (nodeId !== null) await assertWelcomeNode(db, actor.spaceId, nodeId);
   const updatedAt = new Date();
-  // An insert race is the same conflict as an update race: never overwrite a
-  // row that appeared after the editor loaded its initial empty state.
-  const [row] =
-    expectedVersion === 0
-      ? await db
-          .insert(busabaseSpaceWelcome)
-          .values({ spaceId: actor.spaceId, nodeId, version: 1, updatedAt })
-          .onConflictDoNothing({ target: busabaseSpaceWelcome.spaceId })
-          .returning()
-      : await db
-          .update(busabaseSpaceWelcome)
-          .set({ nodeId, version: expectedVersion + 1, updatedAt })
-          .where(
-            and(
-              eq(busabaseSpaceWelcome.spaceId, actor.spaceId),
-              eq(busabaseSpaceWelcome.version, expectedVersion),
-            ),
-          )
-          .returning();
-  if (!row) {
-    throw new ORPCError("CONFLICT", {
-      message: "The welcome page changed. Reload the latest version before saving again.",
-    });
-  }
-  return toVO(row);
+  const saved = await db.transaction(async (tx) => {
+    const [before] = await tx
+      .select({ nodeId: busabaseSpaceWelcome.nodeId })
+      .from(busabaseSpaceWelcome)
+      .where(eq(busabaseSpaceWelcome.spaceId, actor.spaceId));
+    // An insert race is the same conflict as an update race: never overwrite a
+    // row that appeared after the editor loaded its initial empty state.
+    const [row] =
+      expectedVersion === 0
+        ? await tx
+            .insert(busabaseSpaceWelcome)
+            .values({ spaceId: actor.spaceId, nodeId, version: 1, updatedAt })
+            .onConflictDoNothing({ target: busabaseSpaceWelcome.spaceId })
+            .returning()
+        : await tx
+            .update(busabaseSpaceWelcome)
+            .set({ nodeId, version: expectedVersion + 1, updatedAt })
+            .where(
+              and(
+                eq(busabaseSpaceWelcome.spaceId, actor.spaceId),
+                eq(busabaseSpaceWelcome.version, expectedVersion),
+              ),
+            )
+            .returning();
+    if (!row) {
+      throw new ORPCError("CONFLICT", {
+        message: "The welcome page changed. Reload the latest version before saving again.",
+      });
+    }
+    if ((before?.nodeId ?? null) !== row.nodeId)
+      await insertAuditEvent(
+        tx,
+        { action: "space.welcome_updated", nodeId, metadata: { version: row.version } },
+        updatedAt,
+        actor.spaceId,
+      );
+    return row;
+  });
+  return toVO(saved);
 };

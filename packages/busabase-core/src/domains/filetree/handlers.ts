@@ -83,6 +83,7 @@ import {
   resolveAssetFile,
   resolveAssetFileForMaterialization,
 } from "../assets/handlers";
+import { isAssetMentioned } from "../assets/logic/asset-mentions";
 import { handleAssetAttachmentRepoint } from "../assets/logic/asset-texts-logic";
 import { contentKindForMimeType } from "../assets/utils/content-kind";
 import {
@@ -261,7 +262,7 @@ const deleteOrphanedUploadedAsset = async (
     .from(busabaseAssetUsages)
     .where(eq(busabaseAssetUsages.assetId, assetId))
     .limit(1);
-  if (!usage) {
+  if (!usage && !(await isAssetMentioned(tx, assetId))) {
     await deleteAssetRow(assetId, tx);
   }
 };

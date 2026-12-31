@@ -130,8 +130,8 @@ import {
 } from "../domains/base/logic/lookup-formulas";
 import { resolveLookupValues } from "../domains/base/logic/lookup-values";
 import { loadBaseFieldDefs } from "../domains/base/logic/merge/record";
+import { createRecordFieldKeyResolver } from "../domains/base/logic/record-field-key-resolver";
 import { resolveReverseRelationValues } from "../domains/base/logic/reverse-relations";
-import { coerceNumberFieldValues } from "../domains/base/utils/number-field-values";
 import {
   isListPayloadOmitted,
   LIST_OMITTED_FIELD_VALUE,
@@ -195,6 +195,7 @@ import {
   mentionMemberIds,
   toCommentMentionVOs,
 } from "./comment-mention-store";
+import type { createCommentInputSchema } from "./comments";
 import { parseCommitPayload } from "./commit-payload-schemas";
 import { insertCommit } from "./commits";
 import { projectCommitFields, refreshRecordQueryStatistics } from "./field-values";
@@ -256,6 +257,7 @@ export const reviewInputSchema = z.object({
 
 export const reviseOperationInputSchema = z.object({
   fields: z.record(z.string(), z.unknown()),
+  removeFields: z.array(z.string()).optional(),
   message: z.string().optional().default("Revise operation"),
   author: z.string().optional().default("local-producer"),
   baseCommitId: z.string().optional(),
@@ -2624,6 +2626,67 @@ export const listRecordChangeRequests = async (
   );
 };
 
+/**
+ * What a proposed record says after a revision: the current proposal, with the
+ * values that were sent on top.
+ *
+ * A caller that corrects one field sends one field. Taking that as the whole
+ * proposal dropped every other value without a word, and the answer was a 200.
+ * So a field leaves the proposal only when `removeFields` names it.
+ */
+const mergeRevisedRecordFields = async (
+  db: Awaited<ReturnType<typeof getDb>>,
+  operation: OperationPO & { baseId: string },
+  {
+    fields,
+    removeFields = [],
+  }: Pick<z.infer<typeof reviseOperationInputSchema>, "fields" | "removeFields">,
+): Promise<Record<string, unknown>> => {
+  const [[base], defs, [head]] = await Promise.all([
+    db
+      .select({ slug: busabaseBases.slug })
+      .from(busabaseBases)
+      .where(eq(busabaseBases.id, operation.baseId))
+      .limit(1),
+    loadBaseFieldDefs(db, operation.baseId),
+    db
+      .select({ payload: busabaseCommits.payload })
+      .from(busabaseCommits)
+      .where(eq(busabaseCommits.id, operation.headCommitId))
+      .limit(1),
+  ]);
+  const resolveFieldKeys = createRecordFieldKeyResolver({
+    id: operation.baseId,
+    slug: base?.slug ?? operation.baseId,
+    fields: defs,
+  });
+  const proposed = (head?.payload ?? {}) as Record<string, unknown>;
+  const changed = await resolveFieldKeys(fields);
+  const next = { ...proposed, ...changed };
+  for (const key of removeFields) {
+    const [slug = key] = Object.hasOwn(proposed, key)
+      ? [key]
+      : Object.keys(await resolveFieldKeys({ [key]: null }, "removeFields"));
+    if (Object.hasOwn(changed, slug)) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: `Field ${slug} is in both \`fields\` and \`removeFields\`.`,
+      });
+    }
+    if (!Object.hasOwn(proposed, slug)) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: `Field ${slug} is not in this proposal, so it cannot be taken out. It proposes: ${Object.keys(proposed).join(", ")}.`,
+      });
+    }
+    delete next[slug];
+  }
+  if (removeFields.length > 0 && Object.keys(next).length === 0) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Nothing would be left to propose. Close the change request instead.",
+    });
+  }
+  return next;
+};
+
 export const reviseOperation = async (
   operationId: string,
   input: z.infer<typeof reviseOperationInputSchema>,
@@ -2749,9 +2812,15 @@ export const reviseOperation = async (
   const commitId = id("cmt");
   const isRecordWrite =
     operation.operation === "record_create" || operation.operation === "record_update";
+  if (parsed.removeFields?.length && !(isRecordWrite && operation.baseId)) {
+    throw new ORPCError("BAD_REQUEST", {
+      message:
+        "`removeFields` is for the fields of a proposed record. For any other operation, send the whole payload in `fields`.",
+    });
+  }
   const revisedFields =
     isRecordWrite && operation.baseId
-      ? coerceNumberFieldValues(parsed.fields, await loadBaseFieldDefs(db, operation.baseId))
+      ? await mergeRevisedRecordFields(db, { ...operation, baseId: operation.baseId }, parsed)
       : await rebaselineFormulaOperation(db, operation, parsed.fields);
 
   // Re-baseline a record_update op to the target record's CURRENT head so that
@@ -2829,14 +2898,26 @@ export const reviseOperation = async (
       author: resolveActorId(parsed.author),
       createdAt: timestamp,
     });
-    await tx
+    const [moved] = await tx
       .update(busabaseOperations)
       .set({
         headCommitId: commitId,
         ...(rebaselineCommitId ? { baseCommitId: rebaselineCommitId } : {}),
         updatedAt: timestamp,
       })
-      .where(eq(busabaseOperations.id, operation.id));
+      .where(
+        and(
+          eq(busabaseOperations.id, operation.id),
+          // The revision was built on this head. Another one in between would be lost.
+          eq(busabaseOperations.headCommitId, operation.headCommitId),
+        ),
+      )
+      .returning();
+    if (!moved) {
+      throw changeRequestConflict(
+        "Somebody revised this at the same moment. Nothing was changed; read it again",
+      );
+    }
   });
 
   // Field-value projection only applies to Base-scoped operations (record
@@ -3418,8 +3499,10 @@ export const reviewChangeRequest = async (
    * "reviewer" nor tells participants someone reviewed.
    *
    * `unchangedSince`: only if nobody has reworked it since then.
+   *
+   * `mentionedIds`: people who hear about it from the comment it is posted as.
    */
-  options: { automatic?: boolean; unchangedSince?: Date } = {},
+  options: { automatic?: boolean; unchangedSince?: Date; mentionedIds?: string[] } = {},
 ) => {
   await assertCanApproveChangeRequest(changeRequestId);
   await ensureReady();
@@ -3556,6 +3639,7 @@ export const reviewChangeRequest = async (
       changeRequestId: changeRequest.id,
       reviewerId: resolveActorId(CURRENT_USER_ID),
       verdict: parsed.verdict,
+      mentionedIds: options.mentionedIds ?? [],
     });
   }
 
@@ -5579,7 +5663,13 @@ const _mergeChangeRequest = async (
 
 export interface BatchReviewChangeRequestResult {
   results: Array<
-    | { changeRequestId: string; ok: true; status: string; changeRequest: ChangeRequestVO }
+    | {
+        changeRequestId: string;
+        ok: true;
+        status: string;
+        changeRequest: ChangeRequestVO;
+        commentId?: string;
+      }
     | { changeRequestId: string; ok: false; error: string; code?: string; data?: unknown }
   >;
 }
@@ -5610,6 +5700,45 @@ const batchFailure = (changeRequestId: string, error: unknown) => ({
     : {}),
 });
 
+type ReviewInput = z.infer<typeof reviewInputSchema>;
+type ReviewWords = Pick<z.input<typeof createCommentInputSchema>, "idempotencyKey" | "mentions">;
+
+/**
+ * A review whose words are meant for somebody: they are posted as a comment too,
+ * which is what starts an agent and tells a person. Refused before the vote when
+ * they cannot reach them; the vote comes first, so an agent finds it sent back.
+ */
+const reviewWithMentions = async (
+  changeRequestId: string,
+  { reason, verdict }: ReviewInput,
+  { idempotencyKey, mentions }: ReviewWords,
+) => {
+  if (!reason?.trim()) {
+    throw changeRequestBadRequest(
+      "Say in `reason` what the people and agents it mentions should do",
+    );
+  }
+  const { checkComment, memberTargets, postComment } = await import("./comments");
+  const words = await checkComment({
+    subjectType: "change_request",
+    subjectId: changeRequestId,
+    body: reason,
+    mentions,
+    idempotencyKey,
+  });
+  // Saved words mean that the vote counted: this is the retry of an answer that got lost.
+  const changeRequest = words.repeated
+    ? await getChangeRequest(changeRequestId)
+    : await reviewChangeRequest(
+        changeRequestId,
+        { reason: words.body, verdict },
+        { mentionedIds: memberTargets(words.mentions) },
+      );
+  if (!changeRequest) throw changeRequestNotFound(changeRequestId);
+  const { id: commentId } = await postComment(words, verdict);
+  return { changeRequest, commentId };
+};
+
 /**
  * Review many change requests with the same verdict in one call (for an agent
  * clearing a review queue — "approve all of these"). Each is reviewed independently;
@@ -5618,17 +5747,24 @@ const batchFailure = (changeRequestId: string, error: unknown) => ({
  */
 export const reviewChangeRequests = async (
   changeRequestIds: string[],
-  input: z.infer<typeof reviewInputSchema>,
+  { idempotencyKey, mentions = [], ...input }: ReviewInput & ReviewWords,
 ): Promise<BatchReviewChangeRequestResult> => {
+  if (mentions.length > 0 && changeRequestIds.length > 1) {
+    throw changeRequestBadRequest("Mention somebody in the review of one Change Request at a time");
+  }
   const results: BatchReviewChangeRequestResult["results"] = [];
   for (const changeRequestId of changeRequestIds) {
     try {
-      const changeRequest = await reviewChangeRequest(changeRequestId, input);
+      const { changeRequest, ...posted } =
+        mentions.length > 0
+          ? await reviewWithMentions(changeRequestId, input, { idempotencyKey, mentions })
+          : { changeRequest: await reviewChangeRequest(changeRequestId, input) };
       results.push({
         changeRequestId,
         ok: true,
         status: changeRequest.status,
         changeRequest,
+        ...posted,
       });
     } catch (error) {
       results.push(batchFailure(changeRequestId, error));

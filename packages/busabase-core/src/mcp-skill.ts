@@ -43,6 +43,7 @@ import {
   ATTACHMENT_TEXT_RULE_MARKDOWN,
 } from "./attachment-text-rule";
 import { PEOPLE_RULES, TASK_RULES } from "./domains/tasks/agent-rules";
+import { FORMATTED_TEXT_RULE } from "./formatted-text-rule";
 import { BUSABASE_ONBOARDING_INTRO, renderOnboardingNextSteps } from "./onboarding-copy";
 import {
   PLAYBOOK_RULE_HEADING,
@@ -245,7 +246,7 @@ ${renderPlaybookRuleMarkdown({ spaceTargeting })}
 Search playbooks before fetching a node's body, including when a URL gives only a slug. If
 \`nearNodeId\` is not known yet, omit it for this search; resolve the URL after the search.
 
-How, over MCP: \`${PLAYBOOKS_SEARCH_TOOL}\` with \`queries\` (the phrasings, up to 8), and \`nearNodeId\` when you know which node the user is on (optional: \`kinds\`, \`inNodeId\`, \`limit\`). Each item names its \`kind\`, \`nodeId\`, \`path\`, and \`matchedOn\`. Then \`${PLAYBOOKS_GET_TOOL}\` — \`{ kind: "prompt", nodeId, key }\` returns the prompt exactly as Ask Agent sends it; \`{ kind: "skill", nodeId }\` returns its \`SKILL.md\` and file list (read further files with \`node_file_read\`). Clients that show MCP prompts also list each custom prompt as a \`playbook__…\` prompt, and each skill is a resource at \`busabase://skill/{nodeId}\`.`;
+How, over MCP: \`${PLAYBOOKS_SEARCH_TOOL}\` with \`queries\` (the phrasings, up to 8), and \`nearNodeId\` when you know which node the user is on (optional: \`kinds\`, \`inNodeId\`, \`limit\`). Each item names its \`kind\`, \`nodeId\`, \`path\`, and \`matchedOn\`. Then \`${PLAYBOOKS_GET_TOOL}\` — \`{ kind: "prompt", nodeId, key }\` returns the prompt exactly as Ask Agent sends it; \`{ kind: "skill", nodeId }\` returns its \`SKILL.md\` and file list (read further files with \`node_file_read\`: \`{ kind: "skill", nodeId, filePath }\`). Clients that show MCP prompts also list each custom prompt as a \`playbook__…\` prompt, and each skill is a resource at \`busabase://skill/{nodeId}\`.`;
 
 /**
  * The URL-as-locator rule (see `url-locator-rule.ts`) plus the MCP calls that carry it out.
@@ -427,7 +428,7 @@ ${buildUrlLocatorSection(spaceTargeting, true)}
 | Look up records by an exact field value | \`record_find_by_field\` (one named field, not a search) |
 | Read exact lines instead of whole documents | \`nodes_read_lines\`, \`assets_read_text_lines\` |
 | Make an uploaded PDF, scan, image or recording searchable | \`assets_put_text\` (see "Files people need to find later") |
-| Skill / Drive / AirApp nodes and their files | \`node_list_files_trees\`, \`node_get_file_tree\`, \`node_files_list\`, \`node_file_read\` — all take \`kind\` (\`skill\`/\`drive\`/\`airapp\`) |
+| Skill / Drive / AirApp nodes and their files | \`node_list_files_trees\`, \`node_get_file_tree\`, \`node_files_list\`, \`node_file_read\` — all take \`kind\` (\`skill\`/\`drive\`/\`airapp\`); \`node_file_read\` also takes \`filePath\` |
 | Change files inside a Skill / Drive / AirApp | \`node_files_change_request\` (pass \`baseContentHash\` from \`node_file_read\` so a concurrent edit is caught) |
 | The review queue | \`change_request_query\` (\`countsOnly\` for per-tab totals), \`change_requests_get\` |
 | Does anything unfinished already target THIS node | \`change_request_query\` with \`affectsNodeId\` + \`limit: 1\` — matches the node directly, its Base, or any of the request's operations, so an empty result is conclusive. Check this before proposing, or you may overwrite pending work. Counts stay space-wide. |
@@ -461,6 +462,10 @@ ${ATTACHMENT_TEXT_RULE_MARKDOWN}
   \`assets_create_text_upload_url\`, PUT the text to the returned \`uploadUrl\`, then
   \`assets_put_text\` with its \`storageKey\`. Pass \`none: true\` when there is no text. Then
   \`grep\` for the phrase with \`sources: ["files"]\`.
+
+## Write for the reader
+
+${FORMATTED_TEXT_RULE}
 
 ## Proposing structure
 
@@ -561,13 +566,13 @@ it looks the way it does.
 - **Before a large edit, read the open comments on that content**, and tell the user what is still
   unsettled.
 - **Something may be waiting for your user**: a question, a task, or what broke and is theirs to repair
-  (a connection, a workflow, a key about to expire). When the space instructions come
+  (a connection, a workflow, a key about to expire, a plan without room). When the space instructions come
   back with \`waiting\` and the user means one of those ("do the poster one for me"), read the list before
   you edit anything and work on it as that task. Otherwise do what they asked first, then say in one line
   who is waiting or what broke and offer to open it: at most three, and how many more. "What is waiting for me?" and
   "who needs me?" are the same list: \`waiting_list\`. \`needsYou\` is stuck until the user acts; each
   entry says what you may do without asking (\`agentMay\`) and what needs their yes (\`askFirst\`).
-${spaceTargeting ? '  It covers the space you target. With `scope: "everywhere"` it also counts what waits in each of their other spaces (`needsYou.inOtherSpaces`): read one of them with its id as `targetSpaceId`.\n' : ""}  \`answered\` is only news. If the user says "not now", don't bring it up again this session. Answering
+${spaceTargeting ? "  It lists one space; `needsYou.inOtherSpaces` says how many wait in each of the others. Asked what\n  waits, read those too, one after the other, with the id as `targetSpaceId`, the most first: at most\n  three, and say what is left.\n" : ""}  \`answered\` is only news. If the user says "not now", don't bring it up again this session. Answering
   in the discussion, or resolving it, takes a question off the list; when it needs the other person again,
   mention them in your reply.
 - **A change waits for its reviewer, not for everybody.** \`agent_changes\` is one line for many changes of
@@ -614,8 +619,10 @@ A key is the user's sign-in for you, and it usually lasts 90 days.
 When a reviewer requests changes, the change request is **not** rejected — it moves to
 \`changes_requested\` and waits for you. Read it with \`change_requests_get\` (the requested-changes
 reason and any comments direct the revision), then call \`operations_revise\` on the operation that
-needs fixing, with the corrected content. That appends a new commit and returns the change request
-to \`in_review\` for re-review. Repeat until approved; only then does it merge.
+needs fixing, with the corrected content. On a proposed record that is only the fields that change:
+the others stay as proposed, and \`removeFields\` takes one out. For any other operation, send the
+whole payload. That appends a new commit and returns the change request to \`in_review\` for
+re-review. Repeat until approved; only then does it merge.
 
 ## Errors
 

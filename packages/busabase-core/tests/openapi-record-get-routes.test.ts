@@ -117,7 +117,7 @@ describe("Busabase OpenAPI record get route", () => {
     }
   });
 
-  it("keeps the compressed public API at 192 operations", async () => {
+  it("keeps the compressed public API at 193 operations", async () => {
     const spec = await getBusabaseOpenApiSpec();
     const operationCount = Object.values(spec.paths ?? {}).reduce(
       (count, pathItem) =>
@@ -319,10 +319,17 @@ describe("Busabase OpenAPI record get route", () => {
       expect(spec.paths?.["/api/v1/personal-tasks/{personalTaskId}"]?.[method]).toBeDefined();
     }
     // +4 -> 192: who reviews a change, and what is proposed in some content.
+    // +1 -> 193: the discussions the caller took part in, or that are still open.
     for (const place of ["nodes/{nodeId}", "change-requests/{changeRequestId}"]) {
       expect(spec.paths?.[`/api/v1/${place}/reviewer`]?.get).toBeDefined();
       expect(spec.paths?.[`/api/v1/${place}/reviewer`]?.put).toBeDefined();
     }
-    expect(operationCount).toBe(192);
+    // +4 -> 197: a website's short address: read it, check a name, choose it, remove it.
+    const shortAddress = spec.paths?.["/api/v1/airapps/{nodeId}/site/address"];
+    expect(shortAddress?.get).toBeDefined();
+    expect(shortAddress?.put).toBeDefined();
+    expect(shortAddress?.delete).toBeDefined();
+    expect(spec.paths?.["/api/v1/airapps/{nodeId}/site/address/check"]?.get).toBeDefined();
+    expect(operationCount).toBe(197);
   });
 });

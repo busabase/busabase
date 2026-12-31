@@ -65,6 +65,7 @@ import {
   setChangeReviewer,
   setNodeReviewer,
 } from "./logic/change-reviewers";
+import { listDiscussions } from "./logic/comment-discussions";
 import { grepUnified } from "./logic/grep";
 import type { ImplementedContractRouter } from "./logic/implemented-router-type";
 import { subscribeBusabaseLiveEvents } from "./logic/live-events";
@@ -378,6 +379,9 @@ const busabaseRouterImpl: EnhancedRouter<
     ),
     listMentions: busabase.comments.listMentions.handler(async ({ input }) =>
       listMentionInbox(await getDb(), input),
+    ),
+    listDiscussions: busabase.comments.listDiscussions.handler(async ({ input }) =>
+      listDiscussions(await getDb(), input),
     ),
     markMentionsRead: busabase.comments.markMentionsRead.handler(async ({ input }) =>
       markMentionsRead(await getDb(), input),

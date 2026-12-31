@@ -402,6 +402,8 @@ export interface MentionPromptSubject {
   kind: string;
   /** Rendered diff / snapshot. Empty string when there is nothing to show. */
   context: string;
+  /** Sent back for changes: what the comment asks for belongs in this one, not in a new one. */
+  sentBack?: boolean;
 }
 
 /** An earlier comment of the same discussion, so "do that" has something to refer to. */
@@ -430,6 +432,12 @@ export const buildMentionPrompt = (input: {
     `Comment from ${input.authorLabel}:`,
     input.body,
   ];
+  if (input.subject.sentBack) {
+    lines.push(
+      "",
+      `This ${input.subject.kind} was sent back for changes. If the comment asks you to change it, revise this one, so that it goes back to review. Do not open a new one.`,
+    );
+  }
   if (input.earlier && input.earlier.length > 0) {
     lines.push("", "Earlier in this discussion, oldest first:");
     for (const comment of input.earlier) lines.push(`${comment.authorLabel}: ${comment.body}`);
@@ -466,3 +474,39 @@ export const groupCommentDiscussions = <T extends { id: string; rootCommentId?: 
  */
 export const newCommentIdempotencyKey = (): string =>
   `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
+
+/** What was sent last and not confirmed yet, kept in a ref. Set it to null once it was. */
+export interface SendAttempt {
+  current: { content: string; key: string } | null;
+}
+
+/** The same content sent again is a retry and keeps its key; changed content is new. */
+export const attemptKey = (attempt: SendAttempt, content: unknown): string => {
+  const sent = JSON.stringify(content);
+  if (attempt.current?.content !== sent) {
+    attempt.current = { content: sent, key: newCommentIdempotencyKey() };
+  }
+  return attempt.current.key;
+};
+
+/**
+ * A review whose words were posted as a comment too. They are read there, with
+ * who was named and how the agent is doing, so the review need not repeat them.
+ */
+export const isSaidInComment = (
+  review: { reviewerId: string; reason: string | null },
+  comments: readonly {
+    authorId: string;
+    body: string;
+    deletedAt?: string | null;
+    resolvedAt?: string | null;
+  }[],
+): boolean =>
+  comments.some(
+    (comment) =>
+      comment.authorId === review.reviewerId &&
+      comment.body === review.reason &&
+      !comment.deletedAt &&
+      // A settled discussion is folded away.
+      !comment.resolvedAt,
+  );

@@ -13,9 +13,17 @@ export const ListWaitingInputSchema = z.object({
   scope: z
     .enum(["everywhere", "space"])
     .optional()
-    .default("space")
+    .default("everywhere")
     .describe(
-      "`space` (default): this space, and what is theirs alone. `everywhere`: the same, plus how many things wait in each of their other spaces (`needsYou.inOtherSpaces`); open a space to read its list.",
+      "`everywhere` (default): this space, what is theirs alone, and about how many things wait in each of their other spaces (`needsYou.inOtherSpaces`); ask again in one of those to read its list. `space`: without that number.",
+    ),
+  kinds: z
+    .array(z.string().min(1))
+    .min(1)
+    .max(30)
+    .optional()
+    .describe(
+      'Only these kinds under `needsYou`, such as `["comment"]`. Its `count` is then of these alone; `byKind` still names all.',
     ),
 });
 
@@ -129,8 +137,12 @@ export const WaitingVOSchema = z.object({
       inOtherSpaces: z
         .array(WaitingSpaceSchema.extend({ count: z.number().int() }))
         .describe(
-          "Only with `scope: everywhere`: about how many things wait in each of the caller's other spaces (tasks on their turn, unanswered mentions, changes they are the reviewer of). Not part of `count` or `items`.",
+          "About how many things wait in each of the caller's other spaces, the most first (tasks on their turn, unanswered mentions, changes they are the reviewer of). Not part of `count` or `items`: ask again in that space to read them. Empty with `scope: space`.",
         ),
+      byKind: z
+        .record(z.string(), z.number().int())
+        .optional()
+        .describe('How many of each kind, for example `{ "comment": 2 }`. Always all of them.'),
     })
     .describe("Stuck until the caller does something."),
   youWaitFor: waitingListSchema.describe(
@@ -158,7 +170,10 @@ export const WaitingVOSchema = z.object({
  * the caller and who is behind them, never what they wrote.
  */
 export const WaitingSummaryVOSchema = z.object({
-  count: z.number().int().positive(),
+  /** In this space. It may be 0 when something waits in another one. */
+  count: z.number().int(),
+  /** About how many wait in all their other spaces together. Left out when none do. */
+  inOtherSpaces: z.number().int().positive().optional(),
   /** How many of each kind, for example `{ "comment": 2 }`. */
   byKind: z.record(z.string(), z.number().int()),
   /** Who is waiting, at most three names. */

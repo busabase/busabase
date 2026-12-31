@@ -21,20 +21,23 @@ import {
   Reply,
   Sparkles,
 } from "lucide-react";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { fmt, useCoreI18n, useCoreLocale } from "../../../i18n";
 import { presentCoreError } from "../../../i18n/localize-error";
 import { waitingMessages } from "../../../i18n/waiting";
 import {
+  attemptKey,
   type CommentDiscussion,
   groupCommentDiscussions,
-  newCommentIdempotencyKey,
+  type SendAttempt,
 } from "../../../logic/comment-mentions";
 import { toTaskWords } from "../../tasks/utils/task-words";
-import type { CommentsClient } from "../helpers/comments-client";
+import { type CommentsClient, commentsOn } from "../helpers/comments-client";
 import { formatFullTime, formatMoment, formatUserRefLabel } from "../helpers/format";
+import { useDashboardOrpc } from "../orpc-context";
 import { CommentComposer, type CommentSubmission } from "./comment-composer";
 import { UserAvatar, UserRefButton } from "./identity";
+import { RichText } from "./rich-text";
 import { ShimmerSkeleton as Skeleton } from "./shimmer-skeleton";
 import { openAgentChatTab } from "./side-panel-sources";
 
@@ -55,140 +58,6 @@ export function CommentAvatar({ ai, authorId }: { ai?: boolean; authorId: string
       }`}
     >
       {ai ? <Sparkles size={13} /> : getAuthorInitials(authorId)}
-    </div>
-  );
-}
-
-/**
- * One mention chip, rendered from the persisted span — never from a regex over
- * the stored text. That is the whole reason mentions are structured: an agent
- * catalog name like "Claude Code" contains a space and collides with prose, so
- * "ask claude code about this" must render as ordinary words.
- */
-function MentionChip({ mention, text }: { mention: CommentMentionVO; text: string }) {
-  return (
-    <span
-      className={`rounded px-0.5 font-medium ${
-        mention.type === "agent"
-          ? "bg-ai/17 text-ai-strong dark:text-ai-soft"
-          : "bg-primary/10 text-primary"
-      }`}
-      title={mention.label}
-    >
-      {text}
-    </span>
-  );
-}
-
-/**
- * Render one run of body text, highlighting any mention whose span falls
- * entirely inside it.
- *
- * `absoluteStart` is where `text` begins in the whole comment body, because the
- * persisted spans are absolute and the renderer works line by line (blockquote
- * prefixes are stripped for display, which shifts everything after them).
- * Slicing is done with `String.prototype.slice` on validated spans, so a
- * surrogate pair is never cut in half.
- */
-export function renderMentionedText(
-  text: string,
-  absoluteStart: number,
-  mentions: readonly CommentMentionVO[],
-) {
-  const end = absoluteStart + text.length;
-  const inside = mentions
-    .filter((mention) => mention.start >= absoluteStart && mention.end <= end)
-    .sort((a, b) => a.start - b.start);
-  if (inside.length === 0) return text;
-
-  const parts: React.ReactNode[] = [];
-  let cursor = absoluteStart;
-  for (const mention of inside) {
-    if (mention.start < cursor) continue; // defensive: overlapping spans are rejected server-side
-    if (mention.start > cursor) {
-      parts.push(
-        <Fragment key={`t${cursor}`}>
-          {text.slice(cursor - absoluteStart, mention.start - absoluteStart)}
-        </Fragment>,
-      );
-    }
-    parts.push(
-      <MentionChip
-        key={mention.id}
-        mention={mention}
-        text={text.slice(mention.start - absoluteStart, mention.end - absoluteStart)}
-      />,
-    );
-    cursor = mention.end;
-  }
-  if (cursor < end) {
-    parts.push(<Fragment key={`t${cursor}`}>{text.slice(cursor - absoluteStart)}</Fragment>);
-  }
-  return parts;
-}
-
-interface BodyLine {
-  quote: boolean;
-  text: string;
-  /** Absolute offset of `text` in the untouched body, after any `>` prefix. */
-  start: number;
-}
-
-/**
- * Split a body into lines that remember where they came from.
- *
- * The `>` prefix of a quoted line is dropped for display, which shortens the
- * line — so the only way a mention span still lines up is to carry each line's
- * post-prefix absolute offset rather than recomputing from the rendered text.
- */
-export const splitBodyLines = (body: string): BodyLine[] => {
-  const lines: BodyLine[] = [];
-  let offset = 0;
-  for (const raw of body.split("\n")) {
-    const quote = raw.startsWith(">");
-    const prefix = quote ? (raw.match(/^>\s?/)?.[0].length ?? 1) : 0;
-    lines.push({ quote, text: raw.slice(prefix), start: offset + prefix });
-    offset += raw.length + 1; // + the "\n" that `split` consumed
-  }
-  return lines;
-};
-
-export function CommentBody({
-  body,
-  mentions = [],
-}: {
-  body: string;
-  mentions?: readonly CommentMentionVO[];
-}) {
-  // Group consecutive `>` lines into styled blockquotes (flat quote-reply).
-  const blocks: { quote: boolean; lines: BodyLine[] }[] = [];
-  for (const line of splitBodyLines(body)) {
-    const last = blocks.at(-1);
-    if (last && last.quote === line.quote) {
-      last.lines.push(line);
-    } else {
-      blocks.push({ quote: line.quote, lines: [line] });
-    }
-  }
-  return (
-    <div className="mt-1 text-sm leading-6">
-      {blocks.map((block) => (
-        <div
-          className={
-            block.quote
-              ? "my-1 break-words whitespace-pre-wrap border-muted-foreground/30 border-l-2 pl-2.5 text-muted-foreground"
-              : "break-words whitespace-pre-wrap"
-          }
-          key={`b${block.lines[0]?.start ?? 0}`}
-        >
-          {block.lines.map((line, index) => (
-            <Fragment key={line.start}>
-              {index > 0 ? "\n" : null}
-              {renderMentionedText(line.text, line.start, mentions)}
-            </Fragment>
-          ))}
-        </div>
-      ))}
     </div>
   );
 }
@@ -368,7 +237,9 @@ export function CommentItem({
         </div>
         {children ?? (
           <>
-            <CommentBody body={comment.body} mentions={comment.mentions} />
+            <RichText className="mt-1 text-sm leading-6" mentions={comment.mentions}>
+              {comment.body}
+            </RichText>
             <AgentMentionStatus mentions={comment.mentions} />
           </>
         )}
@@ -449,11 +320,9 @@ export function SubjectCommentThread({
   const messages = useCoreI18n();
   const locale = useCoreLocale();
   const queryClient = useQueryClient();
-  const queryKey = ["busabase", "comments", subjectType, subjectId];
-  const commentsQuery = useQuery({
-    queryFn: () => client.listComments({ subjectId, subjectType }),
-    queryKey,
-  });
+  const orpc = useDashboardOrpc();
+  const commentsRead = commentsOn(client, subjectType, subjectId);
+  const commentsQuery = useQuery(commentsRead);
   const [replyingTo, setReplyingTo] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   // Collapsed unless a mention leads into it; the person's own choice wins.
@@ -461,32 +330,25 @@ export function SubjectCommentThread({
   const [error, setError] = useState<string | null>(null);
   // One key per text and place: the same text sent again is a retry, changed
   // text is a new comment.
-  const attempt = useRef<{ content: string; key: string } | null>(null);
+  const attempt = useRef<SendAttempt["current"]>(null);
 
   const mutationOptions = {
     onError: (mutationError: Error) =>
       setError(presentCoreError(messages, locale, mutationError, messages.comments.failed)),
     onSuccess: () => {
       setError(null);
-      return queryClient.invalidateQueries({ queryKey });
+      // The page with all the discussions may be open beside this one.
+      if (orpc) void queryClient.invalidateQueries({ queryKey: orpc.comments.key() });
+      return queryClient.invalidateQueries({ queryKey: commentsRead.queryKey });
     },
   };
   const createMutation = useMutation({
     ...mutationOptions,
     mutationFn: async (input: CommentSubmission & { replyToCommentId?: string }) => {
-      const content = JSON.stringify([
-        input.replyToCommentId ?? null,
-        input.body,
-        input.mentions,
-        input.asTask ?? null,
-      ]);
-      if (attempt.current?.content !== content) {
-        attempt.current = { content, key: newCommentIdempotencyKey() };
-      }
       const created = await client.createComment({
         authorId: "local-admin",
         ...input,
-        idempotencyKey: attempt.current.key,
+        idempotencyKey: attemptKey(attempt, input),
         subjectId,
         subjectType,
       });

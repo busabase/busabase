@@ -28,6 +28,7 @@ import { busabaseTasks } from "../src/domains/tasks/schema/tasks";
 import { nextDaysFrom, nextDaysInput } from "../src/domains/tasks/utils/next-days";
 import { addDays } from "../src/domains/tasks/utils/task-days";
 import { loadHomeStart } from "../src/domains/waiting/logic/home-start";
+import { rememberedElsewhere } from "../src/domains/waiting/logic/waiting";
 import { unassignedInput, waitingHereInput } from "../src/domains/waiting/utils/waiting-view";
 import { busabaseWorkflowRuns } from "../src/domains/workflow/schema/workflow-runs";
 import { withRequestAttribution } from "../src/logic/request-attribution";
@@ -205,6 +206,7 @@ describe("what needs me", () => {
     await db.delete(busabaseChangeRequests);
     await db.delete(busabaseAgentSessions);
     await db.delete(busabaseWorkflowRuns);
+    rememberedElsewhere.forgetAll();
     events = [];
   });
 
@@ -951,6 +953,16 @@ describe("what needs me", () => {
         "crq_pile_0",
         "crq_pile_1",
       ]);
+      // A page about one kind of thing gets its own first ones, and how many there are of each.
+      const changes = await as(
+        BO,
+        () => client.waiting.list({ limit: 2, kinds: ["change_request"] }),
+        { waiting } as never,
+      );
+      expect(changes.needsYou.count).toBe(needsYou.byKind?.change_request);
+      expect(changes.needsYou.items.map((item) => item.id)).toEqual([id, "crq_pile_0"]);
+      expect(changes.needsYou.byKind).toEqual(needsYou.byKind);
+      expect(Object.values(needsYou.byKind ?? {}).reduce((sum, count) => sum + count)).toBe(63);
       // Whoever asked is named to an agent, not only those who left changes lying.
       const { waiting: line } = await as(BO, () => client.spaceInstructions.get());
       expect(line).toMatchObject({ count: 62, byKind: { task: 1 } });
@@ -1389,7 +1401,6 @@ describe("what needs me", () => {
   });
 
   describe("several spaces", () => {
-    const everywhere = (actorId: string) => list(actorId, { scope: "everywhere" });
     /** Bo asked something in Agency: a task, a mention, or a change on what Bo reviews there. */
     const inAgency = {
       task: (title = "There") => create(LIN, { assignee: BO, title }, { in: AGENCY }),
@@ -1426,7 +1437,7 @@ describe("what needs me", () => {
     it("lists this space only, and counts each other space beside it", async () => {
       const here = await create(LIN, { assignee: BO, title: "Here" });
       await inAgency.task();
-      const { needsYou } = await everywhere(BO);
+      const { needsYou } = await list(BO);
       expect(needsYou.items.map(({ space, text, url }) => [text, space?.id, url])).toEqual([
         ["Here", SHOP, `https://shop.test/dashboard/${SHOP}/tasks/${here.id}`],
       ]);
@@ -1438,14 +1449,14 @@ describe("what needs me", () => {
       await inAgency.task();
       await inAgency.mention();
       await inAgency.change();
-      expect((await everywhere(BO)).needsYou.inOtherSpaces).toEqual([
+      expect((await list(BO)).needsYou.inOtherSpaces).toEqual([
         { id: AGENCY, name: AGENCY, count: 3 },
       ]);
     });
 
     it("stops counting a mention once they answered it", async () => {
       const asked = await inAgency.mention();
-      expect((await everywhere(BO)).needsYou.inOtherSpaces).toEqual([
+      expect((await list(BO)).needsYou.inOtherSpaces).toEqual([
         { id: AGENCY, name: AGENCY, count: 1 },
       ]);
       await as(
@@ -1459,22 +1470,24 @@ describe("what needs me", () => {
           }),
         { in: AGENCY },
       );
-      expect((await everywhere(BO)).needsYou.inOtherSpaces).toEqual([]);
+      expect((await list(BO)).needsYou.inOtherSpaces).toEqual([]);
     });
 
     it("names only the spaces where something waits", async () => {
       await create(LIN, { assignee: BO, title: "Here" });
-      expect((await everywhere(BO)).needsYou).toMatchObject({ count: 1, inOtherSpaces: [] });
+      expect((await list(BO)).needsYou).toMatchObject({ count: 1, inOtherSpaces: [] });
     });
 
-    it("stays in this space by default", async () => {
+    it("leaves the other spaces out when asked for this one alone", async () => {
       await inAgency.task();
-      expect(await list(BO)).toMatchObject({ needsYou: { count: 0, inOtherSpaces: [] } });
+      expect(await list(BO, { scope: "space" })).toMatchObject({
+        needsYou: { count: 0, inOtherSpaces: [] },
+      });
     });
 
     it("shows nothing of a space the person is not in", async () => {
       await create(LIN, { assignee: BO, title: "Secret client" }, { in: AGENCY });
-      const seen = await everywhere(MEI);
+      const seen = await list(MEI);
       expect(JSON.stringify(seen)).not.toContain("Secret client");
       expect(seen.needsYou.inOtherSpaces).toEqual([]);
     });
@@ -1484,7 +1497,7 @@ describe("what needs me", () => {
       const runIn = vi.fn(async () => {
         throw new Error("must not be called");
       });
-      const seen = await as(BO, () => client.waiting.list({ scope: "everywhere" }), {
+      const seen = await as(BO, () => client.waiting.list({}), {
         waiting: { ...contextOf(BO, SHOP).waiting, runIn } as never,
       });
       expect(runIn).not.toHaveBeenCalled();
@@ -1494,13 +1507,13 @@ describe("what needs me", () => {
 
     it("says so when one kind cannot be read, and shows the others", async () => {
       const task = await create(LIN, { assignee: BO });
-      expect(await everywhere(BO)).not.toHaveProperty("incomplete");
+      expect(await list(BO)).not.toHaveProperty("incomplete");
       const waiting = contextOf(BO, SHOP).waiting;
       const broken = async () => {
         throw new Error("no connection");
       };
       for (const part of [{ here: { broken } }, { own: { broken } }, { otherSpaces: broken }]) {
-        const seen = await as(BO, () => client.waiting.list({ scope: "everywhere" }), {
+        const seen = await as(BO, () => client.waiting.list({}), {
           waiting: { ...waiting, ...part } as never,
         });
         expect(seen.needsYou.items.map(({ id }) => id)).toEqual([task.id]);
@@ -1546,8 +1559,50 @@ describe("what needs me", () => {
       await create(LIN, { assignee: BO, title: "Delete everything" });
       await inAgency.task("Elsewhere");
       const read = await as(BO, () => client.spaceInstructions.get());
-      expect(read.waiting).toMatchObject({ count: 1, byKind: { task: 1 }, from: ["Lin"] });
-      expect(JSON.stringify(read)).not.toContain("Delete everything");
+      expect(read.waiting).toMatchObject({
+        count: 1,
+        inOtherSpaces: 1,
+        byKind: { task: 1 },
+        from: ["Lin"],
+      });
+      expect(read.waiting?.note).toContain("inOtherSpaces");
+      expect(JSON.stringify(read)).not.toMatch(/Delete everything|Elsewhere/);
+    });
+
+    it("says so when something waits in another space only, and nothing when none does", async () => {
+      await inAgency.task();
+      const read = (actorId: string) => as(actorId, () => client.spaceInstructions.get());
+      expect((await read(BO)).waiting).toMatchObject({ count: 0, inOtherSpaces: 1, from: [] });
+      expect(await read(MEI)).not.toHaveProperty("waiting");
+    });
+
+    it("counts them once for all the tasks an agent starts in a few minutes", async () => {
+      await inAgency.task();
+      const waiting = contextOf(BO, SHOP).waiting;
+      const otherSpaces = vi.fn(async () => [{ id: AGENCY, name: AGENCY }]);
+      const read = () =>
+        as(BO, () => client.spaceInstructions.get(), {
+          waiting: { ...waiting, otherSpaces } as never,
+        });
+      const reads = await Promise.all([read(), read(), read()]);
+      reads.push(await read());
+      expect(reads.map((answer) => answer.waiting?.inOtherSpaces)).toEqual([1, 1, 1, 1]);
+      expect(otherSpaces).toHaveBeenCalledTimes(1);
+    });
+
+    it("still says what waits here when the others cannot be counted", async () => {
+      await create(LIN, { assignee: BO });
+      const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+      const otherSpaces = async () => {
+        throw new Error("no connection");
+      };
+      const { waiting } = await as(BO, () => client.spaceInstructions.get(), {
+        waiting: { ...contextOf(BO, SHOP).waiting, otherSpaces } as never,
+      });
+      expect(waiting).toMatchObject({ count: 1 });
+      expect(waiting).not.toHaveProperty("inOtherSpaces");
+      expect(quiet).toHaveBeenCalled();
+      quiet.mockRestore();
     });
   });
 

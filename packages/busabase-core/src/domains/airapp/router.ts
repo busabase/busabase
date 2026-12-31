@@ -4,7 +4,10 @@ import { readAgentPreview, startAgentPreview, stopAgentPreview } from "./logic/a
 import { runOrAttachSession, stopRunSession } from "./logic/run-session";
 import {
   bindSiteDomain,
+  checkSiteAddress,
+  clearSiteAddress,
   deploySitePreview,
+  getSiteAddress,
   getSiteDomains,
   getSiteEnvironment,
   getSiteLogs,
@@ -14,6 +17,7 @@ import {
   republishSite,
   rollbackSite,
   saveSiteEnvironment,
+  setSiteAddress,
   setSitePrimaryDomain,
   unbindSiteDomain,
   unpublishSite,
@@ -45,6 +49,16 @@ export const airappRouter = {
   ),
   siteRollback: os.airapps.siteRollback.handler(({ input }) =>
     rollbackSite(input.nodeId, input.version),
+  ),
+  siteAddress: os.airapps.siteAddress.handler(({ input }) => getSiteAddress(input.nodeId)),
+  siteCheckAddress: os.airapps.siteCheckAddress.handler(({ input }) =>
+    checkSiteAddress(input.nodeId, input.slug),
+  ),
+  siteSetAddress: os.airapps.siteSetAddress.handler(({ input }) =>
+    setSiteAddress(input.nodeId, input.slug),
+  ),
+  siteClearAddress: os.airapps.siteClearAddress.handler(({ input }) =>
+    clearSiteAddress(input.nodeId),
   ),
   siteDomains: os.airapps.siteDomains.handler(({ input }) => getSiteDomains(input.nodeId)),
   siteBindDomain: os.airapps.siteBindDomain.handler(({ input }) =>
