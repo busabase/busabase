@@ -13,10 +13,11 @@ import {
   busabaseOperations,
   busabaseRecords,
 } from "../db/schema";
-import { buildAuditSubjectAclSql } from "./acl-list-sql";
+import { type AclPlan, buildAuditSubjectAclSql } from "./acl-list-sql";
 import { hydrateAuditEvents } from "./audit-hydrate";
 import { type auditEventInputSchema, insertAuditEvent } from "./audit-writer";
 import { listInputSchema } from "./kernel";
+import { readNewestFirst } from "./newest-first";
 import { assertNodePermission, assertWorkspacePermission } from "./node-acl";
 
 export { listInputSchema };
@@ -181,30 +182,29 @@ const listVisibleChangeRequestIds = async (
  * The same rule is now the WHERE (see `buildAuditSubjectAclSql`; events that
  * name a change request follow `filterVisibleChangeRequestRows`, the others
  * `assertAuditSubjectPermission`), the walk is keyset, and only flagged events
- * are re-checked in JS. The rule is evaluated row by row (`probe`): the walk
- * stops after a page, and letting PostgreSQL hash every change request and
- * operation of the space first made a manager's call 10x slower on 70k rows.
+ * are re-checked in JS. How the walk stays short for those who see everything
+ * and for those who see next to nothing: `readNewestFirst`.
  */
 export const listAuditEvents = async (input?: z.input<typeof listInputSchema>) => {
   const { ensureReady } = await import("./seed");
   await ensureReady();
   const db = await getDb();
   const parsed = listInputSchema.parse(input);
-  const acl = buildAuditSubjectAclSql(
-    db,
-    {
-      baseId: busabaseAuditEvents.baseId,
-      recordId: busabaseAuditEvents.recordId,
-      changeRequestId: busabaseAuditEvents.changeRequestId,
-      operationId: busabaseAuditEvents.operationId,
-      commitId: busabaseAuditEvents.commitId,
-      taskId: busabaseAuditEvents.taskId,
-      nodeId: busabaseAuditEvents.nodeId,
-    },
-    "list",
-    // The index walk stops after a page: look rows up one by one.
-    "probe",
-  );
+  const aclFor = (plan: AclPlan) =>
+    buildAuditSubjectAclSql(
+      db,
+      {
+        baseId: busabaseAuditEvents.baseId,
+        recordId: busabaseAuditEvents.recordId,
+        changeRequestId: busabaseAuditEvents.changeRequestId,
+        operationId: busabaseAuditEvents.operationId,
+        commitId: busabaseAuditEvents.commitId,
+        taskId: busabaseAuditEvents.taskId,
+        nodeId: busabaseAuditEvents.nodeId,
+      },
+      "list",
+      plan,
+    );
   const events: (typeof busabaseAuditEvents.$inferSelect)[] = [];
   const batchSize = Math.max(parsed.limit, 20);
   let after: { createdAt: Date; id: string } | null = null;
@@ -218,16 +218,30 @@ export const listAuditEvents = async (input?: z.input<typeof listInputSchema>) =
           ),
         )
       : undefined;
+    const where = and(eq(busabaseAuditEvents.spaceId, getContextSpaceId()), keyset);
     const candidates: (typeof busabaseAuditEvents.$inferSelect & { needsScopeCheck: boolean })[] =
-      await db
-        .select({
-          ...getTableColumns(busabaseAuditEvents),
-          needsScopeCheck: sql<boolean>`${acl.needsScopeCheck}`,
-        })
-        .from(busabaseAuditEvents)
-        .where(and(eq(busabaseAuditEvents.spaceId, getContextSpaceId()), acl.visible, keyset))
-        .orderBy(desc(busabaseAuditEvents.createdAt), desc(busabaseAuditEvents.id))
-        .limit(batchSize);
+      await readNewestFirst(
+        db,
+        {
+          table: busabaseAuditEvents,
+          at: busabaseAuditEvents.createdAt,
+          id: busabaseAuditEvents.id,
+          where,
+        },
+        batchSize,
+        ({ newest, plan, within }) => {
+          const acl = aclFor(plan);
+          return db
+            .select({
+              ...getTableColumns(busabaseAuditEvents),
+              needsScopeCheck: sql<boolean>`${acl.needsScopeCheck}`,
+            })
+            .from(busabaseAuditEvents)
+            .where(and(where, within, acl.visible))
+            .orderBy(newest, desc(busabaseAuditEvents.id))
+            .limit(batchSize);
+        },
+      );
     // Flagged events take the per-event path the whole list used to take.
     const flagged = candidates.filter((event) => event.needsScopeCheck);
     const visibleChangeRequestIds = await listVisibleChangeRequestIds(flagged);

@@ -102,6 +102,35 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+describe("WhiteboardDetailView access", () => {
+  it.each([
+    ["read", "true"],
+    ["changeRequest", "false"],
+  ] as const)("at %s, the canvas is read-only: %s", async (viewerPermissionLevel, readOnly) => {
+    const board = { ...detail("board-a"), viewerPermissionLevel };
+    const orpc = {
+      nodes: {
+        get: {
+          key: () => ["nodes", "get"],
+          queryOptions: () => ({ queryKey: ["nodes", "get"], queryFn: async () => board }),
+        },
+        list: { queryOptions: () => ({ queryKey: ["nodes", "list"] }) },
+        updateContent: { mutationOptions: () => ({ mutationFn: vi.fn() }) },
+      },
+    } as unknown as BusabaseQueryUtils;
+    const { container } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <WhiteboardDetailView orpc={orpc} slug="board-a" />
+      </QueryClientProvider>,
+    );
+    await waitFor(() =>
+      expect(container.querySelector("[data-read-only]")?.getAttribute("data-read-only")).toBe(
+        readOnly,
+      ),
+    );
+  });
+});
+
 describe("WhiteboardDetailView sessions", () => {
   it("starts a cached second board with a fresh saved baseline and saves that board's first edit", async () => {
     const boards = { "board-a": detail("board-a"), "board-b": detail("board-b") };

@@ -473,8 +473,8 @@ export const dashboardZhTW: CoreI18nMessages = {
     roleManage: "可管理",
     roleApprovalHint:
       "「可寫入」和「可管理」還可以審核並合併此節點上的變更請求，不需要空間管理員。",
-    readGrantNoopHint:
-      "本空間成員目前已能看到此節點，成員也已能對它提交變更。在這裡授予「唯讀」不會有任何效果，更不會限制任何人——此處的權限只做加法，不會削減。若要限制誰能存取此節點，請使用上方的「限制存取」。",
+    grantNoopHint:
+      "成員在這裡預設就有這個權限，或者更高。目前授予「{role}」不會有任何效果，更不會限制任何人——此處的權限只做加法，不會削減。若要限制誰能存取此節點，請使用上方的「限制存取」。成員預設能做什麼，由擁有者和管理員在「空間設定 → 權限」裡決定。",
     requiresReadOnNode: "需要對此節點擁有唯讀權限",
     requiresChangeRequestOnNode: "需要對此節點擁有提交變更權限",
     requiresWriteOnNode: "需要對此節點擁有寫入權限",
@@ -2720,6 +2720,8 @@ export const dashboardZhTW: CoreI18nMessages = {
     descriptionInParent:
       "選擇類型並命名；它會建立在「{name}」內。你可以立即合併，也可以保留為待審核變更請求。",
     description: "選擇類型並命名。你可以立即合併，也可以保留為待審核變更請求。",
+    descriptionRequestInParent: "選擇類型並命名。提交後要有人批准，才會建立在「{name}」內。",
+    descriptionRequest: "選擇類型並命名。提交後要有人批准，才會真正建立。",
     nameRequired: "名稱為必填。",
     slugRequired: "請填寫 slug —— 它會用在這個項目的網址裡。",
     couldNotCreate: "無法建立",

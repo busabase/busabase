@@ -48,6 +48,7 @@ import {
   parseAirAppManifest,
   resolveRunPlan,
 } from "../../airapp/utils/airapp-runtime-descriptor";
+import { useNodePermissionLevel } from "../hooks/use-node-permission-level";
 import { replaceNodeRouteSlug } from "../utils/node-route";
 import { toSlugInput } from "../utils/slug-input";
 import { useIsAnonymousVisitor } from "../visitor-context";
@@ -312,6 +313,7 @@ function GeneralTabContent({
   // got different answers, and the choice did not travel with the node the way
   // every other node setting does.
   const savedEngine = detail?.node.settings?.airappEngine ?? null;
+  const permissionLevel = useNodePermissionLevel(detail);
 
   const [name, setName] = useState(nodeName);
   // Seeded from `detail`, not the `nodeSlug` prop: a page reached by node id
@@ -619,6 +621,7 @@ function GeneralTabContent({
             onSubmit: () => submit({ mergeImmediately: true }),
             isLoading: isSaving,
           }}
+          permissionLevel={permissionLevel}
         />
       </div>
     </div>

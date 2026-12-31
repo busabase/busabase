@@ -54,7 +54,11 @@ const serve = (tasks: TaskVO[], personal: PersonalTaskVO[] = []) => {
         );
         return { items, total: items.length, page: 1, pageSize: 100 };
       }),
-      get: vi.fn(async () => ({ ...tasks[0], messages: [], history: [] })),
+      get: vi.fn(async ({ taskId }: { taskId: string }) => {
+        const task = tasks.find(({ id }) => id === taskId);
+        if (!task) throw Object.assign(new Error("no"), { code: "NOT_FOUND" });
+        return { ...task, messages: [], history: [] };
+      }),
       create: vi.fn(async () => ({ groupId: null, tasks })),
       update: vi.fn(async () => tasks[0]),
     },
@@ -63,6 +67,7 @@ const serve = (tasks: TaskVO[], personal: PersonalTaskVO[] = []) => {
         const items = personal.filter((task) => isAskedFor(task, input));
         return { items, total: items.length, page: 1, pageSize: 100 };
       }),
+      update: vi.fn(async () => personal[0]),
     },
     spaces: { members: vi.fn(async () => [ZHE]), teams: vi.fn(async () => []) },
     comments: { mentionable: vi.fn(async () => [ZHE]) },
@@ -299,6 +304,130 @@ describe("the calendar of tasks", () => {
       ).queryAllByRole("button").length;
     expect(await handles("Mine")).toBeGreaterThan(0);
     expect(await handles("Not to be moved")).toBe(0);
+  });
+});
+
+describe("something opened over the calendar", () => {
+  const address = () => new URL(window.location.href);
+  const MENU = taskFixture({
+    id: "menu",
+    title: "Print menus",
+    href: "/tasks/menu",
+    dueDate: "2027-01-02",
+  });
+  const PASSPORT = personalTaskFixture({ title: "New passport", dueDate: "2027-01-05" });
+
+  it("is the whole task, and the calendar is still there when it is closed", async () => {
+    openCalendar([MENU], [], "/tasks?taskLayout=calendar&taskWeek=2026-12-30");
+    fireEvent.click(await screen.findByRole("link", { name: /^Print menus/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Print menus" });
+    expect(await within(dialog).findByRole("textbox")).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "Done" })).toBeTruthy();
+    // It can be sent to somebody, and it stays on the days they had turned to.
+    expect(address().pathname).toBe("/tasks");
+    expect(address().searchParams.get("openTask")).toBe("menu");
+    expect(address().searchParams.get("taskWeek")).toBe("2026-12-30");
+    // Its page is one press away, and does not open the dialog again.
+    const page = new URL(
+      within(dialog).getByRole<HTMLAnchorElement>("link", { name: "Open full page" }).href,
+    );
+    expect(page.pathname).toBe("/tasks/menu");
+    expect(page.searchParams.get("openTask")).toBeNull();
+    expect(page.searchParams.get("taskLayout")).toBe("calendar");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(address().search).toBe("?taskLayout=calendar&taskWeek=2026-12-30");
+    // The keyboard is where it was.
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute("aria-label")).toMatch(/^Print menus/),
+    );
+  });
+
+  it("leaves a press that asks for a new tab to the browser", async () => {
+    openCalendar([MENU]);
+    const bar = await screen.findByRole<HTMLAnchorElement>("link", { name: /^Print menus/ });
+    expect(new URL(bar.href).pathname).toBe("/tasks/menu");
+    fireEvent.click(bar, { ctrlKey: true });
+    expect(address().searchParams.get("openTask")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("opens from an address, also a task that is on none of these days", async () => {
+    const far = taskFixture({ id: "far", title: "Summer party", dueDate: "2027-07-01" });
+    openCalendar([MENU, far], [], "/tasks?taskLayout=calendar&openTask=far");
+    expect(await screen.findByRole("dialog", { name: "Summer party" })).toBeTruthy();
+    cleanup();
+    openCalendar([MENU], [], "/tasks?taskLayout=calendar&openTask=tsk_deleted");
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText("This task is not here")).toBeTruthy();
+  });
+
+  it("asks before it drops words that were not sent", async () => {
+    openCalendar([MENU]);
+    fireEvent.click(await screen.findByRole("link", { name: /^Print menus/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Print menus" });
+    fireEvent.change(await within(dialog).findByRole("textbox"), {
+      target: { value: "Which paper?" },
+    });
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    const question = await screen.findByRole("dialog", { name: "Close without sending?" });
+    fireEvent.click(within(question).getByRole("button", { name: "Keep writing" }));
+    await waitFor(() => expect(screen.queryByText("Close without sending?")).toBeNull());
+    expect(within(dialog).getByRole<HTMLTextAreaElement>("textbox").value).toBe("Which paper?");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Close anyway" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(address().searchParams.get("openTask")).toBeNull();
+  });
+
+  it("goes back to the list of the day that it was opened from", async () => {
+    openCalendar([MENU, WINDOW]);
+    fireEvent.click(await screen.findByRole("button", { name: "Saturday, January 2, 2" }));
+    const day = await screen.findByRole("dialog", { name: "Saturday, January 2" });
+    fireEvent.click(within(day).getByRole("link", { name: "Print menus" }));
+    const task = await screen.findByRole("dialog", { name: "Print menus" });
+    // One at a time. By role it would not be found under the other one either.
+    await waitFor(() => expect(document.querySelector("[data-task-day-list]")).toBeNull());
+    fireEvent.click(within(task).getByRole("button", { name: "Close" }));
+    expect(await screen.findByRole("dialog", { name: "Saturday, January 2" })).toBeTruthy();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  });
+
+  it("is only that one reminder, and closes by itself once that is done", async () => {
+    const personal = [
+      PASSPORT,
+      personalTaskFixture({ id: "ptk_2", title: "Other", dueDate: null }),
+    ];
+    const server = openCalendar([], personal);
+    fireEvent.click(await screen.findByRole("button", { name: /^New passport/ }));
+    const dialog = await screen.findByRole("dialog", { name: "New passport" });
+    expect(within(dialog).getByText("Personal, only you see it")).toBeTruthy();
+    expect(within(dialog).queryByText("Other")).toBeNull();
+    expect(within(dialog).queryByRole("link", { name: "Open full page" })).toBeNull();
+    server.personalTasks.update.mockImplementation(async () => personal.shift() as PersonalTaskVO);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(address().searchParams.get("openTask")).toBeNull();
+    // One without a day opens as well.
+    fireEvent.click(screen.getByRole("button", { name: /^Other/ }));
+    expect(await screen.findByRole("dialog", { name: "Other" })).toBeTruthy();
+  });
+
+  it("ends the new words of a reminder with Escape, and not the dialog", async () => {
+    openCalendar([], [PASSPORT], "/tasks?taskLayout=calendar&openTask=ptk_1");
+    const dialog = await screen.findByRole("dialog", { name: "New passport" });
+    fireEvent.pointerDown(within(dialog).getByRole("button", { name: "More actions" }), {
+      button: 0,
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Change the words" }));
+    const box = await within(dialog).findByRole("textbox", { name: "Change the words" });
+    fireEvent.keyDown(box, { key: "Escape" });
+    await waitFor(() => expect(within(dialog).queryByRole("textbox")).toBeNull());
+    expect(screen.getByRole("dialog", { name: "New passport" })).toBeTruthy();
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });
 

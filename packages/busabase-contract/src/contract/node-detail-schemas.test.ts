@@ -44,6 +44,7 @@ describe("NodeDetailVO", () => {
       "node",
       "storagePrefix",
       "type",
+      "viewerPermissionLevel",
     ]);
     expect(Object.keys(NODE_DETAIL_VARIANTS.doc.shape).sort()).toEqual([
       "attribution",
@@ -51,12 +52,14 @@ describe("NodeDetailVO", () => {
       "node",
       "storagePrefix",
       "type",
+      "viewerPermissionLevel",
     ]);
     expect(Object.keys(NODE_DETAIL_VARIANTS.file.shape).sort()).toEqual([
       "asset",
       "attribution",
       "node",
       "type",
+      "viewerPermissionLevel",
     ]);
     for (const type of ["skill", "drive", "airapp"] as const) {
       expect(Object.keys(NODE_DETAIL_VARIANTS[type].shape).sort()).toEqual([
@@ -70,16 +73,18 @@ describe("NodeDetailVO", () => {
         "skippedGitignorePaths",
         "type",
         "version",
+        "viewerPermissionLevel",
         "visibility",
       ]);
     }
   });
 
-  it("gives base the plain node row and form its viewer permission level", () => {
+  it("gives base and form the plain node row", () => {
     expect(Object.keys(NODE_DETAIL_VARIANTS.base.shape).sort()).toEqual([
       "attribution",
       "node",
       "type",
+      "viewerPermissionLevel",
     ]);
     expect(Object.keys(NODE_DETAIL_VARIANTS.form.shape).sort()).toEqual([
       "attribution",
@@ -99,6 +104,7 @@ describe("NodeDetailVO", () => {
         "document",
         "node",
         "type",
+        "viewerPermissionLevel",
       ]);
     }
     expect(Object.keys(NODE_DETAIL_VARIANTS.workflow.shape).sort()).toEqual([

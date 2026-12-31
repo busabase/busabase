@@ -314,6 +314,8 @@ interface RichNodeShellProps {
   /** Phone-only "•••" menu items standing in for `actions` hidden below `sm`. */
   menuActions?: ReactNode;
   fullscreenState: PreviewFullscreenState;
+  /** This viewer cannot change the node, so there is nothing to save. */
+  readOnly?: boolean;
 }
 
 export function RichNodeShell({
@@ -328,6 +330,7 @@ export function RichNodeShell({
   actions,
   menuActions,
   fullscreenState,
+  readOnly = false,
 }: RichNodeShellProps) {
   const messages = useCoreI18n();
   const isAnonymous = useIsAnonymousVisitor();
@@ -336,7 +339,7 @@ export function RichNodeShell({
   useRegisterTopbarNodeActions(
     isAnonymous ? null : (
       <>
-        {!isAnonymous && (
+        {(!readOnly || error) && (
           <span
             className={richNodeSaveStatusClass(status)}
             data-rich-node-save-status=""
@@ -400,22 +403,24 @@ export function RichNodeShell({
                 nodeType={nodeType}
                 orpc={orpc}
               />
-              <Button
-                aria-label={messages.richNodes.save}
-                disabled={
-                  status === "saving" ||
-                  status === "saved" ||
-                  status === "in_review" ||
-                  status === "approved"
-                }
-                onClick={onSave}
-                size="icon-sm"
-                title={messages.richNodes.save}
-                type="button"
-                variant="default"
-              >
-                <Save className="size-3.5" />
-              </Button>
+              {readOnly ? null : (
+                <Button
+                  aria-label={messages.richNodes.save}
+                  disabled={
+                    status === "saving" ||
+                    status === "saved" ||
+                    status === "in_review" ||
+                    status === "approved"
+                  }
+                  onClick={onSave}
+                  size="icon-sm"
+                  title={messages.richNodes.save}
+                  type="button"
+                  variant="default"
+                >
+                  <Save className="size-3.5" />
+                </Button>
+              )}
             </>
           )}
         </div>

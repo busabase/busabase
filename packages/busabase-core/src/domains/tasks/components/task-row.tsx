@@ -17,7 +17,7 @@ import {
   otherPerson,
 } from "../utils/task-view";
 import { useCompleteTask } from "./task-card";
-import { TaskLock, TaskMeta, TaskProblem, TaskStateChip } from "./task-parts";
+import { TaskLink, TaskLock, TaskMeta, TaskProblem, TaskStateChip } from "./task-parts";
 
 interface Props {
   orpc: BusabaseQueryUtils;
@@ -26,12 +26,14 @@ interface Props {
   heading?: string;
   /** On the page of what was asked for in one go. */
   hideGroup?: boolean;
+  /** Opens it over the page that the row is on, instead of on its own. */
+  onOpen?: () => void;
   /** For a list that it leaves by being taken. */
   onTaken?: () => void;
 }
 
 /** One line of the task page, with the same main button as the card. */
-export function TaskRow({ heading, hideGroup, onTaken, orpc, task }: Props) {
+export function TaskRow({ heading, hideGroup, onOpen, onTaken, orpc, task }: Props) {
   const { copy, locale, whyFailed } = useTaskCopy();
   const { sayMissed } = useTakenNotice();
   const actions = useTaskActions(orpc, task.id, {
@@ -55,12 +57,13 @@ export function TaskRow({ heading, hideGroup, onTaken, orpc, task }: Props) {
         <UserAvatar className="size-8" fallbackId={person.id} user={person} />
         <div className="min-w-48 flex-1">
           <div className="flex min-w-0 items-center gap-1.5">
-            <Link
+            <TaskLink
               className="min-w-0 truncate font-medium text-sm leading-6 hover:underline"
               href={task.href}
+              onOpen={onOpen}
             >
               {task.title}
-            </Link>
+            </TaskLink>
             {task.visibility === "involved" ? <TaskLock /> : null}
           </div>
           <TaskMeta hideGroup={hideGroup} task={task} />
@@ -106,7 +109,9 @@ export function TaskRow({ heading, hideGroup, onTaken, orpc, task }: Props) {
           ) : null}
           {main === "reply" ? (
             <Button asChild className="max-sm:ml-auto" size="sm">
-              <Link href={task.href}>{copy.reply}</Link>
+              <TaskLink href={task.href} onOpen={onOpen}>
+                {copy.reply}
+              </TaskLink>
             </Button>
           ) : null}
         </div>

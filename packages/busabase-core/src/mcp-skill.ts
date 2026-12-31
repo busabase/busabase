@@ -1003,6 +1003,13 @@ For a Website-engine app, use \`airapps_site_deploy_preview\` instead, inspect
 new preview first. \`airapps_site_republish\` only turns the previous public version back on;
 it does not publish new files.
 
+A live website can also have a short address, such as \`haoke.busabase.app\`, with no DNS to
+set up. Let the user choose the name: \`airapps_site_check_address\` says whether it is free,
+and \`airapps_site_set_address\` sets it at once. The long address keeps working. Changing it,
+or removing it with \`airapps_site_clear_address\`, stops the old short address right away and
+lets anyone take that name, so tell the user and wait for their yes. \`available: false\` from
+\`airapps_site_address\` means this deployment has no short addresses.
+
 ## When a run fails
 
 The run log shows the real npm output. Read it rather than guessing.
@@ -1295,6 +1302,8 @@ const DESTRUCTIVE_POST_MCP_TOOLS = new Set<string>([
   "airapps_site_go_live",
   // Every address of the website answers not found until it is republished.
   "airapps_site_unpublish",
+  // Replacing a short address stops the old one, and anyone can then take that name.
+  "airapps_site_set_address",
   // Stops the caller's running preview, including any open workbench viewer.
   "airapps_preview_stop",
   // Cuts the agent off mid-turn; what it was doing is lost.

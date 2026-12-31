@@ -1,7 +1,9 @@
 import "server-only";
 
+import dns from "node:dns";
 import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
+import { BlockList, isIP, type LookupFunction } from "node:net";
+import { Agent } from "undici";
 
 export interface SsrfGuardOptions {
   /**
@@ -23,128 +25,77 @@ export interface SsrfGuardOptions {
 // access (any space member in the multi-tenant deployment) point delivery at
 // cloud metadata (169.254.169.254), localhost, or an internal RFC1918 host,
 // then read the response back via the persisted delivery log (or, for
-// `run_function`, via its own captured logs/return value). Blocked:
-//   - non-http(s) schemes
-//   - loopback: 127.0.0.0/8, ::1, "localhost" / "*.localhost"
-//   - link-local: 169.254.0.0/16 (covers the AWS/GCP/Azure metadata IP
-//     169.254.169.254), IPv6 fe80::/10
-//   - RFC1918 private ranges: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16
-//   - IPv6 unique-local fc00::/7
-//   - the unspecified addresses 0.0.0.0 / "::"
-//   - IPv4-mapped/-compatible IPv6 forms of any of the above (e.g.
-//     ::ffff:169.254.169.254) — a naive string check on the IPv6 form alone
-//     would miss the embedded IPv4 metadata address
-
-const isIPv4InBlockedRange = (ip: string): boolean => {
-  const octets = ip.split(".").map((part) => Number.parseInt(part, 10));
-  if (
-    octets.length !== 4 ||
-    octets.some((octet) => Number.isNaN(octet) || octet < 0 || octet > 255)
-  ) {
-    return false;
-  }
-  const [a, b, c, d] = octets;
-  if (a === 0 && b === 0 && c === 0 && d === 0) return true; // 0.0.0.0
-  if (a === 127) return true; // 127.0.0.0/8 loopback
-  if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local (incl. cloud metadata)
-  if (a === 10) return true; // 10.0.0.0/8
-  if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
-  if (a === 192 && b === 168) return true; // 192.168.0.0/16
-  return false;
-};
+// `run_function`, via its own captured logs/return value). Only plain http(s)
+// to an address on the public internet passes.
+//
+// Same ranges as `packages/previewfile-core/server/http/public-fetch.ts`,
+// except 198.18.0.0/15 (benchmarking), left out on purpose: fake-IP proxies,
+// common on self-hosted machines, answer every name with it.
+const specialPurpose = new BlockList();
+for (const [network, prefix] of [
+  ["0.0.0.0", 8], // "this network", incl. the unspecified 0.0.0.0
+  ["10.0.0.0", 8], // private
+  ["100.64.0.0", 10], // carrier-grade NAT, incl. Alibaba Cloud metadata 100.100.100.200
+  ["127.0.0.0", 8], // loopback
+  ["169.254.0.0", 16], // link-local, incl. AWS/GCP/Azure metadata 169.254.169.254
+  ["172.16.0.0", 12], // private
+  ["192.0.0.0", 24], // IETF protocol assignments
+  ["192.0.2.0", 24], // documentation
+  ["192.88.99.0", 24], // 6to4 relay anycast
+  ["192.168.0.0", 16], // private
+  ["198.51.100.0", 24], // documentation
+  ["203.0.113.0", 24], // documentation
+  ["224.0.0.0", 4], // multicast
+  ["240.0.0.0", 4], // reserved, incl. broadcast
+] as const) {
+  specialPurpose.addSubnet(network, prefix, "ipv4");
+}
+for (const [network, prefix] of [
+  ["2001::", 23], // IETF protocol assignments, incl. Teredo
+  ["2001:db8::", 32], // documentation
+  ["2002::", 16], // 6to4: embeds an arbitrary IPv4 address
+  ["3fff::", 20], // documentation
+] as const) {
+  specialPurpose.addSubnet(network, prefix, "ipv6");
+}
+// Everything routable today is in 2000::/3. Loopback, unique-local, link-local,
+// NAT64 and the forms that carry an IPv4 address (::ffff:169.254.169.254) all
+// fall outside it, so each is refused however it is spelled.
+const globalIpv6 = new BlockList();
+globalIpv6.addSubnet("2000::", 3, "ipv6");
 
 /**
- * Expands any textual IPv6 form (with or without "::" abbreviation, with or
- * without a trailing embedded IPv4 literal like "::ffff:169.254.169.254")
- * into its 8 16-bit groups, or `null` if it isn't parseable. Used instead of
- * a string-prefix check so range membership (`fe80::/10`, `fc00::/7`, ...)
- * is computed correctly instead of guessed from formatting.
+ * Whether a literal IPv4/IPv6 address is off limits. Anything that is not an
+ * IP address counts as blocked, so a spelling this does not know is refused.
  */
-const expandIPv6ToGroups = (ipInput: string): number[] | null => {
-  let addr = ipInput.split("%")[0]; // strip a zone id, e.g. "fe80::1%eth0"
-
-  let embeddedIPv4Groups: [number, number] | null = null;
-  const ipv4Suffix = addr.match(/(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/);
-  if (ipv4Suffix) {
-    const octets = ipv4Suffix[1].split(".").map(Number);
-    if (octets.length !== 4 || octets.some((o) => Number.isNaN(o) || o < 0 || o > 255)) return null;
-    embeddedIPv4Groups = [(octets[0] << 8) | octets[1], (octets[2] << 8) | octets[3]];
-    addr = addr.slice(0, addr.length - ipv4Suffix[1].length).replace(/:$/, "");
-  }
-
-  let head: string[];
-  let tail: string[];
-  if (addr.includes("::")) {
-    const segments = addr.split("::");
-    if (segments.length > 2) return null; // more than one "::" is malformed
-    head = segments[0] ? segments[0].split(":") : [];
-    tail = segments[1] ? segments[1].split(":") : [];
-    const fixedCount = head.length + tail.length + (embeddedIPv4Groups ? 2 : 0);
-    const missing = 8 - fixedCount;
-    if (missing < 0) return null;
-    head = [...head, ...Array(missing).fill("0")];
-  } else {
-    head = addr ? addr.split(":") : [];
-    tail = [];
-    const fixedCount = head.length + (embeddedIPv4Groups ? 2 : 0);
-    if (fixedCount !== 8) return null;
-  }
-
-  const groups = [...head, ...tail].map((part) => Number.parseInt(part, 16));
-  if (embeddedIPv4Groups) groups.push(...embeddedIPv4Groups);
-  if (groups.length !== 8 || groups.some((g) => Number.isNaN(g) || g < 0 || g > 0xffff))
-    return null;
-  return groups;
-};
-
-const ipv6GroupsToBigInt = (groups: number[]): bigint =>
-  groups.reduce((acc, group) => (acc << 16n) | BigInt(group), 0n);
-
-/** Whether `addr` falls within `prefixGroups`'s top `prefixLen` bits. */
-const ipv6InRange = (addr: bigint, prefixGroups: number[], prefixLen: number): boolean => {
-  const prefixValue = ipv6GroupsToBigInt(prefixGroups);
-  const hostBits = 128n - BigInt(prefixLen);
-  const mask = ((1n << BigInt(prefixLen)) - 1n) << hostBits;
-  return (addr & mask) === (prefixValue & mask);
-};
-
-const isIPv6InBlockedRange = (ip: string): boolean => {
-  const groups = expandIPv6ToGroups(ip);
-  // Shouldn't happen — `ip` only reaches here after `net.isIP` already
-  // confirmed it's a valid IPv6 literal — but fail closed if it somehow does.
-  if (!groups) return true;
-
-  const addr = ipv6GroupsToBigInt(groups);
-  if (addr === 0n) return true; // ::  (unspecified)
-  if (addr === 1n) return true; // ::1 (loopback)
-  if (ipv6InRange(addr, [0xfe80, 0, 0, 0, 0, 0, 0, 0], 10)) return true; // fe80::/10 link-local
-  if (ipv6InRange(addr, [0xfc00, 0, 0, 0, 0, 0, 0, 0], 7)) return true; // fc00::/7 unique-local
-
-  // IPv4-mapped (::ffff:a.b.c.d) / IPv4-compatible (::a.b.c.d) forms — check
-  // the embedded IPv4 address too, since e.g. ::ffff:169.254.169.254 numerically
-  // falls outside every pure-IPv6 range checked above.
-  const isEmbeddedIPv4 =
-    groups[0] === 0 &&
-    groups[1] === 0 &&
-    groups[2] === 0 &&
-    groups[3] === 0 &&
-    groups[4] === 0 &&
-    (groups[5] === 0 || groups[5] === 0xffff);
-  if (isEmbeddedIPv4) {
-    const embedded = `${(groups[6] >> 8) & 0xff}.${groups[6] & 0xff}.${(groups[7] >> 8) & 0xff}.${groups[7] & 0xff}`;
-    if (isIPv4InBlockedRange(embedded)) return true;
-  }
-
-  return false;
-};
-
-/** Takes a literal IP string (v4 or v6) and returns whether it's in a blocked range. */
 export const isBlockedAddress = (ip: string): boolean => {
   const family = isIP(ip);
-  if (family === 4) return isIPv4InBlockedRange(ip);
-  if (family === 6) return isIPv6InBlockedRange(ip);
-  return false; // not a literal IP at all — caller shouldn't reach here
+  if (family === 4) return specialPurpose.check(ip, "ipv4");
+  if (family === 6) return !globalIpv6.check(ip, "ipv6") || specialPurpose.check(ip, "ipv6");
+  return true;
 };
+
+const privateHostReason = (address: string) =>
+  `host resolves to a private/internal address (${address})`;
+
+class PrivateHostError extends Error {}
+
+/**
+ * `dns.lookup` for the socket itself: the address checked is the address
+ * connected to. The check before the request is a separate lookup, which a
+ * hostile name server can answer differently (DNS rebinding).
+ */
+export const publicOnlyLookup: LookupFunction = (hostname, options, callback) => {
+  dns.lookup(hostname, { ...options, all: true }, (error, addresses) => {
+    if (error) return callback(error, "");
+    const hit = addresses.find(({ address }) => isBlockedAddress(address));
+    if (hit) return callback(new PrivateHostError(privateHostReason(hit.address)), "");
+    if (options.all) return callback(null, addresses);
+    callback(null, addresses[0]?.address ?? "", addresses[0]?.family);
+  });
+};
+
+const publicOnlyAgent = new Agent({ connect: { lookup: publicOnlyLookup } });
 
 /**
  * Resolves `hostname` via DNS and range-checks EVERY returned address —
@@ -165,10 +116,7 @@ export const resolveAndCheckHost = async (
   }
   const blockedHit = addresses.find(({ address }) => isBlockedAddress(address));
   if (blockedHit) {
-    return {
-      blocked: true,
-      reason: `host resolves to a private/internal address (${blockedHit.address})`,
-    };
+    return { blocked: true, reason: privateHostReason(blockedHit.address) };
   }
   return { blocked: false };
 };
@@ -226,12 +174,8 @@ const isTrustedApiTarget = (
  * outside the blocked ranges documented above. Called before EVERY delivery
  * attempt by `performHttpDelivery` (not just once outside its retry loop),
  * and before every `fetch()` call the sandbox bridges out of a `run_function`
- * rule's code (see sandbox.ts): that narrows — though doesn't fully close —
- * a DNS-rebinding window where the resolved address changes between one
- * attempt's check and the next. Fully closing that would mean pinning the
- * checked IP for the actual socket connection (a custom `dns.lookup`/agent)
- * — out of scope for this pass; the resolve+range-check here is the
- * appropriate scope.
+ * rule's code (see sandbox.ts). The connection is checked again as it is made,
+ * by `publicOnlyLookup`.
  */
 export const checkUrlIsSafeToFetch = async (
   urlString: string,
@@ -250,7 +194,10 @@ export const checkUrlIsSafeToFetch = async (
 
   if (isTrustedApiTarget(parsed, options.trustedApiOrigins)) return { blocked: false };
 
-  const hostname = parsed.hostname;
+  // `URL` keeps the brackets of an IPv6 literal ("[::1]"), and `isIP` does not
+  // recognise it with them: it would be looked up as a name, fail to resolve,
+  // and pass as "not an SSRF signal" while `fetch` connects to it.
+  const hostname = parsed.hostname.replace(/^\[|\]$/g, "");
   const port = parsed.port || (parsed.protocol === "https:" ? "443" : "80");
   if (isTestAllowlistedTarget(hostname, port)) {
     return { blocked: false };
@@ -305,7 +252,20 @@ export const fetchWithSsrfGuard = async (
     if (safety.blocked) {
       return { blocked: true, reason: safety.reason ?? "target is not allowed" };
     }
-    const response = await fetch(target, request);
+    let response: Response;
+    try {
+      // The deployment's own API may resolve to a private address; nothing else may.
+      response = await fetch(
+        target,
+        isTrustedApiTarget(new URL(target), options.trustedApiOrigins)
+          ? request
+          : ({ ...request, dispatcher: publicOnlyAgent } as RequestInit),
+      );
+    } catch (error) {
+      const cause = error instanceof Error ? error.cause : undefined;
+      if (cause instanceof PrivateHostError) return { blocked: true, reason: cause.message };
+      throw error;
+    }
     const location = response.headers.get("location");
     if (response.status < 300 || response.status >= 400 || !location) {
       return { blocked: false, response };

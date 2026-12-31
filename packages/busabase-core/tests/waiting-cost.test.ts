@@ -61,12 +61,16 @@ describe("asking what waits stays cheap", () => {
       insert into busabase_nodes(id, space_id, parent_id, type, slug, name, effective_visibility)
         select 'nod_cost_' || g, '${SPACE}', '${root}', 'folder', 'c' || g, 'Folder ' || g, case when g % 2 = 0 then 'private' end
         from generate_series(1, 5000) g;
-      insert into busabase_change_requests(id, space_id, node_id, status, submitted_by)
-        select 'crq_cost_' || g, '${SPACE}', 'nod_cost_' || g, 'in_review', '${LEE}' from generate_series(1, 600) g;
+      insert into busabase_change_requests(id, space_id, target_type, node_id, status, submitted_by)
+        select 'crq_cost_' || g, '${SPACE}', 'node', 'nod_cost_' || g, 'in_review', '${LEE}' from generate_series(1, 600) g;
       insert into busabase_commits(id, space_id, payload, author)
         select 'cmt_cost_' || g, '${SPACE}', '{}', '${LEE}' from generate_series(1, 600) g;
       insert into busabase_operations(id, space_id, change_request_id, node_id, operation, head_commit_id, position)
         select 'opr_cost_' || g, '${SPACE}', 'crq_cost_' || g, 'nod_cost_' || g, 'node_rename', 'cmt_cost_' || g, 0 from generate_series(1, 600) g;
+      insert into busabase_audit_events(id, space_id, action, actor_id, node_id, change_request_id, metadata, created_at)
+        select 'aud_cost_' || g, '${SPACE}', case when g % 2 = 0 then 'doc.updated' else 'change_request.merged' end, '${LEE}',
+          case when g % 2 = 0 then 'nod_cost_' || n end, case when g % 2 = 1 then 'crq_cost_' || n end, '{}', now() - g * interval '1 minute'
+        from generate_series(1, 6000) g, lateral (select 1 + g % 600 as n) x;
       insert into busabase_comments(id, space_id, subject_type, subject_id, change_request_id, node_id, author_id, body, created_at)
         select 'com_cost_' || g, '${SPACE}', (case when g % 3 = 0 then 'node' else 'change_request' end)::busabase_comment_subject,
           case when g % 3 = 0 then 'nod_cost_' else 'crq_cost_' end || n, case when g % 3 <> 0 then 'crq_cost_' || n end, case when g % 3 = 0 then 'nod_cost_' || n end,
@@ -145,6 +149,9 @@ describe("asking what waits stays cheap", () => {
       "the comments of one page",
       () => client.comments.list({ subjectType: "node", subjectId: "nod_cost_3" }),
     ],
+    ["the activity feed", () => client.activity.listPaged({ limit: 50 })],
+    ["the audit list", () => client.auditEvents.list({ limit: 50 })],
+    ["the activity of one page", () => client.activity.listForNode({ nodeId: "nod_cost_3" })],
   ])("%s", async (_what, ask) => {
     for (const isSpaceManager of [false, true]) {
       const { cost, query } = await as(KIM, () => highestPrice(ask), {

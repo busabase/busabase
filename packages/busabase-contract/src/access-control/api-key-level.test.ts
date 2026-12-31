@@ -12,6 +12,7 @@ import {
   resolveEmbedLinksCreatePermissionPolicy,
   resolveProcedurePermissionPolicy,
   resolveRequiredLevel,
+  type SpaceMemberLevel,
   takesEffectAtOnce,
 } from "./api-key-level";
 
@@ -78,7 +79,24 @@ describe("permissionLevelForSpaceRole", () => {
     ["viewer", "read"],
     [undefined, "read"],
   ] as const)("maps %s to %s", (role, expected) => {
-    expect(permissionLevelForSpaceRole(role)).toBe(expected);
+    expect(permissionLevelForSpaceRole(role, undefined)).toBe(expected);
+  });
+
+  it.each(["write", "changeRequest", "read"] as const)(
+    "gives a member the space's own default (%s), and nobody else",
+    (memberLevel) => {
+      expect(permissionLevelForSpaceRole("member", memberLevel)).toBe(memberLevel);
+      expect(permissionLevelForSpaceRole("owner", memberLevel)).toBe("manage");
+      expect(permissionLevelForSpaceRole("admin", memberLevel)).toBe("manage");
+      expect(permissionLevelForSpaceRole("viewer", memberLevel)).toBe("read");
+      expect(permissionLevelForSpaceRole(undefined, memberLevel)).toBe("read");
+    },
+  );
+
+  it("fails closed on a stored value it does not know, `manage` included", () => {
+    for (const stored of ["everything", "manage", ""]) {
+      expect(permissionLevelForSpaceRole("member", stored as SpaceMemberLevel)).toBe("read");
+    }
   });
 });
 
@@ -181,8 +199,8 @@ describe("resolveRequiredLevel", () => {
     for (const proc of ["fromGithub", "fromGithubStream"]) {
       const level = resolveRequiredLevel(["workbench", "install", proc], "POST");
       expect(level).toBe("write");
-      expect(hasApiKeyLevel(permissionLevelForSpaceRole("member"), level)).toBe(true);
-      expect(hasApiKeyLevel(permissionLevelForSpaceRole("viewer"), level)).toBe(false);
+      expect(hasApiKeyLevel(permissionLevelForSpaceRole("member", undefined), level)).toBe(true);
+      expect(hasApiKeyLevel(permissionLevelForSpaceRole("viewer", undefined), level)).toBe(false);
     }
 
     // Planning stays a read: a dry run creates nothing, and the plan is what

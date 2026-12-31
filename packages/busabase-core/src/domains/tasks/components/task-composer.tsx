@@ -139,6 +139,7 @@ export function TaskReopenForm({
   return (
     <form
       className="grid gap-2"
+      data-unsaved-comment={note.trim() ? true : undefined}
       onSubmit={(event) => {
         event.preventDefault();
         actions.change(

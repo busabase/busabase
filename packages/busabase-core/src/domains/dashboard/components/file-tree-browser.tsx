@@ -177,10 +177,17 @@ export function NodeDeleteDialog({
       // One request: the endpoint approves and merges inside the same call when
       // the actor may write. The two follow-ups used to re-approve a change
       // request the server had already merged.
-      await createCr.mutateAsync({
+      const changeRequest = await createCr.mutateAsync({
         autoMerge: true,
         operations: [{ kind: "delete", nodeId }],
       });
+      // `autoMerge` is a wish, not a permission: for somebody who may only
+      // propose, the node is still there and waits for a reviewer.
+      if (changeRequest.status !== "merged") {
+        toast.success(messages.base.deleteFieldRequestSubmitted);
+        onOpenChange(false);
+        return;
+      }
       await Promise.all([
         queryClient.cancelQueries({ queryKey: orpc.nodes.get.key() }),
         queryClient.cancelQueries({ queryKey: orpc.forms.getByNode.key() }),

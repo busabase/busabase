@@ -53,6 +53,7 @@ export const PAGE_PROMPTS = {
   "settings-space-integrations": { connect: "change", use: "read-only" },
   "settings-webhooks": { create: "change", check: "read-only" },
   "settings-people": { invite: "change", pending: "read-only" },
+  "settings-permissions": { review: "read-only", change: "change" },
   "settings-billing": { explain: "read-only" },
 } as const satisfies Record<string, Record<string, "read-only" | "change">>;
 

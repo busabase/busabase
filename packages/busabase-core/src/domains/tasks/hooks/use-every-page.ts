@@ -35,6 +35,7 @@ export function useEveryPage<T>(
     fetchNextPage,
     hasNextPage,
     isError,
+    isFetching,
     isFetchingNextPage,
     isPending,
     isPlaceholderData,
@@ -57,6 +58,8 @@ export function useEveryPage<T>(
   return {
     items,
     isReading,
+    /** Also while the same days are read again. */
+    isFetching,
     /** There are more than it reads. */
     isCut: !isReading && !isError && items.length < (data?.pages.at(-1)?.total ?? 0),
     isPartly: data?.pages.some((page) => page.isPartly) ?? false,

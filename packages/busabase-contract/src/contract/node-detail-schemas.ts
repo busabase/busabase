@@ -30,8 +30,17 @@ import {
 } from "../domains/rich-node/types";
 import { nodeSchema, userRefSchema } from "./schemas";
 
-/** Detail-only identities; omitted on public reads and by older servers. */
-const attributionFields = {
+/** Detail-only: who made it, and what the caller may do. Omitted on public reads and by older servers. */
+const callerFields = {
+  /**
+   * What the caller may do on THIS node: the space's member default, raised by
+   * any grant on the node, capped by the credential. The same answer every
+   * write is checked against, so a page can offer exactly what will be accepted.
+   */
+  viewerPermissionLevel: z
+    .enum(["read", "changeRequest", "write", "manage"])
+    .optional()
+    .describe("What you may do on this node, including any access granted to you on it."),
   attribution: z
     .object({
       createdBy: z.string().nullable(),
@@ -42,8 +51,6 @@ const attributionFields = {
     .optional(),
 };
 
-const viewerPermissionLevelSchema = z.enum(["read", "changeRequest", "write", "manage"]).optional();
-
 /**
  * The fallback shape for a registered node type that has no richer typed detail
  * of its own yet (`base`). Returning the plain node row is strictly
@@ -52,7 +59,7 @@ const viewerPermissionLevelSchema = z.enum(["read", "changeRequest", "write", "m
  */
 const genericNodeDetailSchema = <T extends NodeType>(type: T) =>
   z.object({
-    ...attributionFields,
+    ...callerFields,
     type: z.literal(type),
     node: nodeSchema,
   });
@@ -79,7 +86,7 @@ const richNodeDetailSchema = <T extends "whiteboard" | "workflow" | "html", TDoc
   documentSchema: z.ZodType<TDocument>,
 ) =>
   z.object({
-    ...attributionFields,
+    ...callerFields,
     type: z.literal(type),
     node: nodeSchema,
     document: documentSchema,
@@ -96,23 +103,19 @@ const richNodeDetailSchema = <T extends "whiteboard" | "workflow" | "html", TDoc
  * "unknown node type -> malformed VO" failure this union exists to prevent.
  */
 export const NODE_DETAIL_VARIANTS = {
-  folder: folderSchema.extend({ ...attributionFields, type: z.literal("folder") }),
-  doc: docSchema.extend({ ...attributionFields, type: z.literal("doc") }),
-  file: FileNodeVOSchema.extend({ ...attributionFields, type: z.literal("file") }),
+  folder: folderSchema.extend({ ...callerFields, type: z.literal("folder") }),
+  doc: docSchema.extend({ ...callerFields, type: z.literal("doc") }),
+  file: FileNodeVOSchema.extend({ ...callerFields, type: z.literal("file") }),
   // Skills, Drives, and AirApps are one server-side shape (`fileTreeNodeSchema`)
   // but three real node types — there is no synthetic "file-tree" node type, so
   // each gets its own discriminated variant rather than a shared alias.
-  skill: fileTreeNodeSchema.extend({ ...attributionFields, type: z.literal("skill") }),
-  drive: fileTreeNodeSchema.extend({ ...attributionFields, type: z.literal("drive") }),
-  airapp: fileTreeNodeSchema.extend({ ...attributionFields, type: z.literal("airapp") }),
+  skill: fileTreeNodeSchema.extend({ ...callerFields, type: z.literal("skill") }),
+  drive: fileTreeNodeSchema.extend({ ...callerFields, type: z.literal("drive") }),
+  airapp: fileTreeNodeSchema.extend({ ...callerFields, type: z.literal("airapp") }),
   base: genericNodeDetailSchema("base"),
-  form: genericNodeDetailSchema("form").extend({
-    viewerPermissionLevel: viewerPermissionLevelSchema,
-  }),
+  form: genericNodeDetailSchema("form"),
   whiteboard: richNodeDetailSchema("whiteboard", WhiteboardDocumentSchema),
-  workflow: richNodeDetailSchema("workflow", WorkflowDocumentSchema).extend({
-    viewerPermissionLevel: viewerPermissionLevelSchema,
-  }),
+  workflow: richNodeDetailSchema("workflow", WorkflowDocumentSchema),
   html: richNodeDetailSchema("html", HtmlDocumentSchema),
 } satisfies Record<NodeType, unknown>;
 

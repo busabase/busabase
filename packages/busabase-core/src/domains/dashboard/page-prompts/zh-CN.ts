@@ -18,6 +18,7 @@ export const copy: PagePromptCopy = {
     "settings-space-integrations": "空间已连接的外部服务",
     "settings-webhooks": "空间 Webhook",
     "settings-people": "空间成员",
+    "settings-permissions": "这个空间的成员能做什么、能看到什么",
     "settings-billing": "空间套餐",
   },
   titled: {
@@ -361,6 +362,16 @@ export const copy: PagePromptCopy = {
       pending: [
         "看看谁还没进来",
         "列出还没接受的邀请、邀请链接和加入申请，放太久的指出来。先不要改。",
+      ],
+    },
+    "settings-permissions": {
+      review: [
+        "看看谁能做什么",
+        "用大白话告诉我：这个空间的成员默认能做什么、能看到什么，哪些内容上有人权限更高。觉得太宽松的指出来。先不要改。",
+      ],
+      change: [
+        "调整成员能做什么",
+        "调整这个空间的成员默认能做什么：可写入、只能提变更，还是只读。先问我选哪个，告诉我改了以后他们不能再做什么，我说行再改。",
       ],
     },
     "settings-billing": {

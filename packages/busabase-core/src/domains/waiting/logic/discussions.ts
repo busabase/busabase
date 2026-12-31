@@ -5,8 +5,9 @@ import "server-only";
 import type { WaitingItemVO } from "busabase-contract/domains/waiting/types";
 import { type AnyColumn, and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { busabaseChangeRequests, busabaseComments, type CommentPO } from "../../../db/schema";
+import { now } from "../../../logic/kernel";
 import { findReadableComments } from "../../../logic/mention-inbox";
-import { type Db, MAX_PER_KIND } from "./types";
+import { DAY_MS, type Db, MAX_PER_KIND } from "./types";
 
 /** Older than this, nobody is waiting any more. The Inbox still lists the mention. */
 export const WAITING_DAYS = 30;
@@ -49,23 +50,34 @@ export const sentBackTo = (db: Db, personId: AnyColumn | string) =>
       ),
     );
 
+/** When a comment is too old for anybody to be waiting for an answer to it. */
+export const waitingSince = (): Date => new Date(now().getTime() - WAITING_DAYS * DAY_MS);
+
 /**
  * The first comments of a search that the caller may read. The search itself
  * knows nothing of permissions; `findReadableComments` says why.
+ *
+ * `found` is all of it, as ids only, and is searched once. Asked for the first 200,
+ * PostgreSQL expects to be done early and compares every comment with everything the
+ * caller ever said: 47 million comparisons in a space with 15,000 comments a month.
  */
-export const takeReadable = async <Row extends { comment: CommentPO }>(
+export const takeReadable = async <Found extends { id: string }>(
   db: Db,
-  search: (limit: number, offset: number) => PromiseLike<Row[]>,
-): Promise<Row[]> => {
-  const taken: Row[] = [];
-  for (let offset = 0; taken.length < MAX_PER_KIND; offset += MAX_PER_KIND) {
-    const page = await search(MAX_PER_KIND, offset);
-    const readable = await findReadableComments(
-      db,
-      page.map(({ comment }) => comment),
-    );
-    taken.push(...page.filter(({ comment }) => readable.has(comment.id)));
-    if (page.length < MAX_PER_KIND) break;
+  found: readonly Found[],
+): Promise<(Found & { comment: CommentPO })[]> => {
+  const taken: (Found & { comment: CommentPO })[] = [];
+  for (let from = 0; from < found.length && taken.length < MAX_PER_KIND; from += MAX_PER_KIND) {
+    const page = found.slice(from, from + MAX_PER_KIND);
+    const comments = await db
+      .select()
+      .from(busabaseComments)
+      .where(inArray(busabaseComments.id, [...new Set(page.map(({ id }) => id))]));
+    const readable = await findReadableComments(db, comments);
+    const byId = new Map(comments.map((comment) => [comment.id, comment]));
+    for (const row of page) {
+      const comment = byId.get(row.id);
+      if (comment && readable.has(row.id)) taken.push({ ...row, comment });
+    }
   }
   return taken.slice(0, MAX_PER_KIND);
 };

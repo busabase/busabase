@@ -491,8 +491,8 @@ export const dashboardEs: CoreI18nMessages = {
     roleManage: "Gestionar",
     roleApprovalHint:
       "“Puede escribir” y “Gestionar” también permiten aprobar y fusionar solicitudes de cambio en este nodo — sin necesidad de un administrador del espacio.",
-    readGrantNoopHint:
-      "Todos los miembros de este espacio ya pueden ver este nodo y ya pueden proponer cambios en él. Conceder “Lectura” aquí no aporta nada y NO restringirá a nadie: el acceso aquí solo se añade, nunca se quita. Para limitar quién puede llegar a este nodo, usa “Restringir acceso” más arriba.",
+    grantNoopHint:
+      "Los miembros ya pueden hacer esto aquí de forma predeterminada, o más. Ahora mismo, conceder “{role}” no aporta nada y NO restringirá a nadie: el acceso aquí solo se añade, nunca se quita. Para limitar quién puede llegar a este nodo, usa “Restringir acceso” más arriba. Los propietarios y administradores deciden qué pueden hacer los miembros en “Ajustes del espacio → Permisos”.",
     requiresReadOnNode: "Requiere acceso de lectura en este nodo",
     requiresChangeRequestOnNode: "Requiere acceso changeRequest en este nodo",
     requiresWriteOnNode: "Requiere acceso de escritura en este nodo",
@@ -2889,6 +2889,9 @@ export const dashboardEs: CoreI18nMessages = {
       'Elige un tipo y ponle nombre: se crea dentro de "{name}". Decide si fusionarlo de inmediato o dejarlo como solicitud de cambio para revisión.',
     description:
       "Elige un tipo y ponle nombre. Decide si fusionarlo de inmediato o dejarlo como solicitud de cambio para revisión.",
+    descriptionRequestInParent:
+      'Elige un tipo y ponle nombre. Se creará dentro de "{name}" cuando alguien lo apruebe.',
+    descriptionRequest: "Elige un tipo y ponle nombre. Se creará cuando alguien lo apruebe.",
     nameRequired: "El nombre es obligatorio.",
     slugRequired: "Introduce un slug: se usa en la URL de este elemento.",
     couldNotCreate: "No se pudo crear",

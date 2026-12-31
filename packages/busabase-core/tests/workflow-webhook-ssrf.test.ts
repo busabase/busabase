@@ -8,7 +8,7 @@ import type { WorkflowWebhookCall } from "../src/domains/workflow/logic/runs";
 import { sendWorkflowWebhook } from "../src/domains/workflow/logic/webhook-step";
 
 const privateAddress = [{ address: "172.20.160.222" }];
-const publicAddress = [{ address: "203.0.113.25" }];
+const publicAddress = [{ address: "93.184.216.34" }];
 const call = (url: string, overrides: Partial<WorkflowWebhookCall> = {}): WorkflowWebhookCall => ({
   method: "GET",
   url,

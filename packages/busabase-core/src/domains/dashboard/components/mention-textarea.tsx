@@ -119,6 +119,7 @@ export function MentionTextarea({
       <textarea
         aria-label={label}
         className={`max-h-64 w-full resize-none field-sizing-content rounded-md border border-border/70 bg-card px-2.5 py-2 text-sm leading-6 outline-none transition-colors focus:border-primary disabled:cursor-not-allowed disabled:opacity-60 ${className}`}
+        data-field-escape={composer.query || onCancel ? "" : undefined}
         disabled={disabled}
         onBlur={onBlur ?? composer.dismiss}
         onChange={(event) => composer.setBody(event.target.value, event.target.selectionStart ?? 0)}

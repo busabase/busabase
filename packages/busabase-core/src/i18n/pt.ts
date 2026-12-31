@@ -489,8 +489,8 @@ export const dashboardPt: CoreI18nMessages = {
     roleManage: "Gerenciar",
     roleApprovalHint:
       "“Pode gravar” e “Gerenciar” também permitem aprovar e mesclar Change Requests neste nó — sem precisar de um administrador do espaço.",
-    readGrantNoopHint:
-      "Todos neste espaço já podem ver este nó, e os membros já podem propor alterações nele. Conceder “Leitura” aqui não acrescenta nada e NÃO restringe ninguém — o acesso aqui só é acrescentado, nunca removido. Para limitar quem pode acessar este nó, use “Restringir acesso” acima.",
+    grantNoopHint:
+      "Por padrão, os membros já podem fazer isso aqui, ou mais. No momento, conceder “{role}” não acrescenta nada e NÃO restringe ninguém — o acesso aqui só é acrescentado, nunca removido. Para limitar quem pode acessar este nó, use “Restringir acesso” acima. Proprietários e administradores escolhem o que os membros podem fazer em “Configurações do Espaço → Permissões”.",
     requiresReadOnNode: "Requer acesso de leitura neste nó",
     requiresChangeRequestOnNode: "Requer acesso changeRequest neste nó",
     requiresWriteOnNode: "Requer acesso de gravação neste nó",
@@ -2875,6 +2875,9 @@ export const dashboardPt: CoreI18nMessages = {
       'Escolha um tipo e dê um nome — ele será criado dentro de "{name}". Decida se quer mesclar imediatamente ou mantê-lo como um Change Request para revisão.',
     description:
       "Escolha um tipo e dê um nome. Decida se quer mesclar imediatamente ou mantê-lo como um Change Request para revisão.",
+    descriptionRequestInParent:
+      'Escolha um tipo e dê um nome. Ele será criado dentro de "{name}" quando alguém aprovar.',
+    descriptionRequest: "Escolha um tipo e dê um nome. Ele será criado quando alguém aprovar.",
     nameRequired: "O nome é obrigatório.",
     slugRequired: "Informe um slug — ele é usado na URL deste item.",
     couldNotCreate: "Não foi possível criar",

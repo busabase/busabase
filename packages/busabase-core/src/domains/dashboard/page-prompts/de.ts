@@ -19,6 +19,7 @@ export const copy: PagePromptCopy = {
     "settings-space-integrations": "die mit diesem Space verbundenen externen Dienste",
     "settings-webhooks": "die Webhooks dieses Space",
     "settings-people": "die Mitglieder dieses Space",
+    "settings-permissions": "was Mitglieder dieses Space tun und sehen können",
     "settings-billing": "den Tarif dieses Space",
   },
   titled: {
@@ -401,6 +402,16 @@ export const copy: PagePromptCopy = {
       pending: [
         "Sehen, wer noch fehlt",
         "Listen Sie offene Einladungen, Einladungslinks und Beitrittsanfragen auf und nennen Sie die alten. Ändern Sie keine.",
+      ],
+    },
+    "settings-permissions": {
+      review: [
+        "Prüfen, wer was darf",
+        "Sagen Sie mir in einfachen Worten, was Mitglieder dieses Space standardmäßig tun und sehen können und bei welchen Inhalten jemand mehr darf. Nennen Sie alles, was zu offen wirkt. Ändern Sie nichts davon.",
+      ],
+      change: [
+        "Ändern, was Mitglieder dürfen",
+        "Ändern Sie, was Mitglieder dieses Space standardmäßig tun können: schreiben, nur Änderungen vorschlagen oder nur lesen. Fragen Sie mich, was es sein soll, sagen Sie mir, was danach nicht mehr geht, und ändern Sie es, sobald ich Ja sage.",
       ],
     },
     "settings-billing": {

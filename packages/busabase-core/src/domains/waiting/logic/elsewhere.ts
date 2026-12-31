@@ -38,13 +38,12 @@ import {
   busabaseOperations,
 } from "../../../db/schema";
 import { isDirectWriteSql } from "../../../logic/cr-lifecycle";
-import { now } from "../../../logic/kernel";
 import { isAgentChannelSql } from "../../../logic/provenance-channel";
 import { busabaseBases } from "../../base/schema";
 import { busabaseTasks } from "../../tasks/schema/tasks";
 import { stillWaits } from "./changes";
-import { rootId, sentBackTo, WAITING_DAYS } from "./discussions";
-import { DAY_MS, type Db, MAX_PER_KIND } from "./types";
+import { rootId, sentBackTo, waitingSince } from "./discussions";
+import { type Db, MAX_PER_KIND } from "./types";
 
 /** Counted by space; spaces with nothing are absent. */
 export type CountsBySpace = Map<string, number>;
@@ -80,6 +79,7 @@ const tasksOnTheirTurn = (db: Db, actorId: string, spaceIds: string[]) =>
 
 /** Mentioned in an open discussion, lately, and not a word from them in it since. */
 const unansweredMentions = (db: Db, actorId: string, spaceIds: string[]) => {
+  const since = waitingSince();
   const root = alias(busabaseComments, "elsewhere_root");
   const mine = alias(busabaseComments, "elsewhere_mine");
   const saidIn = sql<string>`coalesce(${mine.rootCommentId}, ${mine.id})`;
@@ -91,10 +91,16 @@ const unansweredMentions = (db: Db, actorId: string, spaceIds: string[]) => {
       at: sql<Date>`max(${mine.createdAt})`.as("said_at"),
     })
     .from(mine)
-    .where(and(inArray(mine.spaceId, spaceIds), eq(mine.authorId, actorId), isNull(mine.deletedAt)))
+    .where(
+      and(
+        inArray(mine.spaceId, spaceIds),
+        eq(mine.authorId, actorId),
+        gte(mine.createdAt, since),
+        isNull(mine.deletedAt),
+      ),
+    )
     .groupBy(saidIn)
     .as("elsewhere_said");
-  const since = new Date(now().getTime() - WAITING_DAYS * DAY_MS);
   return db
     .select({
       spaceId: busabaseComments.spaceId,

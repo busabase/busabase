@@ -671,6 +671,12 @@ export const busabaseChangeRequests = pgTable(
       base.createdAt,
       base.id,
     ),
+    // The activity feed, newest first.
+    index("busabase_change_requests_space_updated_id_idx").on(
+      base.spaceId,
+      base.updatedAt,
+      base.id,
+    ),
     index("busabase_change_requests_base_created_idx").on(base.baseId, base.createdAt),
     index("busabase_change_requests_node_created_idx").on(base.nodeId, base.createdAt),
     index("busabase_change_requests_status_created_idx").on(base.status, base.createdAt),
@@ -723,6 +729,14 @@ export const busabaseOperations = pgTable(
     ),
     index("busabase_operations_node_file_idx").on(base.nodeId, base.filePath),
     index("busabase_operations_target_record_idx").on(base.targetRecordId),
+    // The history of a record asks for all three. Without an index for each,
+    // PostgreSQL reads the operations of every space instead.
+    index("busabase_operations_merged_record_idx")
+      .on(base.mergedRecordId)
+      .where(sql`${base.mergedRecordId} is not null`),
+    index("busabase_operations_source_record_idx")
+      .on(base.sourceRecordId)
+      .where(sql`${base.sourceRecordId} is not null`),
     index("busabase_operations_target_view_idx").on(base.targetViewId),
     index("busabase_operations_head_commit_idx").on(base.headCommitId),
     // Space-scoped time-window scans — the shape a multi-tenant host's "what did
@@ -732,6 +746,8 @@ export const busabaseOperations = pgTable(
     // into a sequential scan over every tenant's rows. Measured on 315k
     // operations across 60 spaces: 55.2ms / 6456 blocks → 11.8ms / 648 blocks.
     index("busabase_operations_space_created_idx").on(base.spaceId, base.createdAt),
+    // The activity feed, newest first.
+    index("busabase_operations_space_updated_id_idx").on(base.spaceId, base.updatedAt, base.id),
   ],
 );
 
@@ -795,6 +811,13 @@ export const busabaseComments = pgTable(
     index("busabase_comments_commit_created_idx").on(base.commitId, base.createdAt),
     index("busabase_comments_node_created_idx").on(base.nodeId, base.createdAt),
     index("busabase_comments_task_created_idx").on(base.taskId, base.createdAt),
+    // What somebody said in a space, and with its first column the talk of one
+    // space: "waiting for you" asks for both, all day.
+    index("busabase_comments_space_author_created_idx").on(
+      base.spaceId,
+      base.authorId,
+      base.createdAt,
+    ),
     uniqueIndex("busabase_comments_idempotency_unique")
       .on(base.spaceId, base.authorId, base.idempotencyKey)
       .where(sql`${base.idempotencyKey} is not null`),
@@ -927,6 +950,9 @@ export const busabaseAuditEvents = pgTable(
     index("busabase_audit_events_action_created_idx").on(base.action, base.createdAt),
     index("busabase_audit_events_record_created_idx").on(base.recordId, base.createdAt),
     index("busabase_audit_events_base_created_idx").on(base.baseId, base.createdAt),
+    index("busabase_audit_events_change_request_idx")
+      .on(base.changeRequestId)
+      .where(sql`${base.changeRequestId} is not null`),
     index("busabase_audit_events_task_created_idx")
       .on(base.taskId, base.createdAt)
       .where(sql`${base.taskId} is not null`),

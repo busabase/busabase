@@ -136,6 +136,14 @@ const AIRAPP = nodeVO({
   type: "airapp",
 });
 const DOC = nodeVO({ id: "nd_doc", name: "Handbook", slug: "handbook", type: "doc" });
+// Has a parent: a folder without one is the workspace root, which the sidebar unwraps.
+const FOLDER = nodeVO({
+  id: "nd_folder",
+  name: "Plans",
+  slug: "plans",
+  type: "folder",
+  parentId: "nd_root",
+});
 const BASE = nodeVO({ id: "nd_base", name: "Contacts", slug: "contacts", type: "base" });
 
 function renderShell(
@@ -157,7 +165,7 @@ function renderShell(
             user: { avatar: "", email: "tester@example.com", name: "Tester" },
           }}
           locale="en"
-          nodes={[AIRAPP, DOC, BASE]}
+          nodes={[AIRAPP, DOC, BASE, FOLDER]}
           onCreateClick={() => undefined}
           onSearchClick={() => undefined}
           orpc={stubOrpc()}
@@ -223,6 +231,20 @@ describe("BusabaseDashboardShell sidebar Share action", () => {
   it("defaults to manage for a host that states no level (open-source install)", async () => {
     renderShell();
     expect(await openRowMenu("Kelly CRM")).toContain("Share");
+  });
+});
+
+describe("BusabaseDashboardShell create entries", () => {
+  it("offers no way to create to someone who cannot even propose", async () => {
+    renderShell("read");
+    expect(screen.queryByTitle("New")).toBeNull();
+    expect(await openRowMenu("Plans")).not.toContain("New");
+  });
+
+  it.each(["changeRequest", "write", "manage"] as const)("offers creating at %s", async (level) => {
+    renderShell(level);
+    expect(screen.getAllByTitle("New").length).toBeGreaterThan(0);
+    expect(await openRowMenu("Plans")).toContain("New");
   });
 });
 

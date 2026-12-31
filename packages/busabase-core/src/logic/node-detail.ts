@@ -21,7 +21,7 @@ import { denyAnonymousNodeType, isAnonymousReadableNodeType } from "./anonymous-
 // the one barrel (rather than hand-listing domains here) is deliberate — see
 // that module for the silent-fallback bug hand-listing caused.
 import "./builtin-node-runtimes";
-import { buildNodeVisibilityCondition } from "./node-acl";
+import { buildNodeVisibilityCondition, getEffectiveNodeLevel } from "./node-acl";
 import { resolveVisibleNode } from "./node-resolve";
 import { getNodeRuntime } from "./node-runtime";
 import { ensureReady } from "./seed";
@@ -59,13 +59,17 @@ const buildGenericDetail = async (node: NodePO): Promise<NodeDetailVO> => {
   } as NodeDetailVO;
 };
 
-/** Resolve identities only for the opened node, after its visibility check. */
-const withAttribution = async (detail: NodeDetailVO, node: NodePO): Promise<NodeDetailVO> => {
+/**
+ * What only a signed-in caller gets, resolved for the opened node alone and
+ * after its visibility check: who made it, and what this caller may do on it.
+ */
+const withCallerFields = async (detail: NodeDetailVO, node: NodePO): Promise<NodeDetailVO> => {
   // A publicly readable document does not expose the workspace's member directory.
   if (isAnonymousVisitor() || isEmbedVisitor()) return detail;
   const db = await getDb();
   const spaceId = getContextSpaceId();
-  const [operations, audits] = await Promise.all([
+  const [viewerPermissionLevel, operations, audits] = await Promise.all([
+    getEffectiveNodeLevel(node.id, undefined, db),
     db
       .select({ author: busabaseCommits.author, updatedAt: busabaseOperations.updatedAt })
       .from(busabaseOperations)
@@ -125,6 +129,7 @@ const withAttribution = async (detail: NodeDetailVO, node: NodePO): Promise<Node
   const users = await resolveUserRefs([node.createdBy, updatedBy]);
   return {
     ...detail,
+    viewerPermissionLevel: viewerPermissionLevel ?? "read",
     attribution: {
       createdBy: node.createdBy,
       createdByUser: (node.createdBy && users.get(node.createdBy)) || null,
@@ -240,8 +245,8 @@ export const getNodeDetail = async (
   //    mis-discriminated VO a client would have to guess at. `genericDetail` is
   //    an explicit opt-in precisely so this stays true.
   const runtime = getNodeRuntime(node.type);
-  if (runtime?.hydrateDetail) return withAttribution(await runtime.hydrateDetail(node), node);
-  if (runtime?.genericDetail) return withAttribution(await buildGenericDetail(node), node);
+  if (runtime?.hydrateDetail) return withCallerFields(await runtime.hydrateDetail(node), node);
+  if (runtime?.genericDetail) return withCallerFields(await buildGenericDetail(node), node);
   throw new ORPCError("NOT_IMPLEMENTED", {
     message: `No detail is available for node type "${node.type}"`,
   });

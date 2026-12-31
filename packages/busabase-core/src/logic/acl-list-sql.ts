@@ -90,24 +90,33 @@ const one = sql`1`;
  * - `scan`: let PostgreSQL turn them into hashed sets and semi/anti-joins. Right
  *   when every row of the space is examined anyway — badges, inbox totals, a
  *   sort no index provides.
+ * - `hash`: the same for ONE PAGE of a whole space, sorted: hashed sets, but never
+ *   joins. With a LIMIT PostgreSQL expects to be done early and picks the join that
+ *   compares every change request with every operation. For somebody who may see one
+ *   in 200 that was 1.5 billion comparisons: 139 s for 40,000 change requests.
  * - `probe`: one index lookup per examined row. Right when an index walk stops
  *   after a page (audit list, keyset pages): with `scan` the planner hashes
  *   every change request and operation of the space before answering for the
  *   first 50 rows. `OFFSET 0` is the standard fence: an EXISTS with an OFFSET
  *   is never turned into a hashed subplan or a join.
- * - `few`: for rows that are already found, by id. As `probe`, and each node is
- *   looked up as well.
+ * - `few`: for rows that are already found, by id, or a walk that is cut off after
+ *   some thousand rows (see newest-first.ts). As `probe`, and each node is looked up
+ *   as well.
  *
- * The reachable-node set is small and stays hashed in the first two. PostgreSQL
+ * The reachable-node set is small and stays hashed in all but the last. PostgreSQL
  * prices reading it once per examined row, though it does so once per query, and
  * a price that high makes it compile the plan: seconds, to check a dozen rows.
  */
-export type AclPlan = "scan" | "probe" | "few";
+export type AclPlan = "scan" | "hash" | "probe" | "few";
 
 // Hand-written rather than `.offset(0)`: drizzle drops a zero offset, and the
 // fence has to sit inside the EXISTS, after the parenthesised subquery.
-const existsFor = (plan: AclPlan, query: SQLWrapper): SQL =>
-  plan === "scan" ? exists(query) : sql`exists (${query} offset 0)`;
+const existsFor = (plan: AclPlan, query: SQLWrapper): SQL => {
+  if (plan === "scan") return exists(query);
+  // Only a bare EXISTS becomes a join; compared with something it stays a set.
+  if (plan === "hash") return sql`(${exists(query)} = true)`;
+  return sql`exists (${query} offset 0)`;
+};
 
 /**
  * True when the node id `nodeId` is reachable for the caller under `mode`.
@@ -576,16 +585,17 @@ export const buildCommentAclSql = (db: Db, plan: AclPlan = "probe"): AuditSubjec
  * activity feed's record source): the record's Base — any space, as in JS —
  * then that Base's node.
  */
-export const buildRecordRowAclSql = (db: Db): SQL => {
+export const buildRecordRowAclSql = (db: Db, plan: AclPlan = "scan"): SQL => {
   const base = alias(busabaseBases, "acl_row_record_base");
-  return exists(
+  return existsFor(
+    plan,
     db
       .select({ one })
       .from(base)
       .where(
         and(
           eq(base.id, busabaseRecords.baseId),
-          nodeReachable(db, base.nodeId, "permission", "scan"),
+          nodeReachable(db, base.nodeId, "permission", plan),
         ),
       ),
   );

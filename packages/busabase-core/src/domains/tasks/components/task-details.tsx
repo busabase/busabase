@@ -3,6 +3,7 @@
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import type { TaskDetailVO, TaskVO } from "busabase-contract/domains/tasks/types";
 import type { UserRefVO } from "busabase-contract/types";
+import { DialogTitle } from "kui/dialog";
 import { Lock } from "lucide-react";
 import { SPALink as Link } from "openlib/ui/dashboard";
 import { type ReactNode, useRef, useState } from "react";
@@ -155,17 +156,19 @@ function Facts({
 }
 
 interface Props {
+  /** Then what it says on top is the name of the dialog. */
+  isInDialog?: boolean;
   orpc: BusabaseQueryUtils;
   task: TaskDetailVO;
 }
 
 /**
- * One task as a page. What it says and what was said about it run down one
- * column; how it stands, what to press and who is in it are beside that, or
- * right under the title where there is no room. What changes a fact stands
- * beside that fact; the menu has only what is rare or cannot be undone.
+ * One task, as a page or over the calendar. What it says and what was said about
+ * it run down one column; how it stands, what to press and who is in it are
+ * beside that, or right under the title where there is no room. What changes a
+ * fact stands beside that fact; the menu has only what is rare or cannot be undone.
  */
-export function TaskDetails({ orpc, task }: Props) {
+export function TaskDetails({ isInDialog = false, orpc, task }: Props) {
   const { copy } = useTaskCopy();
   const actions = useTaskActions(orpc, task.id);
   const { complete, dialog } = useCompleteTask(task, actions);
@@ -178,11 +181,12 @@ export function TaskDetails({ orpc, task }: Props) {
   const { finishesToo, passesOn } = taskButtonsOf(task, true);
   const explanation = explainTaskState(task, copy);
   const isReopening = reopening && isTaskClosed(task);
+  const Title = isInDialog ? DialogTitle : "h1";
 
   return (
     <article className="@container/task" data-task-card={task.id}>
       <div className="grid gap-x-10 gap-y-5 @3xl/task:grid-cols-[minmax(0,1fr)_17rem] @3xl/task:grid-rows-[auto_1fr]">
-        <h1 className="min-w-0 break-words font-semibold text-xl leading-8">{task.title}</h1>
+        <Title className="min-w-0 break-words font-semibold text-xl leading-8">{task.title}</Title>
 
         <aside className="grid min-w-0 content-start gap-4 rounded-lg border border-border/70 bg-card p-4 @3xl/task:sticky @3xl/task:top-5 @3xl/task:col-start-2 @3xl/task:row-span-2 @3xl/task:row-start-1 @3xl/task:self-start">
           <div className="grid gap-2">

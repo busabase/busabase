@@ -10,7 +10,10 @@
 // version's `assetId`.
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { hasApiKeyLevel } from "busabase-contract/access-control/api-key-level";
+import {
+  type ApiKeyPermissionLevel,
+  hasApiKeyLevel,
+} from "busabase-contract/access-control/api-key-level";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import type { ChangeRequestVO, FileVersionVO } from "busabase-contract/types";
 import { Badge } from "kui/badge";
@@ -26,10 +29,10 @@ import { presentCoreError } from "../../../i18n/localize-error";
 import { useAssetDownloadUrlBuilder } from "../../assets/hooks/asset-content-url-context";
 import { formatAttachmentSize, formatFullTime, formatUserRefLabel } from "../helpers/format";
 import { useFileTreeAssetUpload } from "../hooks/use-file-tree-asset-upload";
+import { useNodePermissionLevel } from "../hooks/use-node-permission-level";
 import { useIsAnonymousVisitor } from "../visitor-context";
 import { DialogContent } from "./localized-dialog-content";
 import { ShimmerSkeleton as Skeleton } from "./shimmer-skeleton";
-import { useWorkspacePermissionLevel } from "./split-submit-button";
 
 type UploadState = { phase: "uploading"; progress: number } | { phase: "confirming" } | null;
 
@@ -134,18 +137,21 @@ export function FileVersionsDialog({
   onOpenChange,
   orpc,
   nodeId,
+  viewerPermissionLevel,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   orpc: BusabaseQueryUtils;
   nodeId: string;
+  /** What this viewer may do on the File; the workspace level when absent. */
+  viewerPermissionLevel?: ApiKeyPermissionLevel;
 }) {
   const messages = useCoreI18n();
   const locale = useCoreLocale();
   const copy = useFileVersionsCopy();
   const queryClient = useQueryClient();
   const isAnonymous = useIsAnonymousVisitor();
-  const permissionLevel = useWorkspacePermissionLevel();
+  const permissionLevel = useNodePermissionLevel({ viewerPermissionLevel });
   // The server is the authority (`changeRequest` on the node); this only keeps
   // a reader from being offered buttons that would be refused.
   const canChange = !isAnonymous && hasApiKeyLevel(permissionLevel, "changeRequest");
@@ -315,7 +321,15 @@ export function FileVersionsDialog({
 }
 
 /** Topbar entry for a File node: opens its version history. */
-export function FileVersionsButton({ orpc, nodeId }: { orpc: BusabaseQueryUtils; nodeId: string }) {
+export function FileVersionsButton({
+  orpc,
+  nodeId,
+  viewerPermissionLevel,
+}: {
+  orpc: BusabaseQueryUtils;
+  nodeId: string;
+  viewerPermissionLevel?: ApiKeyPermissionLevel;
+}) {
   const copy = useFileVersionsCopy();
   const isAnonymous = useIsAnonymousVisitor();
   const [open, setOpen] = useState(false);
@@ -334,7 +348,13 @@ export function FileVersionsButton({ orpc, nodeId }: { orpc: BusabaseQueryUtils;
         <History aria-hidden className="size-3.5" />
       </Button>
       {open ? (
-        <FileVersionsDialog nodeId={nodeId} onOpenChange={setOpen} open={open} orpc={orpc} />
+        <FileVersionsDialog
+          nodeId={nodeId}
+          onOpenChange={setOpen}
+          open={open}
+          orpc={orpc}
+          viewerPermissionLevel={viewerPermissionLevel}
+        />
       ) : null}
     </>
   );

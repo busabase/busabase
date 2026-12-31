@@ -1069,6 +1069,7 @@ function GraphEditor({
 
   return (
     <RichNodeShell
+      readOnly={readOnly}
       reviewRequestId={reviewRequestId}
       actions={
         <>

@@ -784,6 +784,10 @@ export const localeCopyFr: {
     calendarCut: "Seules les {count} premières sont affichées.",
     firstDay: "Premier jour",
     addFirstDay: "Ajouter un premier jour",
+    unsentTitle: "Fermer sans envoyer ?",
+    unsentBody: "Ce que vous avez écrit ne sera pas conservé.",
+    unsentKeep: "Continuer à écrire",
+    unsentClose: "Fermer quand même",
     alreadyTaken: "{name} a été plus rapide et s’en occupe maintenant.",
     alreadyHandedOver:
       "Vous l’avez déjà terminé ou confié, personne n’a donc été sollicité à nouveau.",

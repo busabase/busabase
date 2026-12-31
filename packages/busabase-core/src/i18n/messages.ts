@@ -497,8 +497,8 @@ export const coreMessagesEn = {
     roleManage: "Manage",
     roleApprovalHint:
       "\u201cCan write\u201d and \u201cManage\u201d also let someone approve and merge change requests on this node \u2014 no space admin needed.",
-    readGrantNoopHint:
-      "Everyone in this space can already see this node, and members can already propose changes to it. Granting \u201cRead\u201d here adds nothing and will NOT restrict anyone \u2014 access here is only ever added, never taken away. To limit who can reach this node, use \u201cRestrict access\u201d above.",
+    grantNoopHint:
+      "Members can already do this here by default, or more. Right now, granting “{role}” adds nothing and will NOT restrict anyone — access here is only ever added, never taken away. To limit who can reach this node, use “Restrict access” above. Owners and admins choose what members can do by default in Space Settings → Permissions.",
     requiresReadOnNode: "Requires read access on this node",
     requiresChangeRequestOnNode: "Requires changeRequest access on this node",
     requiresWriteOnNode: "Requires write access on this node",
@@ -2983,6 +2983,9 @@ export const coreMessagesEn = {
       'Pick a type and name it — it\'s created inside "{name}". Choose whether to merge immediately or keep it as a change request for review.',
     description:
       "Pick a type and name it. Choose whether to merge immediately or keep it as a change request for review.",
+    descriptionRequestInParent:
+      'Pick a type and name it — it\'s created inside "{name}" once someone approves it.',
+    descriptionRequest: "Pick a type and name it. It is created once someone approves it.",
     nameRequired: "Name is required.",
     slugRequired: "Enter a slug — it's used in this item's URL.",
     couldNotCreate: "Could not create",
