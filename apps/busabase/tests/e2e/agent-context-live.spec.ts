@@ -247,8 +247,7 @@ test("real Buda reads a Doc reference, a fresh reference-only turn, and durable 
     ).toHaveCount(0);
     await capture(page, info, "05-removing-reference-sends-user-text-without-a-node-card");
 
-    await detail.getByRole("button", { name: "Agent menu", exact: true }).click();
-    await page.getByRole("menuitem", { name: "New session", exact: true }).click();
+    await detail.getByRole("button", { name: "New session", exact: true }).click();
     await expect(
       detail.getByRole("button", { name: "Don't send this as context", exact: true }),
     ).toBeVisible();

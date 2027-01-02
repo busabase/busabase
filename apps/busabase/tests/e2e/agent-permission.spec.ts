@@ -1,5 +1,5 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
-import { expect, test } from "./_fixtures";
+import { expect, pinSessionList, test } from "./_fixtures";
 
 const controlUrl = `http://127.0.0.1:${process.env.BUSABASE_ACP_PERMISSION_PORT ?? 15530}`;
 interface FixtureSession {
@@ -35,8 +35,13 @@ const capture = async (page: Page, info: TestInfo, name: string) => {
   await page.screenshot({ path });
   await info.attach(name, { path, contentType: "image/png" });
 };
-const sendPrompt = async (page: Page, text: string) => {
+/** The field stays open while the agent works, so "done" is the Stop button going. */
+const expectTurnOver = async (page: Page) => {
+  await expect(detail(page).getByRole("button", { name: "Stop response" })).toHaveCount(0);
   await expect(composer(page)).toBeEnabled();
+};
+const sendPrompt = async (page: Page, text: string) => {
+  await expectTurnOver(page);
   await composer(page).fill(text);
   await composer(page).locator("xpath=ancestor::form").locator('button[type="submit"]').click();
 };
@@ -45,6 +50,7 @@ const choose = async (page: Page, trigger: Locator, value: string) => {
   await page.getByRole("menuitemradio", { name: value, exact: true }).click();
 };
 const connect = async (page: Page, info: TestInfo) => {
+  await pinSessionList(page);
   await page.goto("/dashboard/local/agents");
   const heading = page.getByRole("heading", { name: "Agents", exact: true });
   await expect(heading).toBeVisible();
@@ -87,7 +93,12 @@ test("connected sessions default full access and preserve explicit permission ch
   await sendPrompt(page, "Create the report preview");
   const permission = detail(page).getByTestId("acp-permission").last();
   await expect(permission).toContainText("Allow writing preview: Create the report preview?");
-  await expect(composer(page)).toBeDisabled();
+  // The next message can be written meanwhile, but not sent past the question.
+  await composer(page).fill("And then publish it");
+  await composer(page).press("Enter");
+  await expect(composer(page)).toHaveValue("And then publish it");
+  await expect(detail(page).locator(".is-user").last()).toContainText("Create the report preview");
+  await composer(page).fill("");
   await expect(mode).toBeDisabled();
   await capture(page, info, "03-default-asks-before-writing");
   await permission.getByRole("button", { name: "Allow once", exact: true }).click();
@@ -128,7 +139,7 @@ test("connected sessions default full access and preserve explicit permission ch
     .last()
     .getByRole("button", { name: "Reject", exact: true })
     .click();
-  await expect(composer(page)).toBeEnabled();
+  await expectTurnOver(page);
 
   await choose(page, mode, "Full access");
   await expect(mode).toContainText("Full access");
@@ -185,7 +196,7 @@ test("connected sessions default full access and preserve explicit permission ch
   await expect(isolated).toContainText("New session remains guarded");
   await capture(page, info, "09-new-session-keeps-its-own-default-policy");
   await isolated.getByRole("button", { name: "Reject", exact: true }).click();
-  await expect(composer(page)).toBeEnabled();
+  await expectTurnOver(page);
   const rows = page.getByRole("navigation", { name: "Sessions" }).getByTestId("agent-session-item");
   await rows.nth(1).click();
   await expect(mode).toContainText("Full access");

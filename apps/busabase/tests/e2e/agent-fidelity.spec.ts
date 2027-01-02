@@ -91,9 +91,11 @@ test("a user follows work, answers, reviews outputs, reconnects, and stops a lat
   const question = visibleDetail(page).getByTestId("acp-input-request");
   await expect(question).toHaveCount(1);
   await expect(question).toContainText("Choose the report scope");
-  await question.getByLabel("Approach *").selectOption("Complete");
+  await question.getByRole("radio", { name: "Complete" }).click();
   await question.getByLabel("Recovery").check();
-  await question.getByLabel("Notes *").fill("Keep steps and artifacts after reconnect.");
+  await question
+    .getByLabel("Notes", { exact: true })
+    .fill("Keep steps and artifacts after reconnect.");
   await capture(page, info, "05-answer-in-the-panel");
   await question.getByRole("button", { name: "Send answer", exact: true }).click();
   await expect
@@ -151,9 +153,12 @@ test("a user follows work, answers, reviews outputs, reconnects, and stops a lat
     )
     .toBeGreaterThan(0);
   await expect.poll(async () => (await state())[0]?.resourceReads).toEqual(["result-image"]);
-  await expect(visibleDetail(page).getByTestId("acp-citations")).toContainText(
-    "Acceptance reference",
-  );
+  // The source sits in the sentence it supports, and one click says where it is from.
+  await visibleDetail(page)
+    .getByRole("button", { name: "Open source: Acceptance reference" })
+    .click();
+  await expect(page.getByRole("link", { name: /Acceptance reference/ })).toBeVisible();
+  await page.keyboard.press("Escape");
   await capture(page, info, "08-answer-and-authorized-resource-preview");
 
   const promptsBeforeSnapshot = (await state())[0].prompts.length;
@@ -189,10 +194,15 @@ test("a user follows work, answers, reviews outputs, reconnects, and stops a lat
     .getByTestId("acp-subtasks")
     .getByRole("button", { name: /subtask tools/ })
     .click();
+  // A row says what was done and to which file; the agent's own title is in its details.
   await expect(
-    visibleDetail(page).getByText("Read acceptance source", { exact: true }),
-  ).toHaveCount(1);
-  await visibleDetail(page).getByText("Update report draft", { exact: true }).click();
+    visibleDetail(page).getByTestId("acp-subtasks").getByTestId("acp-tool-summary"),
+  ).toHaveText("/agent/report.md");
+  await visibleDetail(page)
+    .getByTestId("acp-tool-call-trigger")
+    .filter({ hasText: "Edit:" })
+    .first()
+    .click();
   const diff = visibleDetail(page).getByTestId("acp-tool-diff");
   await diff.locator("summary").click();
   await expect(diff.getByLabel("Updated content")).toHaveText("Draft after acceptance");
@@ -243,9 +253,9 @@ test("a user follows work, answers, reviews outputs, reconnects, and stops a lat
   );
   await control("ask", session.id);
   const lastQuestion = visibleDetail(page).getByTestId("acp-input-request").last();
-  await lastQuestion.getByLabel("Approach *").selectOption("Complete");
+  await lastQuestion.getByRole("radio", { name: "Complete" }).click();
   await lastQuestion.getByLabel("UI").check();
-  await lastQuestion.getByLabel("Notes *").fill("Stop before authorization.");
+  await lastQuestion.getByLabel("Notes", { exact: true }).fill("Stop before authorization.");
   await lastQuestion.getByRole("button", { name: "Send answer", exact: true }).click();
   await expect(
     visibleDetail(page)

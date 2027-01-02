@@ -140,10 +140,10 @@ test("source chain: inspect real tool work, answer, read a signed artifact, reco
   );
   expect(approvalsBeforeQuestion).toBeGreaterThan(0);
   await expect(question).toBeVisible();
-  await question.getByLabel("Format *").selectOption("Markdown");
+  await question.getByRole("radio", { name: "Markdown" }).click();
   await question.getByLabel("Summary", { exact: true }).check();
   await question.getByLabel("Details", { exact: true }).check();
-  await question.getByLabel("Title *").fill("A verified source-chain report");
+  await question.getByLabel("Title", { exact: true }).fill("A verified source-chain report");
   await shot(page, info, "03-single-multiple-and-free-text-input");
   await question.getByRole("button", { name: "Send answer", exact: true }).click();
   const reply = detail(page).getByTestId("acp-message-agent").filter({ hasText: marker }).last();

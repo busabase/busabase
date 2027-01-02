@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { pinSessionList } from "./_fixtures";
 
 test("real ACP: node action opens chat and completes two turns", async ({
   page,
@@ -133,6 +134,7 @@ test("real ACP: stops a streaming turn and keeps the session usable", async ({ p
 test("real ACP: switches sessions during active work and replies after returning", async ({
   page,
 }, info) => {
+  await pinSessionList(page);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/dashboard/local/agents", { waitUntil: "commit" });
   const heading = page.getByRole("heading", { name: "Agents", exact: true });
