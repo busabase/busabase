@@ -1,4 +1,4 @@
-import type { Locator, Request, TestInfo } from "@playwright/test";
+import type { Locator, Page, Request, TestInfo } from "@playwright/test";
 import { PromptAgentSessionInputSchema } from "busabase-contract/domains/agents/types";
 import { z } from "zod";
 import { expect, json, test, unique } from "./_fixtures";
@@ -7,10 +7,22 @@ import { AcpFixtureStateSchema } from "./fixtures/acp-fixture-protocol";
 const controlUrl = `http://127.0.0.1:${process.env.PLAYWRIGHT_ACP_FIXTURE_PORT ?? "15430"}`;
 const promptEnvelopeSchema = z.object({ json: PromptAgentSessionInputSchema });
 const promptInput = (request: Request) => promptEnvelopeSchema.parse(request.postDataJSON()).json;
-const capture = async (page: import("@playwright/test").Page, info: TestInfo, name: string) => {
+const capture = async (page: Page, info: TestInfo, name: string) => {
   const path = info.outputPath(`${name}.png`);
   await page.screenshot({ path });
   await info.attach(name, { path, contentType: "image/png" });
+};
+
+/** What the agent was sent about a page, opened from the page's chip in the message. */
+const openPageSnapshot = async (page: Page, message: Locator, name: string) => {
+  await message.getByRole("button", { name, exact: true }).click();
+  const dialog = page.getByRole("dialog", { name, exact: true });
+  await expect(dialog.getByRole("link", { name: `Open ${name}`, exact: true })).toBeVisible();
+  return dialog.getByRole("region", { name: "View sent context", exact: true });
+};
+const closePageSnapshot = async (page: Page, name: string) => {
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name, exact: true })).toBeHidden();
 };
 
 const setCapability = async (value: boolean | undefined) => {
@@ -61,16 +73,8 @@ for (const embedded of [true, false, undefined]) {
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-");
     const name = "Launch notes";
-    const openSnapshot = async (message: Locator) => {
-      await message.getByRole("button", { name, exact: true }).click();
-      const dialog = page.getByRole("dialog", { name, exact: true });
-      await expect(dialog.getByRole("link", { name: `Open ${name}`, exact: true })).toBeVisible();
-      return dialog.getByRole("region", { name: "View sent context", exact: true });
-    };
-    const closeSnapshot = async () => {
-      await page.keyboard.press("Escape");
-      await expect(page.getByRole("dialog", { name, exact: true })).toBeHidden();
-    };
+    const openSnapshot = (message: Locator) => openPageSnapshot(page, message, name);
+    const closeSnapshot = () => closePageSnapshot(page, name);
     const marker = `CONTEXT_ONLY_${crypto.randomUUID()}`;
     const doc = await json<{ node: { id: string } }>(
       await request.post("/api/v1/docs", {
@@ -189,8 +193,7 @@ for (const embedded of [true, false, undefined]) {
     await closeSnapshot();
 
     await replay.getByRole("button", { name: "Don't send this as context", exact: true }).click();
-    await replay.getByRole("button", { name: "Agent menu", exact: true }).click();
-    await page.getByRole("menuitem", { name: "New session", exact: true }).click();
+    await replay.getByRole("button", { name: "New session", exact: true }).click();
     await expect(
       replay.getByRole("button", { name: "Don't send this as context", exact: true }),
     ).toBeVisible();
@@ -248,6 +251,7 @@ test("failed page read retains text and file attachment until retry, including n
   const form = field.locator("xpath=ancestor::form");
   const chooser = page.waitForEvent("filechooser");
   await form.getByRole("button", { name: "Attach a file", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Upload files", exact: true }).click();
   await (await chooser).setFiles({
     name: "notes.txt",
     mimeType: "text/plain",
@@ -330,13 +334,13 @@ test("Base page sends a node card and actual fields without a hidden Target pref
   });
   const message = detail.locator(".is-user").last();
   await expect(message.getByText("hi", { exact: true })).toBeVisible();
-  await expect(message.getByRole("link", { name: "产品候选池", exact: true })).toBeVisible();
+  await expect(message.getByRole("button", { name: "产品候选池", exact: true })).toBeVisible();
   await expect(message).not.toContainText("Target: the Busabase");
   await capture(page, info, "07-base-reference-is-a-card-next-to-user-text");
-  await message.locator("summary").click();
-  await expect(message).toContainText(`Base ID: ${base.id}`);
-  await expect(message).toContainText("## Fields");
-  await expect(message).toContainText("## Example records");
+  const snapshot = await openPageSnapshot(page, message, "产品候选池");
+  await expect(snapshot).toContainText(`Base ID: ${base.id}`);
+  await expect(snapshot).toContainText("## Fields");
+  await expect(snapshot).toContainText("## Example records");
   await capture(page, info, "08-base-snapshot-includes-fields-and-record-sample");
 });
 
@@ -384,13 +388,18 @@ test("demo page references remain explicit and replay seeded content as node car
   });
   const cards = detail.getByTestId("agent-context-resource");
   await expect(cards).toHaveCount(1);
-  await cards.getByText("View sent context", { exact: true }).click();
-  await expect(cards.locator("pre")).toContainText("## Page content");
-  await expect(cards.locator("pre")).toContainText("no model or persistent workspace is used");
+  const snapshot = await openPageSnapshot(
+    page,
+    detail.locator(".is-user").last(),
+    "Agent Operating Guide",
+  );
+  await expect(snapshot).toContainText("## Page content");
+  await expect(snapshot).toContainText("no model or persistent workspace is used");
   await expect(
-    cards.getByRole("link", { name: "Agent Operating Guide", exact: true }),
+    page.getByRole("link", { name: "Open Agent Operating Guide", exact: true }),
   ).toHaveAttribute("href", /\/doc\/nod_doc_agent_operating_guide/);
   await capture(page, info, "02-demo-sent-card-shows-seeded-snapshot");
+  await closePageSnapshot(page, "Agent Operating Guide");
 
   await expect(field).toBeEnabled();
   await form.getByRole("button", { name: "Don't send this as context", exact: true }).click();
@@ -405,7 +414,9 @@ test("demo page references remain explicit and replay seeded content as node car
   expect(input.contextReferences).toBeUndefined();
   await expect(field).toBeEnabled();
   await expect(detail.locator(".is-user")).toHaveCount(2);
-  await expect(detail.locator(".is-user").last()).toHaveText("/status");
+  await expect(
+    detail.locator(".is-user").last().locator('[data-slot="chat-message-content"]'),
+  ).toHaveText("/status");
   await expect(detail.locator(".is-user").last().getByTestId("agent-context-resource")).toHaveCount(
     0,
   );

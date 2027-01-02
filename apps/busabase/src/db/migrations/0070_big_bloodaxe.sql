@@ -1,0 +1,1 @@
+DROP INDEX IF EXISTS "busabase_field_values_cjk_characters_idx";

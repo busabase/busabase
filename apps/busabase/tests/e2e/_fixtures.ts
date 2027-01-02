@@ -233,3 +233,12 @@ export const openSettingsDialog = async (page: Page) => {
   await settingsButton.click();
   await expect(page.getByRole("dialog")).toBeVisible();
 };
+
+/** Open the agent page with its session list kept open on the left. */
+export const pinSessionList = (page: Page) =>
+  page.addInitScript(() =>
+    localStorage.setItem(
+      "busabase.agents.sessionPane.v1",
+      JSON.stringify({ pinned: true, width: 256 }),
+    ),
+  );

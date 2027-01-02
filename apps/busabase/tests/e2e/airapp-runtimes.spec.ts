@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { AIRAPP_DEMO_FUMADOCS } from "busabase-core/domains/airapp/demo-content";
 import { AIRAPP_DEMO_PYTHON_INFERRED } from "busabase-core/domains/airapp/demo-content-runtimes";
 import { type APIRequestContext, expect, json, type Page, test, unique } from "./_fixtures";
@@ -62,11 +63,11 @@ const CONFIRM_PAGE = [
   "});",
   "</script></body></html>",
 ].join("\n");
-const CONFIRM_APP_FILES = [
+const onePageApp = (name: string, page: string) => [
   {
     path: "package.json",
     content: JSON.stringify({
-      name: "confirm-dialog-app",
+      name,
       private: true,
       type: "module",
       scripts: { dev: "node server.js" },
@@ -77,7 +78,7 @@ const CONFIRM_APP_FILES = [
     content: [
       'import http from "node:http";',
       "const port = Number(process.env.PORT || 3000);",
-      `const page = ${JSON.stringify(CONFIRM_PAGE)};`,
+      `const page = ${JSON.stringify(page)};`,
       "http",
       "  .createServer((_req, res) => {",
       '    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });',
@@ -87,6 +88,25 @@ const CONFIRM_APP_FILES = [
     ].join("\n"),
   },
 ];
+
+/**
+ * An "Export" button as apps write it: a Blob behind an `<a download>`. Without
+ * `allow-downloads` the browser drops the file and the app cannot tell, so it
+ * says "Exported" while nothing was saved.
+ */
+const EXPORT_PAGE = [
+  '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Export</title></head><body>',
+  '<button id="export" type="button">Export table</button><p id="answer">not exported</p>',
+  "<script>",
+  'document.getElementById("export").addEventListener("click", () => {',
+  '  const link = document.createElement("a");',
+  '  link.href = URL.createObjectURL(new Blob(["name,total\\nAda,42\\n"], { type: "text/csv" }));',
+  '  link.download = "summary.csv";',
+  "  link.click();",
+  '  document.getElementById("answer").textContent = "Exported";',
+  "});",
+  "</script></body></html>",
+].join("\n");
 
 const openLogs = async (page: Page) => {
   await page.getByRole("tab", { name: "Logs" }).click();
@@ -238,7 +258,11 @@ test.describe("AirApp runtimes", () => {
 
 test.describe("AirApp preview dialogs", () => {
   test("an app's window.confirm reaches the member in the workbench", async ({ page, request }) => {
-    const app = await createFromDemo(request, CONFIRM_APP_FILES, "e2e confirm dialog");
+    const app = await createFromDemo(
+      request,
+      onePageApp("confirm-dialog-app", CONFIRM_PAGE),
+      "e2e confirm dialog",
+    );
     const dialogs: string[] = [];
     page.on("dialog", async (dialog) => {
       dialogs.push(dialog.message());
@@ -256,6 +280,36 @@ test.describe("AirApp preview dialogs", () => {
     await expect(frame.locator("#answer")).toHaveText("accepted");
     expect(dialogs).toEqual(["Delete this draft?"]);
     await preview(page).screenshot({ path: test.info().outputPath("confirm-answer.png") });
+  });
+});
+
+test.describe("AirApp preview downloads", () => {
+  test("an app's export button saves its file for the member in the workbench", async ({
+    page,
+    request,
+  }) => {
+    const app = await createFromDemo(
+      request,
+      onePageApp("export-app", EXPORT_PAGE),
+      "e2e export file",
+    );
+
+    await page.goto(`/dashboard/local/airapp/${app.slug}`);
+    await expect(preview(page)).toBeVisible({ timeout: RUN_READY_TIMEOUT });
+    const frame = page.frameLocator(
+      '[data-dashboard-active-view] iframe[title="AirApp preview"]:visible',
+    );
+    const button = frame.getByRole("button", { name: "Export table" });
+    await expect(button).toBeVisible({ timeout: RUN_READY_TIMEOUT });
+
+    // The app says "Exported" either way; only the file itself proves it.
+    const [download] = await Promise.all([
+      page.waitForEvent("download", { timeout: 15_000 }),
+      button.click(),
+    ]);
+    await expect(frame.locator("#answer")).toHaveText("Exported");
+    expect(download.suggestedFilename()).toBe("summary.csv");
+    expect(await readFile(await download.path(), "utf8")).toBe("name,total\nAda,42\n");
   });
 });
 
