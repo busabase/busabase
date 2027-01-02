@@ -76,9 +76,11 @@ export type {
   BusabaseCmsClient,
   BusabaseCmsField,
   BusabaseCmsFieldOptions,
+  BusabaseCmsListRecordsInput,
   BusabaseCmsNode,
   BusabaseCmsRecord,
   BusabaseCmsSource,
+  BusabaseCmsValueFilter,
 } from "./source";
 export { createBusabaseCmsSource, createBusabaseCmsSourceFromConfig } from "./source";
 export * from "./types";

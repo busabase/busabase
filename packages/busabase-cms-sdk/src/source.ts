@@ -102,6 +102,22 @@ export interface BusabaseCmsRecord {
   };
 }
 
+export interface BusabaseCmsValueFilter {
+  fieldSlug: string;
+  operator: "eq" | "ne" | "gt" | "gte" | "lt" | "lte";
+  value: string | number | boolean;
+}
+
+export interface BusabaseCmsListRecordsInput {
+  baseId: string;
+  limit: number;
+  cursor?: string;
+  /** Return only these field slugs, so columns a public page must not see never leave the Base. */
+  fields?: string[];
+  /** Exact value comparisons, ANDed on the server. */
+  valueFilters?: BusabaseCmsValueFilter[];
+}
+
 export interface BusabaseCmsSource {
   getBaseBySlug: (slug: string) => Promise<{ id: string; slug: string } | null>;
   getBaseById?: (baseId: string) => Promise<BusabaseCmsBase | null>;
@@ -113,7 +129,7 @@ export interface BusabaseCmsSource {
     nodeId: string;
     metadata: Record<string, unknown>;
   }) => Promise<BusabaseCmsNode>;
-  listRecordsPage: (input: { baseId: string; limit: number; cursor?: string }) => Promise<{
+  listRecordsPage: (input: BusabaseCmsListRecordsInput) => Promise<{
     records: BusabaseCmsRecord[];
     nextCursor: string | null;
   }>;
@@ -149,12 +165,7 @@ export interface BusabaseCmsClient {
     }) => Promise<BusabaseCmsNode>;
   };
   records: {
-    list: (input: {
-      baseId: string;
-      limit: number;
-      cursor?: string;
-      status?: "active" | "archived";
-    }) => Promise<{
+    list: (input: BusabaseCmsListRecordsInput & { status?: "active" | "archived" }) => Promise<{
       records: BusabaseCmsRecord[];
       nextCursor: string | null;
     }>;
