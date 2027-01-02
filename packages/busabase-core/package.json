@@ -1,7 +1,7 @@
 {
   "name": "busabase-core",
   "description": "Shared Busabase open-core protocol, local store, API helpers, and dashboard components.",
-  "version": "1.23.0",
+  "version": "1.24.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -160,6 +160,26 @@
     "./domains/workflow/run-service": {
       "types": "./src/domains/workflow/logic/run-service.ts",
       "default": "./src/domains/workflow/logic/run-service.ts"
+    },
+    "./domains/people/describe-person": {
+      "types": "./src/domains/people/utils/describe-person.ts",
+      "default": "./src/domains/people/utils/describe-person.ts"
+    },
+    "./domains/people/identity-cards": {
+      "types": "./src/domains/people/components/identity-cards.tsx",
+      "default": "./src/domains/people/components/identity-cards.tsx"
+    },
+    "./domains/people/people-in-text": {
+      "types": "./src/domains/people/utils/people-in-text.ts",
+      "default": "./src/domains/people/utils/people-in-text.ts"
+    },
+    "./domains/people/person-name": {
+      "types": "./src/domains/people/components/person-name.tsx",
+      "default": "./src/domains/people/components/person-name.tsx"
+    },
+    "./domains/people/person-ref": {
+      "types": "./src/domains/people/utils/person-ref.ts",
+      "default": "./src/domains/people/utils/person-ref.ts"
     },
     "./domains/personal-tasks/account": {
       "types": "./src/domains/personal-tasks/logic/personal-tasks.ts",
@@ -733,6 +753,10 @@
       "types": "./src/skill-doc.ts",
       "default": "./src/skill-doc.ts"
     },
+    "./domains/agents/logic/agent-workspace-guide": {
+      "types": "./src/domains/agents/logic/agent-workspace-guide.ts",
+      "default": "./src/domains/agents/logic/agent-workspace-guide.ts"
+    },
     "./agent-brand": {
       "types": "./src/agent-brand.ts",
       "default": "./src/agent-brand.ts"
@@ -765,6 +789,14 @@
       "types": "./src/i18n/tasks.ts",
       "default": "./src/i18n/tasks.ts"
     },
+    "./i18n/people": {
+      "types": "./src/i18n/people.ts",
+      "default": "./src/i18n/people.ts"
+    },
+    "./i18n/agent-availability": {
+      "types": "./src/i18n/agent-availability-copy.ts",
+      "default": "./src/i18n/agent-availability-copy.ts"
+    },
     "./i18n/reviewers": {
       "types": "./src/i18n/reviewers.ts",
       "default": "./src/i18n/reviewers.ts"
@@ -785,6 +817,10 @@
       "types": "./src/i18n/zh-CN.ts",
       "default": "./src/i18n/zh-CN.ts"
     },
+    "./domains/agents/utils/agent-connection-state": {
+      "types": "./src/domains/agents/utils/agent-connection-state.ts",
+      "default": "./src/domains/agents/utils/agent-connection-state.ts"
+    },
     "./domains/agents/utils/agent-targets": {
       "types": "./src/domains/agents/utils/agent-targets.ts",
       "default": "./src/domains/agents/utils/agent-targets.ts"
@@ -804,6 +840,10 @@
     "./domains/agents/logic/agent-session-supervisor": {
       "types": "./src/domains/agents/logic/agent-session-supervisor.ts",
       "default": "./src/domains/agents/logic/agent-session-supervisor.ts"
+    },
+    "./domains/agents/logic/computer-agents": {
+      "types": "./src/domains/agents/logic/computer-agents.ts",
+      "default": "./src/domains/agents/logic/computer-agents.ts"
     },
     "./domains/agents/logic/agent-session-store": {
       "types": "./src/domains/agents/logic/agent-session-store.ts",

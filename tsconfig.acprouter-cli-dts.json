@@ -1,0 +1,7 @@
+{
+  // The declaration generator uses this config's directory as rootDir. Keep
+  // it above both the CLI and the workspace sources bundled into its types.
+  "extends": "./apps/acprouter-cli/tsconfig.json",
+  "include": ["apps/acprouter-cli/src/**/*.ts"],
+  "exclude": ["**/*.test.ts", "**/__fixtures__/**", "node_modules", "dist"]
+}

@@ -1,7 +1,7 @@
 {
   "name": "busabase-contract",
   "description": "Client-safe Busabase surface: oRPC contracts (OSS + cloud), node-type kernel, VO types, and the oRPC client factories. Pure leaf — no db/logic/server deps. Consumed by busabase-cli, busabase-mobile, busabase-core, busabase, and busabase-cloud.",
-  "version": "1.23.0",
+  "version": "1.24.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -63,6 +63,10 @@
       "types": "./src/contract/cloud.ts",
       "default": "./src/contract/cloud.ts"
     },
+    "./contract/create-message": {
+      "types": "./src/contract/create-message.ts",
+      "default": "./src/contract/create-message.ts"
+    },
     "./contract/schemas": {
       "types": "./src/contract/schemas.ts",
       "default": "./src/contract/schemas.ts"
@@ -106,6 +110,10 @@
     "./contract/activity-schemas": {
       "types": "./src/contract/activity-schemas.ts",
       "default": "./src/contract/activity-schemas.ts"
+    },
+    "./contract/activity-types": {
+      "types": "./src/contract/activity-types.ts",
+      "default": "./src/contract/activity-types.ts"
     },
     "./contract/audit-actions": {
       "types": "./src/contract/audit-actions.ts",
@@ -295,6 +303,10 @@
       "types": "./src/domains/agents/contract.ts",
       "default": "./src/domains/agents/contract.ts"
     },
+    "./domains/agents/computer-service": {
+      "types": "./src/domains/agents/computer-service.ts",
+      "default": "./src/domains/agents/computer-service.ts"
+    },
     "./domains/base/contract/record-layout-schemas": {
       "types": "./src/domains/base/contract/record-layout-schemas.ts",
       "default": "./src/domains/base/contract/record-layout-schemas.ts"
@@ -302,6 +314,10 @@
     "./domains/base/contract/view-schemas": {
       "types": "./src/domains/base/contract/view-schemas.ts",
       "default": "./src/domains/base/contract/view-schemas.ts"
+    },
+    "./domains/people/types": {
+      "types": "./src/domains/people/types.ts",
+      "default": "./src/domains/people/types.ts"
     },
     "./domains/personal-tasks/types": {
       "types": "./src/domains/personal-tasks/types.ts",
