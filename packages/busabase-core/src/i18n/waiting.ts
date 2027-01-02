@@ -59,7 +59,7 @@ const en = {
   agentChanges: "Your agent proposed changes",
   agentChangesVia: "{agent} proposed changes for you",
   changesCount: "{count} changes to look through",
-  openReviews: "{count} changes wait for a reviewer. You may take them.",
+  openReviews: "{count} changes have nobody looking after them. You may take them.",
 
   // What runs out, before how much of it is used.
   records: "Records",

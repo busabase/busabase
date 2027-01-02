@@ -781,10 +781,12 @@ reads like "Create Acme Corp" or like "Create cmtmr1th34" — get both right on 
    record's display name: it becomes the ChangeRequest title, relation chips, and search
    results. Always give it a short, specific, human-readable value. Never an id, a hash, a
    date-stamp, or a placeholder.
-2. **\`message\`** is your commit message, shown to the reviewer under the title. Write it like
-   a conventional-commit subject — imperative verb + what + why.
-   Good: \`"Add Acme Corp — qualified lead from the June webinar"\`.
-   Bad: \`"update"\`, \`"agent change"\`, or omitting it (the API fills a generic default).
+2. **\`message\`** is shown to the reviewer under the title: what changes and why, in one plain
+   sentence. Somebody who was not in your conversation decides by it, so no ids, batch numbers or
+   internal codes. Use the language of the content you change, whatever language you were asked in.
+   Good: \`"Add Acme Corp — qualified lead from the June webinar"\` among English rows,
+   \`"新增客户 Acme：六月线上活动来的，有采购意向"\` among Chinese ones.
+   Bad: \`"Add batch 42 rows"\`, \`"update"\`, or omitting it (the API fills a generic default).
 
 If one ChangeRequest bundles several operations, give each operation its own specific message.
 

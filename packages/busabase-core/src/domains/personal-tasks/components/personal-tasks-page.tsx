@@ -29,7 +29,7 @@ import { DaysPicker, useAddFirstDay } from "../../tasks/components/days-picker";
 import { NewTaskDialog } from "../../tasks/components/new-task-dialog";
 import type { TaskContent } from "../../tasks/components/person-picker";
 import type { CalendarEntry } from "../../tasks/components/task-calendar";
-import { type Opened, TaskCalendarPage } from "../../tasks/components/task-calendar-page";
+import { TaskCalendarPage } from "../../tasks/components/task-calendar-page";
 import { DialogFrame } from "../../tasks/components/task-dialog";
 import {
   Folded,
@@ -42,6 +42,8 @@ import {
   useStayOnPage,
 } from "../../tasks/components/task-page-parts";
 import { TaskProblem } from "../../tasks/components/task-parts";
+import { useKept } from "../../tasks/hooks/use-kept";
+import type { Opened } from "../../tasks/hooks/use-opened-task";
 import { localTimeZone, useRefreshTasks } from "../../tasks/hooks/use-task-actions";
 import { useTaskCopy } from "../../tasks/hooks/use-task-copy";
 import { useTaskLayout } from "../../tasks/hooks/use-task-layout";
@@ -185,11 +187,19 @@ export function PersonalTaskDialog({
   task,
 }: Opened<PersonalTaskVO> & PageProps) {
   const { copy } = useTaskCopy();
+  // On a day that the page does not show, it is still there and says so.
+  const all = useQuery({
+    ...orpc.personalTasks.list.queryOptions({ input: { pageSize: MOST } }),
+    enabled: isOpen,
+  });
+  const found = isOpen ? (task ?? all.data?.items.find((one) => one.id === id)) : null;
   // Once it is done there is nothing left to show.
+  const isOver = isGone && !found && !all.isFetching;
   useEffect(() => {
-    if (isGone) onClose();
-  }, [isGone, onClose]);
-  if (!task) return null;
+    if (isOver) onClose();
+  }, [isOver, onClose]);
+  const kept = useKept(found);
+  if (kept?.id !== id) return null;
   return (
     <DialogFrame
       className="max-w-2xl"
@@ -198,9 +208,9 @@ export function PersonalTaskDialog({
       kind={copy.calendarPersonal}
       onClose={onClose}
     >
-      <DialogTitle className="sr-only">{task.title}</DialogTitle>
+      <DialogTitle className="sr-only">{kept.title}</DialogTitle>
       <ul className="grid">
-        <PersonalTaskRow isAlone orpc={orpc} task={task} />
+        <PersonalTaskRow isAlone orpc={orpc} task={kept} />
       </ul>
     </DialogFrame>
   );

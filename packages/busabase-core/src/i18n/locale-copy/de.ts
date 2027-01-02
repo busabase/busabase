@@ -2,6 +2,8 @@
 // a de visitor downloads only de strings. Registered by ../de.ts when that
 // catalog loads (see ./registry.ts). Edit translations here; English stays in the module.
 
+import type { AgentChatMessages } from "../agent-chat";
+import type { agentComputerMessages } from "../agent-computers";
 import type { copy as agentPromptContextCopy_copy } from "../agent-prompt-context-copy";
 import type { airAppToolbarMessages as airappToolbar_airAppToolbarMessages } from "../airapp-toolbar";
 import type { attachedFileMessages } from "../attached-files";
@@ -16,6 +18,8 @@ import type { folderModeMessages as folderMode_folderModeMessages } from "../fol
 import type { gridGroupSummaryMessages as gridGroupSummary_gridGroupSummaryMessages } from "../grid-group-summary";
 import type { gridRowHeightMessages as gridRowHeight_gridRowHeightMessages } from "../grid-row-height";
 import type { inlineCellEditMessages as inlineCellEdit_inlineCellEditMessages } from "../inline-cell-edit";
+import type { listFilterMessages } from "../list-filters";
+import type { peopleMessages } from "../people";
 import type { recordEditMessages } from "../record-edit";
 import type { recordFindMessages as recordFind_recordFindMessages } from "../record-find";
 import type { recordReadingMessages } from "../record-reading";
@@ -33,14 +37,18 @@ import type { viewRecordHintMessages as viewRecordHints_viewRecordHintMessages }
 import type { waitingMessages } from "../waiting";
 
 export const localeCopyDe: {
+  "agent-chat:agentChatMessages": AgentChatMessages;
   "site-environment:siteEnvironmentMessages": (typeof siteEnvironment_siteEnvironmentMessages)["en"];
   "record-edit:recordEditMessages": (typeof recordEditMessages)["en"];
   "record-reading:recordReadingMessages": (typeof recordReadingMessages)["en"];
   "tasks:taskMessages": (typeof taskMessages)["en"];
   "waiting:waitingMessages": (typeof waitingMessages)["en"];
+  "agent-computers:agentComputerMessages": (typeof agentComputerMessages)["en"];
   "attached-files:attachedFileMessages": (typeof attachedFileMessages)["en"];
   "discussions:discussionMessages": (typeof discussionMessages)["en"];
+  "list-filters:listFilterMessages": (typeof listFilterMessages)["en"];
   "reviewers:reviewerMessages": (typeof reviewerMessages)["en"];
+  "people:peopleMessages": (typeof peopleMessages)["en"];
   "record-revert:recordRevertMessages": (typeof recordRevert_recordRevertMessages)["en"];
   "grid-group-summary:gridGroupSummaryMessages": (typeof gridGroupSummary_gridGroupSummaryMessages)["en"];
   "folder-mode:folderModeMessages": (typeof folderMode_folderModeMessages)["en"];
@@ -61,6 +69,121 @@ export const localeCopyDe: {
   "detail-values:detailValuesMessages": (typeof detailValues_detailValuesMessages)["en"];
   "view-record-hints:viewRecordHintMessages": (typeof viewRecordHints_viewRecordHintMessages)["en"];
 } = {
+  "agent-chat:agentChatMessages": {
+    ui: {
+      raw: "Rohdaten",
+      showRaw: "Ursprüngliche Ein- und Ausgabe anzeigen",
+      showFormatted: "Aufbereitete Ansicht anzeigen",
+      parameters: "Parameter",
+      result: "Ergebnis",
+      error: "Fehler",
+      command: "Befehl",
+      output: "Ausgabe",
+      running: "Wird ausgeführt…",
+      commandFailed: "Befehl fehlgeschlagen",
+      reading: "Wird gelesen…",
+      readFailed: "Lesen fehlgeschlagen",
+      writing: "Wird geschrieben…",
+      writeFailed: "Schreiben fehlgeschlagen",
+      searching: "Suche läuft…",
+      searchFailed: "Suche fehlgeschlagen",
+      listing: "Wird aufgelistet…",
+      listingFailed: "Auflisten fehlgeschlagen",
+      fetching: "Wird abgerufen…",
+      fetchFailed: "Abruf fehlgeschlagen",
+      empty: "Leer",
+      noMatches: "Keine Treffer",
+      path: "Pfad",
+      pattern: "Muster",
+      glob: "Dateifilter",
+      mode: "Modus",
+      ignore: "ignorieren",
+      toolResultShowMore: "Mehr anzeigen",
+      toolResultCopyAll: "Alles kopieren",
+      toolResultCopied: "Kopiert",
+      toolResultShowPreview: "Vorschau anzeigen",
+      toolResultImageAlt: "Bild aus dem Werkzeugergebnis",
+      imagePreview: "Bildvorschau",
+      zoomIn: "Vergrößern",
+      zoomOut: "Verkleinern",
+      resetZoom: "Zoom zurücksetzen",
+      close: "Schließen",
+      copy: "Nachricht kopieren",
+      copied: "Kopiert",
+      showFullMessage: "Ganze Nachricht anzeigen",
+      collapseMessage: "Einklappen",
+      copyCode: "Code kopieren",
+      send: "Senden",
+      stop: "Stoppen",
+      openSource: "Quelle öffnen",
+    },
+    counts: {
+      matches: "Treffer: {count}",
+      entries: "Einträge: {count}",
+      more: "… {count} weitere",
+      moreCharacters: "… ({count} weitere Zeichen)",
+      bytes: "Bytes: {count}",
+      offset: "ab Zeile {count}",
+      limit: "Zeilen: {count}",
+      toolResultShowing: "{shown} von {total} Zeichen angezeigt",
+      toolResultImageLabel: "{format}-Bild · {size}",
+    },
+    kinds: {
+      read: "Lesen",
+      edit: "Bearbeiten",
+      delete: "Löschen",
+      move: "Verschieben",
+      search: "Suchen",
+      execute: "Befehl",
+      think: "Nachdenken",
+      fetch: "Abrufen",
+      switch_mode: "Modus",
+      other: "Werkzeug",
+    },
+    tool: {
+      command: "Befehl",
+      path: "Pfad",
+      query: "Suchanfrage",
+      pattern: "Muster",
+      url: "URL",
+      input: "Eingabe",
+      output: "Ausgabe",
+      error: "Fehler",
+      raw: "Rohdaten",
+      title: "Titel",
+      content: "Inhalt",
+      searchResults: "Suchergebnisse",
+      structuredResult: "Strukturiertes Ergebnis – öffnen Sie „Rohdaten“, um es anzusehen.",
+    },
+    sessions: {
+      search: "Sitzungen suchen",
+      noMatches: "Keine passenden Sitzungen",
+      empty: "Noch keine Sitzungen",
+      today: "Heute",
+      yesterday: "Gestern",
+      earlier: "Früher",
+      rename: "Umbenennen",
+      renameField: "Name der Sitzung",
+      save: "Speichern",
+      cancel: "Abbrechen",
+      loadMore: "Mehr laden",
+      loading: "Wird geladen…",
+      waiting: "Wartet auf Ihre Entscheidung",
+      running: "Läuft",
+      failed: "Fehlgeschlagen",
+    },
+    page: {
+      fresh: "Neue Sitzung",
+      untitled: "Sitzung vom {time}",
+      switchSession: "Sitzung wechseln",
+      pin: "Liste links anheften",
+      unpin: "Liste ausblenden",
+      resize: "Ziehen, um die Breite der Liste zu ändern",
+      renameFailed: "Die Sitzung konnte nicht umbenannt werden.",
+      openFailed: "Die neue Sitzung konnte nicht gestartet werden.",
+      retry: "Erneut versuchen",
+    },
+  },
   "site-environment:siteEnvironmentMessages": {
     unboundTitle: "Gespeichert, aber auf dieser Website ungenutzt",
     unboundDescription:
@@ -800,6 +923,25 @@ export const localeCopyDe: {
     alreadyHandedOver:
       "Das haben Sie schon erledigt oder abgegeben, es wurde niemand noch einmal gefragt.",
   },
+  "people:peopleMessages": {
+    ask: "Um etwas bitten",
+    details: "Details ansehen",
+    left: "Nicht mehr in diesem Space",
+    roleOwner: "Eigentümer",
+    roleAdmin: "Admin",
+    roleMember: "Mitglied",
+    openTasks: "Offene Aufgaben: {count}",
+    noTasks: "Keine offenen Aufgaben",
+    tasksTitle: "Offene Aufgaben",
+    changesTitle: "Letzte Änderungen",
+    noChanges: "Noch keine Änderungen.",
+    onlyYours: "Hier steht nur, was Sie öffnen können.",
+    notFound: "Diese Person ist nicht hier",
+    notFoundBody: "Sie ist vielleicht in einem anderen Space.",
+    loadFailed: "Diese Person konnte nicht geladen werden.",
+    chat: "Chatten",
+    connectedBy: "Verbunden von {name}",
+  },
   "reviewers:reviewerMessages": {
     title: "Prüfer",
     defaultTitle: "Standardprüfer",
@@ -829,6 +971,115 @@ export const localeCopyDe: {
       "Hier steht, was noch niemand als gelöst markiert hat, egal wer es geschrieben hat.",
     loadFailed: "Kommentare konnten nicht geladen werden.",
     ended: "Beendet",
+  },
+  "agent-computers:agentComputerMessages": {
+    title: "Auf Ihrem Computer",
+    intro:
+      "Claude Code, Codex, Cursor und andere Agenten, die Sie schon nutzen, können hier arbeiten. Sie laufen auf Ihrem Computer mit Ihren eigenen Konten, und nur Sie können sie nutzen.",
+    connectAnother: "Weiteren Computer verbinden",
+    pasteToAgent:
+      "Geben Sie dies einem Agenten auf diesem Computer, zum Beispiel Claude Code oder Codex.",
+    copyPrompt: "Für Ihren Agenten kopieren",
+    runInTerminal: "Oder führen Sie dies dort im Terminal aus. Node.js wird benötigt.",
+    copyCommand: "Befehl kopieren",
+    copied: "Kopiert",
+    copyFailed: "Kopieren nicht möglich. Markieren Sie den Text und kopieren Sie ihn selbst.",
+    confirmHint:
+      "In Ihrem Browser öffnet sich eine Seite. Bestätigen Sie dort, und der Computer erscheint hier von selbst.",
+    waiting: "Warten auf Ihren Computer…",
+    connected: "{name} ist verbunden.",
+    prompt:
+      "Verbinde diesen Computer mit {product}, damit ich die Agenten hier von dort aus nutzen kann. Führe aus:\n\n{command}\n\nEs öffnet eine Seite in meinem Browser und gibt den Link aus. Wenn sich keine Seite öffnet, gib mir den Link sofort und lass den Befehl weiterlaufen, während ich bestätige. Sag mir am Ende, welche Agenten gefunden wurden.",
+    online: "Online",
+    offline: "Offline",
+    lastSeen: "Zuletzt online: {time}",
+    offlineHint:
+      "Schalten Sie ihn ein und verbinden Sie ihn mit dem Internet. Wird er weiter als offline angezeigt, führen Sie dort aus:",
+    updateHint:
+      "Der {product}-Dienst auf diesem Computer ist veraltet. Führen Sie dort dies aus, um ihn zu aktualisieren:",
+    noAgents:
+      "Auf diesem Computer wurde kein Agent gefunden. Wählen Sie unten einen aus und installieren Sie ihn dort.",
+    startChat: "Chat starten",
+    starting: "Wird gestartet…",
+    startFailed: "Der Chat konnte nicht gestartet werden. Versuchen Sie es erneut.",
+    moreAgents: "{count} weitere Agenten",
+    searchAgents: "Agent suchen",
+    noMatch: "Kein Agent passt zu „{query}“.",
+    notInstalled: "Nicht installiert",
+    howToInstall: "Installation",
+    installHint: "Führen Sie dies auf {name} aus. Nach der Installation erscheint der Agent oben.",
+    signInHint: "Danach anmelden:",
+    setupGuide: "Anleitung",
+    renameComputer: "Computer umbenennen",
+    computerName: "Name des Computers",
+    save: "Speichern",
+    disconnectComputer: "Computer trennen",
+    disconnectTitle: "{name} trennen?",
+    disconnectBody:
+      "Seine Agenten hören hier sofort auf zu arbeiten, auch mit dem, was sie gerade tun. Frühere Unterhaltungen bleiben erhalten, und Sie können ihn später wieder verbinden.",
+    disconnected: "{name} ist getrennt.",
+    removeTitle: "{name} entfernen?",
+    removeBody:
+      "Der Agent bleibt auf Ihrem Computer, und frühere Unterhaltungen bleiben erhalten. Über „Agent hinzufügen“ können Sie ihn wieder hinzufügen.",
+    remove: "Entfernen",
+    removed: "{name} ist entfernt.",
+    failed: "Das hat nicht geklappt. Versuchen Sie es erneut.",
+    otherWays: "Weitere Wege, einen Agenten zu verbinden",
+    loadFailed: "Ihre Computer konnten nicht geladen werden.",
+    yourComputer: "Ihr Computer",
+    runsOn: "Läuft auf",
+    startIssues: {
+      sign_in:
+        "{agent} ist auf {computer} nicht angemeldet. Melden Sie sich dort an, dann geht dieser Chat von selbst weiter.",
+      usage_limit:
+        "Das Konto, das {agent} auf {computer} nutzt, hat sein Limit erreicht. Dieser Chat geht von selbst weiter, sobald es zurückgesetzt ist.",
+      failed:
+        "{agent} konnte auf {computer} nicht starten. Führen Sie ihn dort einmal im Terminal aus, um zu sehen, was fehlt, und starten Sie dann einen neuen Chat.",
+      never_asks:
+        "{agent} führt auf {computer} alles aus, ohne zu fragen. Ändern Sie das dort in den Einstellungen des Agenten und starten Sie dann einen neuen Chat.",
+    },
+    waitingForAgent: "Warten auf {agent}",
+    signInCommand: "Zum Anmelden auf {computer} ausführen:",
+    replyIssues: {
+      sign_in:
+        "Dieser Agent ist auf Ihrem Computer nicht angemeldet. Melden Sie sich dort an und senden Sie dies erneut.",
+      usage_limit:
+        "Das Konto, das dieser Agent auf Ihrem Computer nutzt, hat sein Limit erreicht. Warten Sie, bis es zurückgesetzt ist, oder erhöhen Sie es dort.",
+      failed:
+        "Der Agent hat wegen eines Fehlers vorzeitig aufgehört. Was er schon erledigt hat, bleibt erhalten.",
+      interrupted:
+        "Während dieser Antwort ging die Verbindung zu Ihrem Computer verloren, daher kann der letzte Teil fehlen. Prüfen Sie, was schon erledigt ist, bevor Sie erneut fragen.",
+    },
+  },
+  "list-filters:listFilterMessages": {
+    label: "Filter",
+    person: "Person",
+    everybody: "Alle",
+    findPerson: "Person suchen",
+    noPerson: "Niemand passt.",
+    type: "Art",
+    allTypes: "Alle Arten",
+    changes: "Änderungen",
+    tasks: "Aufgaben",
+    comments: "Kommentare",
+    views: "Angesehene Datensätze",
+    agents: "Agenten und Workflows",
+    access: "Mitglieder und Zugriff",
+    settings: "Einstellungen und Integrationen",
+    time: "Zeitraum",
+    anyTime: "Jederzeit",
+    today: "Heute",
+    week: "Letzte 7 Tage",
+    month: "Letzte 30 Tage",
+    status: "Status",
+    allStatuses: "Jeder Status",
+    open: "Nicht erledigt",
+    closed: "Erledigt",
+    clear: "Filter zurücksetzen",
+    noMatch: "Nichts passt",
+    noMatchBody: "Wählen Sie etwas anderes oder setzen Sie die Filter zurück.",
+    theirTurn: "Aufgaben von {name}",
+    theirPart: "Alles, woran {name} beteiligt ist",
   },
   "attached-files:attachedFileMessages": {
     attach: "Dateien anhängen",
@@ -894,7 +1145,7 @@ export const localeCopyDe: {
     agentChanges: "Dein Agent hat Änderungen vorgeschlagen",
     agentChangesVia: "{agent} hat für dich Änderungen vorgeschlagen",
     changesCount: "{count} Änderungen zum Durchsehen",
-    openReviews: "{count} Änderungen haben keinen Prüfer. Du kannst sie übernehmen.",
+    openReviews: "Um {count} Änderungen kümmert sich niemand. Du kannst sie übernehmen.",
     records: "Datensätze",
     nodes: "Knoten",
     storage: "Speicherplatz",

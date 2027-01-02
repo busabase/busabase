@@ -10,6 +10,8 @@ const stateClasses: Record<AgentConnectionState, string> = {
   activating: "border-review-strong dark:border-review-soft",
   disconnecting: "border-review-strong dark:border-review-soft",
   local: "border-muted-foreground bg-muted-foreground",
+  online: "border-merged-strong bg-merged-strong dark:border-merged-soft dark:bg-merged-soft",
+  offline: "border-muted-foreground",
   checking: "border-muted-foreground/35 border-t-foreground",
   unknown: "border-muted-foreground",
 };

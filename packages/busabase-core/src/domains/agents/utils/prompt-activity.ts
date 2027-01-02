@@ -6,24 +6,6 @@ export const getPromptActivityState = (status: AgentSessionVO["status"], sending
 });
 
 /**
- * Whether the composer should refuse input right now.
- *
- * `ended`/`failed` used to disable the composer outright. But
- * ending is a transport-lifecycle fact, not a turn-busy one — the composer's
- * job is to hold input while a turn is in flight or blocked on the user, not
- * to pre-judge whether sending will succeed. The only states that should
- * close it are a turn already streaming, an open permission request the
- * agent is blocked on, and a config-option change in flight (a model switch
- * must resolve before the next prompt, or the two ACP requests race on the
- * same session).
- */
-export const isComposerDisabled = (
-  status: AgentSessionVO["status"],
-  streaming: boolean,
-  configOptionPending: boolean,
-): boolean => streaming || status === "waiting_permission" || configOptionPending;
-
-/**
  * Whether the model picker should refuse a new selection right now.
  *
  * `idle` is always selectable. `connecting` is also allowed for

@@ -6,6 +6,7 @@ import {
 import { noteAuditEvent } from "../../../logic/audit-writer";
 import { ownConnectionName, saveConnectionName } from "./agent-connection-name";
 import { getBudaConnectionDetail } from "./buda-connection";
+import { getComputerAgentDetail } from "./computer-agents";
 import { getRouterConnectionDetail } from "./router-connection";
 
 export async function getAgentConnectionDetail(slug: string): Promise<AgentConnectionDetailVO> {
@@ -13,7 +14,7 @@ export async function getAgentConnectionDetail(slug: string): Promise<AgentConne
     ? await getRouterConnectionDetail(slug)
     : slug === "buda" || slug.startsWith("buda:")
       ? await getBudaConnectionDetail(slug)
-      : null;
+      : await getComputerAgentDetail(slug);
   if (!detail)
     throw new ORPCError("NOT_FOUND", {
       message: "This saved agent connection is no longer available.",

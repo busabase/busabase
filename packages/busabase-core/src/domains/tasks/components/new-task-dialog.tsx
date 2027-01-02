@@ -3,6 +3,7 @@
 import { useMutation } from "@tanstack/react-query";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import { MAX_TASK_TITLE_CHARS, type TaskBrief } from "busabase-contract/domains/tasks/types";
+import type { UserRefVO } from "busabase-contract/types";
 import { Button } from "kui/button";
 import { Dialog, DialogContent, DialogTitle } from "kui/dialog";
 import { Input } from "kui/input";
@@ -32,6 +33,8 @@ interface Props {
   content?: TaskContent | null;
   /** What was written down somewhere else before. */
   initial?: { title: string; materials: string } & TaskDays;
+  /** Who is asked, when that is where it began. */
+  person?: UserRefVO;
   /** Said on top, when it is not the ordinary new task. */
   hint?: string;
   /** What they had written down for themselves, which ends as others are asked. */
@@ -50,6 +53,7 @@ export function NewTaskDialog({
   initial,
   onClose,
   orpc,
+  person,
   personalTaskId,
 }: Props) {
   const messages = useCoreI18n();
@@ -57,7 +61,7 @@ export function NewTaskDialog({
   const refresh = useRefreshTasks(orpc);
   const fieldId = useId();
   const [title, setTitle] = useState(initial?.title ?? "");
-  const [asked, setAsked] = useState<Asked[]>([]);
+  const [asked, setAsked] = useState<Asked[]>(person ? [{ person }] : []);
   const [days, setDays] = useState<TaskDays>({
     startDate: initial?.startDate ?? null,
     dueDate: initial?.dueDate ?? null,

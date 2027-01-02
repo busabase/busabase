@@ -1,29 +1,33 @@
 "use client";
 
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
-import type { PersonalTaskVO } from "busabase-contract/domains/personal-tasks/types";
-import type { ListTasksInput, TaskVO } from "busabase-contract/domains/tasks/types";
 import { Button } from "kui/button";
 import { Input } from "kui/input";
 import { ListTodo, Plus } from "lucide-react";
-import { type ComponentProps, useDeferredValue, useState } from "react";
-import { PaginationNav } from "../../dashboard/components/pagination-nav";
+import { useDeferredValue, useState } from "react";
+import {
+  ChoiceFilter,
+  FilterBar,
+  PersonFilter,
+  useFilterCopy,
+} from "../../dashboard/components/list-filters";
 import { BackLink, EmptyState } from "../../dashboard/components/primitives";
 import {
-  PersonalTaskDialog,
   PersonalTaskRow,
   PersonalTasksPage,
   toPersonalEntry,
 } from "../../personal-tasks/components/personal-tasks-page";
 import { useRefreshTasks } from "../hooks/use-task-actions";
 import { useTaskCopy } from "../hooks/use-task-copy";
+import { TASK_STATUSES, useTaskFilters } from "../hooks/use-task-filters";
 import { useTaskLayout } from "../hooks/use-task-layout";
 import { fill, isTaskGroupId, sortIntoSections } from "../utils/task-view";
 import { NewTaskDialog } from "./new-task-dialog";
+import { type AnyTask, isPersonal, OpenedTaskDialog } from "./opened-task-dialog";
 import { TaskById } from "./task-by-id";
 import { TaskCalendarPage } from "./task-calendar-page";
-import { TaskDialog } from "./task-dialog";
+import { PAGE_SIZE, PagedRows, PersonTasks, Rows } from "./task-lists";
 import {
   Folded,
   Frame,
@@ -32,13 +36,11 @@ import {
   LoadProblem,
   Section,
   TaskTabs,
-  useStayOnPage,
 } from "./task-page-parts";
 import { TaskRow } from "./task-row";
 
 /** One person rarely has more open; whoever does finds the rest by searching. */
 const MY_TASKS = 100;
-const PAGE_SIZE = 20;
 
 interface PageProps {
   orpc: BusabaseQueryUtils;
@@ -55,61 +57,17 @@ export function TasksView({ id, orpc }: PageProps & { id: string | null }) {
   );
 }
 
-function Rows({
-  tasks,
-  ...row
-}: Omit<ComponentProps<typeof TaskRow>, "task"> & { tasks: readonly TaskVO[] }) {
-  return (
-    <ul className="grid gap-2">
-      {tasks.map((task) => (
-        <TaskRow key={task.id} task={task} {...row} />
-      ))}
-    </ul>
-  );
-}
-
-/** Rows a page at a time. */
-function PagedRows({
-  filter,
-  heading,
-  orpc,
-}: PageProps & { filter: ListTasksInput; heading?: string }) {
-  const { copy } = useTaskCopy();
-  const [page, setPage] = useState(1);
-  const query = useQuery({
-    ...orpc.tasks.list.queryOptions({ input: { ...filter, page, pageSize: PAGE_SIZE } }),
-    placeholderData: keepPreviousData,
-  });
-  const totalPages = Math.ceil((query.data?.total ?? 0) / PAGE_SIZE);
-  useStayOnPage(page, totalPages, setPage);
-  if (query.isPending) return <LoadingRows />;
-  if (query.isError) {
-    return <LoadProblem error={query.error} onRetry={() => void query.refetch()} />;
-  }
-  const { items, total } = query.data;
-  if (total === 0) return <p className="text-muted-foreground text-sm">{copy.noMatch}</p>;
-  return (
-    <div className="grid gap-3">
-      <Rows heading={heading} orpc={orpc} tasks={items} />
-      {totalPages > 1 ? (
-        <PaginationNav
-          ariaLabel={copy.title}
-          disabled={query.isFetching}
-          onPageChange={setPage}
-          page={page}
-          totalPages={totalPages}
-        />
-      ) : null}
-    </div>
-  );
-}
-
 function TasksPage({ orpc }: PageProps) {
   const { copy } = useTaskCopy();
   const isCalendar = useTaskLayout() === "calendar";
   const [isAsking, setIsAsking] = useState(false);
   const [search, setSearch] = useState("");
   const query = useDeferredValue(search.trim());
+  const words = useFilterCopy();
+  const filters = useTaskFilters();
+  // The calendar has open tasks only.
+  const status = isCalendar && !query ? null : filters.status;
+  const person = filters.person ?? undefined;
   const mine = useQuery(
     orpc.tasks.list.queryOptions({ input: { person: "me", pageSize: MY_TASKS } }),
   );
@@ -150,13 +108,34 @@ function TasksPage({ orpc }: PageProps) {
             {askButton}
           </div>
         )}
+        {isEmpty && !isCalendar ? null : (
+          <div className="w-full">
+            <FilterBar onClear={filters.person || status ? filters.clear : null}>
+              <PersonFilter onChange={filters.setPerson} orpc={orpc} value={filters.person} />
+              {isCalendar && !query ? null : (
+                <ChoiceFilter
+                  all={words.allStatuses}
+                  label={words.status}
+                  name="status"
+                  onChange={filters.setStatus}
+                  options={TASK_STATUSES.map((key) => ({ key, label: words[key] }))}
+                  value={status}
+                />
+              )}
+            </FilterBar>
+          </div>
+        )}
         <p className="w-full text-muted-foreground text-sm">
           {isCalendar ? copy.calendarIntro : copy.intro}
         </p>
       </header>
 
       {query ? (
-        <PagedRows filter={{ query, status: "all" }} key={query} orpc={orpc} />
+        <PagedRows
+          filter={{ person, query, status: status ?? "all" }}
+          key={`${query} ${person} ${status}`}
+          orpc={orpc}
+        />
       ) : mine.isPending ? (
         <LoadingRows />
       ) : mine.isError ? (
@@ -169,7 +148,11 @@ function TasksPage({ orpc }: PageProps) {
           title={copy.emptyTitle}
         />
       ) : isCalendar ? (
-        <SpaceTaskCalendar orpc={orpc} />
+        <SpaceTaskCalendar orpc={orpc} person={filters.person} />
+      ) : person ? (
+        <PersonTasks key={`${person} ${status}`} orpc={orpc} personId={person} status={status} />
+      ) : status ? (
+        <PagedRows filter={{ status }} key={status} orpc={orpc} />
       ) : (
         <>
           <Section count={needed.length} name="needed" title={copy.needsYou}>
@@ -211,19 +194,16 @@ function TasksPage({ orpc }: PageProps) {
   );
 }
 
-type AnyTask = TaskVO | PersonalTaskVO;
-const isPersonal = (task: AnyTask): task is PersonalTaskVO => !("you" in task);
-const PERSONAL_TASK_ID = /^ptk/;
-
 /**
  * Open tasks on their days: everything the reader has to do with, also what they
  * wrote down for themselves, or the tasks of everybody in the space.
  */
-function SpaceTaskCalendar({ orpc }: PageProps) {
+function SpaceTaskCalendar({ orpc, person }: PageProps & { person: string | null }) {
   const { copy } = useTaskCopy();
   const refresh = useRefreshTasks(orpc);
   const [isEverybody, setIsEverybody] = useState(false);
-  const whose = isEverybody ? {} : { person: "me" };
+  const whose = person ? { person } : isEverybody ? {} : { person: "me" };
+  const isOthers = isEverybody || person !== null;
   return (
     <TaskCalendarPage<AnyTask>
       onMove={async (task, change) => {
@@ -241,7 +221,7 @@ function SpaceTaskCalendar({ orpc }: PageProps) {
           orpc.tasks.list.call({ ...whose, ...input }),
           // Never among everybody's: nobody but the reader is to know that they are there.
           // Theirs is an addition: without it the rest is still there.
-          isEverybody ? null : orpc.personalTasks.list.call(input).catch(() => "unread" as const),
+          isOthers ? null : orpc.personalTasks.list.call(input).catch(() => "unread" as const),
         ]);
         if (personal === "unread") return { ...space, isPartly: true };
         return {
@@ -250,19 +230,7 @@ function SpaceTaskCalendar({ orpc }: PageProps) {
           total: space.total + (personal?.total ?? 0),
         };
       }}
-      renderOpened={({ task, ...opened }) =>
-        task ? (
-          isPersonal(task) ? (
-            <PersonalTaskDialog {...opened} orpc={orpc} task={task} />
-          ) : (
-            <TaskDialog {...opened} orpc={orpc} title={task.title} />
-          )
-        ) : PERSONAL_TASK_ID.test(opened.id) ? (
-          <PersonalTaskDialog {...opened} orpc={orpc} task={null} />
-        ) : (
-          <TaskDialog {...opened} orpc={orpc} />
-        )
-      }
+      renderOpened={(opened) => <OpenedTaskDialog {...opened} orpc={orpc} />}
       renderRow={(task, onOpen) =>
         isPersonal(task) ? (
           <PersonalTaskRow isAmongOthers key={task.id} orpc={orpc} task={task} />
@@ -283,28 +251,30 @@ function SpaceTaskCalendar({ orpc }: PageProps) {
           canMove: permissions.edit,
           tone: you.assignee ? "yours" : assignee ? "others" : "nobody",
           // Their own are coloured already.
-          person: isEverybody && !you.assignee ? assignee : null,
+          person: isOthers && !you.assignee ? assignee : null,
         };
       }}
     >
-      <fieldset className="flex items-center gap-1">
-        <legend className="sr-only">{copy.calendarWhose}</legend>
-        {[false, true].map((everybody) => (
-          <button
-            aria-pressed={everybody === isEverybody}
-            className={`h-8 rounded-md px-2.5 text-xs transition-colors ${
-              everybody === isEverybody
-                ? "bg-muted font-medium text-foreground"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-            key={String(everybody)}
-            onClick={() => setIsEverybody(everybody)}
-            type="button"
-          >
-            {everybody ? copy.calendarEverybody : copy.calendarYours}
-          </button>
-        ))}
-      </fieldset>
+      {person ? null : (
+        <fieldset className="flex items-center gap-1">
+          <legend className="sr-only">{copy.calendarWhose}</legend>
+          {[false, true].map((everybody) => (
+            <button
+              aria-pressed={everybody === isEverybody}
+              className={`h-8 rounded-md px-2.5 text-xs transition-colors ${
+                everybody === isEverybody
+                  ? "bg-muted font-medium text-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+              key={String(everybody)}
+              onClick={() => setIsEverybody(everybody)}
+              type="button"
+            >
+              {everybody ? copy.calendarEverybody : copy.calendarYours}
+            </button>
+          ))}
+        </fieldset>
+      )}
     </TaskCalendarPage>
   );
 }

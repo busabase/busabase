@@ -36,6 +36,7 @@ import { normalizeViewConfig } from "../../../logic/vo";
 import { deriveViewSlug } from "../utils/view-slug";
 import { baseNotFound, lastViewDeleteRejected } from "./errors";
 import { getBase, listViews } from "./queries";
+import { assertViewConfigQueryableOrThrow } from "./reverse-relations";
 import { assertViewPresentationConfig } from "./view-presentation";
 
 export {
@@ -117,6 +118,7 @@ export const createViewChangeRequest = async (
 
   const rawParsed = createViewInputSchema.parse(input);
   assertViewPresentationConfig(base.fields, rawParsed.config);
+  assertViewConfigQueryableOrThrow(base.fields, rawParsed.config);
   const existingViews = await listViews(base.id);
   const takenSlugs = new Set(existingViews.map((view) => view.slug));
   if (rawParsed.slug !== undefined && takenSlugs.has(rawParsed.slug)) {
@@ -231,6 +233,7 @@ export const createUpdateViewChangeRequest = async (
   await assertBaseChangeRequestPermission(base.id);
 
   const parsed = updateViewInputSchema.parse(input);
+  assertViewConfigQueryableOrThrow(base.fields, parsed.config);
   const changeRequestId = id("crq");
   const operationId = id("opr");
   const commitId = id("cmt");

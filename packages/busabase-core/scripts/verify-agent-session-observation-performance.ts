@@ -170,6 +170,7 @@ async function createFixture(mode: Mode): Promise<FixtureSession> {
     createdAt: now,
     lastActivityAt: now,
     error: null,
+    title: null,
     modelOption: null,
   };
   if (mode === "supervised") {

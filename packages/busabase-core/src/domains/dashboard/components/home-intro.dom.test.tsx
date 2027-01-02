@@ -42,6 +42,8 @@ vi.mock("./agent-skill-button", () => ({
 }));
 vi.mock("../helpers/activity-events", () => ({
   buildActivityEventFromItem: (item: { id: string }) => ({ id: item.id }),
+  MOST_REPEATS: 3,
+  withoutRepeats: (items: unknown[]) => items,
 }));
 vi.mock("./activity", () => ({
   ActivityRow: ({ event }: { event: { id: string } }) => <div data-activity-row={event.id} />,

@@ -757,7 +757,7 @@ describe("WorkflowRunsPanel retry", () => {
 describe("WorkflowRunsPanel agent steps", () => {
   const agentSteps = [
     { id: "trigger", label: "Every morning" },
-    { id: "ask", label: "Ask Claude", agentSlug: "claude-acp" },
+    { id: "ask", label: "Ask Claude", agentSlug: "claude-acp", agentName: "Claude Code" },
   ];
   const conversationTabs = () =>
     useSidePanelStore
@@ -797,6 +797,7 @@ describe("WorkflowRunsPanel agent steps", () => {
       pause.querySelector('[data-workflow-run-open-conversation="session-waiting"]') as Element,
     );
     expect(conversationTabs()).toContain("session-waiting");
+    expect(useSidePanelStore.getState().tabs.map((tab) => tab.title)).toContain("Claude Code");
   });
 
   it("opens the conversation of an agent step that failed, which the error says is kept", async () => {

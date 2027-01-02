@@ -3,16 +3,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import type { AgentConnectionVO } from "busabase-contract/domains/agents/types";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "kui/alert-dialog";
 import { Button } from "kui/button";
 import {
   DropdownMenu,
@@ -25,67 +15,15 @@ import type { ReactNode } from "react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { fmt, useCoreI18n, useCoreLocale } from "../../../i18n";
+import { agentComputerMessages } from "../../../i18n/agent-computers";
 import { agentConnectionCopy } from "../../../i18n/agent-connection-copy";
 import { presentCoreError } from "../../../i18n/localize-error";
 import { routerEnrollmentText } from "../../../i18n/router-enrollment-copy";
 import { useAgentModelScope } from "../agent-model-scope-context";
+import { useRefreshAgents } from "../hooks/use-refresh-agents";
 import { agentModelCatalogScope, useAgentModelListStore } from "../store/agent-model-list-store";
+import { AgentActionConfirmDialog } from "./agent-action-confirm-dialog";
 import { AgentConnectionDialog } from "./agent-connection-dialog";
-
-interface AgentActionConfirmDialogProps {
-  body: string;
-  cancelLabel: string;
-  confirmLabel: string;
-  onCancel: () => void;
-  onConfirm: () => void;
-  open: boolean;
-  pending: boolean;
-  pendingLabel: string;
-  title: string;
-}
-
-function AgentActionConfirmDialog({
-  body,
-  cancelLabel,
-  confirmLabel,
-  onCancel,
-  onConfirm,
-  open,
-  pending,
-  pendingLabel,
-  title,
-}: AgentActionConfirmDialogProps) {
-  return (
-    <AlertDialog
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen && !pending) onCancel();
-      }}
-      open={open}
-    >
-      <AlertDialogContent className="w-[calc(100%-2rem)] max-w-sm">
-        <AlertDialogHeader>
-          <AlertDialogTitle className="text-base">{title}</AlertDialogTitle>
-          <AlertDialogDescription className="leading-6">{body}</AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter className="gap-2 sm:space-x-0">
-          <AlertDialogCancel className="min-h-11 sm:min-h-9" disabled={pending}>
-            {cancelLabel}
-          </AlertDialogCancel>
-          <AlertDialogAction
-            className="min-h-11 bg-rejected-strong text-background hover:bg-rejected-strong/90 sm:min-h-9"
-            disabled={pending}
-            onClick={(event) => {
-              event.preventDefault();
-              onConfirm();
-            }}
-          >
-            {pending ? pendingLabel : confirmLabel}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-}
 
 /**
  * The one "More" menu + its dialogs/mutations, shared by every host that
@@ -112,6 +50,7 @@ export function useAgentConnectionActions(orpc: BusabaseQueryUtils) {
   const messages = useCoreI18n();
   const locale = useCoreLocale();
   const queryClient = useQueryClient();
+  const refreshAgents = useRefreshAgents(orpc);
   const modelScope = useAgentModelScope();
   const [disconnecting, setDisconnecting] = useState<AgentConnectionVO | null>(null);
   const [deletingHistory, setDeletingHistory] = useState<AgentConnectionVO | null>(null);
@@ -122,6 +61,9 @@ export function useAgentConnectionActions(orpc: BusabaseQueryUtils) {
   const connectionTriggers = useRef(new Map<string, HTMLButtonElement>());
   const connectionCopy = agentConnectionCopy(locale);
   const isDisconnectingRouter = disconnecting?.slug.startsWith("acprouter:") ?? false;
+  // On a computer the agent itself stays, and so do the computer's other agents.
+  const isRemovingFromComputer = disconnecting?.computer !== undefined;
+  const computerCopy = agentComputerMessages[locale];
 
   const invalidateConnectionLists = () =>
     Promise.all([
@@ -147,12 +89,12 @@ export function useAgentConnectionActions(orpc: BusabaseQueryUtils) {
           ),
           { configId: null, updatedAt: new Date().toISOString() },
         );
-      await Promise.all([
-        invalidateConnectionLists(),
-        queryClient.invalidateQueries({ queryKey: orpc.agents.sessions.list.queryKey() }),
-        queryClient.invalidateQueries({ queryKey: orpc.agents.catalog.queryKey() }),
-      ]);
-      toast.success(messages.agents.connectionDeleted);
+      await refreshAgents();
+      toast.success(
+        disconnecting?.computer
+          ? fmt(computerCopy.removed, { name: disconnecting.agentName })
+          : messages.agents.connectionDeleted,
+      );
       setDisconnecting(null);
     },
     onError: (error) => {
@@ -180,12 +122,14 @@ export function useAgentConnectionActions(orpc: BusabaseQueryUtils) {
 
   const renderActions = (group: AgentConnectionVO): ReactNode => {
     const hasConnectionDetails =
-      (group.slug.startsWith("buda:") || group.slug.startsWith("acprouter:")) &&
-      (group.connected || group.connectionState);
-    const hasMenu =
-      hasConnectionDetails ||
-      (group.ownedByCurrentUser && (group.connected || group.connectionState)) ||
-      group.sessionCount > 0;
+      group.computer !== undefined ||
+      ((group.slug.startsWith("buda:") || group.slug.startsWith("acprouter:")) &&
+        (group.connected || group.connectionState));
+    // An agent on a computer that is off can be removed as well.
+    const canDisconnect =
+      group.ownedByCurrentUser &&
+      (group.connected || group.connectionState !== undefined || group.computer !== undefined);
+    const hasMenu = hasConnectionDetails || canDisconnect || group.sessionCount > 0;
     if (!hasMenu) return null;
     return (
       <DropdownMenu>
@@ -225,10 +169,10 @@ export function useAgentConnectionActions(orpc: BusabaseQueryUtils) {
               ) : null}
             </>
           ) : null}
-          {(group.connected || group.connectionState) && group.ownedByCurrentUser ? (
+          {canDisconnect ? (
             <DropdownMenuItem onSelect={() => setDisconnecting(group)}>
               <Unplug className="mr-2 size-4" />
-              {messages.agents.disconnectAgent}
+              {group.computer ? computerCopy.remove : messages.agents.disconnectAgent}
             </DropdownMenuItem>
           ) : null}
           {group.sessionCount > 0 ? (
@@ -256,24 +200,28 @@ export function useAgentConnectionActions(orpc: BusabaseQueryUtils) {
       ) : null}
       <AgentActionConfirmDialog
         body={
-          disconnecting
-            ? isDisconnectingRouter
-              ? routerEnrollmentText(
-                  locale,
-                  "End this device’s active sessions and remove its connection. Conversation history is kept, and other devices stay connected.",
-                )
-              : fmt(messages.agents.deleteConnectionBody, {
-                  name: disconnecting.agentName,
-                  count: disconnecting.sessionCount,
-                  unit:
-                    disconnecting.sessionCount === 1
-                      ? messages.agents.sessionOne
-                      : messages.agents.sessionMany,
-                })
-            : ""
+          isRemovingFromComputer
+            ? computerCopy.removeBody
+            : disconnecting
+              ? isDisconnectingRouter
+                ? routerEnrollmentText(
+                    locale,
+                    "End this device’s active sessions and remove its connection. Conversation history is kept, and other devices stay connected.",
+                  )
+                : fmt(messages.agents.deleteConnectionBody, {
+                    name: disconnecting.agentName,
+                    count: disconnecting.sessionCount,
+                    unit:
+                      disconnecting.sessionCount === 1
+                        ? messages.agents.sessionOne
+                        : messages.agents.sessionMany,
+                  })
+              : ""
         }
         cancelLabel={messages.common.cancel}
-        confirmLabel={messages.agents.disconnectAgent}
+        confirmLabel={
+          isRemovingFromComputer ? computerCopy.remove : messages.agents.disconnectAgent
+        }
         onCancel={() => setDisconnecting(null)}
         onConfirm={() => {
           if (disconnecting) disconnect.mutate({ slug: disconnecting.slug });
@@ -282,9 +230,11 @@ export function useAgentConnectionActions(orpc: BusabaseQueryUtils) {
         pending={disconnect.isPending}
         pendingLabel={messages.common.working}
         title={
-          isDisconnectingRouter
-            ? routerEnrollmentText(locale, "Disconnect this device?")
-            : messages.agents.deleteConnectionTitle
+          isRemovingFromComputer
+            ? fmt(computerCopy.removeTitle, { name: disconnecting?.agentName ?? "" })
+            : isDisconnectingRouter
+              ? routerEnrollmentText(locale, "Disconnect this device?")
+              : messages.agents.deleteConnectionTitle
         }
       />
       <AgentActionConfirmDialog

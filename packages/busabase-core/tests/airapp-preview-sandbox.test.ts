@@ -17,6 +17,14 @@ describe("AirApp preview iframe sandbox", () => {
     expect(permissions).toContain("allow-modals");
   });
 
+  it("lets a workbench app save the file its export button makes", () => {
+    expect(permissions).toContain("allow-downloads");
+  });
+
+  it("saves no files from a public page a stranger opened", () => {
+    expect(publicPermissions).not.toContain("allow-downloads");
+  });
+
   it("raises no dialogs from a public page that a third-party site may frame", () => {
     expect(publicPermissions).not.toContain("allow-modals");
   });
@@ -29,6 +37,7 @@ describe("AirApp preview iframe sandbox", () => {
       "allow-popups",
       "allow-popups-to-escape-sandbox",
       "allow-modals",
+      "allow-downloads",
     ]);
     expect(publicPermissions).toEqual([
       "allow-same-origin",

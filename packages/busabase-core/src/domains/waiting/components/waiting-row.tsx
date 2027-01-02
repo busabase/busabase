@@ -21,9 +21,9 @@ import { useLocation } from "wouter";
 import { useCoreI18n } from "../../../i18n";
 import { waitingMessages } from "../../../i18n/waiting";
 import { newCommentIdempotencyKey } from "../../../logic/comment-mentions";
-import { UserAvatar } from "../../dashboard/components/identity";
 import { changeListHref } from "../../dashboard/helpers/change-request-lists";
 import { formatRelativeTime } from "../../dashboard/helpers/format";
+import { PersonFace, PersonLink } from "../../people/components/person-name";
 import { StateChip, TaskProblem } from "../../tasks/components/task-parts";
 import { useTakenNotice } from "../../tasks/hooks/use-taken-notice";
 import { useRefreshTasks } from "../../tasks/hooks/use-task-actions";
@@ -105,10 +105,16 @@ const ICONS: Record<string, LucideIcon> = {
   plan_full: Gauge,
 };
 
-function Face({ className, item }: { className: string; item: WaitingItemVO }) {
-  if (item.from) {
-    return <UserAvatar className={className} fallbackId={item.from.id} user={item.from} />;
-  }
+function Face({
+  className,
+  item,
+  within,
+}: {
+  className: string;
+  item: WaitingItemVO;
+  within?: boolean;
+}) {
+  if (item.from) return <PersonFace className={className} user={item.from} within={within} />;
   const Icon = ICONS[item.kind] ?? CircleDashed;
   return (
     <span
@@ -249,9 +255,12 @@ export function NeedRow({
                   </span>
                 ) : null}
                 {named ? (
-                  <span className="min-w-0 truncate font-medium text-foreground">
+                  <PersonLink
+                    className="min-w-0 truncate font-medium text-foreground underline-offset-2 [a&]:hover:underline"
+                    person={item.from}
+                  >
                     {nameOf(item.from)}
-                  </span>
+                  </PersonLink>
                 ) : null}
                 <span>{did}</span>
               </span>
@@ -328,7 +337,7 @@ export function AnswerRow({ hasAnswer, item }: { hasAnswer: boolean; item: Waiti
         className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 transition-colors hover:bg-accent/25"
         item={item}
       >
-        <Face className="size-6" item={item} />
+        <Face className="size-6" item={item} within />
         <span className="min-w-40 flex-1 truncate text-sm">
           {headline}
           {detail ? <span className="text-muted-foreground"> {detail}</span> : null}

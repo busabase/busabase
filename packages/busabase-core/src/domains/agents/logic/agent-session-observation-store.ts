@@ -125,6 +125,8 @@ function toEvent(row: typeof events.$inferSelect): AgentSessionEventVO {
     acpExtension: payload.acpExtension,
     status: payload.status,
     message: payload.message,
+    connectionIssue: payload.connectionIssue,
+    replyIssue: payload.replyIssue,
     permissionRequest: payload.permissionRequest,
     permissionRequestId: payload.permissionRequestId,
     permissionOptionId: payload.permissionOptionId,

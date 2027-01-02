@@ -15,6 +15,9 @@ export const CHANGE_LISTS = [
 export type ChangeListKey = (typeof CHANGE_LISTS)[number];
 
 const LIST_PARAM = "changeList";
+export const CHANGE_BY_PARAM = "changeBy";
+/** What waits for the reader, and what they sent themselves, is not narrowed to a person. */
+const isByAnybody = (list: ChangeListKey) => list !== "waiting" && list !== "created";
 
 export const changeListLabel = (
   messages: CoreI18nMessages,
@@ -71,6 +74,8 @@ export interface ChangeQueueContext {
   pageSize: InboxPageSize;
   /** Only the changes behind one line of what waits for the reader. */
   pile?: string;
+  /** Only what this member sent. */
+  by?: string;
 }
 
 /**
@@ -78,7 +83,10 @@ export interface ChangeQueueContext {
  * already, so whatever they left out would stay.
  */
 export const changeListHref = (list: ChangeListKey, pile = ""): string =>
-  `/change-requests?${LIST_PARAM}=${list}&inboxPage=1&pile=${encodeURIComponent(pile)}`;
+  `/change-requests?${LIST_PARAM}=${list}&inboxPage=1&pile=${encodeURIComponent(pile)}${isByAnybody(list) ? "" : `&${CHANGE_BY_PARAM}=`}`;
+
+export const readChangeBy = (search: string, list: ChangeListKey): string | undefined =>
+  (isByAnybody(list) && new URLSearchParams(search).get(CHANGE_BY_PARAM)) || undefined;
 
 /** In the review list only. */
 export const readPile = (search: string): string | undefined => {
@@ -87,13 +95,19 @@ export const readPile = (search: string): string | undefined => {
 };
 
 export const changeQueueFilter = ({
+  by,
   list,
   pile,
-}: Pick<ChangeQueueContext, "list" | "pile">): ReturnType<typeof changeListFilter> & {
+}: Pick<ChangeQueueContext, "by" | "list" | "pile">): ReturnType<typeof changeListFilter> & {
+  submittedBy?: string;
   waitingId?: string;
-} =>
+} => ({
   // What is approved and waits to be merged is among them.
-  pile ? { status: ["in_review", "approved"], waitingId: pile } : changeListFilter(list);
+  ...(pile
+    ? { status: ["in_review", "approved"] satisfies ChangeRequestStatus[], waitingId: pile }
+    : changeListFilter(list)),
+  ...(by ? { submittedBy: by } : {}),
+});
 
 export const readChangeQueue = (search: string): ChangeQueueContext | null => {
   const params = new URLSearchParams(search);
@@ -109,7 +123,14 @@ export const readChangeQueue = (search: string): ChangeQueueContext | null => {
     return null;
   }
   const pile = readPile(search);
-  return { list, page, pageSize: pageSize as InboxPageSize, ...(pile ? { pile } : {}) };
+  const by = readChangeBy(search, list);
+  return {
+    list,
+    page,
+    pageSize: pageSize as InboxPageSize,
+    ...(pile ? { pile } : {}),
+    ...(by ? { by } : {}),
+  };
 };
 
 export const writeChangeQueue = (search: string, context: ChangeQueueContext): string => {
@@ -119,6 +140,8 @@ export const writeChangeQueue = (search: string, context: ChangeQueueContext): s
   params.set("inboxPageSize", String(context.pageSize));
   if (context.pile) params.set("pile", context.pile);
   else params.delete("pile");
+  if (context.by) params.set(CHANGE_BY_PARAM, context.by);
+  else params.delete(CHANGE_BY_PARAM);
   params.delete("inboxItem");
   return params.toString();
 };

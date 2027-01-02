@@ -10,14 +10,21 @@ import type { ReactNode } from "react";
 import { useSearch } from "wouter";
 import { useCoreI18n, useCoreLocale } from "../../../i18n";
 import { discussionMessages } from "../../../i18n/discussions";
+import { PersonFace, PersonName } from "../../people/components/person-name";
 import { WaitingListPage } from "../../waiting/components/waiting-list-page";
 import { useWaitingCopy } from "../../waiting/components/waiting-row";
 import { useOpensOnWaiting } from "../../waiting/hooks/use-opens-on-waiting";
 import { useWaiting } from "../../waiting/hooks/use-waiting";
 import { hasDiscussions, numbersOf } from "../../waiting/utils/waiting-view";
-import { type CommentListKey, commentListHref, readCommentList } from "../helpers/comment-lists";
-import { formatListTime, formatUserRefLabel } from "../helpers/format";
-import { UserAvatar } from "./identity";
+import {
+  COMMENT_BY_PARAM,
+  type CommentListKey,
+  commentListHref,
+  readCommentList,
+} from "../helpers/comment-lists";
+import { formatListTime } from "../helpers/format";
+import { useSearchParams } from "../hooks/use-search-params";
+import { NothingMatches, PersonFilter } from "./list-filters";
 import { ListPage, ListTabs } from "./list-page";
 import { EmptyState } from "./primitives";
 
@@ -81,6 +88,15 @@ function CommentListTabs({ active, orpc }: Props & { active: CommentListKey }) {
   );
 }
 
+/** Only what this person is in. */
+function useCommentBy() {
+  const { params, setParams } = useSearchParams();
+  return {
+    by: params.get(COMMENT_BY_PARAM) || undefined,
+    setBy: (personId: string | null) => setParams({ [COMMENT_BY_PARAM]: personId }),
+  };
+}
+
 /** The rows that were read, and the way to more of them. */
 function CommentPages({
   active,
@@ -103,9 +119,16 @@ function CommentPages({
 }) {
   const messages = useCoreI18n();
   const words = discussionMessages[useCoreLocale()];
+  const { by, setBy } = useCommentBy();
   return (
     <ListPage
-      empty={<EmptyState body={empty.body} icon={MessageCircle} title={empty.title} />}
+      empty={
+        by ? (
+          <NothingMatches onClear={() => setBy(null)} />
+        ) : (
+          <EmptyState body={empty.body} icon={MessageCircle} title={empty.title} />
+        )
+      }
       errorBody={words.loadFailed}
       groups={[
         {
@@ -137,7 +160,12 @@ function CommentPages({
       isError={query.isError && children.length === 0}
       isLoading={query.isPending}
       onRetry={() => void query.refetch()}
-      toolbar={<CommentListTabs active={active} orpc={orpc} />}
+      toolbar={
+        <>
+          <CommentListTabs active={active} orpc={orpc} />
+          <PersonFilter onChange={setBy} orpc={orpc} value={by ?? null} />
+        </>
+      }
     />
   );
 }
@@ -147,9 +175,10 @@ const PAGE_SIZE = 25;
 function Mentions({ orpc }: Props) {
   const messages = useCoreI18n();
   const queryClient = useQueryClient();
+  const { by } = useCommentBy();
   const query = useInfiniteQuery(
     orpc.comments.listMentions.infiniteOptions({
-      input: (page: number) => ({ page, pageSize: PAGE_SIZE }),
+      input: (page: number) => ({ authorId: by, page, pageSize: PAGE_SIZE }),
       initialPageParam: 1,
       getNextPageParam: ({ total }, pages) =>
         total > pages.length * PAGE_SIZE ? pages.length + 1 : undefined,
@@ -191,9 +220,10 @@ function Mentions({ orpc }: Props) {
 
 function Discussions({ orpc, view }: Props & { view: "joined" | "open" }) {
   const words = discussionMessages[useCoreLocale()];
+  const { by } = useCommentBy();
   const query = useInfiniteQuery({
     ...orpc.comments.listDiscussions.infiniteOptions({
-      input: (page: number) => ({ page, pageSize: PAGE_SIZE, view }),
+      input: (page: number) => ({ authorId: by, page, pageSize: PAGE_SIZE, view }),
       initialPageParam: 1,
       getNextPageParam: ({ hasMore }, pages) => (hasMore ? pages.length + 1 : undefined),
     }),
@@ -270,12 +300,20 @@ function CommentRow({
           className="absolute top-2 bottom-2 left-0 w-[3px] rounded-full bg-primary"
         />
       ) : null}
-      <UserAvatar className="mt-0.5 size-6" fallbackId={authorId} user={author} />
+      <PersonFace
+        className="mt-0.5 size-6"
+        fallbackId={authorId}
+        user={author}
+        within={Boolean(href)}
+      />
       <span className="grid min-w-0 flex-1 gap-0.5">
         <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs">
-          <span className="shrink-0 font-medium text-foreground">
-            {formatUserRefLabel(author, authorId, messages)}
-          </span>
+          <PersonName
+            className="shrink-0 font-medium text-foreground"
+            fallbackId={authorId}
+            user={author}
+            within={Boolean(href)}
+          />
           {place ? <span className="min-w-0 truncate">· {place}</span> : null}
           {isUnread ? (
             <span className="shrink-0 rounded-full bg-primary/12 px-1.5 py-0.5 font-medium text-[10px] text-primary">
@@ -300,8 +338,13 @@ function CommentRow({
         <span className="truncate text-sm">{markdownOneLine(body)}</span>
         {answer ? (
           <span className="truncate text-muted-foreground text-xs">
-            {formatUserRefLabel(answer.author, answer.authorId, messages)}:{" "}
-            {markdownOneLine(answer.body)}
+            <PersonName
+              className=""
+              fallbackId={answer.authorId}
+              user={answer.author}
+              within={Boolean(href)}
+            />
+            {`: ${markdownOneLine(answer.body)}`}
           </span>
         ) : null}
       </span>

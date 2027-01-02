@@ -67,6 +67,31 @@ export function TaskLink({
   );
 }
 
+/** On its day, where there is room for a title only: `name` says the rest. */
+export function TaskOnDay({
+  children,
+  className,
+  draggable,
+  href,
+  name,
+  onOpen,
+}: {
+  children: ReactNode;
+  className: string;
+  draggable?: boolean;
+  /** Its page, for what has one. */
+  href?: string;
+  name: string;
+  onOpen: () => void;
+}) {
+  const shared = { "aria-label": name, children, className, draggable, title: name };
+  return href ? (
+    <TaskLink {...shared} href={href} onOpen={onOpen} />
+  ) : (
+    <button {...shared} aria-haspopup="dialog" onClick={onOpen} type="button" />
+  );
+}
+
 /** "Lin asked you · New Year poster · Price change 1/3" */
 export function TaskMeta({
   hideGroup = false,

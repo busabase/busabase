@@ -1,13 +1,17 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
+import {
+  type BusabaseQueryUtils,
+  createBusabaseQueryUtils,
+} from "busabase-contract/api-client/react-query";
 import type { NodeDetailVO } from "busabase-contract/contract/node-detail-schemas";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
 import { CoreI18nProvider } from "../../../i18n";
 import { coreMessagesByLocale } from "../../../i18n/catalog";
+import { IdentityCardsProvider } from "../../people/components/identity-cards";
 import { useRegisterTopbarNodeInfo } from "../hooks/use-register-topbar-node-info";
 import { useTopbarNodeInfoStore } from "../store/topbar-node-info-store";
 import { BusabaseTopbarBreadcrumb } from "./topbar";
@@ -97,10 +101,14 @@ function renderTopbar(children: ReactNode, label = "Handbook") {
     <QueryClientProvider client={client}>
       <CoreI18nProvider locale="en">
         <Router>
-          {children}
-          <div data-testid="topbar">
-            <BusabaseTopbarBreadcrumb items={[{ href: "/home", label: "Workspace" }, { label }]} />
-          </div>
+          <IdentityCardsProvider orpc={createBusabaseQueryUtils("/api/rpc")}>
+            {children}
+            <div data-testid="topbar">
+              <BusabaseTopbarBreadcrumb
+                items={[{ href: "/home", label: "Workspace" }, { label }]}
+              />
+            </div>
+          </IdentityCardsProvider>
         </Router>
       </CoreI18nProvider>
     </QueryClientProvider>,
@@ -200,7 +208,7 @@ describe("topbar node info slot", () => {
     expect(useTopbarNodeInfoStore.getState().info).toBeNull();
   });
 
-  it("shows the creator and latest editor and opens their member details", async () => {
+  it("shows the creator and latest editor and leads to their pages", async () => {
     detail.attribution = {
       createdBy: "alice",
       createdByUser: { id: "alice", name: "Alice", email: null, image: null },
@@ -212,10 +220,8 @@ describe("topbar node info slot", () => {
 
     expect(await screen.findByText(messages.fieldTypes.created_by)).toBeTruthy();
     expect(screen.getByText(messages.fieldTypes.updated_by)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Alice" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Bob" }));
-    expect(await screen.findByText(messages.identity.userId)).toBeTruthy();
-    expect(screen.getByText("bob")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Alice" }).getAttribute("href")).toBe("/members/alice");
+    expect(screen.getByRole("link", { name: "Bob" }).getAttribute("href")).toBe("/members/bob");
   });
 
   it("shows unknown identities without inventing a clickable member", async () => {

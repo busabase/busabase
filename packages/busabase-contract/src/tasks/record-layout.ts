@@ -1,3 +1,4 @@
+import { changeMessage } from "../contract/create-message";
 import {
   createRecordLayoutInputSchema,
   deleteRecordLayoutInputSchema,
@@ -105,7 +106,11 @@ export const recordLayoutChangeTask: TaskDefinition<LayoutChangeInput> = {
       description:
         'Required on create. Example: {"pinnedFieldIds":["stage","owner"],"sections":[{"title":"Next steps","collapsed":false,"fieldIds":["next_action","due"]}]}',
     },
-    { name: "message", kind: "string", description: "Explanation for the reviewer." },
+    {
+      name: "message",
+      kind: "string",
+      description: changeMessage("Show the next call first, as sales asked"),
+    },
     { name: "submittedBy", kind: "string", description: "Producer label for the change." },
     { name: "autoMerge", kind: "boolean", description: "Merge immediately when authorized." },
     {

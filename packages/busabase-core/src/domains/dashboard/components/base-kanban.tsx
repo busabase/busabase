@@ -329,7 +329,7 @@ function KanbanCard({
             return memberIds.length === 0 ? null : (
               <KanbanCardField field={field} key={field.id} showFieldLabels={showFieldLabels}>
                 <div className="flex min-w-0">
-                  <MemberChips users={record.fieldUsers} value={rawValue} />
+                  <MemberChips users={record.fieldUsers} value={rawValue} within />
                 </div>
               </KanbanCardField>
             );

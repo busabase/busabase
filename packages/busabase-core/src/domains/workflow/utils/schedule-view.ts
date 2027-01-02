@@ -299,8 +299,8 @@ export interface ScheduleAgentOption {
   /** Why it cannot be picked, in the catalog's own words. */
   reason: string | null;
   /**
-   * Runs on a person's own computer (a local agent, or one enrolled through
-   * ACP Router), so a run waits for that computer to be online.
+   * Runs on a person's own computer (a local agent, one they connected, or one
+   * enrolled through ACP Router), so a run waits for that computer to be online.
    */
   needsComputer: boolean;
 }
@@ -314,7 +314,9 @@ export const scheduleAgentOptions = (
   catalog: readonly AgentCatalogEntryVO[],
 ): ScheduleAgentOption[] => {
   const needsComputer = (transport: AgentCatalogEntryVO["transport"], catalogSlug: string) =>
-    transport === "local-subprocess" || catalogSlug === "acprouter";
+    transport === "local-subprocess" ||
+    catalogSlug === "acprouter" ||
+    catalogSlug.startsWith("computer:");
   const available: ScheduleAgentOption[] = normalizeAgentTargets(catalog).map((target) => ({
     slug: target.slug,
     name: target.name,
@@ -324,17 +326,35 @@ export const scheduleAgentOptions = (
     needsComputer: needsComputer(target.transport, target.catalogSlug),
   }));
   const unavailable: ScheduleAgentOption[] = catalog
-    .filter((entry) => !entry.comingSoon && !entry.available && entry.connectedAgents.length === 0)
-    .map((entry) => ({
-      slug: entry.slug,
-      name: entry.name,
-      connectorName: null,
-      available: false,
-      reason: entry.unavailableReason,
-      needsComputer: needsComputer(entry.transport, entry.slug),
-    }));
+    .filter((entry) => !entry.comingSoon && !entry.available)
+    .flatMap((entry): ScheduleAgentOption[] => {
+      const shared = {
+        available: false,
+        reason: entry.unavailableReason,
+        needsComputer: needsComputer(entry.transport, entry.slug),
+      };
+      // An offline computer names its agents: each is shown with that reason.
+      return entry.connectedAgents.length > 0
+        ? entry.connectedAgents.map((agent) => ({
+            ...shared,
+            slug: agent.slug,
+            name: agent.name,
+            connectorName: entry.name,
+          }))
+        : [{ ...shared, slug: entry.slug, name: entry.name, connectorName: null }];
+    });
   return [...available, ...unavailable];
 };
+
+/**
+ * What to call the agent an Agent step asks. Only the owner of a computer can look up the
+ * agents on it, so everyone else sees that the step asks an agent, not the computer's id.
+ */
+export const workflowAgentName = (
+  slug: string,
+  names: Readonly<Record<string, string>>,
+  unnamed: string,
+): string => names[slug] ?? (slug && !slug.startsWith("computer:") ? slug : unnamed);
 
 /** Display names by slug for every agent the catalog knows, connected ones included. */
 export const agentNamesBySlug = (

@@ -9,6 +9,7 @@ export const copy: PagePromptCopy = {
     "change-request": "diese Änderungsanfrage",
     task: "diese Aufgabe",
     "task-group": "diese gemeinsam erteilten Aufgaben",
+    person: "die Seite dieses Mitglieds",
     "personal-tasks": "meine persönlichen Aufgaben",
     asset: "diese Datei",
     agent: "diesen Agent",
@@ -26,6 +27,7 @@ export const copy: PagePromptCopy = {
     "change-request": "die Änderungsanfrage „{title}“",
     task: "die Aufgabe „{title}“",
     asset: "die Datei „{title}“",
+    person: "die Seite des Mitglieds „{title}“",
   },
   prompts: {
     home: {
@@ -162,6 +164,16 @@ export const copy: PagePromptCopy = {
       remind: [
         "Die Übrigen erinnern",
         "Schreiben Sie eine kurze Erinnerung an alle, die noch nicht fertig sind, und senden Sie sie erst, wenn ich Ja sage.",
+      ],
+    },
+    person: {
+      busy: [
+        "Sehen, woran die Person arbeitet",
+        "Sagen Sie mir, welche offenen Aufgaben diese Person hat, was zuerst fällig ist und was sie zuletzt geändert hat. Nur lesen.",
+      ],
+      ask: [
+        "Um etwas bitten",
+        "Ich sage Ihnen, was ich von dieser Person brauche. Schreiben Sie daraus eine Aufgabe mit Termin und Ziel, zeigen Sie sie mir und senden Sie sie erst, wenn ich Ja sage.",
       ],
     },
     "personal-tasks": {

@@ -22,6 +22,7 @@ import {
   useCoreI18n,
   useCoreLocale,
 } from "../../../i18n";
+import { agentComputerMessages } from "../../../i18n/agent-computers";
 import { budaAcpCopy } from "../../../i18n/buda-acp-copy";
 import { budaOauthText } from "../../../i18n/buda-oauth-copy";
 import { presentCoreError } from "../../../i18n/localize-error";
@@ -34,6 +35,7 @@ import {
 import { readRouterOauthOrigin } from "../utils/router-oauth-origin";
 import { AgentLoadingState, AgentQueryErrorState } from "./agent-query-state";
 import { BudaAcpConnectionDialog } from "./buda-acp-connection-dialog";
+import { agentComputersQueryOptions, ComputerAgentsSection } from "./computer-agents-section";
 import { RouterEnrollmentDialog } from "./router-enrollment-dialog";
 import { TransportBadge } from "./transport-badge";
 
@@ -139,6 +141,8 @@ export function AgentsAddView({ orpc, onBack, onConnected, spaceId }: AgentsAddV
   const connections = useQuery(
     orpc.agents.connections.list.queryOptions({ input: { scope: "mine" } }),
   );
+  const computers = useQuery(agentComputersQueryOptions(orpc));
+  const computersEnabled = computers.data?.enabled ?? false;
   const [showBudaConnect, setShowBudaConnect] = useState(false);
   const [showBudaAcp, setShowBudaAcp] = useState(false);
   const [budaError, setBudaError] = useState<string | null>(null);
@@ -169,6 +173,17 @@ export function AgentsAddView({ orpc, onBack, onConnected, spaceId }: AgentsAddV
     setBudaAuthorizing(false);
   }, []);
   const addedAgentSlugs = new Set((connections.data ?? []).map((connection) => connection.slug));
+  // With computers, those agents are on the person's computer in the section above.
+  const otherWays = (catalog.data ?? []).filter(
+    (entry) =>
+      !entry.slug.startsWith("computer:") &&
+      !(
+        computersEnabled &&
+        entry.transport === "local-subprocess" &&
+        !entry.available &&
+        !desktopAgents[entry.slug as DesktopAgentSlug]
+      ),
+  );
 
   useEffect(() => {
     if (budaWorkspace.current !== spaceId) {
@@ -430,7 +445,15 @@ export function AgentsAddView({ orpc, onBack, onConnected, spaceId }: AgentsAddV
 
       <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
         <div className="mx-auto w-full max-w-5xl">
-          {catalog.isPending ? (
+          {computersEnabled || computers.isError ? (
+            <div className="mb-8">
+              <ComputerAgentsSection onConnected={onConnected} orpc={orpc} />
+            </div>
+          ) : null}
+          {computersEnabled ? (
+            <h2 className="mb-3 font-medium">{agentComputerMessages[locale].otherWays}</h2>
+          ) : null}
+          {catalog.isPending || computers.isPending ? (
             <AgentLoadingState />
           ) : catalog.isError ? (
             <AgentQueryErrorState
@@ -458,7 +481,7 @@ export function AgentsAddView({ orpc, onBack, onConnected, spaceId }: AgentsAddV
             </div>
           ) : (
             <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] gap-3">
-              {sortCatalogEntries(catalog.data ?? [], (entry) =>
+              {sortCatalogEntries(otherWays, (entry) =>
                 isCardDisabled(
                   entry,
                   (entry.slug === "codex-acp" || entry.slug === "claude-acp") &&

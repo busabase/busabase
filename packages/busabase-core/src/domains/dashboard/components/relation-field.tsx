@@ -18,8 +18,8 @@ import { type CoreI18nMessages, fmt, useCoreI18n, useCoreLocale, useIString } fr
 import { relationFieldMessages } from "../../../i18n/relation-field";
 import { getMemberIds, isFileFieldType, isPeopleFieldType } from "../../base/field-types";
 import { getPrimaryField } from "../../base/utils/primary-field";
+import { PersonName } from "../../people/components/person-name";
 import { getFieldChipEntries, getFieldPreviewText, getRelationRecordIds } from "../helpers/field";
-import { formatUserRefLabel } from "../helpers/format";
 import { lookupDisplayField, lookupItemValue } from "../helpers/lookup";
 import { useLinkedRecords } from "../hooks/use-linked-records";
 import { AttachmentValuePreview } from "./attachment-value-preview";
@@ -601,7 +601,7 @@ function RelationPreviewValue({
           ? messages.common.loading
           : messages.base.relationUnavailable;
     }
-    return formatUserRefLabel(fieldUsers?.[id], undefined, messages);
+    return <PersonName className="" key={id} user={fieldUsers?.[id]} within />;
   });
   if (labels.length) {
     return (
@@ -609,8 +609,8 @@ function RelationPreviewValue({
         {labels.map((label, index) => (
           <span
             className="max-w-full truncate rounded bg-muted px-2 py-0.5 text-xs"
-            key={`${index}:${label}`}
-            title={label}
+            key={`${index}:${ids[index]}`}
+            title={typeof label === "string" ? label : undefined}
           >
             {label}
           </span>

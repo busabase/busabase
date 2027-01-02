@@ -31,6 +31,7 @@ export const PAGE_PROMPTS = {
   tasks: { week: "read-only", ask: "change", chase: "change", take: "change" },
   task: { explain: "read-only", prepare: "change", reply: "change", check: "read-only" },
   "task-group": { status: "read-only", remind: "change" },
+  person: { busy: "read-only", ask: "change" },
   "personal-tasks": { add: "change", week: "read-only", tidy: "change" },
   assets: { find: "read-only", unused: "read-only" },
   asset: { read: "read-only", where: "read-only", records: "change" },
@@ -92,7 +93,7 @@ export interface PagePromptCopy {
   page: string;
   things: Record<OtherPage, string>;
   /** The same thing by its title, for the ones that have one. */
-  titled: Record<"change-request" | "task" | "asset", string>;
+  titled: Record<"change-request" | "task" | "asset" | "person", string>;
   /** What the list shows, and the request itself. */
   prompts: {
     [Page in PromptPage]: { [Key in keyof Pages[Page]]: readonly [label: string, task: string] };

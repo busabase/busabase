@@ -8,6 +8,7 @@ import {
   formatMemberChipLabel,
   formatRelativeTime,
   formatUserRefLabel,
+  initialsFor,
 } from "./format";
 
 const LOCAL_DATE_TIME = "2026-07-30T12:34:00";
@@ -116,6 +117,21 @@ describe("formatMemberChipLabel", () => {
     // resolved is an "Unknown user"; a cell's actor id is still worth naming.
     expect(formatUserRefLabel(undefined, "field-type-agent")).toContain("Unknown user");
     expect(formatMemberChipLabel(undefined, "field-type-agent")).toBe("Field Type Agent");
+  });
+});
+
+describe("initialsFor", () => {
+  it.each([
+    ["Taylor Green", "TG"],
+    ["Zoë", "ZO"],
+    ["李明", "李"],
+    ["佐藤 さくら", "佐"],
+    ["さくら", "さ"],
+    ["김민준", "김"],
+    ["💼 Mia", "MI"],
+    ["—", "?"],
+  ])("%s is %s", (name, initials) => {
+    expect(initialsFor(name)).toBe(initials);
   });
 });
 

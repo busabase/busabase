@@ -55,12 +55,14 @@ vi.mock("../src/domains/agents/logic/agent-catalog", () => ({
 
 const {
   createAgentSession,
+  listAgentSessions,
   promptAgentSession,
   cancelAgentSession,
   respondToAgentPermission,
   setAgentSessionConfigOption,
   closeAgentSessions,
 } = await import("../src/domains/agents/logic/agent-session-manager");
+const { renameAgentSession } = await import("../src/domains/agents/logic/agent-session-title");
 
 function gate() {
   let resolve!: () => void;
@@ -869,6 +871,51 @@ describe("session supervision through real manager, journals, ACP and PGLite", (
     expect(
       (await run(() => getJournalRuntime(session.id, scope)))?.session.reliability,
     ).toMatchObject({ execution: "idle", synchronization: "synced" });
+  });
+
+  it("names a conversation as soon as its message is admitted, and a rename outlives the agent's title", async () => {
+    const newGate = gate();
+    const session = await create({ newGate });
+    expect(session.title).toBeNull();
+    const title = async () =>
+      (await run(() => listAgentSessions())).find((item) => item.id === session.id)?.title;
+    // The agent has not even connected yet: only the admitted command exists.
+    await run(() =>
+      promptAgentSession(session.id, "Check the invoices", undefined, {
+        commandId: "cmd_supervised_title",
+      }),
+    );
+    expect(await title()).toBe("Check the invoices");
+    newGate.resolve();
+    await commandState(session.id, "cmd_supervised_title", "completed");
+    expect(await title()).toBe("Check the invoices");
+
+    const agentTitle = (name: string, seq: number) =>
+      endpoints[0].notify({
+        sessionUpdate: "session_info_update",
+        title: name,
+        _meta: { "buda.im": { seq } },
+      });
+    await agentTitle("Invoice check", 50);
+    await vi.waitFor(async () => expect(await title()).toBe("Invoice check"));
+    await run(() => renameAgentSession(session.id, "March invoices"));
+    await agentTitle("Invoice check, continued", 51);
+    await vi.waitFor(async () =>
+      expect(
+        updates(await run(() => loadSessionEvents(session.id, -1)), "session_info_update"),
+      ).toHaveLength(2),
+    );
+    await run(() =>
+      promptAgentSession(session.id, "Now April", undefined, {
+        commandId: "cmd_supervised_title_2",
+      }),
+    );
+    await commandState(session.id, "cmd_supervised_title_2", "completed");
+    expect(await title()).toBe("March invoices");
+    // The supervisor's own read of the row carries it too.
+    expect((await run(() => getJournalRuntime(session.id, scope)))?.session.title).toBe(
+      "March invoices",
+    );
   });
 
   it("runs distinct sessions at the same endpoint concurrently", async () => {

@@ -2,6 +2,8 @@
 // a ko visitor downloads only ko strings. Registered by ../ko.ts when that
 // catalog loads (see ./registry.ts). Edit translations here; English stays in the module.
 
+import type { AgentChatMessages } from "../agent-chat";
+import type { agentComputerMessages } from "../agent-computers";
 import type { copy as agentPromptContextCopy_copy } from "../agent-prompt-context-copy";
 import type { airAppToolbarMessages as airappToolbar_airAppToolbarMessages } from "../airapp-toolbar";
 import type { attachedFileMessages } from "../attached-files";
@@ -16,6 +18,8 @@ import type { folderModeMessages as folderMode_folderModeMessages } from "../fol
 import type { gridGroupSummaryMessages as gridGroupSummary_gridGroupSummaryMessages } from "../grid-group-summary";
 import type { gridRowHeightMessages as gridRowHeight_gridRowHeightMessages } from "../grid-row-height";
 import type { inlineCellEditMessages as inlineCellEdit_inlineCellEditMessages } from "../inline-cell-edit";
+import type { listFilterMessages } from "../list-filters";
+import type { peopleMessages } from "../people";
 import type { recordEditMessages } from "../record-edit";
 import type { recordFindMessages as recordFind_recordFindMessages } from "../record-find";
 import type { recordReadingMessages } from "../record-reading";
@@ -33,14 +37,18 @@ import type { viewRecordHintMessages as viewRecordHints_viewRecordHintMessages }
 import type { waitingMessages } from "../waiting";
 
 export const localeCopyKo: {
+  "agent-chat:agentChatMessages": AgentChatMessages;
   "site-environment:siteEnvironmentMessages": (typeof siteEnvironment_siteEnvironmentMessages)["en"];
   "record-edit:recordEditMessages": (typeof recordEditMessages)["en"];
   "record-reading:recordReadingMessages": (typeof recordReadingMessages)["en"];
   "tasks:taskMessages": (typeof taskMessages)["en"];
   "waiting:waitingMessages": (typeof waitingMessages)["en"];
+  "agent-computers:agentComputerMessages": (typeof agentComputerMessages)["en"];
   "attached-files:attachedFileMessages": (typeof attachedFileMessages)["en"];
   "discussions:discussionMessages": (typeof discussionMessages)["en"];
+  "list-filters:listFilterMessages": (typeof listFilterMessages)["en"];
   "reviewers:reviewerMessages": (typeof reviewerMessages)["en"];
+  "people:peopleMessages": (typeof peopleMessages)["en"];
   "record-revert:recordRevertMessages": (typeof recordRevert_recordRevertMessages)["en"];
   "grid-group-summary:gridGroupSummaryMessages": (typeof gridGroupSummary_gridGroupSummaryMessages)["en"];
   "folder-mode:folderModeMessages": (typeof folderMode_folderModeMessages)["en"];
@@ -61,6 +69,121 @@ export const localeCopyKo: {
   "detail-values:detailValuesMessages": (typeof detailValues_detailValuesMessages)["en"];
   "view-record-hints:viewRecordHintMessages": (typeof viewRecordHints_viewRecordHintMessages)["en"];
 } = {
+  "agent-chat:agentChatMessages": {
+    ui: {
+      raw: "원본 데이터",
+      showRaw: "원본 입력과 출력 보기",
+      showFormatted: "정리된 내용 보기",
+      parameters: "매개변수",
+      result: "결과",
+      error: "오류",
+      command: "명령",
+      output: "출력",
+      running: "실행 중…",
+      commandFailed: "명령 실패",
+      reading: "읽는 중…",
+      readFailed: "읽기 실패",
+      writing: "쓰는 중…",
+      writeFailed: "쓰기 실패",
+      searching: "검색 중…",
+      searchFailed: "검색 실패",
+      listing: "목록을 가져오는 중…",
+      listingFailed: "목록 가져오기 실패",
+      fetching: "가져오는 중…",
+      fetchFailed: "가져오기 실패",
+      empty: "비어 있음",
+      noMatches: "일치 항목 없음",
+      path: "경로",
+      pattern: "패턴",
+      glob: "파일 범위",
+      mode: "모드",
+      ignore: "제외",
+      toolResultShowMore: "더 보기",
+      toolResultCopyAll: "모두 복사",
+      toolResultCopied: "복사됨",
+      toolResultShowPreview: "미리보기 표시",
+      toolResultImageAlt: "도구가 반환한 이미지",
+      imagePreview: "이미지 미리보기",
+      zoomIn: "확대",
+      zoomOut: "축소",
+      resetZoom: "원래 크기로",
+      close: "닫기",
+      copy: "메시지 복사",
+      copied: "복사됨",
+      showFullMessage: "전체 메시지 보기",
+      collapseMessage: "접기",
+      copyCode: "코드 복사",
+      send: "보내기",
+      stop: "중지",
+      openSource: "출처 열기",
+    },
+    counts: {
+      matches: "일치 {count}개",
+      entries: "항목 {count}개",
+      more: "… 외 {count}개",
+      moreCharacters: "… ({count}자 더 있음)",
+      bytes: "{count}바이트",
+      offset: "{count}번째 줄부터",
+      limit: "{count}줄",
+      toolResultShowing: "{total}자 중 {shown}자 표시",
+      toolResultImageLabel: "{format} 이미지 · {size}",
+    },
+    kinds: {
+      read: "읽기",
+      edit: "편집",
+      delete: "삭제",
+      move: "이동",
+      search: "검색",
+      execute: "명령",
+      think: "생각",
+      fetch: "가져오기",
+      switch_mode: "모드",
+      other: "도구",
+    },
+    tool: {
+      command: "명령",
+      path: "경로",
+      query: "검색어",
+      pattern: "패턴",
+      url: "URL",
+      input: "입력",
+      output: "출력",
+      error: "오류",
+      raw: "원본 데이터",
+      title: "제목",
+      content: "내용",
+      searchResults: "검색 결과",
+      structuredResult: "구조화된 결과입니다. ‘원본 데이터’를 열어 확인하세요.",
+    },
+    sessions: {
+      search: "세션 검색",
+      noMatches: "일치하는 세션이 없습니다",
+      empty: "아직 세션이 없습니다",
+      today: "오늘",
+      yesterday: "어제",
+      earlier: "이전",
+      rename: "이름 변경",
+      renameField: "세션 이름",
+      save: "저장",
+      cancel: "취소",
+      loadMore: "더 불러오기",
+      loading: "불러오는 중…",
+      waiting: "결정 대기 중",
+      running: "실행 중",
+      failed: "실패",
+    },
+    page: {
+      fresh: "새 세션",
+      untitled: "{time} 세션",
+      switchSession: "세션 전환",
+      pin: "왼쪽에 고정",
+      unpin: "목록 숨기기",
+      resize: "드래그하여 목록 너비 조절",
+      renameFailed: "이름을 변경하지 못했습니다.",
+      openFailed: "새 세션을 시작하지 못했습니다.",
+      retry: "다시 시도",
+    },
+  },
   "site-environment:siteEnvironmentMessages": {
     unboundTitle: "저장되었지만 이 웹사이트에서 사용하지 않음",
     unboundDescription:
@@ -765,6 +888,25 @@ export const localeCopyKo: {
     alreadyTaken: "{name} 님이 먼저 맡았습니다.",
     alreadyHandedOver: "이미 끝냈거나 넘긴 일이라 다시 요청하지 않았습니다.",
   },
+  "people:peopleMessages": {
+    ask: "부탁하기",
+    details: "자세히 보기",
+    left: "나간 멤버",
+    roleOwner: "소유자",
+    roleAdmin: "관리자",
+    roleMember: "멤버",
+    openTasks: "맡은 작업 {count}개",
+    noTasks: "맡은 작업이 없습니다",
+    tasksTitle: "맡은 작업",
+    changesTitle: "최근 변경",
+    noChanges: "아직 변경이 없습니다.",
+    onlyYours: "내가 열 수 있는 것만 표시됩니다.",
+    notFound: "이 사람이 여기에 없습니다",
+    notFoundBody: "다른 스페이스에 있을 수 있습니다.",
+    loadFailed: "이 사람의 정보를 불러오지 못했습니다.",
+    chat: "대화하기",
+    connectedBy: "{name} 님이 연결함",
+  },
   "reviewers:reviewerMessages": {
     title: "검토자",
     defaultTitle: "기본 검토자",
@@ -792,6 +934,110 @@ export const localeCopyKo: {
     openEmptyBody: "아직 해결됨으로 표시되지 않은 대화가 누가 썼든 여기에 모입니다.",
     loadFailed: "댓글을 불러오지 못했습니다.",
     ended: "종료됨",
+  },
+  "agent-computers:agentComputerMessages": {
+    title: "내 컴퓨터",
+    intro:
+      "평소에 쓰는 Claude Code, Codex, Cursor 같은 에이전트가 여기에서 일할 수 있습니다. 내 컴퓨터에서 내 계정으로 실행되며 나만 사용할 수 있습니다.",
+    connectAnother: "다른 컴퓨터 연결",
+    pasteToAgent: "그 컴퓨터에 있는 Claude Code나 Codex 같은 에이전트에 붙여 넣으세요.",
+    copyPrompt: "에이전트용으로 복사",
+    runInTerminal: "또는 그 컴퓨터의 터미널에서 실행하세요. Node.js가 필요합니다.",
+    copyCommand: "명령 복사",
+    copied: "복사됨",
+    copyFailed: "복사하지 못했습니다. 텍스트를 선택해 직접 복사하세요.",
+    confirmHint:
+      "브라우저에 페이지가 열립니다. 거기에서 확인하면 컴퓨터가 여기에 자동으로 나타납니다.",
+    waiting: "컴퓨터가 연결되기를 기다리는 중…",
+    connected: "{name} 연결됨.",
+    prompt:
+      "이 컴퓨터를 {product}에 연결해서 여기 있는 에이전트를 {product}에서 쓸 수 있게 해 줘. 다음을 실행해:\n\n{command}\n\n내 브라우저에 페이지가 열리고 링크도 출력돼. 페이지가 열리지 않으면 바로 링크를 알려 주고, 내가 확인하는 동안 명령을 계속 실행해 둬. 끝나면 어떤 에이전트를 찾았는지 알려 줘.",
+    online: "온라인",
+    offline: "오프라인",
+    lastSeen: "마지막 온라인: {time}",
+    offlineHint: "컴퓨터를 켜고 인터넷에 연결하세요. 그래도 오프라인이면 그 컴퓨터에서 실행하세요:",
+    updateHint:
+      "이 컴퓨터의 {product} 서비스가 오래되었습니다. 그 컴퓨터에서 실행해 업데이트하세요:",
+    noAgents: "이 컴퓨터에서 에이전트를 찾지 못했습니다. 아래에서 골라 설치하세요.",
+    startChat: "대화 시작",
+    starting: "시작하는 중…",
+    startFailed: "대화를 시작하지 못했습니다. 다시 시도하세요.",
+    moreAgents: "에이전트 {count}개 더 보기",
+    searchAgents: "에이전트 찾기",
+    noMatch: "“{query}”와 일치하는 에이전트가 없습니다.",
+    notInstalled: "설치되지 않음",
+    howToInstall: "설치 방법",
+    installHint: "{name}에서 실행하세요. 설치가 끝나면 위에 나타납니다.",
+    signInHint: "그다음 로그인하세요:",
+    setupGuide: "설치 안내",
+    renameComputer: "컴퓨터 이름 변경",
+    computerName: "컴퓨터 이름",
+    save: "저장",
+    disconnectComputer: "컴퓨터 연결 해제",
+    disconnectTitle: "{name} 연결을 해제할까요?",
+    disconnectBody:
+      "이 컴퓨터의 에이전트는 지금 하고 있는 일을 포함해 여기에서 바로 멈춥니다. 지난 대화는 남아 있으며 나중에 다시 연결할 수 있습니다.",
+    disconnected: "{name} 연결을 해제했습니다.",
+    removeTitle: "{name} 제거할까요?",
+    removeBody:
+      "컴퓨터에는 그대로 남고 지난 대화도 유지됩니다. 에이전트 추가에서 다시 추가할 수 있습니다.",
+    remove: "제거",
+    removed: "{name} 제거됨.",
+    failed: "실패했습니다. 다시 시도하세요.",
+    otherWays: "에이전트를 연결하는 다른 방법",
+    loadFailed: "컴퓨터를 불러오지 못했습니다.",
+    yourComputer: "내 컴퓨터",
+    runsOn: "실행 위치",
+    startIssues: {
+      sign_in:
+        "{agent}: {computer}에서 로그인되어 있지 않습니다. 거기에서 로그인하면 이 대화가 자동으로 이어집니다.",
+      usage_limit:
+        "{agent}: {computer}에서 쓰는 계정이 한도에 도달했습니다. 초기화되면 이 대화가 자동으로 이어집니다.",
+      failed:
+        "{agent}: {computer}에서 시작하지 못했습니다. 그 컴퓨터의 터미널에서 한 번 실행해 무엇이 필요한지 확인한 뒤 새 대화를 시작하세요.",
+      never_asks:
+        "{agent}: {computer}에서 묻지 않고 모든 작업을 실행하도록 설정되어 있습니다. 그 컴퓨터에서 에이전트 설정을 바꾼 뒤 새 대화를 시작하세요.",
+    },
+    waitingForAgent: "{agent} 기다리는 중",
+    signInCommand: "{computer}에서 실행해 로그인하세요:",
+    replyIssues: {
+      sign_in: "이 에이전트는 내 컴퓨터에서 로그인되어 있지 않습니다. 로그인한 뒤 다시 보내세요.",
+      usage_limit:
+        "이 에이전트가 내 컴퓨터에서 쓰는 계정이 한도에 도달했습니다. 초기화될 때까지 기다리거나 한도를 올리세요.",
+      failed: "에이전트가 오류로 중간에 멈췄습니다. 이미 한 작업은 남아 있습니다.",
+      interrupted:
+        "이 답변 중에 컴퓨터와의 연결이 끊겨 마지막 부분이 빠졌을 수 있습니다. 다시 요청하기 전에 무엇이 끝났는지 확인하세요.",
+    },
+  },
+  "list-filters:listFilterMessages": {
+    label: "필터",
+    person: "사람",
+    everybody: "모든 사람",
+    findPerson: "사람 찾기",
+    noPerson: "일치하는 사람이 없습니다.",
+    type: "유형",
+    allTypes: "모든 유형",
+    changes: "변경",
+    tasks: "작업",
+    comments: "댓글",
+    views: "레코드 조회",
+    agents: "에이전트와 워크플로",
+    access: "멤버와 권한",
+    settings: "설정과 연동",
+    time: "기간",
+    anyTime: "전체 기간",
+    today: "오늘",
+    week: "최근 7일",
+    month: "최근 30일",
+    status: "상태",
+    allStatuses: "모든 상태",
+    open: "끝나지 않은 작업",
+    closed: "끝난 작업",
+    clear: "필터 지우기",
+    noMatch: "일치하는 항목이 없습니다",
+    noMatchBody: "조건을 바꾸거나 필터를 지우세요.",
+    theirTurn: "{name} 님이 맡은 작업",
+    theirPart: "{name} 님이 관련된 모든 작업",
   },
   "attached-files:attachedFileMessages": {
     attach: "파일 첨부",
@@ -855,7 +1101,7 @@ export const localeCopyKo: {
     agentChanges: "내 에이전트가 변경을 제안했습니다",
     agentChangesVia: "{agent}이(가) 대신 변경을 제안했습니다",
     changesCount: "확인할 변경 {count}건",
-    openReviews: "검토자가 없는 변경이 {count}건 있습니다. 맡을 수 있습니다.",
+    openReviews: "담당자가 없는 변경이 {count}건 있습니다. 맡을 수 있습니다.",
     records: "레코드",
     nodes: "노드",
     storage: "저장 공간",

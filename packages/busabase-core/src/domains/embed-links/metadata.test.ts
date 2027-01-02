@@ -105,6 +105,6 @@ describe("content-only Embed metadata", () => {
   it("describes multi-operation changes without leaking identifiers", () => {
     const cr = changeRequest("Initial change request");
     cr.operationCount = 3;
-    expect(changeRequestEmbedTitle(cr)).toBe("3 operation change request");
+    expect(changeRequestEmbedTitle(cr)).toBe("3 changes: 客户 A…");
   });
 });

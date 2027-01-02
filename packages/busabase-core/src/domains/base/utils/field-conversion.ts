@@ -42,6 +42,10 @@ const UNCONVERTIBLE_FROM: ReadonlySet<FieldType> = new Set([
   "member",
 ]);
 
+/** Refusal for a conversion whose column was removed while it waited for review. */
+export const CONVERT_FIELD_GONE_MESSAGE =
+  "This field is no longer in the table, so it can't be converted.";
+
 export const isUnconvertibleFieldType = (type: FieldType): boolean => UNCONVERTIBLE_FROM.has(type);
 
 /**

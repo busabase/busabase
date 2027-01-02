@@ -10,12 +10,12 @@ import type {
 } from "busabase-contract/types";
 import { iStringParse, iStringSchema } from "openlib/i18n/i-string";
 import { fmt } from "../../../i18n/fmt";
-import type { CoreI18nMessages } from "../../../i18n/messages";
+import { type CoreI18nMessages, coreMessagesEn } from "../../../i18n/messages";
 import { writtenMessage } from "../../../logic/commit-message";
 import { isFileFieldType } from "../../base/field-types";
 import { getPrimaryField } from "../../base/utils/primary-field";
 import { isListPayloadLongTextOmitted, isListPayloadOmitted } from "../utils/list-payload-preview";
-import { fieldPreviewText, getFieldPreviewText } from "./field";
+import { fieldPreviewText, getFieldName, getFieldPreviewText } from "./field";
 import { fieldValueToString, shortIdentifier } from "./format";
 import { nodeTypeLabel } from "./node-type-label";
 
@@ -284,6 +284,27 @@ export const getOperationTargetLabel = (operation: OperationVO, messages?: CoreI
   return messages?.operation.openRecord ?? "Open record";
 };
 
+/** "Priority", or "Priority (Text → Single select)": the column a schema change is about. */
+const getSchemaSubject = (
+  operation: OperationVO,
+  base?: BaseVO | null,
+  messages?: CoreI18nMessages,
+): string => {
+  const { payload } = operation.headCommit;
+  if (operation.operation === "base_archive" || operation.operation === "base_restore") {
+    return nameToString(payload.name) || base?.name || "";
+  }
+  if (operation.operation === "base_reorder_fields") return base?.name ?? "";
+  // The name it is called now comes first: an update may be the one that renames it.
+  const current = base?.fields.find((field) => field.id === payload.fieldId);
+  const name = current ? iStringParse(current.name) : nameToString(payload.name);
+  if (operation.operation !== "base_convert_field") return name;
+  const typeName = (type: unknown) =>
+    messages?.fieldTypes[type as keyof CoreI18nMessages["fieldTypes"]] ?? fieldValueToString(type);
+  const types = `${typeName(payload.fromType)} → ${typeName(payload.newType)}`;
+  return name ? `${name} (${types})` : types;
+};
+
 // Human-readable subject of an operation. For record operations the subject is
 // the value of the base's PRIMARY field (lowest position — same convention as
 // getRecordTitle), read from the head commit or, for updates/deletes that don't
@@ -297,6 +318,10 @@ export const getOperationSubject = (
   /** What the change is on, when it is on a single page. */
   node?: Pick<NodeVO, "id" | "name"> | null,
 ) => {
+  if (operation.operation.startsWith("base_")) {
+    return getSchemaSubject(operation, base, messages);
+  }
+
   if (
     base &&
     operation.operation.startsWith("record_") &&
@@ -356,13 +381,14 @@ export const getOperationTitle = (
     return subject;
   }
 
-  return `${getOperationLabel(operation, messages)} ${shortIdentifier(
+  // The id of a commit tells nobody anything; that of a record or view at least tells two apart.
+  const targetId =
     operation.targetRecordId ??
-      operation.sourceRecordId ??
-      operation.targetViewId ??
-      operation.mergedViewId ??
-      operation.headCommitId,
-  )}`;
+    operation.sourceRecordId ??
+    operation.targetViewId ??
+    operation.mergedViewId;
+  const label = getOperationLabel(operation, messages);
+  return targetId ? `${label} ${shortIdentifier(targetId)}` : label;
 };
 
 // The author's own explanation of an operation (its commit message), when it
@@ -444,20 +470,45 @@ export const getOperationCounts = (operations: OperationVO[]) =>
     Object.fromEntries(OPERATION_KINDS.map((kind) => [kind, 0])) as Record<OperationKind, number>,
   );
 
-// Conventional-commit-style title: "<operation verb> <subject>", e.g.
+const MANY_RECORDS_KEYS: Partial<Record<OperationKind, keyof CoreI18nMessages["operation"]>> = {
+  record_create: "createRecords",
+  record_update: "updateRecords",
+  record_delete: "deleteRecords",
+};
+
+/** List responses carry the first few operations only; `operationCount` is the true number. */
+const hasEveryOperation = ({ operationCount, operations }: ChangeRequestVO) =>
+  operations.length >= operationCount;
+
+/** "Create 5 records: Ada Lovelace, Alan Turing, …": how many, of what, and which ones. */
+const getManyOperationsTitle = (changeRequest: ChangeRequestVO, messages: CoreI18nMessages) => {
+  const { base, node, operationCount, operations } = changeRequest;
+  const [first] = operations;
+  const areAlike =
+    hasEveryOperation(changeRequest) &&
+    operations.every(({ operation }) => operation === first?.operation);
+  // Of a big import only the first few are here, so what the others do is not known.
+  const key = areAlike && first ? MANY_RECORDS_KEYS[first.operation] : undefined;
+  const title = fmt(messages.operation[key ?? "multiOperationTitle"], { count: operationCount });
+  const names = [
+    ...new Set(operations.map((operation) => getOperationSubject(operation, base, messages, node))),
+  ].filter(Boolean);
+  if (names.length === 0) return title;
+  const more = names.length < operationCount && !hasEveryOperation(changeRequest) ? "…" : "";
+  return fmt(messages.operation.titleWithNames, {
+    names: `${names.join(messages.operation.listSeparator)}${more}`,
+    title,
+  });
+};
+
+// Title: "<operation verb> <subject>", e.g.
 // "Create Alice Johnson" or "Update view Weekly board" — never a bare commit id.
 export const getChangeRequestTitle = (
   changeRequest: ChangeRequestVO,
   messages?: CoreI18nMessages,
 ) => {
   if (changeRequest.operationCount > 1) {
-    return messages
-      ? fmt(messages.operation.multiOperationTitle, {
-          changeRequest: messages.activity.changeRequest,
-          count: changeRequest.operationCount,
-          operation: messages.activity.operation,
-        })
-      : `${changeRequest.operationCount} operation change request`;
+    return getManyOperationsTitle(changeRequest, messages ?? coreMessagesEn);
   }
 
   const operation = changeRequest.primaryOperation;
@@ -491,7 +542,8 @@ export const getChangeRequestSummary = (
     items.set(label, { ...current, count: current.count + 1 });
     return items;
   }, new Map<string, { count: number; order: number }>());
-  const parts = [...counts.entries()]
+  // A part of them would read as all of them: "5 create record" for an import of 50.
+  const parts = (hasEveryOperation(changeRequest) ? [...counts.entries()] : [])
     .sort((first, second) => first[1].order - second[1].order || first[0].localeCompare(second[0]))
     .map(([label, item]) =>
       messages
@@ -536,10 +588,10 @@ export const getChangeRequestRiskHints = (
   messages?: CoreI18nMessages,
 ) => {
   const hints = new Set<string>();
+  if (isDestructiveChangeRequest(changeRequest)) {
+    hints.add(messages?.operation.destructive ?? "destructive");
+  }
   for (const operation of changeRequest.operations) {
-    if (operation.operation.endsWith("_delete")) {
-      hints.add(messages?.operation.destructive ?? "destructive");
-    }
     if (
       operation.operation.startsWith("record_") &&
       !operation.operation.startsWith("record_layout_")
@@ -576,6 +628,75 @@ export const getChangeRequestRiskHints = (
   }
   return Array.from(hints).slice(0, 2);
 };
+
+const isSameValue = (left: unknown, right: unknown): boolean =>
+  stableStringify(left ?? null) === stableStringify(right ?? null);
+
+/**
+ * The names of the fields an update to one record really changes. An agent often sends the
+ * whole record along, so what is in the payload says little. A list leaves long values out
+ * on both sides; whether one of those differs is not known, and `isComplete` says so.
+ */
+export const getChangedFields = (
+  changeRequest: ChangeRequestVO,
+): { isComplete: boolean; names: string[] } => {
+  const operation = changeRequest.primaryOperation;
+  if (
+    changeRequest.operationCount !== 1 ||
+    operation?.operation !== "record_update" ||
+    !operation.baseFields
+  ) {
+    return { isComplete: true, names: [] };
+  }
+  const { baseFields } = operation;
+  const entries = Object.entries(operation.headCommit.payload);
+  const isUnknown = (slug: string, value: unknown) =>
+    isListPayloadOmitted(value) && isListPayloadOmitted(baseFields[slug]);
+  return {
+    isComplete: !entries.some(([slug, value]) => isUnknown(slug, value)),
+    names: entries
+      .filter(([slug, value]) => !isUnknown(slug, value) && !isSameValue(value, baseFields[slug]))
+      .map(([slug]) => getFieldName(changeRequest, slug)),
+  };
+};
+
+/**
+ * Tells two change requests apart by what they would do, or null when a list left part of that
+ * out: then they may only look the same. An agent whose write timed out sends it again, and
+ * approving each copy makes the record as many times.
+ */
+export const getChangeRequestContentKey = (changeRequest: ChangeRequestVO): string | null => {
+  const { base, operations, status, submittedBy } = changeRequest;
+  if (operations.length === 0 || !hasEveryOperation(changeRequest)) return null;
+  const changes = operations.map((operation) => ({
+    filePath: operation.filePath,
+    kind: operation.operation,
+    message: operation.headCommit.message,
+    payload: operation.headCommit.payload,
+    target: operation.targetRecordId ?? operation.targetViewId ?? operation.nodeId,
+  }));
+  const hasOmitted = changes.some(({ payload }) =>
+    Object.values(payload).some(isListPayloadOmitted),
+  );
+  return hasOmitted ? null : stableStringify({ base: base?.id, changes, status, submittedBy });
+};
+
+/** One entry per content, in the order they came; the copies go with the first of them. */
+export const groupSameChangeRequests = (
+  changeRequests: readonly ChangeRequestVO[],
+): { copies: ChangeRequestVO[]; first: ChangeRequestVO }[] => {
+  const groups = new Map<string, { copies: ChangeRequestVO[]; first: ChangeRequestVO }>();
+  for (const changeRequest of changeRequests) {
+    const key = getChangeRequestContentKey(changeRequest) ?? changeRequest.id;
+    const group = groups.get(key);
+    if (group) group.copies.push(changeRequest);
+    else groups.set(key, { copies: [], first: changeRequest });
+  }
+  return [...groups.values()];
+};
+
+export const isDestructiveChangeRequest = ({ operations }: ChangeRequestVO) =>
+  operations.some(({ operation }) => operation.endsWith("_delete"));
 
 export const getChangeRequestBrief = (
   changeRequest: ChangeRequestVO,
@@ -730,8 +851,10 @@ export const getOperationImpact = (operation: OperationVO, messages?: CoreI18nMe
       ? fmt(messages.operation.impactNode, { id, operation: label })
       : `${label} ${id}`;
   }
-  const id = shortIdentifier(operation.nodeId);
   const label = getOperationLabel(operation, messages);
+  // A change to the columns of a Base is on no node of its own.
+  if (!operation.nodeId) return label;
+  const id = shortIdentifier(operation.nodeId);
   return messages ? fmt(messages.operation.impactNode, { id, operation: label }) : `${label} ${id}`;
 };
 

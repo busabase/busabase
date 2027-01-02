@@ -23,6 +23,7 @@ import {
   contextResourceToContentBlock,
   promptResourceContextToContentBlock,
 } from "../utils/agent-context-resources";
+import { replyIssueText } from "../utils/agent-reply-issue";
 import { shouldRenderAgentMessage } from "../utils/agent-visible-message";
 
 /**
@@ -121,10 +122,15 @@ export function translateAgentSessionEvent(event: AgentSessionEventVO): AcpUiEve
   }
 
   if (event.kind !== "acpUpdate" || !event.acpUpdate || typeof event.acpUpdate !== "object") {
-    // `status` drives the header, not the transcript. `error` is currently not
-    // rendered either — that matches the previous behaviour exactly, and is
-    // noted as a follow-up rather than changed here.
-    return [];
+    // `status` drives the header, not the transcript. Of the errors, only the ones that
+    // tell why a reply stopped are rendered; the others already show where they happened.
+    const issue = replyIssueText(event);
+    if (!issue) return [];
+    const note: AcpUiEvent = { type: "note", text: issue };
+    // Nobody can answer the questions of a reply that was cut off.
+    return event.replyIssue === "interrupted"
+      ? [{ type: "interrupted", at: event.at }, note]
+      : [note];
   }
 
   const update = event.acpUpdate as Record<string, unknown>;
@@ -172,6 +178,7 @@ export function translateAgentSessionEvent(event: AgentSessionEventVO): AcpUiEve
     return [
       {
         type: "session_update",
+        at: event.at,
         update: {
           sessionUpdate: "user_message_chunk",
           content: { type: "text", text },
@@ -181,6 +188,7 @@ export function translateAgentSessionEvent(event: AgentSessionEventVO): AcpUiEve
       ...(resourceContext.success ? resourceContext.data : []).map(
         (snapshot): AcpUiEvent => ({
           type: "session_update",
+          at: event.at,
           update: {
             sessionUpdate: "user_message_chunk",
             content: promptResourceContextToContentBlock(snapshot),
@@ -197,6 +205,7 @@ export function translateAgentSessionEvent(event: AgentSessionEventVO): AcpUiEve
       ...(contextResources.success ? contextResources.data : []).map(
         (snapshot): AcpUiEvent => ({
           type: "session_update",
+          at: event.at,
           update: {
             sessionUpdate: "user_message_chunk",
             content: contextResourceToContentBlock(snapshot),
@@ -207,6 +216,7 @@ export function translateAgentSessionEvent(event: AgentSessionEventVO): AcpUiEve
       ...attachments.map(
         (attachment): AcpUiEvent => ({
           type: "session_update",
+          at: event.at,
           update: {
             sessionUpdate: "user_message_chunk",
             content: attachmentToContentBlock(attachment),
@@ -217,7 +227,7 @@ export function translateAgentSessionEvent(event: AgentSessionEventVO): AcpUiEve
     ];
   }
 
-  return [{ type: "session_update", update: update as never }];
+  return [{ type: "session_update", at: event.at, update: update as never }];
 }
 
 /**

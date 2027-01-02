@@ -11,6 +11,7 @@ const session = (id: string, slug: string, lastActivityAt: string): AgentSession
   createdAt: lastActivityAt,
   lastActivityAt,
   error: null,
+  title: null,
   modelOption: null,
 });
 

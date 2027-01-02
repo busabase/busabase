@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { AgentTransport } from "busabase-contract/domains/agents/types";
-import { buildAgentWorkspaceGuide } from "./agent-workspace-guide";
+import { AGENT_WORKSPACE_GUIDE_FILES, buildAgentWorkspaceGuide } from "./agent-workspace-guide";
 
 /**
  * Force a conservative default permission mode for Claude Code sessions,
@@ -28,13 +28,6 @@ async function seedClaudeSettings(dir: string): Promise<void> {
     `${JSON.stringify({ permissions: { defaultMode: "default" } }, null, 2)}\n`,
   );
 }
-
-/**
- * Each ACP agent loads project instructions from its own file name: Claude Code reads
- * `CLAUDE.md`, Codex reads `AGENTS.md`, Gemini CLI reads `GEMINI.md`. The same guide goes into
- * all three so a non-Claude agent is not the one left without the "find the playbook first" rule.
- */
-export const AGENT_WORKSPACE_GUIDE_FILES = ["CLAUDE.md", "AGENTS.md", "GEMINI.md"] as const;
 
 /**
  * Local subprocess agents require a real, stable absolute `cwd`: their ACP

@@ -19,8 +19,8 @@ import { Dialog, DialogTitle } from "kui/dialog";
 import { AlarmClock, ChevronLeft, ChevronRight, GripVertical } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { fmt, useCoreI18n } from "../../../i18n";
-import { UserAvatar } from "../../dashboard/components/identity";
 import { DialogContent } from "../../dashboard/components/localized-dialog-content";
+import { PersonFace } from "../../people/components/person-name";
 import { localTimeZone } from "../hooks/use-task-actions";
 import { useTaskCopy } from "../hooks/use-task-copy";
 import {
@@ -36,7 +36,7 @@ import {
 } from "../utils/calendar-layout";
 import { addDays, type DaysChange, daysChange, type TaskDays } from "../utils/task-days";
 import { describeDays, localDay } from "../utils/task-view";
-import { TaskLink, TaskProblem } from "./task-parts";
+import { TaskOnDay, TaskProblem } from "./task-parts";
 
 export interface CalendarEntry extends TaskDays {
   id: string;
@@ -500,7 +500,9 @@ function Whose({
 }) {
   if (isPersonal) return <AlarmClock aria-hidden className={`shrink-0 ${className}`} size={12} />;
   return person ? (
-    <UserAvatar className={`size-4 ${className}`} fallbackId={null} user={person} />
+    <span className={`inline-flex shrink-0 ${className}`}>
+      <PersonFace className="size-4" user={person} within />
+    </span>
   ) : null;
 }
 
@@ -545,29 +547,16 @@ function OpenTask({
   name: string;
   onOpen: () => void;
 }) {
-  const look = `min-w-0 flex-1 truncate text-left ${className}`;
-  return href ? (
-    <TaskLink
-      aria-label={name}
-      className={look}
+  return (
+    <TaskOnDay
+      className={`min-w-0 flex-1 truncate text-left ${className}`}
       draggable={false}
       href={href}
+      name={name}
       onOpen={onOpen}
-      title={name}
     >
       {title}
-    </TaskLink>
-  ) : (
-    <button
-      aria-haspopup="dialog"
-      aria-label={name}
-      className={look}
-      onClick={onOpen}
-      title={name}
-      type="button"
-    >
-      {title}
-    </button>
+    </TaskOnDay>
   );
 }
 

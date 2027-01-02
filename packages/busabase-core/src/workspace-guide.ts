@@ -102,6 +102,7 @@ export const buildWorkspaceGuideMarkdown = ({
     target.taskGroupId ? `- Task group: \`${target.taskGroupId}\`` : "",
     target.assetId ? `- File: \`${target.assetId}\`` : "",
     target.agentSlug ? `- Agent: \`${target.agentSlug}\`` : "",
+    target.personId ? `- Person: \`${target.personId}\`` : "",
     target.templateName ? `- Template: \`${target.templateName}\`` : "",
     isCloud ? `- Space: \`${target.space}\`` : "",
     `- ${PRODUCT}: ${site}`,

@@ -437,6 +437,7 @@ describe("strict agent session observation — real PGlite", () => {
             transport: "remote-websocket",
             status: "idle",
             error: null,
+            title: null,
             modelOption: null,
             createdAt: now,
             lastActivityAt: now,

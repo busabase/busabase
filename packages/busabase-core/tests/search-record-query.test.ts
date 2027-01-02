@@ -5,7 +5,14 @@ import { drizzle } from "drizzle-orm/pglite";
 import { describe, expect, it } from "vitest";
 import { LOCAL_SPACE_ID, runWithBusabaseContext } from "../src/context";
 import * as schema from "../src/db/schema";
-import { busabaseFieldValues, busabaseRecords } from "../src/db/schema";
+import {
+  busabaseBases,
+  busabaseCommits,
+  busabaseFieldValues,
+  busabaseNodes,
+  busabaseRecords,
+} from "../src/db/schema";
+import { findRecordMatches } from "../src/logic/search-record-query";
 import { busabaseRouter } from "../src/router";
 import { seedScenario } from "./helpers/seed-scenario";
 
@@ -168,5 +175,87 @@ describe("record search with existing indexes", () => {
     expect(
       archived.results.some((row) => row.kind === "change_request" && row.id === pending.id),
     ).toBe(true);
+  });
+
+  it("finds the same values by reading a small space as by asking the indexes", async () => {
+    const { client, db } = await seedScenario("record-search-paths");
+    const base = await client.bases.create({ slug: "paths", name: "Paths" });
+    const [own] = await db.select().from(busabaseBases).where(eq(busabaseBases.id, base.id));
+    const [node] = await db.select().from(busabaseNodes).where(eq(busabaseNodes.id, base.nodeId));
+    if (!own || !node) throw new Error("Missing seeded Base");
+    await db.insert(busabaseNodes).values({ ...node, id: "nod_other", spaceId: "other_space" });
+    await db
+      .insert(busabaseBases)
+      .values({ ...own, id: "bse_other", nodeId: "nod_other", spaceId: "other_space" });
+    const at = Date.UTC(2026, 0, 1);
+    const values: [id: string, text: string, slug?: string][] = [
+      ["1contract", "租赁合同已签"],
+      ["2apart", "合作的同事"],
+      ["3single", "税"],
+      ["4mixed", "关注 A股 走势"],
+      ["5slug", "no Chinese here", "合同编号"],
+      ["6words", "付款 合同"],
+      ["7kana", "データベース"],
+      ["8english", "Pricing page, and a page on pricing"],
+      ["9reverse", "the page about Pricing"],
+    ];
+    for (const [spaceId, baseId, prefix] of [
+      [own.spaceId, base.id, "own"],
+      ["other_space", "bse_other", "oth"],
+    ] as const) {
+      await db.insert(busabaseCommits).values({
+        id: `cmt_${prefix}`,
+        spaceId,
+        baseId,
+        payload: {},
+        author: "test",
+        createdAt: new Date(at),
+      });
+      await db.insert(busabaseFieldValues).values(
+        values.map(([id, valueText, fieldSlug = "title"], index) => ({
+          id: `fvl${(at + index).toString(36)}${prefix}${id}`,
+          spaceId,
+          baseId,
+          commitId: `cmt_${prefix}`,
+          fieldSlug,
+          fieldType: "text" as const,
+          valueText,
+          createdAt: new Date(at + index),
+          updatedAt: new Date(at + index),
+        })),
+      );
+    }
+
+    for (const [query, expected] of [
+      ["合同", ["6words", "5slug", "1contract"]],
+      ["税", ["3single"]],
+      ["a股", ["4mixed"]],
+      ["合同 付款", ["6words"]],
+      ["データ", ["7kana"]],
+      ["租赁合同", ["1contract"]],
+      ["pricing page", ["9reverse", "8english"]],
+      ["同合", []],
+    ] as const) {
+      // Zero sends a space of any size down the path of a large one.
+      for (const smallSpaceValues of [undefined, 0]) {
+        const found = await findRecordMatches(db, {
+          query,
+          spaceId: own.spaceId,
+          eligibility: eq(busabaseFieldValues.spaceId, own.spaceId),
+          rows: 50,
+          oldestFirst: false,
+          scanUntil: Number.POSITIVE_INFINITY,
+          indexTimeoutMs: 5_000,
+          // The first step reads one value, so what comes after it has to find the rest.
+          chunkRows: 1,
+          smallSpaceValues,
+        });
+        expect(
+          found.rows.map((row) => row.id.split("own")[1]),
+          `${query}, small space: ${smallSpaceValues !== 0}`,
+        ).toEqual(expected);
+        expect(found.truncated).toBe(false);
+      }
+    }
   });
 });

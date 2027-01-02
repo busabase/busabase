@@ -81,6 +81,7 @@ import {
   getMemberIds,
   isCoverFieldType,
   isFileFieldType,
+  isReverseRelationDef,
 } from "../../base/field-types";
 import { getDateFieldOptions, parseDateFieldValue } from "../../base/utils/date-value";
 import { resolveEmbedPreview } from "../../base/utils/embed";
@@ -96,12 +97,7 @@ import {
   getRelationRecordIds,
 } from "../helpers/field";
 import { fieldDesignHref } from "../helpers/field-visibility-navigation";
-import {
-  fieldValueToString,
-  formatMemberChipLabel,
-  isFormerMember,
-  shortIdentifier,
-} from "../helpers/format";
+import { fieldValueToString, formatMemberChipLabel, shortIdentifier } from "../helpers/format";
 import { buildGridCellText, GRID_FIELD_PRESENTATION } from "../helpers/grid-cell-layout";
 import { anchoredScrollTop } from "../helpers/group-scroll-anchor";
 import { getInlineCellEditorKind } from "../helpers/inline-cell-edit";
@@ -195,10 +191,9 @@ import {
 import { GridHorizontalScrollbar } from "./grid-horizontal-scrollbar";
 import { GridRowHeightControl } from "./grid-row-height-control";
 import { GridSummaryFooter } from "./grid-summary-footer";
-import { UserAvatar } from "./identity";
 import { ImportRecordsDialog } from "./import-records-dialog";
 import { DialogContent } from "./localized-dialog-content";
-import { FORMER_MEMBER_CHIP_CLASS } from "./member-field";
+import { MemberChip } from "./member-field";
 import { NodeAgentPromptsDialog } from "./node-agent-prompts-dialog";
 import { ConfirmActionDialog } from "./primitives";
 import { RecordFind } from "./record-find-control";
@@ -588,32 +583,34 @@ function FieldColumnHeader({
                     {messages.base.resetFieldWidth}
                   </button>
                 </div>
-                <div className="p-2">
-                  <button
-                    className="flex h-8 w-full items-center gap-2 rounded px-2 text-left transition-colors hover:bg-accent"
-                    data-testid={`header-view-filter-${field.slug}`}
-                    onClick={() => {
-                      setOpen(false);
-                      onOpenViewEditor("filters", field.id);
-                    }}
-                    type="button"
-                  >
-                    <Filter className="size-3.5" />
-                    {messages.base.editFieldFilter}
-                  </button>
-                  <button
-                    className="flex h-8 w-full items-center gap-2 rounded px-2 text-left transition-colors hover:bg-accent"
-                    data-testid={`header-view-sort-${field.slug}`}
-                    onClick={() => {
-                      setOpen(false);
-                      onOpenViewEditor("sorts", field.id);
-                    }}
-                    type="button"
-                  >
-                    <ArrowUpDown className="size-3.5" />
-                    {messages.base.editFieldSort}
-                  </button>
-                </div>
+                {isReverseRelationDef(field) ? null : (
+                  <div className="p-2">
+                    <button
+                      className="flex h-8 w-full items-center gap-2 rounded px-2 text-left transition-colors hover:bg-accent"
+                      data-testid={`header-view-filter-${field.slug}`}
+                      onClick={() => {
+                        setOpen(false);
+                        onOpenViewEditor("filters", field.id);
+                      }}
+                      type="button"
+                    >
+                      <Filter className="size-3.5" />
+                      {messages.base.editFieldFilter}
+                    </button>
+                    <button
+                      className="flex h-8 w-full items-center gap-2 rounded px-2 text-left transition-colors hover:bg-accent"
+                      data-testid={`header-view-sort-${field.slug}`}
+                      onClick={() => {
+                        setOpen(false);
+                        onOpenViewEditor("sorts", field.id);
+                      }}
+                      type="button"
+                    >
+                      <ArrowUpDown className="size-3.5" />
+                      {messages.base.editFieldSort}
+                    </button>
+                  </div>
+                )}
 
                 <div className="p-2">
                   {!isPrimary ? (
@@ -3714,29 +3711,23 @@ function RecordTableCellContent({
         renderOverflow={overflowLink}
         items={ids.map((id) => {
           const user = record.fieldUsers?.[id];
-          const label = formatMemberChipLabel(user, id, messages);
-          const former = isFormerMember(user);
           return {
             key: id,
-            label,
+            label: formatMemberChipLabel(user, id, messages),
             extraWidth: 40,
             content: (
               <Link
-                className={`inline-flex h-6 min-w-0 items-center gap-1 rounded-full border bg-card px-1 text-xs ${former ? FORMER_MEMBER_CHIP_CLASS : ""}`}
-                data-former-member={former ? "true" : undefined}
-                data-member-id={id}
+                className="inline-flex h-6 min-w-0 items-center"
                 href={currentRecordHref}
                 onClick={openRecord}
-                title={[label, user?.email, former ? messages.base.formerMember : null]
-                  .filter(Boolean)
-                  .join(" · ")}
               >
-                <UserAvatar
-                  className={`size-4 ${former ? "grayscale" : ""}`}
-                  fallbackId={id}
+                <MemberChip
+                  className="h-6 gap-1 px-1"
+                  faceClassName="size-4"
+                  id={id}
                   user={user}
+                  within
                 />
-                <span className="truncate">{label}</span>
               </Link>
             ),
           };

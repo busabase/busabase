@@ -32,6 +32,7 @@ import {
   getDemoAgentSessionObservation,
   listDemoAgentSessions,
   promptDemoAgentSession,
+  renameDemoAgentSession,
   respondToDemoAgentPermission,
   subscribeDemoAgentSession,
 } from "./domains/agents/logic/demo-agent";
@@ -50,6 +51,7 @@ import {
 } from "./domains/base/utils/view-records";
 import { folderEntriesFromFiles } from "./domains/filetree/utils/folder-entries";
 import { guidesRouter } from "./domains/guides/router";
+import { describePerson, findMember } from "./domains/people/logic/person";
 import {
   assemblePlaybookList,
   buildPlaybookCandidates,
@@ -75,7 +77,7 @@ import {
 } from "./domains/workflow/logic/runs";
 import { nextScheduledRun } from "./domains/workflow/utils/schedule";
 import { readScheduleWorkflow } from "./domains/workflow/utils/schedule-graph";
-import { buildActivityItemsFromVOs } from "./logic/activity";
+import { buildActivityItemsFromVOs, matchesActivityFilters } from "./logic/activity";
 import {
   demoCloseChangeRequest,
   demoCommentHref,
@@ -436,6 +438,9 @@ export const busabaseDemoRouter: EnhancedRouter<
     // `resolveMemberRoster` falls back to — which is exactly who the demo
     // dataset's `member` cells name, so the picker and the cells agree.
     members: os.spaces.members.handler(() => resolveMemberRoster()),
+    person: os.spaces.person.handler(async ({ input }) =>
+      describePerson(input.id, await findMember(input.id)),
+    ),
     teams: os.spaces.teams.handler(() => []),
   },
   search: os.search.handler(({ input }) => demoSearch(input)),
@@ -653,7 +658,9 @@ export const busabaseDemoRouter: EnhancedRouter<
         demoListRecords(),
         demoListAuditEvents(),
       ]);
-      const all = buildActivityItemsFromVOs(changeRequests, records, auditEvents);
+      const all = buildActivityItemsFromVOs(changeRequests, records, auditEvents).filter((item) =>
+        matchesActivityFilters(item, input),
+      );
       const limit = input?.limit ?? 50;
       const offset = getDemoActivityOffset(input?.cursor);
       const items = all.slice(offset, offset + limit);
@@ -1318,6 +1325,22 @@ export const busabaseDemoRouter: EnhancedRouter<
       },
       demoAgentCatalogEntry(getContextDemoLocale()),
     ]),
+    computers: {
+      list: os.agents.computers.list.handler(() => ({
+        enabled: false,
+        connectCommand: null,
+        computers: [],
+      })),
+      addAgent: os.agents.computers.addAgent.handler(() => {
+        throw demoUnsupported("Connect a computer");
+      }),
+      rename: os.agents.computers.rename.handler(() => {
+        throw demoUnsupported("Connect a computer");
+      }),
+      disconnect: os.agents.computers.disconnect.handler(() => {
+        throw demoUnsupported("Connect a computer");
+      }),
+    },
     connections: {
       connectBuda: os.agents.connections.connectBuda.handler(() => {
         throw demoUnsupported("Connect Buda");
@@ -1428,6 +1451,15 @@ export const busabaseDemoRouter: EnhancedRouter<
       close: os.agents.sessions.close.handler(({ input }) => {
         closeDemoAgentSession(input.sessionId);
         return { ok: true };
+      }),
+      rename: os.agents.sessions.rename.handler(({ input }) => {
+        try {
+          return renameDemoAgentSession(input.sessionId, input.title);
+        } catch (error) {
+          throw new ORPCError("BAD_REQUEST", {
+            message: error instanceof Error ? error.message : String(error),
+          });
+        }
       }),
       subscribe: os.agents.sessions.subscribe.handler(async function* ({ input, signal }) {
         yield* subscribeDemoAgentSession(input.sessionId, input.afterSeq, signal);
@@ -1545,6 +1577,9 @@ export const busabaseDemoRouter: EnhancedRouter<
         if (mine && changeRequest.submittedBy !== "local-editor") {
           return false;
         }
+        if (input?.submittedBy && changeRequest.submittedBy !== input.submittedBy) {
+          return false;
+        }
         return demoChangeRequestAffectsNode(changeRequest, input?.affectsNodeId);
       });
       return { changeRequests, nextCursor: null };
@@ -1558,6 +1593,9 @@ export const busabaseDemoRouter: EnhancedRouter<
           return false;
         }
         if (input?.waitingId || (mine && changeRequest.submittedBy !== "local-editor")) {
+          return false;
+        }
+        if (input?.submittedBy && changeRequest.submittedBy !== input.submittedBy) {
           return false;
         }
         return demoChangeRequestAffectsNode(changeRequest, input?.affectsNodeId);
@@ -1579,10 +1617,14 @@ export const busabaseDemoRouter: EnhancedRouter<
       const all = await demoListChangeRequests();
       const countBy = (predicate: (changeRequest: (typeof all)[number]) => boolean) =>
         all.filter(predicate).length;
+      const isSubmitted = ({ submittedBy }: (typeof all)[number]) =>
+        !input?.submittedBy || submittedBy === input.submittedBy;
+      const countStatus = (...statuses: string[]) =>
+        countBy((row) => isSubmitted(row) && statuses.includes(row.status));
       const status = input?.status ?? [];
       const mine = input?.mine ?? false;
       const matching = all.filter((changeRequest) => {
-        if (input?.waitingId) return false;
+        if (input?.waitingId || !isSubmitted(changeRequest)) return false;
         if (status.length > 0 && !status.includes(changeRequest.status)) return false;
         // No node scoping here: the badges below are whole-space, so the page
         // must be too (see `inboxSnapshotInputSchema` in busabase-contract).
@@ -1595,15 +1637,12 @@ export const busabaseDemoRouter: EnhancedRouter<
       const offset = (page - 1) * pageSize;
       return {
         counts: {
-          review: countBy((changeRequest) => changeRequest.status === "in_review"),
-          changes: countBy((changeRequest) => changeRequest.status === "changes_requested"),
+          review: countStatus("in_review"),
+          changes: countStatus("changes_requested"),
           created: countBy((changeRequest) => changeRequest.submittedBy === "local-editor"),
-          approved: countBy((changeRequest) => changeRequest.status === "approved"),
-          merged: countBy((changeRequest) => changeRequest.status === "merged"),
-          rejected: countBy(
-            (changeRequest) =>
-              changeRequest.status === "rejected" || changeRequest.status === "abandoned",
-          ),
+          approved: countStatus("approved"),
+          merged: countStatus("merged"),
+          rejected: countStatus("rejected", "abandoned"),
         },
         changeRequests: matching.slice(offset, offset + pageSize),
         total,

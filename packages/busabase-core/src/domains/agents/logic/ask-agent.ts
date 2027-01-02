@@ -78,6 +78,15 @@ export const assertAgentAvailable = async (
       `Agent "${agentSlug}" (${listed.name}) is not available here: ${listed.unavailableReason}`,
     );
   }
+  // Known, but its computer or account cannot be reached now: say that instead.
+  const unreachable = catalog.find(
+    (entry) => !entry.available && entry.connectedAgents.some((agent) => agent.slug === agentSlug),
+  );
+  if (unreachable) {
+    throw refuse(
+      `Agent "${agentSlug}" on ${unreachable.name} is not available now: ${unreachable.unavailableReason}`,
+    );
+  }
   throw refuse(`Unknown agent "${agentSlug}".`);
 };
 

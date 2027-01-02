@@ -159,6 +159,7 @@ function sessionVO(row: SessionRow): AgentSessionVO {
     createdAt: row.createdAt.toISOString(),
     lastActivityAt: row.lastActivityAt.toISOString(),
     error: row.error,
+    title: row.title,
     ...parseStoredConfigOptions(row),
     ...(AgentSessionRecoverySnapshotVOSchema.safeParse(row.recoverySnapshot).success
       ? {

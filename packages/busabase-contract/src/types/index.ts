@@ -602,6 +602,7 @@ export interface MentionInboxPageVO {
 }
 
 export interface ListDiscussionsInput {
+  authorId?: string;
   view: "joined" | "open";
   page: number;
   pageSize: number;

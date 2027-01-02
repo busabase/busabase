@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
-import type { SearchResultVO } from "busabase-contract/types";
+import type { SearchResultVO, UserRefVO } from "busabase-contract/types";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useSearch } from "wouter";
 import { fmt, useCoreI18n, useCoreLocale } from "../../../i18n";
 import { presentCoreError } from "../../../i18n/localize-error";
+import { PersonName } from "../../people/components/person-name";
 import { formatListTime } from "../helpers/format";
 import { highlightSearchText, searchKindIcon, searchSnippetText } from "../helpers/search";
 import {
@@ -79,9 +80,12 @@ function ResultRow({
   locale,
   onFilterByAuthor,
   onSelect,
+  author,
   unknownAuthor,
 }: {
   result: SearchResultVO;
+  /** Who created it, when that is a member. */
+  author?: UserRefVO;
   query: string;
   locale: string;
   onFilterByAuthor: (actorId: string) => void;
@@ -122,7 +126,7 @@ function ResultRow({
               onClick={() => onFilterByAuthor(result.createdBy as string)}
               type="button"
             >
-              {result.createdBy}
+              <PersonName className="" fallbackId={result.createdBy} user={author} within />
             </button>
           ) : (
             <span className="opacity-70">{unknownAuthor}</span>
@@ -162,6 +166,8 @@ export function SearchView({ orpc }: { orpc: BusabaseQueryUtils }) {
   }, [search]);
 
   const urlState = useMemo(() => parseSearchPageParams(search), [search]);
+  // Results only say the id of whoever created them.
+  const members = useQuery({ ...orpc.spaces.members.queryOptions(), retry: false });
   // The input is local so typing stays responsive; the URL is updated on submit
   // and on every filter change. Pushing a history entry per keystroke would make
   // the back button walk through half-typed queries.
@@ -429,7 +435,14 @@ export function SearchView({ orpc }: { orpc: BusabaseQueryUtils }) {
               type="button"
             >
               <span className="text-muted-foreground">{t.authorLabel}</span>
-              <span>{urlState.createdBy}</span>
+              <span>
+                <PersonName
+                  className=""
+                  fallbackId={urlState.createdBy}
+                  user={members.data?.find(({ id }) => id === urlState.createdBy)}
+                  within
+                />
+              </span>
               <X className="size-3.5 text-muted-foreground" />
             </button>
           ) : null}
@@ -524,6 +537,7 @@ export function SearchView({ orpc }: { orpc: BusabaseQueryUtils }) {
                   ))
                 : rows.map((result, index) => (
                     <ResultRow
+                      author={members.data?.find(({ id }) => id === result.createdBy)}
                       key={`${result.kind}-${result.id}`}
                       locale={locale}
                       onFilterByAuthor={(actorId) => apply({ ...urlState, createdBy: actorId })}

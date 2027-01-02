@@ -9,6 +9,7 @@ export const copy: PagePromptCopy = {
     "change-request": "この変更リクエスト",
     task: "このタスク",
     "task-group": "まとめて依頼されたこれらのタスク",
+    person: "このメンバーのページ",
     "personal-tasks": "「私の個人タスク」",
     asset: "このファイル",
     agent: "このエージェント",
@@ -26,6 +27,7 @@ export const copy: PagePromptCopy = {
     "change-request": "変更リクエスト「{title}」",
     task: "タスク「{title}」",
     asset: "ファイル「{title}」",
+    person: "メンバー「{title}」のページ",
   },
   prompts: {
     home: {
@@ -162,6 +164,16 @@ export const copy: PagePromptCopy = {
       remind: [
         "まだの人に知らせて",
         "まだ終わっていない人への短い催促を一文書き、私が了承してから送ってください。",
+      ],
+    },
+    person: {
+      busy: [
+        "今の仕事を見る",
+        "この人の終わっていないタスク、いちばん急ぐもの、最近の変更を教えてください。読むだけで、変更はしないでください。",
+      ],
+      ask: [
+        "お願いごとをする",
+        "この人に頼みたいことを伝えます。期日と完了の条件を入れてタスクにまとめ、まず見せて、私が了承してから送ってください。",
       ],
     },
     "personal-tasks": {

@@ -20,6 +20,7 @@ import { folderFocusContract } from "../domains/folder-focus/contract";
 import { formContract } from "../domains/form/contract";
 import { guidesContract } from "../domains/guides/contract";
 import { installContract } from "../domains/install/contract";
+import { PersonIdInputSchema, PersonVOSchema } from "../domains/people/types";
 import { personalTasksContract } from "../domains/personal-tasks/contract";
 import {
   ReviewerVOSchema,
@@ -937,6 +938,11 @@ const workspaceRoutes = {
      * host, not in this engine.
      */
     members: oc.output(z.array(userRefSchema)),
+    /**
+     * One person of this space, also one who has left it: what their card and
+     * their page say. RPC-only for the same reason as `members`.
+     */
+    person: oc.input(PersonIdInputSchema).output(PersonVOSchema),
     /**
      * The groups (teams) a task may go to, and how many people in each can open
      * the content it is on. RPC-only for the same reason as `members`.

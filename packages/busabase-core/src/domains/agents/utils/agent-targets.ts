@@ -12,6 +12,8 @@
  *     "a Buda connection exists", and the addressable agents live inside
  *     `connectedAgents` — one entry per agent the user picked in Buda, each
  *     with its own `buda:<id>` slug that `resolveLaunch` knows how to launch.
+ *     A computer the user connected is the same kind of row: its agents are
+ *     the targets.
  *
  * Pure and isomorphic on purpose (no react, no db): the Ask Agent picker and
  * the later `@`-mention picker both need exactly this list, and they must not
@@ -46,6 +48,9 @@ export const normalizeAgentTargets = (catalog: readonly AgentCatalogEntryVO[]): 
   const targets: AgentTarget[] = [];
   for (const entry of catalog) {
     if (entry.connectedAgents.length > 0) {
+      // A connector that cannot be reached, such as an offline computer, still
+      // names its agents but offers none of them.
+      if (!entry.available) continue;
       for (const connected of entry.connectedAgents) {
         targets.push({
           slug: connected.slug,

@@ -159,6 +159,8 @@ export const PROCEDURE_PERMISSION_POLICY: Record<string, ProcedurePermissionPoli
   // what a member can already see on any Change Request or comment thread in the
   // space (the same `UserRefVO`, resolved by the same host seam).
   "spaces.members": workspace("read"),
+  // One of them, for the card behind a name: the same read, with less in it.
+  "spaces.person": workspace("read"),
   // The groups a task can be given to: the same kind of read, for the same picker.
   "spaces.teams": workspace("read"),
   search: node("read"),
@@ -534,6 +536,10 @@ export const PROCEDURE_PERMISSION_POLICY: Record<string, ProcedurePermissionPoli
   "agents.connections.connectBuda": workspace("manage"),
   "agents.connections.detail": workspace("manage"),
   "agents.connections.rename": workspace("manage"),
+  "agents.computers.list": workspace("manage"),
+  "agents.computers.addAgent": workspace("manage"),
+  "agents.computers.rename": workspace("manage"),
+  "agents.computers.disconnect": workspace("manage"),
   "agents.disconnect": workspace("manage"),
   "agents.deleteHistory": workspace("manage"),
   "agents.routerEnrollment.grants": workspace("manage"),
@@ -549,6 +555,7 @@ export const PROCEDURE_PERMISSION_POLICY: Record<string, ProcedurePermissionPoli
   "agents.sessions.setConfigOption": workspace("manage"),
   "agents.sessions.cancel": workspace("manage"),
   "agents.sessions.close": workspace("manage"),
+  "agents.sessions.rename": workspace("manage"),
   "agents.sessions.subscribe": workspace("manage"),
   "agents.sessions.respondToPermission": workspace("manage"),
   "agents.sessions.respondToInput": workspace("manage"),

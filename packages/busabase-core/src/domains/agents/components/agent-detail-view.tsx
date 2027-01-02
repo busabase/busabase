@@ -1,14 +1,24 @@
 "use client";
 
 import { AGENT_PROMPT_CONTEXT_TEXT_FALLBACK_NOTE } from "@acp-ui/core/prompt";
-import type { AcpAttachment, AcpBlock, AcpResourceContext } from "@acp-ui/core/reduce";
+import type {
+  AcpAttachment,
+  AcpBlock,
+  AcpMessageBlock,
+  AcpResourceContext,
+} from "@acp-ui/core/reduce";
+import {
+  type ChatSessionListProps,
+  ChatSessionSwitcher,
+  ChatUiProvider,
+  WorkPulseStatus,
+} from "@acp-ui/web/chat";
 import {
   AcpComposer,
   type AcpComposerDraft,
   AcpContextChip,
   type AcpWorkspaceSkill,
 } from "@acp-ui/web/composer";
-import { AcpSessionMeta } from "@acp-ui/web/session-meta";
 import {
   AcpConversation,
   AcpNoteView,
@@ -25,31 +35,35 @@ import {
   PromptResourceContextListSchema,
 } from "busabase-contract/domains/agents/prompt-context";
 import type { AgentSessionVO } from "busabase-contract/domains/agents/types";
-import { Message, MessageContent } from "kui/ai-elements/message";
 import { Button } from "kui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "kui/dropdown-menu";
+import { cn } from "kui/utils";
 import {
   ArrowLeft,
   Bot,
-  Check,
-  ChevronDown,
-  Loader2,
   MessageSquarePlus,
   MoreHorizontal,
+  PanelLeftOpen,
   PanelRight,
   PowerOff,
   Wand2,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { type CoreI18nMessages, fmt, useCoreI18n, useCoreLocale } from "../../../i18n";
+import { fmt, useCoreI18n, useCoreLocale } from "../../../i18n";
 import { agentAvailabilityCopy } from "../../../i18n/agent-availability-copy";
+import {
+  agentChatMessages,
+  agentChatUiLabels,
+  agentSessionListLabels,
+  agentToolDetailLabels,
+} from "../../../i18n/agent-chat";
+import { agentComputerMessages } from "../../../i18n/agent-computers";
 import { agentFidelityLabels } from "../../../i18n/agent-fidelity-copy";
 import { agentPromptContextCopy } from "../../../i18n/agent-prompt-context-copy";
 import { agentSessionReliabilityCopy } from "../../../i18n/agent-session-reliability-copy";
@@ -68,7 +82,7 @@ import {
   agentContextNodeWithFolderFallback,
   agentContextReferenceKind,
 } from "../../dashboard/helpers/folder-agent-context";
-import { formatDetailTime, formatFullTime } from "../../dashboard/helpers/format";
+import { formatDetailTime } from "../../dashboard/helpers/format";
 import { knownNodeCacheScope } from "../../dashboard/helpers/known-node-cache";
 import { NodeAvatar } from "../../dashboard/helpers/node-icons";
 import type { LoadedNode } from "../../dashboard/node-detail-registry";
@@ -78,13 +92,21 @@ import { useSidePanelStore } from "../../dashboard/store/side-panel-store";
 import { useAgentModelScope } from "../agent-model-scope-context";
 import { type AgentSessionStatusUpdate, useAgentSession } from "../hooks/use-agent-session";
 import {
+  setAgentSessionPane,
+  useAgentSessionPane,
+  useSessionPaneRoom,
+} from "../hooks/use-agent-session-pane";
+import { openingSessionVO, useOpeningSession } from "../hooks/use-opening-session";
+import {
   agentModelCatalogScope,
   toAgentModelCatalogEntry,
   toAgentModelCatalogTombstone,
   useAgentModelListStore,
 } from "../store/agent-model-list-store";
 import { getAgentConnectionAvailability } from "../utils/agent-connection-state";
+import { replyIssueOf, startIssueOf } from "../utils/agent-reply-issue";
 import { sendOrContinueAgentPrompt } from "../utils/agent-session-continuation";
+import { agentSessionItem } from "../utils/agent-session-item";
 import {
   createAgentPromptIdentityTracker,
   isAgentSessionAccessError,
@@ -96,67 +118,27 @@ import {
   applyModelConfigSelection,
   type ModelConfigSelection,
 } from "../utils/model-config-selection";
-import {
-  getPromptActivityState,
-  isComposerDisabled,
-  isModelSelectorDisabled,
-} from "../utils/prompt-activity";
+import { getPromptActivityState, isModelSelectorDisabled } from "../utils/prompt-activity";
 import { renderAgentAttachment } from "./agent-attachment-preview";
 import { AgentConnectionStatus } from "./agent-connection-status";
 import { BusabaseAgentMessageView } from "./agent-context-resource-card";
 import { AgentLoadingState, AgentQueryErrorState } from "./agent-query-state";
 import { AgentSessionInformation } from "./agent-session-information";
+import { AgentSessionPane } from "./agent-session-pane";
 import {
   AgentSessionReliabilityStatus,
   PendingAgentPromptPresentations,
 } from "./agent-session-reliability-status";
+import { AgentStartIssueNotice } from "./agent-start-issue";
 import { ModeSelectorRow } from "./mode-selector-row";
 import { ModelSelectorRow } from "./model-selector-row";
-import { TransportBadge } from "./transport-badge";
-
-const statusLabel = (status: AgentSessionVO["status"], messages: CoreI18nMessages): string =>
-  ({
-    connecting: messages.agents.statusConnecting,
-    idle: messages.agents.statusIdle,
-    busy: messages.agents.statusBusy,
-    waiting_permission: messages.agents.statusWaitingPermission,
-    ended: messages.agents.statusEnded,
-    failed: messages.agents.statusFailed,
-  })[status];
 
 const NO_COMMITTED_COMMANDS: ReadonlySet<string> = new Set();
 
-/**
- * "Jul 30, 12:34 PM" rather than a bare time: sessions persist, so two
- * sessions started on different days (or a session sitting a week old) would
- * otherwise show identical or ambiguous labels. `formatFullTime` (the
- * complete localized timestamp) backs the accessible name, since the visible
- * label truncates in both the rail and the compact menu.
- */
-const sessionTimeLabel = (createdAt: string, locale: string) => ({
-  short: formatDetailTime(createdAt, locale),
-  full: formatFullTime(createdAt, locale),
-});
-
-const sessionItemLabel = (
-  createdAt: string,
-  status: AgentSessionVO["status"],
-  locale: string,
-  messages: CoreI18nMessages,
-) => {
-  const time = sessionTimeLabel(createdAt, locale);
-  const statusText = statusLabel(status, messages);
-  return {
-    ...time,
-    status: statusText,
-    accessible: fmt(messages.agents.sessionItemLabel, {
-      status: statusText,
-      time: time.full,
-    }),
-  };
-};
-
 const AGENT_SESSION_PAGE_SIZE = 20;
+
+/** Transcript and composer share one centred column, so long lines stay readable. */
+const CHAT_COLUMN = "mx-auto w-full max-w-3xl";
 
 interface PendingTurnState {
   operationId: number;
@@ -196,21 +178,9 @@ const hasAgentProgressForPendingTurn = (
 
 function AgentActivityIndicator({ label }: { label: string }) {
   return (
-    <Message data-testid="agent-activity-indicator" from="assistant">
-      <MessageContent>
-        <div
-          aria-live="polite"
-          className="flex min-h-5 items-center gap-2 text-muted-foreground text-sm"
-          role="status"
-        >
-          <Loader2
-            aria-hidden="true"
-            className="size-4 text-foreground/75 motion-safe:animate-spin"
-          />
-          <span>{label}</span>
-        </div>
-      </MessageContent>
-    </Message>
+    <div data-testid="agent-activity-indicator">
+      <WorkPulseStatus label={label} />
+    </div>
   );
 }
 
@@ -254,9 +224,9 @@ interface AgentDetailViewProps {
   agentSlug: string;
   onBack: () => void;
   /**
-   * Keep session navigation in the header menu even when the container is wide.
-   * Side panels use this so widening the panel never inserts a third column
-   * between the node and the conversation.
+   * For a chat without a breadcrumb above it (the side panel): the header names
+   * the agent and has its own way back, and the session list cannot be kept
+   * open — a third column would not leave room for the conversation.
    */
   compactSessionNavigation?: boolean;
   /**
@@ -298,8 +268,7 @@ interface AgentDetailViewProps {
 
 /**
  * One agent (by catalog slug), scoped to all of its sessions. The chat panel
- * shows one session at a time; the sidebar switches between them (or starts a
- * new one) without leaving the page. This is the "Agent Detail" the List page
+ * shows one session at a time; its title in the header opens the others. This is the "Agent Detail" the List page
  * navigates into — connecting a *new* agent type happens on the Add page, not
  * here.
  */
@@ -330,6 +299,18 @@ function AgentDetailViewContent({
   const messages = useCoreI18n();
   const locale = useCoreLocale();
   const availabilityCopy = agentAvailabilityCopy(locale);
+  const chatCopy = agentChatMessages[locale];
+  const chatUiLabels = useMemo(
+    () =>
+      agentChatUiLabels(chatCopy, {
+        thinking: messages.agents.thinking,
+        brief: messages.agents.briefReasoning,
+        duration: (seconds) => fmt(messages.agents.reasoningDuration, { count: seconds }),
+      }),
+    [chatCopy, messages],
+  );
+  const sessionPane = useAgentSessionPane();
+  const [measurePage, roomForPane] = useSessionPaneRoom();
   const promptContextCopy = agentPromptContextCopy(locale);
   const reliabilityCopy = agentSessionReliabilityCopy(locale);
   const promptIdentity = useRef<ReturnType<typeof createAgentPromptIdentityTracker> | null>(null);
@@ -346,22 +327,29 @@ function AgentDetailViewContent({
   const handleResourceContextChange = useCallback((contexts: AcpResourceContext[]) => {
     stagedResourceContexts.current = contexts;
   }, []);
+  const { replyIssues } = agentComputerMessages[locale];
   const NoteView = useCallback(
-    (props: AcpNoteViewProps) => (
-      <AcpNoteView
-        {...props}
-        block={
-          props.block.text === AGENT_PROMPT_CONTEXT_TEXT_FALLBACK_NOTE
-            ? { ...props.block, text: promptContextCopy.fallback }
-            : props.block
-        }
-      />
-    ),
-    [promptContextCopy.fallback],
+    ({ block, ...props }: AcpNoteViewProps) => {
+      const issue = replyIssueOf(block.text);
+      const text = issue
+        ? replyIssues[issue]
+        : block.text === AGENT_PROMPT_CONTEXT_TEXT_FALLBACK_NOTE
+          ? promptContextCopy.fallback
+          : block.text;
+      return <AcpNoteView {...props} block={{ ...block, text }} />;
+    },
+    [promptContextCopy.fallback, replyIssues],
   );
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(
     initialSessionId ?? null,
   );
+  const { opening, open, leave, keyOf } = useOpeningSession({
+    onOpened: (session) => setSelectedSessionId(session.id),
+    onFailedElsewhere: (error) =>
+      toast.error(chatCopy.page.openFailed, {
+        description: presentCoreError(messages, locale, error, ""),
+      }),
+  });
   /**
    * The session a `create`/`setConfigOption` response just confirmed, kept
    * here — not in the query cache — until a real query response contains it.
@@ -421,9 +409,10 @@ function AgentDetailViewContent({
   // requested conversation while that read is pending.
   useEffect(() => {
     if (!initialSessionId) return;
+    leave();
     setSelectedSessionId(initialSessionId);
     void queryClient.invalidateQueries({ queryKey: sessionListOptions.queryKey });
-  }, [initialSessionId, queryClient, sessionListOptions.queryKey]);
+  }, [initialSessionId, leave, queryClient, sessionListOptions.queryKey]);
   const connections = useQuery({
     ...orpc.agents.connections.list.queryOptions({ input: { scope: "space" } }),
     queryKey: [
@@ -521,10 +510,28 @@ function AgentDetailViewContent({
     sessions.isFetchNextPageError,
   ]);
   const activeSessionId = useMemo(() => {
-    if (selectedSessionMissing) return null;
+    if (opening || selectedSessionMissing) return null;
     return selectedSessionId ?? agentSessions[0]?.id ?? null;
-  }, [selectedSessionId, selectedSessionMissing, agentSessions]);
-  const active = agentSessions.find((s) => s.id === activeSessionId) ?? null;
+  }, [opening, selectedSessionId, selectedSessionMissing, agentSessions]);
+  const connection = connections.data?.find(({ slug }) => slug === agentSlug);
+  const agentName =
+    connection?.agentName ??
+    agentSessions[0]?.agentName ??
+    // While it loads: an agent on a computer has only an internal id.
+    (agentSlug.startsWith("computer:") ? messages.agents.title : agentSlug);
+  const transport = connection?.transport ?? agentSessions[0]?.transport ?? "remote-websocket";
+  const active = useMemo(
+    () =>
+      opening
+        ? openingSessionVO(opening, { slug: agentSlug, agentName, transport })
+        : (agentSessions.find((s) => s.id === activeSessionId) ?? null),
+    [opening, agentSlug, agentName, transport, agentSessions, activeSessionId],
+  );
+  // One key per conversation, for everything the user has put into it but not sent.
+  const conversationKey = active ? keyOf(active.id) : "new";
+  const unsentTexts = useRef(new Map<string, string>());
+  // In the side panel the caret belongs to the page until the user turns to the chat.
+  const hasMoved = useRef(!compactSessionNavigation);
   useEffect(() => {
     if (activeSessionId) onSessionChange?.(activeSessionId);
   }, [activeSessionId, onSessionChange]);
@@ -710,13 +717,18 @@ function AgentDetailViewContent({
       // trusted to confirm it.
       bridgeQueryTime.current = sessions.dataUpdatedAt;
       setSessionBridge(session);
-      setSelectedSessionId(session.id);
       void refreshSessionLists();
-    },
-    onError: (error) => {
-      toast.error(error instanceof Error ? error.message : "Could not start a new session.");
+      // A local agent is only listed, with its name, once it has a session.
+      void queryClient.invalidateQueries({
+        queryKey: orpc.agents.connections.list.queryOptions({ input: { scope: "space" } }).queryKey,
+      });
     },
   });
+  const createSessionNow = createSession.mutateAsync;
+  const openNewSession = useCallback(
+    () => open(() => createSessionNow({ slug: agentSlug })),
+    [agentSlug, createSessionNow, open],
+  );
 
   // Automatic continuation must retain the original composer until acceptance.
   // A rejected snapshot read therefore keeps the user's text and files intact.
@@ -761,6 +773,9 @@ function AgentDetailViewContent({
   const [pendingTurns, setPendingTurns] = useState<Record<string, PendingTurnState>>({});
   const [continuationErrors, setContinuationErrors] = useState<Record<string, string>>({});
   const turnOperationCounter = useRef(0);
+  // What was sent while its session was still being created. Shown from that
+  // moment on, until the session has it: the field is already empty by then.
+  const [sentWhileOpening, setSentWhileOpening] = useState<Record<string, AcpMessageBlock>>({});
   const activePendingTurn = activeSessionId ? pendingTurns[activeSessionId] : undefined;
   const continuing = activePendingTurn !== undefined;
   const visibleSessionId = useRef(activeSessionId);
@@ -800,15 +815,18 @@ function AgentDetailViewContent({
   const updatesRecovering =
     chat.subscriptionHealth?.state === "recovering" || sessions.isError || connections.isError;
   // Transport downgrade feedback must remain visible after the process section collapses.
-  const transcriptBlocks = useMemo(
-    () =>
-      chat.blocks.map((block) =>
-        block.kind === "note" && block.text === AGENT_PROMPT_CONTEXT_TEXT_FALLBACK_NOTE
-          ? { ...block, turnId: undefined, stepId: undefined }
-          : block,
-      ),
-    [chat.blocks],
-  );
+  const sentBlock = sentWhileOpening[conversationKey];
+  const transcriptBlocks = useMemo(() => {
+    const blocks = chat.blocks.map((block) =>
+      block.kind === "note" && block.text === AGENT_PROMPT_CONTEXT_TEXT_FALLBACK_NOTE
+        ? { ...block, turnId: undefined, stepId: undefined }
+        : block,
+    );
+    const sessionHasIt =
+      pendingCommandPresentations.length > 0 ||
+      blocks.some((block) => block.kind === "message" && block.role === "user");
+    return sentBlock && !sessionHasIt ? [...blocks, sentBlock] : blocks;
+  }, [chat.blocks, pendingCommandPresentations.length, sentBlock]);
   // A status notification only ever concerns the session the subscription is
   // currently open on. Switching sessions must not let the previous one's
   // last-known status linger and get applied to the newly active row.
@@ -842,7 +860,10 @@ function AgentDetailViewContent({
   const showActivityIndicator =
     active !== null &&
     (promptActivity.active || active.status === "connecting") &&
+    !startIssueOf(active.error) &&
     !hasCurrentAgentProgress;
+  // Says what to do on the computer; "connecting" alone would say nothing.
+  const startIssue = startIssueOf(active?.error);
   const activityLabel = active
     ? active.status === "busy"
       ? messages.agents.statusBusy
@@ -875,25 +896,22 @@ function AgentDetailViewContent({
   const folderScope = useFolderScope();
   // Dismissing a reference belongs to this conversation, never another one.
   const [dismissedContexts, setDismissedContexts] = useState<Record<string, string[]>>({});
-  const contextSessionKey = activeSessionId ?? "new";
   const activeContextNode =
-    contextNode && !dismissedContexts[contextSessionKey]?.includes(contextNode.id)
+    contextNode && !dismissedContexts[conversationKey]?.includes(contextNode.id)
       ? contextNode
       : null;
   const dismissContext = () => {
     if (!activeContextNode) return;
     setDismissedContexts((previous) => ({
       ...previous,
-      [contextSessionKey]: [...(previous[contextSessionKey] ?? []), activeContextNode.id],
+      [conversationKey]: [...(previous[conversationKey] ?? []), activeContextNode.id],
     }));
   };
   const restoreContext = () => {
     if (!contextNode) return;
     setDismissedContexts((previous) => ({
       ...previous,
-      [contextSessionKey]: (previous[contextSessionKey] ?? []).filter(
-        (id) => id !== contextNode.id,
-      ),
+      [conversationKey]: (previous[conversationKey] ?? []).filter((id) => id !== contextNode.id),
     }));
   };
 
@@ -924,26 +942,26 @@ function AgentDetailViewContent({
   const [addedSkillsBySession, setAddedSkillsBySession] = useState<
     Record<string, AcpWorkspaceSkill[]>
   >({});
-  const addedSkills = addedSkillsBySession[contextSessionKey] ?? [];
+  const addedSkills = addedSkillsBySession[conversationKey] ?? [];
   // `AgentContextReferenceInputSchema` caps a prompt at 10 references total;
   // one slot is reserved for `activeContextNode`'s own automatic page
   // reference, which this count doesn't otherwise see.
   const MAX_ADDED_SKILLS = 9;
   const addWorkspaceSkill = (skill: AcpWorkspaceSkill) => {
     setAddedSkillsBySession((previous) => {
-      const existing = previous[contextSessionKey] ?? [];
+      const existing = previous[conversationKey] ?? [];
       if (existing.some((added) => added.nodeId === skill.nodeId)) return previous;
       if (existing.length >= MAX_ADDED_SKILLS) return previous;
-      return { ...previous, [contextSessionKey]: [...existing, skill] };
+      return { ...previous, [conversationKey]: [...existing, skill] };
     });
   };
   const removeWorkspaceSkill = (nodeId: string) => {
     setAddedSkillsBySession((previous) => {
-      const existing = previous[contextSessionKey];
+      const existing = previous[conversationKey];
       if (!existing) return previous;
       return {
         ...previous,
-        [contextSessionKey]: existing.filter((added) => added.nodeId !== nodeId),
+        [conversationKey]: existing.filter((added) => added.nodeId !== nodeId),
       };
     });
   };
@@ -1003,6 +1021,7 @@ function AgentDetailViewContent({
   const permissionLevel = useWorkspacePermissionLevel();
   const canEndSession =
     active !== null &&
+    !opening &&
     active.status !== "ended" &&
     active.status !== "failed" &&
     hasApiKeyLevel(permissionLevel, "write");
@@ -1049,147 +1068,176 @@ function AgentDetailViewContent({
       const contextReferences = [
         ...new Map(references.map((reference) => [reference.nodeId, reference])).values(),
       ];
-      const commandId = active.reliability
-        ? promptIdentity.current?.forAttempt(active.id, {
-            text,
-            attachments,
-            contextReferences,
-            resourceContext,
-          })
-        : undefined;
-      let admissionRejected = false;
-      let createdSession: AgentSessionVO | null = null;
-      const operationId = ++turnOperationCounter.current;
-      let operationSessionId = active.id;
-      const operationSessionIds = new Set([operationSessionId]);
-      setContinuationErrors((previous) => {
-        if (!(operationSessionId in previous)) return previous;
-        const next = { ...previous };
-        delete next[operationSessionId];
-        return next;
-      });
-      setPendingTurns((previous) => ({
-        ...previous,
-        [operationSessionId]: { operationId, previousUserBlockIds: currentUserBlockIds },
-      }));
-      return sendOrContinueAgentPrompt(
-        {
-          createSession: async (slug) => {
-            assertConnectionAvailable();
-            if (active.reliability) {
-              admissionRejected = true;
-              throw new Error(reliabilityCopy.readOnlyHistory);
-            }
-            createdSession = await continueSession.mutateAsync({ slug });
-            return createdSession;
-          },
-          sendPrompt: async (
-            sessionId,
-            promptText,
-            promptAttachments,
-            _presentation,
-            promptReferences,
-            promptResourceContext,
-          ) => {
-            assertConnectionAvailable();
-            const result = await orpc.agents.sessions.prompt.call({
-              sessionId,
-              text: promptText,
-              ...(commandId ? { commandId } : {}),
-              ...(promptAttachments && promptAttachments.length > 0
-                ? { attachments: [...promptAttachments] }
-                : {}),
-              ...(promptReferences?.length ? { contextReferences: [...promptReferences] } : {}),
-              ...(promptResourceContext?.length
-                ? { resourceContext: [...promptResourceContext] }
-                : {}),
-            });
-            if (active.reliability) {
-              if (!result.accepted) {
+      const deliver = (target: AgentSessionVO, previousUserBlockIds: string[]) => {
+        const commandId = target.reliability
+          ? promptIdentity.current?.forAttempt(target.id, {
+              text,
+              attachments,
+              contextReferences,
+              resourceContext,
+            })
+          : undefined;
+        let admissionRejected = false;
+        let createdSession: AgentSessionVO | null = null;
+        const operationId = ++turnOperationCounter.current;
+        let operationSessionId = target.id;
+        const operationSessionIds = new Set([operationSessionId]);
+        setContinuationErrors((previous) => {
+          if (!(operationSessionId in previous)) return previous;
+          const next = { ...previous };
+          delete next[operationSessionId];
+          return next;
+        });
+        setPendingTurns((previous) => ({
+          ...previous,
+          [operationSessionId]: { operationId, previousUserBlockIds },
+        }));
+        return sendOrContinueAgentPrompt(
+          {
+            createSession: async (slug) => {
+              assertConnectionAvailable();
+              if (target.reliability) {
                 admissionRejected = true;
-                throw new Error(reliabilityCopy.notAccepted);
+                throw new Error(reliabilityCopy.readOnlyHistory);
               }
-              if (commandId) promptIdentity.current?.accepted(commandId);
-            }
-            if (result.accepted && createdSession) {
-              bridgeQueryTime.current = sessions.dataUpdatedAt;
-              setSessionBridge(createdSession);
-              if (visibleSessionId.current === active.id) setSelectedSessionId(sessionId);
-            }
-            return result.accepted
-              ? { accepted: true }
-              : {
-                  accepted: false,
-                  promptRecorded: result.promptRecorded,
-                  message: result.message,
-                };
-          },
-          onSessionCreated: async (sessionId) => {
-            operationSessionId = sessionId;
-            operationSessionIds.add(sessionId);
-            setPendingTurns((previous) => {
-              return {
-                ...previous,
-                ...(previous[active.id]?.operationId === operationId
-                  ? {
-                      [active.id]: { ...previous[active.id], targetSessionId: sessionId },
-                    }
+              createdSession = await continueSession.mutateAsync({ slug });
+              return createdSession;
+            },
+            sendPrompt: async (
+              sessionId,
+              promptText,
+              promptAttachments,
+              _presentation,
+              promptReferences,
+              promptResourceContext,
+            ) => {
+              assertConnectionAvailable();
+              const result = await orpc.agents.sessions.prompt.call({
+                sessionId,
+                text: promptText,
+                ...(commandId ? { commandId } : {}),
+                ...(promptAttachments && promptAttachments.length > 0
+                  ? { attachments: [...promptAttachments] }
                   : {}),
-                [sessionId]: { operationId, previousUserBlockIds: [] },
-              };
-            });
-            setContinuationErrors((previous) => {
-              if (!(sessionId in previous)) return previous;
-              const next = { ...previous };
-              delete next[sessionId];
-              return next;
-            });
+                ...(promptReferences?.length ? { contextReferences: [...promptReferences] } : {}),
+                ...(promptResourceContext?.length
+                  ? { resourceContext: [...promptResourceContext] }
+                  : {}),
+              });
+              if (target.reliability) {
+                if (!result.accepted) {
+                  admissionRejected = true;
+                  throw new Error(reliabilityCopy.notAccepted);
+                }
+                if (commandId) promptIdentity.current?.accepted(commandId);
+              }
+              if (result.accepted && createdSession) {
+                bridgeQueryTime.current = sessions.dataUpdatedAt;
+                setSessionBridge(createdSession);
+                if (visibleSessionId.current === target.id) setSelectedSessionId(sessionId);
+              }
+              return result.accepted
+                ? { accepted: true }
+                : {
+                    accepted: false,
+                    promptRecorded: result.promptRecorded,
+                    message: result.message,
+                  };
+            },
+            onSessionCreated: async (sessionId) => {
+              operationSessionId = sessionId;
+              operationSessionIds.add(sessionId);
+              setPendingTurns((previous) => {
+                return {
+                  ...previous,
+                  ...(previous[target.id]?.operationId === operationId
+                    ? {
+                        [target.id]: { ...previous[target.id], targetSessionId: sessionId },
+                      }
+                    : {}),
+                  [sessionId]: { operationId, previousUserBlockIds: [] },
+                };
+              });
+              setContinuationErrors((previous) => {
+                if (!(sessionId in previous)) return previous;
+                const next = { ...previous };
+                delete next[sessionId];
+                return next;
+              });
+            },
           },
-        },
-        { sessionId: active.id, status: active.status },
-        agentSlug,
-        text,
-        attachments,
-        undefined,
-        contextReferences,
-        resourceContext,
-      )
-        .then(() => {
-          void refreshSessionLists().catch(() => undefined);
-          // Mirrors a one-shot slash command: once delivered, picking the same
-          // Skill again for the next turn is a deliberate new choice, not an
-          // accidental resend. A failed send leaves it in place so retrying
-          // doesn't require re-picking it from the palette.
-          if (addedSkills.length > 0) {
-            setAddedSkillsBySession((previous) => {
-              if (!previous[contextSessionKey]?.length) return previous;
-              return { ...previous, [contextSessionKey]: [] };
-            });
-          }
-        })
-        .catch((error: unknown) => {
-          const message = active.reliability
-            ? admissionRejected
-              ? reliabilityCopy.notAccepted
-              : reliabilityCopy.acceptanceUnconfirmed
-            : presentCoreError(messages, locale, error, messages.agents.continueConversationFailed);
-          setContinuationErrors((previous) => ({
-            ...previous,
-            [active.id]: message,
-          }));
-          throw error;
-        })
-        .finally(() => {
-          setPendingTurns((previous) => {
-            const next = { ...previous };
-            let changed = false;
-            for (const sessionId of operationSessionIds) {
-              if (next[sessionId]?.operationId !== operationId) continue;
-              delete next[sessionId];
-              changed = true;
+          { sessionId: target.id, status: target.status },
+          agentSlug,
+          text,
+          attachments,
+          undefined,
+          contextReferences,
+          resourceContext,
+        )
+          .then(() => {
+            void refreshSessionLists().catch(() => undefined);
+            // Mirrors a one-shot slash command: once delivered, picking the same
+            // Skill again for the next turn is a deliberate new choice, not an
+            // accidental resend. A failed send leaves it in place so retrying
+            // doesn't require re-picking it from the palette.
+            if (addedSkills.length > 0) {
+              setAddedSkillsBySession((previous) => {
+                if (!previous[conversationKey]?.length) return previous;
+                return { ...previous, [conversationKey]: [] };
+              });
             }
-            return changed ? next : previous;
+          })
+          .catch((error: unknown) => {
+            const message = target.reliability
+              ? admissionRejected
+                ? reliabilityCopy.notAccepted
+                : reliabilityCopy.acceptanceUnconfirmed
+              : presentCoreError(
+                  messages,
+                  locale,
+                  error,
+                  messages.agents.continueConversationFailed,
+                );
+            setContinuationErrors((previous) => ({
+              ...previous,
+              [target.id]: message,
+            }));
+            throw error;
+          })
+          .finally(() => {
+            setPendingTurns((previous) => {
+              const next = { ...previous };
+              let changed = false;
+              for (const sessionId of operationSessionIds) {
+                if (next[sessionId]?.operationId !== operationId) continue;
+                delete next[sessionId];
+                changed = true;
+              }
+              return changed ? next : previous;
+            });
           });
+      };
+      if (!opening) return deliver(active, currentUserBlockIds);
+      // Sent before the session exists: it goes out the moment it does, wherever
+      // the user is by then. If there is no session, the text returns to the field.
+      const { key } = opening;
+      setSentWhileOpening((previous) => ({
+        ...previous,
+        [key]: {
+          kind: "message",
+          id: `sent:${key}`,
+          role: "user",
+          variant: "message",
+          text,
+          at: new Date().toISOString(),
+          ...(attachments?.length ? { attachments: [...attachments] } : {}),
+        },
+      }));
+      return openNewSession()
+        .then((session) => deliver(session, []))
+        .catch((error: unknown) => {
+          setSentWhileOpening(({ [key]: _failed, ...rest }) => rest);
+          throw error;
         });
     },
     [
@@ -1198,12 +1246,14 @@ function AgentDetailViewContent({
       addedSkills,
       assertConnectionAvailable,
       agentSlug,
-      contextSessionKey,
+      conversationKey,
       continueSession,
       currentUserBlockIds,
       folderScope,
       locale,
       messages,
+      openNewSession,
+      opening,
       orpc,
       refreshSessionLists,
       reliabilityCopy,
@@ -1211,18 +1261,81 @@ function AgentDetailViewContent({
     ],
   );
 
-  const agentName =
-    connections.data?.find((connection) => connection.slug === agentSlug)?.agentName ??
-    active?.agentName ??
-    agentSessions[0]?.agentName ??
-    agentSlug;
-  const transport = availability.transport;
+  const renameSession = useMutation({
+    ...orpc.agents.sessions.rename.mutationOptions(),
+    onSuccess: () => void refreshSessionLists(),
+    onError: (error) => {
+      toast.error(chatCopy.page.renameFailed, {
+        description: presentCoreError(messages, locale, error, ""),
+      });
+    },
+  });
+  // The new name stands in for the listed one until the list itself has it. Not
+  // merely until the save returns: a poll already on its way would bring the old
+  // name back for a moment, and a list searched by the new one would lose the row.
+  const renaming =
+    renameSession.isError || !renameSession.variables
+      ? undefined
+      : {
+          ...renameSession.variables,
+          title: renameSession.data?.title ?? renameSession.variables.title,
+        };
+  const listHasNewName =
+    renameSession.isSuccess &&
+    agentSessions.some(
+      (session) => session.id === renaming?.sessionId && session.title === renaming.title,
+    );
+  const forgetRename = renameSession.reset;
+  useEffect(() => {
+    if (listHasNewName) forgetRename();
+  }, [listHasNewName, forgetRename]);
+  const renamedId = renaming?.sessionId;
+  const renamedTo = renaming?.title;
+  const sessionItems = useMemo(
+    () =>
+      agentSessions.map((session) =>
+        agentSessionItem(
+          session.id === renamedId ? { ...session, title: renamedTo ?? null } : session,
+          {
+            fresh: chatCopy.page.fresh,
+            untitled: (createdAt) =>
+              fmt(chatCopy.page.untitled, { time: formatDetailTime(createdAt, locale) }),
+          },
+        ),
+      ),
+    [agentSessions, chatCopy, locale, renamedId, renamedTo],
+  );
+  const activeItem = sessionItems.find((session) => session.id === activeSessionId);
+  const sessionTitle = activeItem?.title ?? chatCopy.page.fresh;
+  const sessionList: ChatSessionListProps = {
+    sessions: sessionItems,
+    activeId: activeSessionId,
+    onSelect: (sessionId) => {
+      hasMoved.current = true;
+      leave();
+      setSelectedSessionId(sessionId);
+    },
+    onRename: hasApiKeyLevel(permissionLevel, "write")
+      ? (sessionId, title) => renameSession.mutate({ sessionId, title })
+      : undefined,
+    hasMore: sessions.hasNextPage,
+    loadingMore: sessions.isFetchingNextPage,
+    onLoadMore: () => void sessions.fetchNextPage(),
+    labels: agentSessionListLabels(chatCopy),
+    itemTestId: "agent-session-item",
+  };
+
   const startSession = () => {
-    if (availabilityRef.current.canChat) createSession.mutate({ slug: agentSlug });
+    if (!availabilityRef.current.canChat) return;
+    hasMoved.current = true;
+    // What went wrong is shown in the session itself.
+    openNewSession().catch(() => undefined);
   };
   const unavailableHint = {
     saved: availabilityCopy.savedHint,
     local: "",
+    online: "",
+    offline: availabilityCopy.offlineHint,
     disconnected: availabilityCopy.disconnectedHint,
     activating: availabilityCopy.activatingHint,
     disconnecting: availabilityCopy.disconnectingHint,
@@ -1263,7 +1376,7 @@ function AgentDetailViewContent({
   const displayModelOption = active?.modelOption ?? cachedModelPreview;
 
   const accessFailure = [sessions.error, connections.error].find(isAgentSessionAccessError);
-  if (selectedSessionMissing && !sessions.isPending && !accessFailure) {
+  if (!opening && selectedSessionMissing && !sessions.isPending && !accessFailure) {
     if (!sessions.isError && (sessions.hasNextPage || sessions.isFetching)) {
       return <AgentLoadingState />;
     }
@@ -1298,8 +1411,11 @@ function AgentDetailViewContent({
     );
   }
 
+  const canPinList = !compactSessionNavigation && roomForPane;
+  const listPinned = canPinList && sessionPane.pinned;
+
   return (
-    <>
+    <ChatUiProvider labels={chatUiLabels} locale={locale}>
       {/* A container, not a media query: this view is rendered both full-page
           and inside the side panel, whose configured width the user drags
           between 320 and 760px (and whose flex host can make the content
@@ -1307,96 +1423,18 @@ function AgentDetailViewContent({
       <div
         className="@container/agent flex h-full min-h-0 min-w-0 flex-1 overflow-hidden"
         data-testid="agent-detail-view"
+        ref={measurePage}
       >
-        {/* The 256px session rail costs more than it earns once the container is
-          narrow. Below @2xl it collapses into the header dropdown instead. A
-          side-panel conversation always stays in that compact mode so widening
-          the panel cannot turn the page into three columns. */}
-        {compactSessionNavigation ? null : (
-          <aside className="hidden w-64 shrink-0 flex-col gap-1 border-r p-3 @2xl/agent:flex">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="mb-2 min-w-0 shrink-0 justify-start"
-              onClick={onBack}
-            >
-              <ArrowLeft className="size-4" />
-              {messages.agents.backToAgents}
-            </Button>
-
-            <div className="flex min-w-0 shrink-0 items-center gap-2 px-1 pb-1">
-              <Bot className="size-4 shrink-0" />
-              <span className="min-w-0 truncate font-medium text-sm">{agentName}</span>
-            </div>
-            <div className="shrink-0">
-              <TransportBadge transport={transport} />
-            </div>
-
-            <Button
-              variant="outline"
-              size="sm"
-              className="mt-3 min-w-0 shrink-0"
-              disabled={createSession.isPending || !availability.canChat}
-              onClick={startSession}
-            >
-              <MessageSquarePlus className="size-4" />
-              <span className="truncate">{messages.agents.newSession}</span>
-            </Button>
-
-            <nav
-              aria-label={messages.agents.sessionListLabel}
-              className="mt-3 flex min-h-0 min-w-0 flex-1 flex-col gap-1 overflow-y-auto"
-            >
-              {agentSessions.map((session) => {
-                const isActive = session.id === activeSessionId;
-                const label = sessionItemLabel(session.createdAt, session.status, locale, messages);
-                return (
-                  <button
-                    type="button"
-                    key={session.id}
-                    aria-current={isActive ? "true" : undefined}
-                    aria-label={label.accessible}
-                    data-testid="agent-session-item"
-                    onClick={() => setSelectedSessionId(session.id)}
-                    title={label.accessible}
-                    className={`flex min-w-0 items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-accent ${
-                      isActive ? "bg-accent" : ""
-                    }`}
-                  >
-                    <Check
-                      aria-hidden="true"
-                      className={`size-3.5 shrink-0 ${isActive ? "opacity-100" : "opacity-0"}`}
-                    />
-                    <span className="min-w-0 flex-1 truncate">{label.short}</span>
-                    <span className="ml-2 shrink-0 text-muted-foreground text-xs">
-                      {label.status}
-                    </span>
-                  </button>
-                );
-              })}
-              {sessions.hasNextPage ? (
-                <Button
-                  className="mt-1 min-w-0 shrink-0"
-                  disabled={sessions.isFetchingNextPage}
-                  onClick={() => void sessions.fetchNextPage()}
-                  size="sm"
-                  variant="ghost"
-                >
-                  {sessions.isFetchingNextPage ? (
-                    <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
-                  ) : (
-                    <ChevronDown aria-hidden="true" className="size-3.5" />
-                  )}
-                  <span className="truncate">
-                    {sessions.isFetchingNextPage
-                      ? messages.common.loading
-                      : messages.search.loadMore}
-                  </span>
-                </Button>
-              ) : null}
-            </nav>
-          </aside>
-        )}
+        {canPinList ? (
+          <AgentSessionPane
+            pane={sessionPane}
+            onPaneChange={setAgentSessionPane}
+            title={messages.agents.sessionListLabel}
+            hideLabel={chatCopy.page.unpin}
+            resizeLabel={chatCopy.page.resize}
+            list={sessionList}
+          />
+        ) : null}
 
         <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           {!availability.canChat ? (
@@ -1420,138 +1458,78 @@ function AgentDetailViewContent({
           ) : null}
           {active ? (
             <>
-              <header className="flex min-w-0 items-center gap-2 border-b px-4 py-3">
-                {/* Everything the hidden rail offers, folded into one control.
-                  Only mounted while the rail is gone, so the two can never
-                  present the same actions twice. */}
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      // Icon-only, so it needs a name of its own — without one
-                      // this is an unlabelled button to a screen reader, and the
-                      // only route to sessions / New session / back at this width.
-                      aria-label={messages.agents.agentMenu}
-                      className={`-ml-2 h-11 min-w-11 shrink-0 gap-1 px-2 py-1 ${
-                        compactSessionNavigation ? "" : "@2xl/agent:hidden"
-                      }`}
-                      size="sm"
-                      title={messages.agents.agentMenu}
-                      variant="ghost"
-                    >
-                      <Bot className="size-4" />
-                      <ChevronDown className="size-3 opacity-60" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" className="w-60">
-                    <DropdownMenuItem className="min-h-11" onSelect={onBack}>
-                      <ArrowLeft className="size-4" />
-                      {messages.agents.backToAgents}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      className="min-h-11"
-                      disabled={createSession.isPending || !availability.canChat}
-                      onSelect={startSession}
-                    >
-                      <MessageSquarePlus className="size-4" />
-                      {messages.agents.newSession}
-                    </DropdownMenuItem>
-                    {/* The header's ••• menu is hidden at this width, so ending
-                      the conversation folds in here rather than disappearing
-                      with the rail. */}
-                    {canEndSession ? (
-                      <DropdownMenuItem
-                        className="min-h-11"
-                        disabled={endSession.isPending}
-                        onSelect={() => setEndConfirmOpen(true)}
-                        variant="destructive"
-                      >
-                        <PowerOff className="size-4" />
-                        {messages.agents.endSession}
-                      </DropdownMenuItem>
-                    ) : null}
-                    {agentSessions.length > 0 ? (
-                      <>
-                        <DropdownMenuSeparator />
-                        <div
-                          aria-label={messages.agents.sessionListLabel}
-                          className="max-h-64 overflow-y-auto"
-                          role="group"
-                        >
-                          {agentSessions.map((session) => {
-                            const isActive = session.id === activeSessionId;
-                            const label = sessionItemLabel(
-                              session.createdAt,
-                              session.status,
-                              locale,
-                              messages,
-                            );
-                            return (
-                              <DropdownMenuItem
-                                key={session.id}
-                                aria-current={isActive ? "true" : undefined}
-                                aria-label={label.accessible}
-                                className="min-h-11"
-                                data-testid="agent-session-item"
-                                onSelect={() => setSelectedSessionId(session.id)}
-                                title={label.accessible}
+              <header className="flex h-14 min-w-0 shrink-0 items-center gap-1 border-b px-2">
+                {compactSessionNavigation ? (
+                  <Button
+                    aria-label={messages.agents.backToAgents}
+                    className="size-11 shrink-0 text-muted-foreground"
+                    onClick={onBack}
+                    size="icon-sm"
+                    title={messages.agents.backToAgents}
+                    type="button"
+                    variant="ghost"
+                  >
+                    <ArrowLeft className="size-4" />
+                  </Button>
+                ) : null}
+                <div className="flex min-w-0 flex-1 items-center">
+                  {listPinned ? (
+                    <h1 className="min-w-0 truncate px-2 font-medium text-sm" title={sessionTitle}>
+                      {sessionTitle}
+                    </h1>
+                  ) : (
+                    <ChatSessionSwitcher
+                      {...sessionList}
+                      title={sessionTitle}
+                      eyebrow={compactSessionNavigation ? agentName : undefined}
+                      status={opening ? (opening.error ? "failed" : "running") : activeItem?.status}
+                      triggerLabel={chatCopy.page.switchSession}
+                      triggerTestId="agent-session-switcher"
+                      triggerClassName="h-11 max-w-md"
+                      footer={
+                        canPinList
+                          ? (close) => (
+                              <Button
+                                className="w-full justify-start gap-2 px-2 font-normal text-muted-foreground"
+                                onClick={() => {
+                                  close();
+                                  setAgentSessionPane({ pinned: true });
+                                }}
+                                size="sm"
+                                type="button"
+                                variant="ghost"
                               >
-                                <Check
-                                  aria-hidden="true"
-                                  className={`size-3.5 shrink-0 ${isActive ? "opacity-100" : "opacity-0"}`}
-                                />
-                                <span className="min-w-0 flex-1 truncate">{label.short}</span>
-                                <span className="shrink-0 text-muted-foreground text-xs">
-                                  {label.status}
-                                </span>
-                              </DropdownMenuItem>
-                            );
-                          })}
-                          {sessions.hasNextPage ? (
-                            <DropdownMenuItem
-                              className="min-h-11"
-                              disabled={sessions.isFetchingNextPage}
-                              onSelect={(event) => {
-                                event.preventDefault();
-                                void sessions.fetchNextPage();
-                              }}
-                            >
-                              {sessions.isFetchingNextPage ? (
-                                <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
-                              ) : (
-                                <ChevronDown aria-hidden="true" className="size-3.5" />
-                              )}
-                              {sessions.isFetchingNextPage
-                                ? messages.common.loading
-                                : messages.search.loadMore}
-                            </DropdownMenuItem>
-                          ) : null}
-                        </div>
-                      </>
-                    ) : null}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-
-                <div className="min-w-0 flex-1">
-                  <span className="block truncate font-medium text-sm" title={agentName}>
-                    {agentName}
-                  </span>
-                  <AcpSessionMeta
-                    className="truncate text-muted-foreground text-xs"
-                    title={chat.title}
-                  />
+                                <PanelLeftOpen className="size-4" />
+                                {chatCopy.page.pin}
+                              </Button>
+                            )
+                          : undefined
+                      }
+                    />
+                  )}
                 </div>
-                {active.transport === "remote-websocket" ? (
+                <Button
+                  aria-label={messages.agents.newSession}
+                  className="h-11 min-w-11 shrink-0 gap-1.5 px-2 text-muted-foreground @xl/agent:px-3"
+                  disabled={opening !== null || !availability.canChat}
+                  onClick={startSession}
+                  size="sm"
+                  title={messages.agents.newSession}
+                  type="button"
+                  variant="ghost"
+                >
+                  <MessageSquarePlus className="size-4" />
+                  <span className="hidden @xl/agent:inline">{messages.agents.newSession}</span>
+                </Button>
+                {active.transport === "remote-websocket" && !opening ? (
                   <AgentSessionInformation orpc={orpc} sessionId={active.id} />
                 ) : null}
-                {/* Session-scoped actions, at the width where the agent menu
-                  above is hidden — the two must never offer the same action
-                  twice. `@2xl` is the same breakpoint the rail appears at. */}
-                {!compactSessionNavigation && canEndSession ? (
+                {canEndSession ? (
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button
                         aria-label={messages.agents.sessionActions}
-                        className="hidden size-11 shrink-0 text-muted-foreground @2xl/agent:inline-flex"
+                        className="size-11 shrink-0 text-muted-foreground"
                         size="icon-sm"
                         title={messages.agents.sessionActions}
                         type="button"
@@ -1573,7 +1551,7 @@ function AgentDetailViewContent({
                     </DropdownMenuContent>
                   </DropdownMenu>
                 ) : null}
-                {onOpenInSidePanel ? (
+                {onOpenInSidePanel && !opening ? (
                   <Button
                     aria-label={availabilityCopy.sidePanel}
                     className="size-11 shrink-0 text-muted-foreground"
@@ -1588,7 +1566,18 @@ function AgentDetailViewContent({
                 ) : null}
               </header>
 
-              {active.reliability ? (
+              {startIssue ? (
+                <AgentStartIssueNotice
+                  agentName={agentName}
+                  issue={startIssue}
+                  orpc={orpc}
+                  slug={active.slug}
+                />
+              ) : active.reliability &&
+                // The line above already says the computer is offline, and what to do.
+                !(
+                  availability.state === "offline" && !isSupervisedPromptBlocked(active.reliability)
+                ) ? (
                 <AgentSessionReliabilityStatus
                   reliability={active.reliability}
                   recoverySnapshot={active.recoverySnapshot}
@@ -1599,7 +1588,10 @@ function AgentDetailViewContent({
                 />
               ) : null}
 
-              {!active.reliability && active.error && shouldRenderAgentMessage(active.error) ? (
+              {!startIssue &&
+              !active.reliability &&
+              active.error &&
+              shouldRenderAgentMessage(active.error) ? (
                 <p
                   role="alert"
                   className="min-w-0 break-words border-b bg-destructive/10 px-4 py-2 text-destructive text-sm"
@@ -1611,6 +1603,26 @@ function AgentDetailViewContent({
                     messages.agents.continueConversationFailed,
                   )}
                 </p>
+              ) : null}
+
+              {opening?.error ? (
+                <div
+                  role="alert"
+                  className="flex min-w-0 items-center gap-3 border-b bg-destructive/10 px-4 py-2 text-destructive text-sm"
+                >
+                  <p className="min-w-0 flex-1 break-words">
+                    {presentCoreError(messages, locale, opening.error, chatCopy.page.openFailed)}
+                  </p>
+                  <Button
+                    disabled={!availability.canChat}
+                    onClick={startSession}
+                    size="sm"
+                    type="button"
+                    variant="outline"
+                  >
+                    {chatCopy.page.retry}
+                  </Button>
+                </div>
               ) : null}
 
               {continuationError && shouldRenderAgentMessage(continuationError) ? (
@@ -1635,6 +1647,7 @@ function AgentDetailViewContent({
                 }}
                 labels={{
                   ...agentFidelityLabels(locale),
+                  toolDetails: agentToolDetailLabels(chatCopy),
                   permissionAnswered: messages.agents.permissionAnswered,
                   permissionTimeout: (count) => fmt(messages.agents.permissionTimeout, { count }),
                   permissionTimingOut: messages.agents.permissionTimingOut,
@@ -1674,12 +1687,6 @@ function AgentDetailViewContent({
                         plural: count === 1 ? "" : "s",
                       }),
                   },
-                  reasoning: {
-                    thinking: messages.agents.thinking,
-                    brief: messages.agents.briefReasoning,
-                    duration: (seconds) =>
-                      fmt(messages.agents.reasoningDuration, { count: seconds }),
-                  },
                 }}
                 slots={{
                   Message: BusabaseAgentMessageView,
@@ -1688,6 +1695,7 @@ function AgentDetailViewContent({
                 }}
                 blocks={transcriptBlocks}
                 className="min-h-0 min-w-0 flex-1"
+                contentClassName={CHAT_COLUMN}
                 streaming={promptActivity.active}
                 activity={
                   showActivityIndicator ? (
@@ -1699,263 +1707,269 @@ function AgentDetailViewContent({
                     void chat.answerPermission(block, optionId);
                 }}
                 emptyTitle={
-                  active.reliability
-                    ? active.reliability.execution === "unknown"
-                      ? reliabilityCopy.unknown
-                      : active.reliability.synchronization === "gap"
-                        ? reliabilityCopy.gap
-                        : updatesRecovering || active.reliability.synchronization !== "synced"
-                          ? reliabilityCopy.recovering
-                          : active.reliability.connection !== "connected"
-                            ? reliabilityCopy[active.reliability.connection]
-                            : reliabilityCopy[active.reliability.execution]
-                    : active.status === "failed"
-                      ? messages.agents.statusFailed
-                      : active.status === "ended"
-                        ? messages.agents.statusEnded
-                        : messages.agents.conversationConnectedTitle
+                  startIssue && active.status !== "failed"
+                    ? fmt(agentComputerMessages[locale].waitingForAgent, { agent: agentName })
+                    : active.reliability && active.status !== "failed"
+                      ? active.reliability.execution === "unknown"
+                        ? reliabilityCopy.unknown
+                        : active.reliability.synchronization === "gap"
+                          ? reliabilityCopy.gap
+                          : updatesRecovering || active.reliability.synchronization !== "synced"
+                            ? reliabilityCopy.recovering
+                            : active.reliability.connection !== "connected"
+                              ? reliabilityCopy[active.reliability.connection]
+                              : reliabilityCopy[active.reliability.execution]
+                      : active.status === "failed"
+                        ? messages.agents.statusFailed
+                        : active.status === "ended"
+                          ? messages.agents.statusEnded
+                          : messages.agents.conversationConnectedTitle
                 }
                 emptyDescription={
-                  active.reliability && (supervisedPromptBlocked || updatesRecovering)
-                    ? reliabilityCopy.readOnlyHistory
-                    : messages.agents.conversationConnectedBody
+                  startIssue
+                    ? ""
+                    : active.reliability && (supervisedPromptBlocked || updatesRecovering)
+                      ? reliabilityCopy.readOnlyHistory
+                      : messages.agents.conversationConnectedBody
                 }
               />
 
               {pendingCommandPresentations.length ? (
-                <div className="max-h-48 shrink-0 overflow-y-auto px-4 py-2">
+                <div className={cn(CHAT_COLUMN, "max-h-48 shrink-0 overflow-y-auto px-4 py-2")}>
                   <PendingAgentPromptPresentations commands={pendingCommandPresentations} />
                 </div>
               ) : null}
 
-              <AcpComposer
-                key={active.id}
-                renderAttachment={renderAgentAttachment}
-                hasAdditionalContent={activeContextNode !== null || addedSkills.length > 0}
-                onResourceContextChange={handleResourceContextChange}
-                validateResourceContext={(contexts) =>
-                  PromptResourceContextListSchema.safeParse(contexts).success
-                }
-                decodePaste={(clipboardData) => {
-                  if (!agentIntegration?.edition) return undefined;
-                  if (
-                    agentIntegration.edition === "cloud" &&
-                    agentIntegration.targetSpaceId?.startsWith("tnl_")
-                  )
-                    return undefined;
-                  const context = decodeAgentPromptClipboard(
-                    clipboardData.getData(AGENT_PROMPT_CLIPBOARD_MIME),
-                    clipboardData.getData("text/plain"),
-                    {
-                      origin: window.location.origin,
-                      edition: agentIntegration.edition,
-                      ...(agentIntegration.edition === "cloud"
-                        ? { spaceId: agentIntegration.targetSpaceId }
-                        : {}),
-                    },
-                    crypto.randomUUID(),
-                  );
-                  return context &&
-                    PromptResourceContextListSchema.safeParse([
-                      ...stagedResourceContexts.current,
-                      context,
-                    ]).success
-                    ? [context]
-                    : undefined;
-                }}
-                labels={{
-                  attachFile: messages.agents.attachFile,
-                  removeAttachment: messages.agents.removeAttachment,
-                  submitPrompt: messages.agents.submitPrompt,
-                  stopPrompt: messages.agents.stopPrompt,
-                  fileTooLarge: (limit) => fmt(messages.agents.fileTooLarge, { limit }),
-                  tooManyFiles: (count) => fmt(messages.agents.tooManyFiles, { count }),
-                  attachmentFailed: messages.agents.attachmentFailed,
-                  addMenuTitle: messages.agents.addMenuTitle,
-                  uploadFilesMenuItem: messages.agents.uploadFilesMenuItem,
-                  chooseSkillMenuItem: messages.agents.chooseSkillMenuItem,
-                  inspectContext: promptContextCopy.inspect,
-                  removeContext: messages.agents.contextChipRemove,
-                  contextContent: messages.agents.contextSnapshot,
-                }}
-                addContextAction={
-                  contextNode
-                    ? {
-                        label: messages.agents.contextRestore,
-                        added: activeContextNode !== null,
-                        onSelect: restoreContext,
-                      }
-                    : undefined
-                }
-                className="min-w-0 shrink-0 p-3"
-                // A handoff can replace the session while the previous composer is
-                // still mounted. Only its intended session can consume this draft.
-                draft={initialSessionId && active.id !== initialSessionId ? null : draft}
-                onDraftApplied={onDraftApplied}
-                disabled={
-                  !availability.canChat ||
-                  supervisedPromptBlocked ||
-                  isComposerDisabled(
-                    active.status,
-                    promptActivity.active,
-                    setConfigOption.isPending,
-                  )
-                }
-                headerControls={
-                  activeContextNode || addedSkills.length > 0 ? (
-                    <>
-                      {activeContextNode ? (
-                        <AgentContextChip
-                          hint={
-                            agentContextReferenceKind(activeContextNode, folderScope) === "location"
-                              ? fillFolderModeCopy(
-                                  (folderModeMessages[locale] ?? folderModeMessages.en)
-                                    .agentContextHint,
-                                  { name: activeContextNode.name },
-                                )
-                              : undefined
-                          }
-                          node={activeContextNode}
-                          onDismiss={dismissContext}
-                        />
-                      ) : null}
-                      {addedSkills.map((skill) => (
-                        <WorkspaceSkillChip
-                          key={skill.nodeId}
-                          onDismiss={() => removeWorkspaceSkill(skill.nodeId)}
-                          skill={skill}
-                        />
-                      ))}
-                    </>
-                  ) : undefined
-                }
-                modelControls={
-                  displayModelOption || active.thinkingOption || chat.usage ? (
-                    <ModelSelectorRow
-                      key={active.id}
-                      modelOption={displayModelOption}
-                      thinkingOption={active.thinkingOption}
-                      thinkingLabel={messages.agents.thinkingLevel}
-                      contextUsage={chat.usage}
-                      disabled={
-                        !availability.canChat ||
-                        supervisedPromptBlocked ||
-                        !active ||
-                        isModelSelectorDisabled(
-                          active.status,
-                          active.transport,
-                          setConfigOption.isPending,
-                        )
-                      }
-                      error={
-                        setConfigOption.error &&
-                        setConfigOption.variables?.sessionId === active.id &&
-                        !(
-                          setConfigOption.variables?.configId === active.modeOption?.id &&
-                          (setConfigOption.variables?.source ?? "config") ===
-                            active.modeOption?.source
-                        )
-                          ? presentCoreError(
-                              messages,
-                              locale,
-                              setConfigOption.error,
-                              messages.agents.continueConversationFailed,
-                            )
-                          : undefined
-                      }
-                      onChange={(value, thinkingValue) =>
-                        availabilityRef.current.canChat &&
-                        displayModelOption &&
-                        setConfigOption.mutate({
-                          sessionId: active.id,
-                          configId: displayModelOption.id,
-                          value,
-                          ...(thinkingValue !== undefined ? { thinkingValue } : {}),
-                        })
-                      }
-                      onThinkingChange={(value) =>
-                        availabilityRef.current.canChat &&
-                        active.thinkingOption &&
-                        setConfigOption.mutate({
-                          sessionId: active.id,
-                          configId: active.thinkingOption.id,
-                          value,
-                        })
-                      }
-                    />
-                  ) : null
-                }
-                permissionControls={
-                  active.modeOption ? (
-                    <ModeSelectorRow
-                      key={`mode:${active.id}`}
-                      modeOption={active.modeOption}
-                      modeLabel={messages.agents.mode}
-                      disabled={
-                        !availability.canChat ||
-                        supervisedPromptBlocked ||
-                        active.status !== "idle" ||
-                        setConfigOption.isPending
-                      }
-                      error={
-                        setConfigOption.error &&
-                        setConfigOption.variables?.sessionId === active.id &&
-                        setConfigOption.variables?.configId === active.modeOption.id &&
-                        (setConfigOption.variables?.source ?? "config") === active.modeOption.source
-                          ? presentCoreError(
-                              messages,
-                              locale,
-                              setConfigOption.error,
-                              messages.agents.continueConversationFailed,
-                            )
-                          : undefined
-                      }
-                      onChange={(value) => {
-                        if (!availabilityRef.current.canChat || !active.modeOption) return;
-                        setConfigOption.mutate({
-                          sessionId: active.id,
-                          configId: active.modeOption.id,
-                          value,
-                          source: active.modeOption.source,
-                        });
-                      }}
-                    />
-                  ) : null
-                }
-                onSend={send}
-                placeholder={
-                  !availability.canChat
-                    ? availabilityCopy[availability.state]
-                    : active.status === "waiting_permission"
-                      ? messages.agents.composerWaitingPlaceholder
-                      : fmt(messages.agents.composerDefaultPlaceholder, { name: agentName })
-                }
-                // Available through `starting` too: the backend can cancel a
-                // prompt waiting for ACP readiness without ending the durable
-                // conversation, so every active composer state has a real Stop.
-                onStop={
-                  activePendingTurn?.targetSessionId
-                    ? () => {
-                        void orpc.agents.sessions.cancel
-                          .call({ sessionId: activePendingTurn.targetSessionId as string })
-                          .catch((error: unknown) => {
-                            toast.error(
-                              presentCoreError(
+              <div className={cn(CHAT_COLUMN, "min-w-0 shrink-0 p-3")}>
+                <AcpComposer
+                  key={conversationKey}
+                  autoFocus={hasMoved.current}
+                  initialText={unsentTexts.current.get(conversationKey)}
+                  onUnsent={(text) => unsentTexts.current.set(conversationKey, text)}
+                  renderAttachment={renderAgentAttachment}
+                  hasAdditionalContent={activeContextNode !== null || addedSkills.length > 0}
+                  onResourceContextChange={handleResourceContextChange}
+                  validateResourceContext={(contexts) =>
+                    PromptResourceContextListSchema.safeParse(contexts).success
+                  }
+                  decodePaste={(clipboardData) => {
+                    if (!agentIntegration?.edition) return undefined;
+                    if (
+                      agentIntegration.edition === "cloud" &&
+                      agentIntegration.targetSpaceId?.startsWith("tnl_")
+                    )
+                      return undefined;
+                    const context = decodeAgentPromptClipboard(
+                      clipboardData.getData(AGENT_PROMPT_CLIPBOARD_MIME),
+                      clipboardData.getData("text/plain"),
+                      {
+                        origin: window.location.origin,
+                        edition: agentIntegration.edition,
+                        ...(agentIntegration.edition === "cloud"
+                          ? { spaceId: agentIntegration.targetSpaceId }
+                          : {}),
+                      },
+                      crypto.randomUUID(),
+                    );
+                    return context &&
+                      PromptResourceContextListSchema.safeParse([
+                        ...stagedResourceContexts.current,
+                        context,
+                      ]).success
+                      ? [context]
+                      : undefined;
+                  }}
+                  labels={{
+                    attachFile: messages.agents.attachFile,
+                    removeAttachment: messages.agents.removeAttachment,
+                    submitPrompt: messages.agents.submitPrompt,
+                    stopPrompt: messages.agents.stopPrompt,
+                    fileTooLarge: (limit) => fmt(messages.agents.fileTooLarge, { limit }),
+                    tooManyFiles: (count) => fmt(messages.agents.tooManyFiles, { count }),
+                    attachmentFailed: messages.agents.attachmentFailed,
+                    addMenuTitle: messages.agents.addMenuTitle,
+                    uploadFilesMenuItem: messages.agents.uploadFilesMenuItem,
+                    chooseSkillMenuItem: messages.agents.chooseSkillMenuItem,
+                    inspectContext: promptContextCopy.inspect,
+                    removeContext: messages.agents.contextChipRemove,
+                    contextContent: messages.agents.contextSnapshot,
+                  }}
+                  addContextAction={
+                    contextNode
+                      ? {
+                          label: messages.agents.contextRestore,
+                          added: activeContextNode !== null,
+                          onSelect: restoreContext,
+                        }
+                      : undefined
+                  }
+                  // A handoff can replace the session while the previous composer is
+                  // still mounted. Only its intended session can consume this draft.
+                  draft={initialSessionId && active.id !== initialSessionId ? null : draft}
+                  onDraftApplied={onDraftApplied}
+                  // A model switch must land before the next prompt; the two race otherwise.
+                  disabled={
+                    !availability.canChat || supervisedPromptBlocked || setConfigOption.isPending
+                  }
+                  holdSend={promptActivity.active || active.status === "waiting_permission"}
+                  headerControls={
+                    activeContextNode || addedSkills.length > 0 ? (
+                      <>
+                        {activeContextNode ? (
+                          <AgentContextChip
+                            hint={
+                              agentContextReferenceKind(activeContextNode, folderScope) ===
+                              "location"
+                                ? fillFolderModeCopy(
+                                    (folderModeMessages[locale] ?? folderModeMessages.en)
+                                      .agentContextHint,
+                                    { name: activeContextNode.name },
+                                  )
+                                : undefined
+                            }
+                            node={activeContextNode}
+                            onDismiss={dismissContext}
+                          />
+                        ) : null}
+                        {addedSkills.map((skill) => (
+                          <WorkspaceSkillChip
+                            key={skill.nodeId}
+                            onDismiss={() => removeWorkspaceSkill(skill.nodeId)}
+                            skill={skill}
+                          />
+                        ))}
+                      </>
+                    ) : undefined
+                  }
+                  modelControls={
+                    displayModelOption || active.thinkingOption || chat.usage ? (
+                      <ModelSelectorRow
+                        key={active.id}
+                        modelOption={displayModelOption}
+                        thinkingOption={active.thinkingOption}
+                        thinkingLabel={messages.agents.thinkingLevel}
+                        contextUsage={chat.usage}
+                        disabled={
+                          !availability.canChat ||
+                          supervisedPromptBlocked ||
+                          opening !== null ||
+                          isModelSelectorDisabled(
+                            active.status,
+                            active.transport,
+                            setConfigOption.isPending,
+                          )
+                        }
+                        error={
+                          setConfigOption.error &&
+                          setConfigOption.variables?.sessionId === active.id &&
+                          !(
+                            setConfigOption.variables?.configId === active.modeOption?.id &&
+                            (setConfigOption.variables?.source ?? "config") ===
+                              active.modeOption?.source
+                          )
+                            ? presentCoreError(
                                 messages,
                                 locale,
-                                error,
+                                setConfigOption.error,
                                 messages.agents.continueConversationFailed,
-                              ),
-                            );
+                              )
+                            : undefined
+                        }
+                        onChange={(value, thinkingValue) =>
+                          availabilityRef.current.canChat &&
+                          displayModelOption &&
+                          setConfigOption.mutate({
+                            sessionId: active.id,
+                            configId: displayModelOption.id,
+                            value,
+                            ...(thinkingValue !== undefined ? { thinkingValue } : {}),
+                          })
+                        }
+                        onThinkingChange={(value) =>
+                          availabilityRef.current.canChat &&
+                          active.thinkingOption &&
+                          setConfigOption.mutate({
+                            sessionId: active.id,
+                            configId: active.thinkingOption.id,
+                            value,
+                          })
+                        }
+                      />
+                    ) : null
+                  }
+                  permissionControls={
+                    active.modeOption ? (
+                      <ModeSelectorRow
+                        key={`mode:${active.id}`}
+                        modeOption={active.modeOption}
+                        modeLabel={messages.agents.mode}
+                        disabled={
+                          !availability.canChat ||
+                          supervisedPromptBlocked ||
+                          active.status !== "idle" ||
+                          setConfigOption.isPending
+                        }
+                        error={
+                          setConfigOption.error &&
+                          setConfigOption.variables?.sessionId === active.id &&
+                          setConfigOption.variables?.configId === active.modeOption.id &&
+                          (setConfigOption.variables?.source ?? "config") ===
+                            active.modeOption.source
+                            ? presentCoreError(
+                                messages,
+                                locale,
+                                setConfigOption.error,
+                                messages.agents.continueConversationFailed,
+                              )
+                            : undefined
+                        }
+                        onChange={(value) => {
+                          if (!availabilityRef.current.canChat || !active.modeOption) return;
+                          setConfigOption.mutate({
+                            sessionId: active.id,
+                            configId: active.modeOption.id,
+                            value,
+                            source: active.modeOption.source,
                           });
-                      }
-                    : chat.cancel
-                }
-                sending={promptActivity.active}
-                availableCommands={chat.availableCommands}
-                onWorkspaceSkillSelected={addWorkspaceSkill}
-                workspaceSkills={workspaceSkills}
-              />
+                        }}
+                      />
+                    ) : null
+                  }
+                  onSend={send}
+                  placeholder={
+                    !availability.canChat
+                      ? availabilityCopy[availability.state]
+                      : active.status === "waiting_permission"
+                        ? messages.agents.composerWaitingPlaceholder
+                        : fmt(messages.agents.composerDefaultPlaceholder, { name: agentName })
+                  }
+                  // Available through `starting` too: the backend can cancel a
+                  // prompt waiting for ACP readiness without ending the durable
+                  // conversation, so every active composer state has a real Stop.
+                  onStop={
+                    activePendingTurn?.targetSessionId
+                      ? () => {
+                          void orpc.agents.sessions.cancel
+                            .call({ sessionId: activePendingTurn.targetSessionId as string })
+                            .catch((error: unknown) => {
+                              toast.error(
+                                presentCoreError(
+                                  messages,
+                                  locale,
+                                  error,
+                                  messages.agents.continueConversationFailed,
+                                ),
+                              );
+                            });
+                        }
+                      : chat.cancel
+                  }
+                  sending={promptActivity.active}
+                  availableCommands={chat.availableCommands}
+                  onWorkspaceSkillSelected={addWorkspaceSkill}
+                  workspaceSkills={workspaceSkills}
+                />
+              </div>
             </>
           ) : (
             <div className="flex min-w-0 flex-1 items-center justify-center p-8 text-center">
@@ -1965,11 +1979,7 @@ function AgentDetailViewContent({
                 <p className="mt-1 text-muted-foreground text-sm">
                   {fmt(messages.agents.noSessionsBody, { name: agentName })}
                 </p>
-                <Button
-                  className="mt-3"
-                  disabled={createSession.isPending || !availability.canChat}
-                  onClick={startSession}
-                >
+                <Button className="mt-3" disabled={!availability.canChat} onClick={startSession}>
                   <MessageSquarePlus className="size-4" />
                   {messages.agents.newSession}
                 </Button>
@@ -2003,7 +2013,7 @@ function AgentDetailViewContent({
         pending={endSession.isPending}
         title={messages.agents.endSessionTitle}
       />
-    </>
+    </ChatUiProvider>
   );
 }
 
@@ -2089,8 +2099,7 @@ function WorkspaceSkillChip({
  * The same view, rendered inside the side panel.
  *
  * Deliberately not a second implementation: `AgentDetailView` adapts to its
- * container, so a 420px panel gets the header dropdown and a full page gets
- * the session rail, from one component. "Back" closes the tab rather than
+ * container, so a 420px panel and a full page come from one component. "Back" closes the tab rather than
  * navigating — inside a panel, backing out of an agent is dismissing it.
  */
 export function AgentChatSidePanelTab({ orpc, payload }: SidePanelTabProps) {

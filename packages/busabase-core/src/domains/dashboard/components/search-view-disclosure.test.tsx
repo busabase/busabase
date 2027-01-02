@@ -28,6 +28,7 @@ function setup(contentTruncated: boolean, fetchSearch?: () => Promise<Response>)
   const orpc = {
     search: actual.search,
     grep: actual.grep,
+    spaces: { members: { queryOptions: () => ({ queryKey: ["members"], queryFn: () => [] }) } },
     searchMetrics: {
       report: { mutationOptions: () => ({ mutationFn: async () => ({ accepted: true }) }) },
     },

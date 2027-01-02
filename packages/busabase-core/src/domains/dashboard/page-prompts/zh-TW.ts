@@ -8,6 +8,7 @@ export const copy: PagePromptCopy = {
     "change-request": "這個變更請求",
     task: "這個任務",
     "task-group": "這一批任務",
+    person: "這位成員的頁面",
     "personal-tasks": "「我的個人任務」",
     asset: "這個檔案",
     agent: "這個智能體",
@@ -25,6 +26,7 @@ export const copy: PagePromptCopy = {
     "change-request": "變更請求「{title}」",
     task: "任務「{title}」",
     asset: "檔案「{title}」",
+    person: "成員「{title}」的頁面",
   },
   prompts: {
     home: {
@@ -147,6 +149,16 @@ export const copy: PagePromptCopy = {
     "task-group": {
       status: ["看看都辦得怎麼樣了", "告訴我誰辦完了、誰還沒有、卡在哪裡。只看，不要改。"],
       remind: ["提醒還沒辦完的人", "給還沒辦完的人寫一句簡短的提醒，我說行再發。"],
+    },
+    person: {
+      busy: [
+        "看看 TA 手上有什麼",
+        "告訴我這個人手上有哪些沒辦完的任務、哪件最急、最近改了什麼。只看，不要改。",
+      ],
+      ask: [
+        "請 TA 辦件事",
+        "我告訴你要請 TA 辦什麼，你寫成一件任務，寫清哪天前、怎樣算辦完。先給我看，我說行再發。",
+      ],
     },
     "personal-tasks": {
       add: ["幫我記一件事", "我告訴你要記住什麼，你記成我的個人任務，寫對日期，再跟我確認一遍。"],

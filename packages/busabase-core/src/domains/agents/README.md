@@ -67,6 +67,12 @@ workspace and integration target so cached recovery never crosses those scopes.
   of non-execution. Router paths that suppress extensions use the truthful plain
   v1 profile.
 
+- An agent on a person's computer (below) uses the plain v1 profile plus two
+  answers its service gives: the agent is still replying to this message, or why
+  the reply ended. So a dropped line marks that reply as interrupted and the
+  conversation goes on; it is never locked as having lost its history, and the
+  message is never sent a second time.
+
 ### Bounds and retention
 
 - Writer TTL: 45 seconds; renewal: approximately 15 seconds; scanner: 500 ms.
@@ -212,6 +218,31 @@ with an explanatory note. This changes presentation, not model token cost.
 
 A Cloud demo without a real target workspace cannot create a Cloud prompt envelope
 and retains the ordinary full-text handoff.
+
+## Agents on a person's computer
+
+Somebody connects their computer once with `busabase-cli daemon start`, and the agents on
+it can be used from the web app. This package knows only the shape of that:
+`BusabaseContext.computerAgents` (`ComputerAgentsHost` in `logic/computer-agents.ts`).
+Accepting computers, reaching them and issuing what an agent may use is the host's work.
+A host that does not set it has no computers, and nothing about them is shown.
+
+- **Address.** `computer:<computerId>:<agentSlug>`. It only ever resolves for the
+  computer's owner; for everybody else it is an unknown agent.
+- **Access.** Every conversation hands the agent a key for this one space that can read and
+  propose, or only read. It is never `write`. What an agent may do on the computer itself
+  is asked in the conversation and answered by the owner; nothing here approves it.
+  Busabase's own tools are the exception, because that key already limits them: those of the
+  connection the host names, never of another one the agent knows.
+- **It asks first.** An agent whose own settings say to run anything unasked is switched to a
+  mode that asks when the conversation starts, and the conversation ends there if it refuses.
+  Its own mode is never stored as the person's choice (`modeUntilSettled`).
+- **Away is not failed** (`AgentAwayError` in `logic/agent-session-supervisor.ts`). Computer
+  off, agent not signed in, account at its limit: the conversation says so, keeps the
+  waiting message and goes on by itself. Only an agent that cannot be started at all, or will
+  not ask first, ends as `failed`, with what to do about it.
+- **Not the ACP Router connection**, which goes through an account there, and not a
+  `local-subprocess`, which is the machine Busabase itself runs on.
 
 ## Asking an agent from outside the web app
 

@@ -5,6 +5,7 @@ import { Badge } from "kui/badge";
 import type { ReactNode } from "react";
 import { useCoreLocale } from "../../../i18n";
 import { agentAvailabilityCopy } from "../../../i18n/agent-availability-copy";
+import { agentComputerMessages } from "../../../i18n/agent-computers";
 import { getAgentConnectionState } from "../utils/agent-connection-state";
 import { getAgentProviderName } from "../utils/agent-provider";
 import { AgentConnectionIndicator, AgentConnectionStatus } from "./agent-connection-status";
@@ -21,7 +22,8 @@ export function AgentConnectionList({
   onSelect,
   renderActions,
 }: AgentConnectionListProps) {
-  const copy = agentAvailabilityCopy(useCoreLocale());
+  const locale = useCoreLocale();
+  const copy = agentAvailabilityCopy(locale);
   return (
     <div
       className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] gap-3"
@@ -30,7 +32,7 @@ export function AgentConnectionList({
     >
       {connections.map((connection) => {
         const state = getAgentConnectionState(connection);
-        const available = state === "saved" || state === "local";
+        const available = state === "saved" || state === "local" || state === "online";
         const connecting = available && connection.latest?.status === "connecting";
         const activity = available
           ? connection.latest?.status === "busy"
@@ -45,10 +47,16 @@ export function AgentConnectionList({
           : null;
         const history = state === "disconnected" && connection.sessionCount > 0;
         const actions = renderActions?.(connection);
-        const providerName = getAgentProviderName(connection);
+        // A computer that was disconnected has no name left, only an internal id.
+        const goneComputer = !connection.computer && connection.slug.startsWith("computer:");
+        const providerName = !goneComputer
+          ? getAgentProviderName(connection)
+          : connection.ownedByCurrentUser
+            ? agentComputerMessages[locale].yourComputer
+            : null;
         return (
           <div
-            className={`relative min-w-0 rounded-lg border bg-card transition-colors hover:bg-accent/60 ${state === "disconnected" ? "border-dashed" : ""}`}
+            className={`relative min-w-0 rounded-lg border bg-card transition-colors hover:bg-accent/60 ${state === "disconnected" || state === "offline" ? "border-dashed" : ""}`}
             data-agent-slug={connection.slug}
             data-connection-state={state}
             data-testid="agent-connection-card"
@@ -68,14 +76,16 @@ export function AgentConnectionList({
                   <span className="min-w-0 break-words font-medium text-foreground text-sm">
                     {connection.agentName}
                   </span>
-                  <Badge
-                    className="max-w-full shrink-0 truncate px-1.5 py-0 text-[10px] font-normal text-muted-foreground"
-                    data-testid="agent-provider-badge"
-                    title={providerName}
-                    variant="outline"
-                  >
-                    <span className="truncate">{providerName}</span>
-                  </Badge>
+                  {providerName ? (
+                    <Badge
+                      className="max-w-full shrink-0 truncate px-1.5 py-0 text-[10px] font-normal text-muted-foreground"
+                      data-testid="agent-provider-badge"
+                      title={providerName}
+                      variant="outline"
+                    >
+                      <span className="truncate">{providerName}</span>
+                    </Badge>
+                  ) : null}
                 </span>
                 <span
                   className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-foreground/70 text-xs"

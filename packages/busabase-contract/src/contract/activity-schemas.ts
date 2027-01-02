@@ -5,6 +5,7 @@ import { z } from "zod";
 // leaf: it imports the kernel CR/audit schemas and the record schema, and nothing
 // imports it back, so there is no contract cycle.
 import { recordSchema } from "../domains/base/contract/record-schemas";
+import { ACTIVITY_TYPES } from "./activity-types";
 import { auditEventSchema, changeRequestSchema } from "./schemas";
 
 /** The task an activity event is about. */
@@ -26,7 +27,8 @@ export type ActivityNodeVO = z.infer<typeof activityNodeSchema>;
  * - `operation` — one row per operation; `operationId` selects it within the CR.
  * - `record` — a record "updated / archived" row.
  * - `audit` — an audit-log row; `record` is the referenced record (for its href)
- *   when the event points at one, else null.
+ *   when the event points at one, else null. `changeRequest` is there for an event
+ *   about a change request and not about one record of it.
  */
 export const activityItemSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -55,6 +57,10 @@ export const activityItemSchema = z.discriminatedUnion("kind", [
       .nullable()
       .optional()
       .describe("The content the event is about, when it is about one node."),
+    changeRequest: changeRequestSchema
+      .nullable()
+      .optional()
+      .describe("The change request the event is about, when it is about one."),
   }),
 ]);
 
@@ -73,8 +79,31 @@ export const listActivityPagedInputSchema = z
       .optional()
       .describe(
         "Opaque page cursor: pass back the `nextCursor` from the previous response. " +
-          "Do not construct or parse it.",
+          "Do not construct or parse it. Keep the filters the same from page to page.",
       ),
+    actorId: z
+      .string()
+      .min(1)
+      .max(320)
+      .optional()
+      .describe("Only what this member did, also through their agents. A member's id."),
+    type: z
+      .enum(ACTIVITY_TYPES)
+      .optional()
+      .describe(
+        "Only one kind of event. `changes`: to content, with its change requests and records. " +
+          "`views`: who opened a record. `agents`: agents and workflow runs. `access`: members, " +
+          "groups, and who can open what. `settings`: the space, its websites and what it is " +
+          "connected to.",
+      ),
+    from: z.iso
+      .datetime({ offset: true })
+      .optional()
+      .describe("Only what happened at or after this moment, ISO 8601."),
+    to: z.iso
+      .datetime({ offset: true })
+      .optional()
+      .describe("Only what happened before this moment, ISO 8601."),
   })
   .optional()
   .default({ limit: 50 });

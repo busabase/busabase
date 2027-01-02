@@ -23,6 +23,10 @@ const CRAWLERS_AND_PREVIEWS =
 const COMMAND_LINE_TOOLS =
   /^(?:curl|wget|httpie|xh|python|httpx|aiohttp|node|undici|axios|got|bun|deno|go-http-client)\b|\bPowerShell\//i;
 
+/** A chat app or search engine reading the address to draw a card or list it. */
+export const isCrawlerOrPreview = (headers: Headers): boolean =>
+  CRAWLERS_AND_PREVIEWS.test(headers.get("user-agent") ?? "");
+
 export type AgentSignal = "user-agent" | "markdown" | "tool";
 
 const weight = (accept: string, type: string): number => {

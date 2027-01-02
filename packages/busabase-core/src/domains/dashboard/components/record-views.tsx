@@ -63,6 +63,7 @@ import {
 } from "../../base/utils/view-filter-prefill";
 import { filterRecordsByViewFilters } from "../../base/utils/view-records";
 import { parseWhiteboardFieldValue } from "../../base/utils/whiteboard-value";
+import { PersonName } from "../../people/components/person-name";
 import { ContentTasks } from "../../tasks/components/content-tasks";
 import {
   getChangeRequestTitle,
@@ -82,7 +83,6 @@ import {
   fieldValueToString,
   formatDetailTime,
   formatFullTime,
-  formatUserRefLabel,
   shortIdentifier,
 } from "../helpers/format";
 import { mergeSearchIntoHref, useHrefWithCurrentSearch } from "../helpers/link-search";
@@ -116,7 +116,6 @@ import { DriveFieldEditor } from "./drive-field-editor";
 import { DriveFieldTree } from "./drive-field-tree";
 import { FieldHelp, hasFieldHelp } from "./field-help";
 import { FieldValuePreview, LookupFieldValue } from "./field-preview";
-import { UserRefButton } from "./identity";
 import { MemberChips, MemberFieldEditor } from "./member-field";
 import { NodeAgentPromptsButton } from "./node-agent-prompts-button";
 import { NodeAgentPromptsDialog } from "./node-agent-prompts-dialog";
@@ -455,22 +454,13 @@ export function RecordDetailView({
             >
               <SidebarRow
                 label={messages.recordView.proposedBy}
-                value={
-                  <UserRefButton
-                    fallbackId={record.createdBy}
-                    labelClassName="font-medium"
-                    title={messages.identity.recordCreator}
-                    user={record.createdByUser}
-                  />
-                }
+                value={<PersonName fallbackId={record.createdBy} user={record.createdByUser} />}
               />
               <SidebarRow
                 label={messages.recordView.commitAuthor}
                 value={
-                  <UserRefButton
+                  <PersonName
                     fallbackId={record.headCommit.author}
-                    labelClassName="font-medium"
-                    title={messages.identity.commitAuthor}
                     user={record.headCommit.authorUser}
                   />
                 }
@@ -2309,11 +2299,12 @@ function RecordChangeRequestHistoryRow({
               {getChangeRequestTitle(changeRequest, messages)}
             </div>
             <div className="mt-1 text-muted-foreground text-xs">
-              {formatUserRefLabel(
-                changeRequest.submittedByUser,
-                changeRequest.submittedBy,
-                messages,
-              )}
+              <PersonName
+                className=""
+                fallbackId={changeRequest.submittedBy}
+                user={changeRequest.submittedByUser}
+                within
+              />
               {" · "}
               {formatFullTime(changeRequest.updatedAt, locale)}
             </div>

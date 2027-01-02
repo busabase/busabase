@@ -9,6 +9,7 @@ import type { PlaybookIntegrationsSnapshot } from "busabase-contract/contract/pl
 import type { BusabaseSourceChannel, UserRefVO } from "busabase-contract/types";
 import type { PgDatabase } from "drizzle-orm/pg-core";
 import { type DemoUseCase, normalizeDemoUseCase } from "./demo/use-case";
+import type { ComputerAgentsHost } from "./domains/agents/logic/computer-agents";
 import type { AirAppEnginePlanLock } from "./domains/airapp/utils/engine-plan-gate";
 import type { AirAppSiteHost } from "./domains/airapp/utils/site-host";
 import type { BusabaseEmbedRecordScope } from "./domains/embed-links/utils/record-scope";
@@ -575,6 +576,14 @@ export interface BusabaseContext {
    */
   integrations?: BusabaseIntegrationsHost;
   /**
+   * Host hook: the caller's own computers and the agents on them. Host-provided
+   * because accepting a computer's connection, across replicas, and issuing
+   * what its agents may read with are the host's. Busabase Cloud sets it on the
+   * dashboard RPC and the API-key contexts; unset means computers cannot be
+   * connected here (open source and Desktop start agents on this machine).
+   */
+  computerAgents?: ComputerAgentsHost;
+  /**
    * Host-owned validation for the creator credential behind a public Embed
    * Link. Cloud checks account, membership, API-key, and workspace ACL state;
    * local mode leaves this unset and keeps its single-user defaults.
@@ -1058,6 +1067,10 @@ export function resolveActorId(inputActorId: string): string {
  * Used as a mode detector by node-ACL write paths: creator auto-grants only
  * make sense when a real multi-tenant host resolved a real user.
  */
+export function getContextComputerAgents(): ComputerAgentsHost | undefined {
+  return storage.getStore()?.computerAgents;
+}
+
 export function getContextActorId(): string | undefined {
   return storage.getStore()?.actorId;
 }

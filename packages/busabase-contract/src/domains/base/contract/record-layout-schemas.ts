@@ -1,6 +1,10 @@
 import { z } from "zod";
+import { changeMessage } from "../../../contract/create-message";
 
 export { canPinRecordLayoutField } from "../types";
+
+// The variants of one endpoint share one sentence, so that a client sees one `message`.
+const layoutMessage = changeMessage("Show the next call first, as sales asked");
 
 const MAX_PINNED_FIELDS = 8;
 
@@ -87,7 +91,7 @@ export const createRecordLayoutInputSchema = z.strictObject({
   name: layoutName,
   description: z.string().default(""),
   config: recordLayoutConfigSchema,
-  message: z.string().default("Create record layout"),
+  message: z.string().default("Create record layout").describe(layoutMessage),
 });
 
 export const updateRecordLayoutInputSchema = z
@@ -99,7 +103,7 @@ export const updateRecordLayoutInputSchema = z
     config: recordLayoutConfigSchema
       .optional()
       .describe("Replaces the entire layout configuration."),
-    message: z.string().default("Update record layout"),
+    message: z.string().default("Update record layout").describe(layoutMessage),
   })
   .refine(
     ({ name, description, config }) =>
@@ -110,9 +114,9 @@ export const updateRecordLayoutInputSchema = z
 export const deleteRecordLayoutInputSchema = z.strictObject({
   ...changeMetadata,
   ...getRecordLayoutInputSchema.shape,
-  message: z.string().default("Archive record layout"),
+  message: z.string().default("Archive record layout").describe(layoutMessage),
 });
 
 export const restoreRecordLayoutInputSchema = deleteRecordLayoutInputSchema.extend({
-  message: z.string().default("Restore record layout"),
+  message: z.string().default("Restore record layout").describe(layoutMessage),
 });

@@ -31,12 +31,14 @@ import {
   groupCommentDiscussions,
   type SendAttempt,
 } from "../../../logic/comment-mentions";
+import { AgentLink } from "../../people/components/agent-name";
+import { PeopleInText, PersonFace, PersonName } from "../../people/components/person-name";
+import { markPeople } from "../../people/utils/people-in-text";
 import { toTaskWords } from "../../tasks/utils/task-words";
 import { type CommentsClient, commentsOn } from "../helpers/comments-client";
 import { formatFullTime, formatMoment, formatUserRefLabel } from "../helpers/format";
 import { useDashboardOrpc } from "../orpc-context";
 import { CommentComposer, type CommentSubmission } from "./comment-composer";
-import { UserAvatar, UserRefButton } from "./identity";
 import { RichText } from "./rich-text";
 import { ShimmerSkeleton as Skeleton } from "./shimmer-skeleton";
 import { openAgentChatTab } from "./side-panel-sources";
@@ -85,11 +87,12 @@ export function AgentMentionStatus({ mentions }: { mentions: readonly CommentMen
               className="inline-flex items-center gap-1 text-[11px] text-rejected-strong"
               key={mention.id}
             >
-              <AlertTriangle size={11} />
-              {fmt(messages.comments.mentionFailed, {
-                agent: mention.label,
-                reason: mention.error ?? messages.comments.mentionFailedUnknown,
-              })}
+              <AlertTriangle className="shrink-0" size={11} />
+              <AgentSentence
+                mention={mention}
+                reason={mention.error ?? messages.comments.mentionFailedUnknown}
+                words={messages.comments.mentionFailed}
+              />
             </span>
           );
         }
@@ -99,9 +102,14 @@ export function AgentMentionStatus({ mentions }: { mentions: readonly CommentMen
             key={mention.id}
           >
             <Bot size={11} />
-            {mention.dispatchStatus === "queued"
-              ? fmt(messages.comments.mentionQueued, { agent: mention.label })
-              : fmt(messages.comments.mentionLinked, { agent: mention.label })}
+            <AgentSentence
+              mention={mention}
+              words={
+                mention.dispatchStatus === "queued"
+                  ? messages.comments.mentionQueued
+                  : messages.comments.mentionLinked
+              }
+            />
             {mention.sessionId ? (
               <button
                 className="underline underline-offset-2 hover:no-underline"
@@ -119,6 +127,29 @@ export function AgentMentionStatus({ mentions }: { mentions: readonly CommentMen
         );
       })}
     </div>
+  );
+}
+
+/** What happened to an agent that was asked, with its card behind its name. */
+function AgentSentence({
+  mention: { label, targetId },
+  reason = "",
+  words,
+}: {
+  mention: CommentMentionVO;
+  reason?: string;
+  words: string;
+}) {
+  const [before, after = ""] = words.split("{agent}");
+  return (
+    <span>
+      {fmt(before, { reason })}
+      <AgentLink
+        agent={{ name: label, slug: targetId }}
+        className="underline-offset-2 [a&]:hover:underline"
+      />
+      {fmt(after, { reason })}
+    </span>
   );
 }
 
@@ -180,13 +211,12 @@ export function CommentItem({
       data-comment-id={comment.id}
       ref={itemRef}
     >
-      <UserAvatar fallbackId={comment.authorId} user={comment.author} />
+      <PersonFace fallbackId={comment.authorId} user={comment.author} />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2">
-          <UserRefButton
+          <PersonName
+            className="font-medium text-sm"
             fallbackId={comment.authorId}
-            labelClassName="font-medium text-sm"
-            title={messages.identity.commentAuthor}
             user={comment.author}
           />
           {comment.via ? (
@@ -409,6 +439,7 @@ export function SubjectCommentThread({
 
   const renderResolveAction = (root: CommentVO) => {
     const action: ThreadAction = root.resolvedAt ? "reopen" : "resolve";
+    const people = markPeople((user) => formatUserRefLabel(user, root.resolvedBy ?? "", messages));
     return (
       <>
         {root.permissions?.[action] ? (
@@ -424,9 +455,13 @@ export function SubjectCommentThread({
         ) : null}
         {root.resolvedAt ? (
           <span className="ml-1 text-[11px] text-muted-foreground">
-            {fmt(messages.comments.resolvedBy, {
-              name: formatUserRefLabel(root.resolvedByUser, root.resolvedBy ?? "", messages),
-            })}
+            <PeopleInText
+              parts={people.split(
+                fmt(messages.comments.resolvedBy, {
+                  name: people.nameOf(root.resolvedByUser ?? null),
+                }),
+              )}
+            />
           </span>
         ) : null}
       </>

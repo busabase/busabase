@@ -2,6 +2,8 @@
 // a zh-TW visitor downloads only zh-TW strings. Registered by ../zh-TW.ts when that
 // catalog loads (see ./registry.ts). Edit translations here; English stays in the module.
 
+import type { AgentChatMessages } from "../agent-chat";
+import type { agentComputerMessages } from "../agent-computers";
 import type { copy as agentPromptContextCopy_copy } from "../agent-prompt-context-copy";
 import type { airAppToolbarMessages as airappToolbar_airAppToolbarMessages } from "../airapp-toolbar";
 import type { attachedFileMessages } from "../attached-files";
@@ -16,6 +18,8 @@ import type { folderModeMessages as folderMode_folderModeMessages } from "../fol
 import type { gridGroupSummaryMessages as gridGroupSummary_gridGroupSummaryMessages } from "../grid-group-summary";
 import type { gridRowHeightMessages as gridRowHeight_gridRowHeightMessages } from "../grid-row-height";
 import type { inlineCellEditMessages as inlineCellEdit_inlineCellEditMessages } from "../inline-cell-edit";
+import type { listFilterMessages } from "../list-filters";
+import type { peopleMessages } from "../people";
 import type { recordEditMessages } from "../record-edit";
 import type { recordFindMessages as recordFind_recordFindMessages } from "../record-find";
 import type { recordReadingMessages } from "../record-reading";
@@ -33,14 +37,18 @@ import type { viewRecordHintMessages as viewRecordHints_viewRecordHintMessages }
 import type { waitingMessages } from "../waiting";
 
 export const localeCopyZhTW: {
+  "agent-chat:agentChatMessages": AgentChatMessages;
   "site-environment:siteEnvironmentMessages": (typeof siteEnvironment_siteEnvironmentMessages)["en"];
   "record-edit:recordEditMessages": (typeof recordEditMessages)["en"];
   "record-reading:recordReadingMessages": (typeof recordReadingMessages)["en"];
   "tasks:taskMessages": (typeof taskMessages)["en"];
   "waiting:waitingMessages": (typeof waitingMessages)["en"];
+  "agent-computers:agentComputerMessages": (typeof agentComputerMessages)["en"];
   "attached-files:attachedFileMessages": (typeof attachedFileMessages)["en"];
   "discussions:discussionMessages": (typeof discussionMessages)["en"];
+  "list-filters:listFilterMessages": (typeof listFilterMessages)["en"];
   "reviewers:reviewerMessages": (typeof reviewerMessages)["en"];
+  "people:peopleMessages": (typeof peopleMessages)["en"];
   "record-revert:recordRevertMessages": (typeof recordRevert_recordRevertMessages)["en"];
   "grid-group-summary:gridGroupSummaryMessages": (typeof gridGroupSummary_gridGroupSummaryMessages)["en"];
   "folder-mode:folderModeMessages": (typeof folderMode_folderModeMessages)["en"];
@@ -61,6 +69,121 @@ export const localeCopyZhTW: {
   "detail-values:detailValuesMessages": (typeof detailValues_detailValuesMessages)["en"];
   "view-record-hints:viewRecordHintMessages": (typeof viewRecordHints_viewRecordHintMessages)["en"];
 } = {
+  "agent-chat:agentChatMessages": {
+    ui: {
+      raw: "原始資料",
+      showRaw: "查看原始輸入和輸出",
+      showFormatted: "查看整理後的內容",
+      parameters: "參數",
+      result: "結果",
+      error: "錯誤",
+      command: "命令",
+      output: "輸出",
+      running: "正在執行…",
+      commandFailed: "命令執行失敗",
+      reading: "正在讀取…",
+      readFailed: "讀取失敗",
+      writing: "正在寫入…",
+      writeFailed: "寫入失敗",
+      searching: "正在搜尋…",
+      searchFailed: "搜尋失敗",
+      listing: "正在列出…",
+      listingFailed: "列出失敗",
+      fetching: "正在擷取…",
+      fetchFailed: "擷取失敗",
+      empty: "空",
+      noMatches: "沒有符合的內容",
+      path: "路徑",
+      pattern: "比對規則",
+      glob: "檔案範圍",
+      mode: "模式",
+      ignore: "忽略",
+      toolResultShowMore: "顯示更多",
+      toolResultCopyAll: "複製全部",
+      toolResultCopied: "已複製",
+      toolResultShowPreview: "顯示預覽",
+      toolResultImageAlt: "工具傳回的圖片",
+      imagePreview: "圖片預覽",
+      zoomIn: "放大",
+      zoomOut: "縮小",
+      resetZoom: "恢復原始大小",
+      close: "關閉",
+      copy: "複製訊息",
+      copied: "已複製",
+      showFullMessage: "顯示完整訊息",
+      collapseMessage: "收合",
+      copyCode: "複製程式碼",
+      send: "傳送",
+      stop: "停止",
+      openSource: "開啟來源",
+    },
+    counts: {
+      matches: "符合 {count} 處",
+      entries: "共 {count} 項",
+      more: "… 還有 {count} 項",
+      moreCharacters: "…（還有 {count} 個字元）",
+      bytes: "{count} 位元組",
+      offset: "從第 {count} 行開始",
+      limit: "讀 {count} 行",
+      toolResultShowing: "已顯示 {shown} / {total} 個字元",
+      toolResultImageLabel: "{format} 圖片 · {size}",
+    },
+    kinds: {
+      read: "讀取",
+      edit: "編輯",
+      delete: "刪除",
+      move: "移動",
+      search: "搜尋",
+      execute: "命令",
+      think: "思考",
+      fetch: "擷取",
+      switch_mode: "模式",
+      other: "工具",
+    },
+    tool: {
+      command: "命令",
+      path: "路徑",
+      query: "查詢",
+      pattern: "比對規則",
+      url: "網址",
+      input: "輸入",
+      output: "輸出",
+      error: "錯誤",
+      raw: "原始資料",
+      title: "標題",
+      content: "內容",
+      searchResults: "搜尋結果",
+      structuredResult: "結構化結果，打開「原始資料」查看。",
+    },
+    sessions: {
+      search: "搜尋工作階段",
+      noMatches: "沒有符合的工作階段",
+      empty: "還沒有工作階段",
+      today: "今天",
+      yesterday: "昨天",
+      earlier: "更早",
+      rename: "重新命名",
+      renameField: "工作階段名稱",
+      save: "儲存",
+      cancel: "取消",
+      loadMore: "載入更多",
+      loading: "載入中…",
+      waiting: "等你決定",
+      running: "執行中",
+      failed: "失敗",
+    },
+    page: {
+      fresh: "新工作階段",
+      untitled: "{time} 的工作階段",
+      switchSession: "切換工作階段",
+      pin: "固定在左側",
+      unpin: "收合清單",
+      resize: "拖曳調整清單寬度",
+      renameFailed: "重新命名沒有成功。",
+      openFailed: "新的工作階段沒有開啟成功。",
+      retry: "重試",
+    },
+  },
   "site-environment:siteEnvironmentMessages": {
     unboundTitle: "已儲存，但未用於此網站",
     unboundDescription:
@@ -735,6 +858,25 @@ export const localeCopyZhTW: {
     alreadyTaken: "{name}先接了，現在是 TA 的任務。",
     alreadyHandedOver: "這件事你已經辦完或轉交過了，沒有再請一次。",
   },
+  "people:peopleMessages": {
+    ask: "請 TA 辦",
+    details: "看詳情",
+    left: "已離開",
+    roleOwner: "擁有者",
+    roleAdmin: "管理員",
+    roleMember: "成員",
+    openTasks: "手上 {count} 件任務",
+    noTasks: "手上沒有任務",
+    tasksTitle: "手上的任務",
+    changesTitle: "最近提交的變更",
+    noChanges: "還沒有變更。",
+    onlyYours: "這裡只列出你能開啟的內容。",
+    notFound: "這裡沒有這個人",
+    notFoundBody: "TA 可能在別的空間。",
+    loadFailed: "這個人的資料沒有載入成功。",
+    chat: "跟它說",
+    connectedBy: "由 {name} 接入",
+  },
   "reviewers:reviewerMessages": {
     title: "審核人",
     defaultTitle: "預設審核人",
@@ -761,6 +903,104 @@ export const localeCopyZhTW: {
     openEmptyBody: "還沒人標記為已解決的討論會出現在這裡，不管是誰寫的。",
     loadFailed: "評論沒載入出來。",
     ended: "已結束",
+  },
+  "agent-computers:agentComputerMessages": {
+    title: "你電腦上的智能體",
+    intro:
+      "你常用的 Claude Code、Codex、Cursor 等智能體都能在這裡工作。它們在你的電腦上執行，使用你自己的帳號，只有你能使用。",
+    connectAnother: "再連接一台電腦",
+    pasteToAgent: "把這段話貼給那台電腦上的智能體，例如 Claude Code 或 Codex。",
+    copyPrompt: "複製給智能體",
+    runInTerminal: "或者在那台電腦的終端機執行（需要先安裝 Node.js）。",
+    copyCommand: "複製命令",
+    copied: "已複製",
+    copyFailed: "無法複製。請選取文字後自行複製。",
+    confirmHint: "瀏覽器會開啟一個頁面，在那裡確認後，電腦會自動出現在這裡。",
+    waiting: "正在等你的電腦連上…",
+    connected: "{name} 已連接。",
+    prompt:
+      "請把這台電腦連接到 {product}，這樣我就能在那裡使用這台電腦上的智能體。執行：\n\n{command}\n\n它會在我的瀏覽器開啟一個頁面，並印出連結。如果頁面沒有開啟，請馬上把連結傳給我，並在我確認時讓命令繼續執行。完成後，告訴我它找到了哪些智能體。",
+    online: "在線",
+    offline: "離線",
+    lastSeen: "上次在線：{time}",
+    offlineHint: "請開啟電腦並連上網路。如果仍顯示離線，在那台電腦上執行：",
+    updateHint: "這台電腦上的 {product} 服務版本太舊。在那台電腦上執行下面的命令更新：",
+    noAgents: "這台電腦上沒有找到智能體。從下面選一個，在那裡安裝。",
+    startChat: "開始對話",
+    starting: "正在開始…",
+    startFailed: "無法開始對話，請再試一次。",
+    moreAgents: "還有 {count} 個智能體",
+    searchAgents: "尋找智能體",
+    noMatch: "沒有找到「{query}」。",
+    notInstalled: "未安裝",
+    howToInstall: "如何安裝",
+    installHint: "在 {name} 上執行。安裝好後，它會出現在上面。",
+    signInHint: "然後登入：",
+    setupGuide: "安裝說明",
+    renameComputer: "重新命名電腦",
+    computerName: "電腦名稱",
+    save: "儲存",
+    disconnectComputer: "中斷這台電腦的連接",
+    disconnectTitle: "中斷 {name} 的連接？",
+    disconnectBody:
+      "這台電腦上的智能體會立刻停止在這裡工作，正在做的事也會停下。以前的對話會保留，之後可以重新連接。",
+    disconnected: "已中斷 {name} 的連接。",
+    removeTitle: "移除 {name}？",
+    removeBody: "它仍留在你的電腦上，以前的對話也會保留。之後可以在「新增智能體」裡加回來。",
+    remove: "移除",
+    removed: "已移除 {name}。",
+    failed: "沒有成功，請再試一次。",
+    otherWays: "連接智能體的其他方式",
+    loadFailed: "無法載入你的電腦。",
+    yourComputer: "你的電腦",
+    runsOn: "執行於",
+    startIssues: {
+      sign_in: "{agent} 還沒有在 {computer} 上登入。在那裡登入後，這個對話會自動繼續。",
+      usage_limit: "{agent} 在 {computer} 上使用的帳號已達上限。恢復後，這個對話會自動繼續。",
+      failed:
+        "{agent} 無法在 {computer} 上啟動。請在那台電腦的終端機執行它一次，看看缺少什麼，然後開始新對話。",
+      never_asks:
+        "{agent} 在 {computer} 上被設成不詢問就執行所有操作。請在那台電腦上更改它自己的這個設定，然後開始新對話。",
+    },
+    waitingForAgent: "正在等 {agent}",
+    signInCommand: "在 {computer} 上執行這個命令登入：",
+    replyIssues: {
+      sign_in: "這個智能體還沒有在你的電腦上登入。在那裡登入後，再傳送一次。",
+      usage_limit: "這個智能體在你電腦上使用的帳號已達上限。請等它恢復，或在那邊提高上限。",
+      failed: "智能體發生錯誤而停下，沒有完成。已經完成的部分會保留。",
+      interrupted:
+        "這次回覆時，與你電腦的連線中斷，最後一部分可能不完整。再次提出要求前，請先看看已經做了什麼。",
+    },
+  },
+  "list-filters:listFilterMessages": {
+    label: "篩選",
+    person: "人員",
+    everybody: "所有人",
+    findPerson: "尋找成員",
+    noPerson: "找不到這個人。",
+    type: "類型",
+    allTypes: "全部類型",
+    changes: "改動",
+    tasks: "任務",
+    comments: "留言",
+    views: "瀏覽記錄",
+    agents: "智慧代理和工作流程",
+    access: "成員和權限",
+    settings: "設定和整合",
+    time: "時間",
+    anyTime: "不限時間",
+    today: "今天",
+    week: "近 7 天",
+    month: "近 30 天",
+    status: "狀態",
+    allStatuses: "全部狀態",
+    open: "沒辦完的",
+    closed: "辦完的",
+    clear: "清除篩選",
+    noMatch: "沒有符合條件的內容",
+    noMatchBody: "換個條件，或清除篩選。",
+    theirTurn: "{name}手上的任務",
+    theirPart: "和{name}有關的所有任務",
   },
   "attached-files:attachedFileMessages": {
     attach: "加入附件",
@@ -824,7 +1064,7 @@ export const localeCopyZhTW: {
     agentChanges: "你的智能體提交了變更",
     agentChangesVia: "{agent} 替你提交了變更",
     changesCount: "{count} 個變更等你看",
-    openReviews: "還有 {count} 個變更沒人審核，你可以接。",
+    openReviews: "還有 {count} 個變更沒人處理，你可以接。",
     records: "記錄",
     nodes: "節點",
     storage: "儲存空間",

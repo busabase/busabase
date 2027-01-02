@@ -229,10 +229,11 @@ const readableMentions = async (
   db: Db,
   actorId: string,
   spaceId: string,
-): Promise<{ id: string; unread: boolean }[]> => {
+): Promise<{ authorId: string; id: string; unread: boolean }[]> => {
   const mentions = await db
     .select({
       id: busabaseComments.id,
+      authorId: busabaseComments.authorId,
       changeRequestId: busabaseComments.changeRequestId,
       operationId: busabaseComments.operationId,
       commitId: busabaseComments.commitId,
@@ -269,15 +270,18 @@ const countUnreadMentions = async (db: Db, actorId: string, spaceId: string): Pr
  */
 export const listMentionInbox = async (
   db: Db,
-  input: { page: number; pageSize: number },
+  input: { authorId?: string; page: number; pageSize: number },
 ): Promise<MentionInboxPage> => {
   const actorId = currentActorId();
   const spaceId = getContextSpaceId();
   const offset = (input.page - 1) * input.pageSize;
 
-  const mentions = await readableMentions(db, actorId, spaceId);
+  const everybodys = await readableMentions(db, actorId, spaceId);
+  const unreadCount = countUnread(everybodys);
+  const mentions = input.authorId
+    ? everybodys.filter(({ authorId }) => authorId === input.authorId)
+    : everybodys;
   const total = mentions.length;
-  const unreadCount = countUnread(mentions);
   const shown = mentions.slice(offset, offset + input.pageSize);
   if (shown.length === 0) return { items: [], total, unreadCount };
 

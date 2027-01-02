@@ -50,7 +50,6 @@ import {
   incompleteTextAssetIds,
   matchAssetTextAssetIds,
   matchAssetTextAssetIdsInOrderPage,
-  queryUsesTrigramIndex,
   textWithoutSlotAssetIds,
 } from "../domains/assets/logic/asset-text-search-logic";
 import { isCurrentAssetUsage } from "../domains/assets/logic/asset-usage-slots";
@@ -87,7 +86,6 @@ import {
 import { recordSearchRequest } from "./search-metrics";
 import {
   findRecordMatches,
-  literalSearchPattern,
   type MatchGroup,
   type MatchProgress,
   type MatchRow,
@@ -97,6 +95,14 @@ import {
 } from "./search-record-query";
 import { healNodeProjections } from "./search-self-heal";
 import { ensureReady } from "./seed";
+import {
+  containsText,
+  fullTextLookup,
+  hasTrigram,
+  indexedContains,
+  literalSearchPattern,
+  scannedContains,
+} from "./text-match";
 import { toBaseVO } from "./vo";
 
 // Mirrors `contract/schemas.ts`s SEARCH_SOURCES; `nodes` searches node CONTENT
@@ -402,6 +408,39 @@ const NODE_KIND_LABEL: Record<string, string> = {
   workflow: "Workflow",
 };
 
+/** Pages a space may have for all of them to be read; about 40 µs each, half of what an index match costs. */
+const OWN_PAGES_READ = 500;
+
+const hasManyPages = async (db: DbInstance, spaceId: string): Promise<boolean> => {
+  const [beyond] = await db
+    .select({ nodeId: busabaseNodeContentSearch.nodeId })
+    .from(busabaseNodeContentSearch)
+    .where(eq(busabaseNodeContentSearch.spaceId, spaceId))
+    .limit(1)
+    .offset(OWN_PAGES_READ);
+  return beyond !== undefined;
+};
+
+/**
+ * Pages whose text matches; the caller limits them to its space. Parsing every
+ * page of a space into words for full text took 1.4 s for 1,800 pages, whatever
+ * the query, so that is a lookup of its own, asked only for a query of several
+ * words. The substring test (which carries CJK search) reads the space's pages,
+ * or asks the trigram index when there are many and the query has trigrams.
+ */
+const matchingNodeIds = (db: DbInstance, spaceId: string, query: string, manyPages: boolean) => {
+  const { contentText, nodeId } = busabaseNodeContentSearch;
+  const pages = (match: SQL | undefined) =>
+    db.select({ nodeId }).from(busabaseNodeContentSearch).where(match);
+  const substring = pages(
+    manyPages && hasTrigram(query)
+      ? indexedContains(contentText, query)
+      : and(eq(busabaseNodeContentSearch.spaceId, spaceId), scannedContains(contentText, query)),
+  );
+  const fullText = fullTextLookup(contentText, query);
+  return fullText ? union(substring, pages(fullText)) : substring;
+};
+
 /**
  * Search node content. Node ACL is applied INSIDE this query, never after —
  * post-filtering would both over-count `hasMore` and let a caller infer that
@@ -422,10 +461,13 @@ const searchNodeContent = async (
     mode === "quick" ? QUICK_SELF_HEAL_WAIT_MS : FULL_SELF_HEAL_WAIT_MS,
   );
   await execution.beforeQuery();
-  const pattern = literalSearchPattern(query);
   // One budgeted scope for both statements: the matches and the truncation
   // probe below. Separate scopes would each pay BEGIN + set_config + COMMIT.
   const { rows, truncatedInScope } = await execution.query(async (queryDb, renewTimeout) => {
+    // The planner prices a page's text as if it were stored in the row, and so
+    // would read every page of every space rather than ask either index.
+    await queryDb.execute(sql`select set_config('enable_seqscan', 'off', true)`);
+    const matching = matchingNodeIds(queryDb, spaceId, query, await hasManyPages(queryDb, spaceId));
     const rows = await queryDb
       .select({
         nodeId: busabaseNodeContentSearch.nodeId,
@@ -448,16 +490,7 @@ const searchNodeContent = async (
           dateRangeCondition(busabaseNodes.updatedAt, narrow),
           createdByCondition(busabaseNodes.createdBy, narrow),
           narrow.subtreeIds ? idInList(busabaseNodes.id, narrow.subtreeIds) : undefined,
-          or(
-            // Whole-lexeme match. Contributes nothing for CJK — Postgres has no
-            // segmenter there, so a Chinese run becomes one oversized lexeme that
-            // is dropped from the index entirely (spec D2a). Kept because it IS
-            // the good branch for English/mixed content.
-            sql`to_tsvector('simple', coalesce(${busabaseNodeContentSearch.contentText}, '')) @@ plainto_tsquery('simple', ${query})`,
-            // Substring match, trigram-indexed. This is the branch that carries
-            // CJK search entirely — never drop its index to save space.
-            ilike(busabaseNodeContentSearch.contentText, pattern),
-          ),
+          inArray(busabaseNodeContentSearch.nodeId, matching),
         ),
       )
       .orderBy(
@@ -594,21 +627,24 @@ const queryAssetUsageRows = (
 const usageDisplayName = sql<string>`${busabaseAssetUsages.metadata}->>'displayName'`;
 const fileHolderTypes = sql`${busabaseNodes.type} in ('file', 'drive')`;
 
-const fileIdentityConditions = (pattern: string) => ({
-  asset: ilike(busabaseAssets.name, pattern),
-  attachment: ilike(attachments.fileName, pattern),
-  usage: or(ilike(usageDisplayName, pattern), ilike(busabaseAssetUsages.path, pattern)),
-  // A file or Drive's identity describes the documents it holds. A Skill or
-  // AirApp's name would also match all of its unrelated scaffold files.
-  holder: and(
-    fileHolderTypes,
-    or(
-      ilike(busabaseNodes.name, pattern),
-      ilike(busabaseNodes.description, pattern),
-      ilike(busabaseNodes.slug, pattern),
+const fileIdentityConditions = (query: string) => {
+  const contains = (column: SQLWrapper) => containsText(column, query);
+  return {
+    asset: contains(busabaseAssets.name),
+    attachment: contains(attachments.fileName),
+    usage: or(contains(usageDisplayName), contains(busabaseAssetUsages.path)),
+    // A file or Drive's identity describes the documents it holds. A Skill or
+    // AirApp's name would also match all of its unrelated scaffold files.
+    holder: and(
+      fileHolderTypes,
+      or(
+        contains(busabaseNodes.name),
+        contains(busabaseNodes.description),
+        contains(busabaseNodes.slug),
+      ),
     ),
-  ),
-});
+  };
+};
 
 const FILE_RECENCY_WINDOW = 128;
 /** Matches in one field past which a term is common, and its files are read in page order. */
@@ -626,17 +662,16 @@ const isCommonFileName = async (
   db: DbInstance,
   spaceId: string,
   query: string,
-  pattern: string,
 ): Promise<boolean> => {
   const assets = await db
     .select({ one: sql`1` })
     .from(busabaseAssets)
-    .where(and(eq(busabaseAssets.spaceId, spaceId), ilike(busabaseAssets.name, pattern)))
+    .where(and(eq(busabaseAssets.spaceId, spaceId), containsText(busabaseAssets.name, query)))
     .limit(1)
     .offset(COMMON_NAME_MATCHES - 1);
   // Without an index each probe may read the whole space, and usages mostly
   // repeat the asset's name.
-  if (assets.length > 0 || !queryUsesTrigramIndex(query)) return assets.length > 0;
+  if (assets.length > 0 || !hasTrigram(query)) return assets.length > 0;
   const usages = await db
     .select({ one: sql`1` })
     .from(busabaseAssetUsages)
@@ -644,7 +679,7 @@ const isCommonFileName = async (
       and(
         eq(busabaseAssetUsages.spaceId, spaceId),
         // Exactly the indexed expression: 1 ms, against 1.4 s for its fields.
-        ilike(fileIdentityText(busabaseAssetUsages.path, usageDisplayName), pattern),
+        indexedContains(fileIdentityText(busabaseAssetUsages.path, usageDisplayName), query),
       ),
     )
     .limit(1)
@@ -664,7 +699,6 @@ const queryFileIdentityRows = async (
   db: DbInstance,
   spaceId: string,
   query: string,
-  pattern: string,
   limit: number,
   narrow: SearchNarrowing,
   renewTimeout: () => Promise<void>,
@@ -675,7 +709,7 @@ const queryFileIdentityRows = async (
    */
   progress: { rows: AssetUsageRow[]; common: boolean },
 ) => {
-  const conditions = fileIdentityConditions(pattern);
+  const conditions = fileIdentityConditions(query);
   const identity = or(...Object.values(conditions));
   const order = assetUsageOrder(narrow.sort);
   const direction = order.ascending ? asc : desc;
@@ -706,11 +740,7 @@ const queryFileIdentityRows = async (
   // match to keep one page (3 s for 30,000 of 150,000 files), while the page is
   // full after a few thousand files read in order. Not for a folder or creator,
   // whose files may all be far down that order.
-  if (
-    !narrow.subtreeIds &&
-    !narrow.createdBy &&
-    (await isCommonFileName(db, spaceId, query, pattern))
-  ) {
+  if (!narrow.subtreeIds && !narrow.createdBy && (await isCommonFileName(db, spaceId, query))) {
     progress.common = true;
     const found: AssetUsageRow[] = [];
     let offset = 0;
@@ -747,7 +777,7 @@ const queryFileIdentityRows = async (
     }
   }
 
-  if (!queryUsesTrigramIndex(query)) {
+  if (!hasTrigram(query)) {
     await renewTimeout();
     return queryAssetUsageRows(db, spaceId, identity, limit, narrow, snippet);
   }
@@ -789,7 +819,7 @@ const queryFileIdentityRows = async (
           and(
             eq(busabaseAssetUsages.spaceId, spaceId),
             conditions.usage,
-            ilike(fileIdentityText(busabaseAssetUsages.path, usageDisplayName), pattern),
+            indexedContains(fileIdentityText(busabaseAssetUsages.path, usageDisplayName), query),
           ),
         ),
     ),
@@ -803,9 +833,9 @@ const queryFileIdentityRows = async (
             eq(busabaseNodes.spaceId, spaceId),
             isNull(busabaseNodes.archivedAt),
             conditions.holder,
-            ilike(
+            indexedContains(
               fileIdentityText(busabaseNodes.name, busabaseNodes.description, busabaseNodes.slug),
-              pattern,
+              query,
             ),
           ),
         ),
@@ -880,7 +910,7 @@ const currentAssetProjectionCondition = () =>
  * The first lines of the matching chunk of this asset's CURRENT text, or null.
  * Evaluated per returned row, never per candidate.
  */
-const matchedChunkSnippet = (queryDb: DbInstance, spaceId: string, pattern: string) =>
+const matchedChunkSnippet = (queryDb: DbInstance, spaceId: string, query: string) =>
   sql<string>`(${queryDb
     .select({ text: busabaseAssetTextSearchChunks.contentText })
     .from(busabaseAssetTextSearchChunks)
@@ -893,7 +923,7 @@ const matchedChunkSnippet = (queryDb: DbInstance, spaceId: string, pattern: stri
       and(
         eq(busabaseAssetTextSearch.spaceId, spaceId),
         eq(busabaseAssetTextSearchChunks.assetId, busabaseAssets.id),
-        ilike(busabaseAssetTextSearchChunks.contentText, pattern),
+        scannedContains(busabaseAssetTextSearchChunks.contentText, query),
       ),
     )
     .orderBy(asc(busabaseAssetTextSearchChunks.chunkIndex))
@@ -909,6 +939,15 @@ const NAME_LOOKUP_RESERVE_MS = 2_500;
 const FILE_ANSWER_RESERVE_MS = 500;
 /** Below this, the in-order match would rarely finish; keep the first match's answer. */
 const CONTENT_MATCH_IN_ORDER_MIN_MS = 300;
+/** The first text match, through the index: enough for any word the index answers well. */
+const CONTENT_LOOKUP_MS = 250;
+/**
+ * Files whose text the first step of the in-order match reads. Few, so that a
+ * slow database still has a finished step to answer from; each later one reads
+ * four times as many, because every step ranks all the files again, which costs
+ * as much as reading the text of 1,000.
+ */
+const CONTENT_WALK_FIRST_PAGE = 32;
 
 /**
  * Whether the caller can see a file whose text is only partly searchable.
@@ -950,7 +989,6 @@ const searchAssetBackedFiles = async (
 ): Promise<{ results: SortableResult[]; truncated: boolean; timedOut: boolean }> => {
   const db = await getDb();
   const spaceId = getContextSpaceId();
-  const pattern = literalSearchPattern(query);
   // A legacy corpus is warmed independently of the query. Waiting is bounded;
   // the coverage check below applies the caller's exact ACL and scope.
   if (scanContent) await healAssetTextProjections(db, spaceId, { waitMs: 300 });
@@ -970,7 +1008,7 @@ const searchAssetBackedFiles = async (
     }
   };
   const snippetFor = (queryDb: DbInstance) =>
-    scanContent ? matchedChunkSnippet(queryDb, spaceId, pattern) : undefined;
+    scanContent ? matchedChunkSnippet(queryDb, spaceId, query) : undefined;
   // Names first: they answer in a fraction of the request, and a text match may
   // use up whatever it is given. Behind it, a common word's names had no time
   // left and the search failed with thousands of matches (2026-12-24).
@@ -993,7 +1031,6 @@ const searchAssetBackedFiles = async (
           queryDb,
           spaceId,
           query,
-          pattern,
           limit,
           narrow,
           renewTimeout,
@@ -1027,7 +1064,7 @@ const searchAssetBackedFiles = async (
   // not the ones this page shows: the newest file is as likely as any to be
   // missing. Walk the page's own files in its order instead. A complete walk
   // makes the page exact, so there is nothing left to disclose; running out of
-  // time keeps what the first match found.
+  // time keeps what was found.
   const walkInOrder = async () => {
     const inOrderMs = Math.min(
       CONTENT_MATCH_STATEMENT_MS,
@@ -1037,13 +1074,14 @@ const searchAssetBackedFiles = async (
       const until = Date.now() + inOrderMs;
       const orderedIds = new Set<string>();
       let offset = 0;
+      let pageSize = CONTENT_WALK_FIRST_PAGE;
       while (Date.now() < until && orderedIds.size < limit) {
         try {
           const page = await execution.query(async (queryDb) => {
-            const found = await matchAssetTextAssetIdsInOrderPage(queryDb, spaceId, pattern, {
+            const found = await matchAssetTextAssetIdsInOrderPage(queryDb, spaceId, query, {
               statementMs: Math.max(1, until - Date.now()),
               limit: limit - orderedIds.size,
-              pageSize: 32,
+              pageSize,
               offset,
               scope: and(assetUsageScope(queryDb, spaceId, narrow), reachesPage),
               order,
@@ -1065,6 +1103,7 @@ const searchAssetBackedFiles = async (
           if (page.complete) contentTimedOut = false;
           if (page.complete || page.stopped) break;
           offset += page.checkedAssets;
+          pageSize *= 4;
         } catch (error) {
           if (getSearchExecutionOutcome(error) !== "timeout") throw error;
           contentPartial = true;
@@ -1074,35 +1113,41 @@ const searchAssetBackedFiles = async (
       }
     }
   };
-  // A word common in names is common in text too: go straight to page order.
-  if (scanContent && identityProgress.common) {
-    contentPartial = true;
-    await walkInOrder();
-  }
-  if (scanContent && (!identityProgress.common || contentPartial)) {
+  // More matches than one lookup lists: asking again would list the same ones.
+  let indexCapped = false;
+  const matchByIndex = async (statementMs: number) => {
     const before = matchedAssetIds;
     try {
       const match = await execution.query(async (queryDb) =>
-        matchAssetTextAssetIds(queryDb, spaceId, query, pattern, {
-          statementMs: Math.max(
-            500,
-            Math.min(
-              CONTENT_MATCH_STATEMENT_MS,
-              execution.remainingMs() - CONTENT_MATCH_RESERVE_MS,
-            ),
-          ),
-        }),
+        matchAssetTextAssetIds(queryDb, spaceId, query, { statementMs }),
       );
       matchedAssetIds = [...new Set([...before, ...match.assetIds])];
       contentPartial = match.capped;
+      indexCapped = match.capped;
       contentTimedOut = false;
     } catch (error) {
       if (getSearchExecutionOutcome(error) !== "timeout") throw error;
       contentPartial = true;
       contentTimedOut = true;
     }
+  };
+  if (scanContent) {
+    contentPartial = true;
+    // The index answers a rare word completely in milliseconds. A common one it
+    // reads and folds match by match, while the newest files fill the page: a
+    // word that takes longer than this is looked for there. A word common in
+    // names is common in text too, and one without trigrams has no index.
+    if (!identityProgress.common && hasTrigram(query)) await matchByIndex(CONTENT_LOOKUP_MS);
+    if (contentPartial) await walkInOrder();
+    if (contentPartial && !indexCapped) {
+      await matchByIndex(
+        Math.max(
+          500,
+          Math.min(CONTENT_MATCH_STATEMENT_MS, execution.remainingMs() - CONTENT_MATCH_RESERVE_MS),
+        ),
+      );
+    }
   }
-  if (contentPartial && !identityProgress.common) await walkInOrder();
   if (contentTimedOut) timedOut = true;
   // First, because these files are already found and only need reading by id.
   const contentRows =
@@ -1333,7 +1378,7 @@ const searchWithinBudget = async (
               rows: windowRows,
               oldestFirst: parsed.sort === "updated_asc" || parsed.sort === "created_asc",
               scanUntil: Date.now() + matchBudgetMs,
-              indexTimeoutMs: Math.min(matchBudgetMs / 3, 500),
+              indexTimeoutMs: matchBudgetMs / 2,
             },
             progress,
           ),

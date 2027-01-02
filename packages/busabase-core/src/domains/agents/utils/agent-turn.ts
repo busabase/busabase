@@ -116,20 +116,86 @@ export const agentReplyOf = (events: readonly AgentSessionEventVO[]): string => 
 };
 
 /**
- * A tool of the Busabase connection Busabase hands every conversation (its MCP
- * server is named "busabase"): Claude Code names them `mcp__busabase__<tool>`,
- * other agents `busabase.<tool>` or `busabase/<tool>`.
+ * Why the turn ended without the agent finishing, or null when it finished.
+ * Some agents (Codex) stop altogether when told no, and an agent that is signed
+ * out ends its turn with an error: what it said before that ("I'll run it now")
+ * is not an answer.
  */
-const BUSABASE_TOOL = /^(?:tool:\s*)?(?:mcp__busabase__|busabase[./:])[\w-]+/i;
+export const turnCutShort = (events: readonly AgentSessionEventVO[]): string | null => {
+  const asked = new Map<string, { title: string; rejecting: Set<string> }>();
+  let refused: string | null = null;
+  let error: string | null = null;
+  let stopReason: string | undefined;
+  for (const event of events) {
+    const request = event.kind === "permissionRequest" ? event.permissionRequest : undefined;
+    if (request) {
+      asked.set(request.requestId, {
+        title: request.title ?? "use a tool",
+        rejecting: new Set(
+          request.options
+            .filter((option) => option.kind?.startsWith("reject"))
+            .map((option) => option.optionId),
+        ),
+      });
+    }
+    if (event.kind === "permissionResolved" && event.permissionRequestId) {
+      const question = asked.get(event.permissionRequestId);
+      if (question) {
+        refused = question.rejecting.has(event.permissionOptionId ?? "") ? question.title : null;
+      }
+    }
+    if (event.kind === "error" && event.message) error = event.message;
+    for (const translated of translateAcpExtension(event.acpExtension)) {
+      if (translated.type === "lifecycle" && translated.event.type === "turn_finished") {
+        stopReason = translated.event.stopReason;
+      }
+    }
+  }
+  if (stopReason === "error") return error ?? "the agent stopped with an error";
+  if (stopReason !== "cancelled") return null;
+  return refused
+    ? `the agent was told no and stopped there: ${refused}`
+    : "the agent was stopped before it finished";
+};
+
+/**
+ * A tool of the Busabase connection Busabase hands every conversation: Claude Code names them
+ * `mcp__busabase__<tool>`, other agents `busabase.<tool>`, `busabase/<tool>` or `busabase: <tool>`.
+ * The whole name must match: a command such as `busabase/run.sh` is not a tool.
+ */
+const toolOf = (connection: string): RegExp =>
+  new RegExp(
+    `^(?:tool:\\s*)?(?:mcp__(?:${connection})__|(?:${connection})(?:[./]|:\\s?))\\w+$`,
+    "i",
+  );
+/** Where the conversation does not say what its connection is called. */
+const BUSABASE_TOOL = toolOf("(?:busa|vika)base");
+
+/** Changes files, or runs something, whatever it is called. */
+const ACTS_ON_THE_COMPUTER = new Set(["execute", "edit", "delete", "move"]);
 
 export const isBusabaseToolRequest = (
   title: string | undefined,
   toolCall?: Record<string, unknown>,
+  /** Only this connection: an agent may have others to Busabase, with more access. */
+  connection?: string,
 ): boolean => {
+  const tool = connection ? toolOf(connection) : BUSABASE_TOOL;
+  const isTool = (name: unknown) => typeof name === "string" && tool.test(name.trim());
   const meta = toolCall?._meta as { claudeCode?: { toolName?: unknown } } | undefined;
-  const names = [title, toolCall?.title, meta?.claudeCode?.toolName];
-  return names.some((name) => typeof name === "string" && BUSABASE_TOOL.test(name.trim()));
+  // The agent says which tool it is; a title is only text it wrote itself.
+  const toolName = meta?.claudeCode?.toolName;
+  if (toolName !== undefined) return isTool(toolName);
+  if (typeof toolCall?.kind === "string" && ACTS_ON_THE_COMPUTER.has(toolCall.kind)) return false;
+  const input = toolCall?.rawInput as { command?: unknown } | null | undefined;
+  if (input && typeof input === "object" && input.command !== undefined) return false;
+  return isTool(title) || isTool(toolCall?.title);
 };
+
+/** The option that says yes to this one request only, never to the next ones. */
+export const allowOnceOption = <Option extends { optionId: string; kind?: string }>(
+  options: readonly Option[],
+): Option | undefined => options.find((option) => option.kind === "allow_once");
 
 /** Questions the agent asked in the turn that nobody has answered yet. */
 export const openAgentQuestions = (events: readonly AgentSessionEventVO[]): AgentTurnQuestion[] => {
@@ -200,7 +266,7 @@ export const allowBusabaseToolQuestions = async (
   for (const question of questions) {
     const option =
       question.kind === "permission" && question.busabaseTool
-        ? (question.options.find((item) => item.kind === "allow_once") ??
+        ? (allowOnceOption(question.options) ??
           question.options.find((item) => item.kind?.startsWith("allow")))
         : undefined;
     if (!option) {

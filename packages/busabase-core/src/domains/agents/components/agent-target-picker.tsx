@@ -78,7 +78,7 @@ export function AgentTargetPicker({
                 <span className="ml-2 text-muted-foreground text-xs">{target.connectorName}</span>
               ) : null}
             </span>
-            <TransportBadge transport={target.transport} />
+            <TransportBadge slug={target.slug} transport={target.transport} />
           </button>
         </div>
       ))}

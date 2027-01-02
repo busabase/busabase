@@ -16,6 +16,7 @@ const NO_COUNTS = { approved: 0, changes: 0, created: 0, merged: 0, rejected: 0,
 const open = (waiting: WaitingVO | Error, search = "") => {
   window.history.replaceState(null, "", `/inbox${search}`);
   const server = {
+    spaces: { members: vi.fn(async () => []) },
     waiting: {
       list: vi.fn(async (_input?: ListWaitingInput): Promise<WaitingVO> => {
         if (waiting instanceof Error) throw waiting;

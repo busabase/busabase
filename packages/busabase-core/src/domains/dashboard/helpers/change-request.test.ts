@@ -5,6 +5,8 @@ import { coreMessagesEn } from "../../../i18n/messages";
 import { dashboardZhCN } from "../../../i18n/zh-CN";
 import { LIST_OMITTED_LONG_TEXT_VALUE } from "../utils/list-payload-preview";
 import {
+  getChangedFields,
+  getChangeRequestSummary,
   getChangeRequestTitle,
   getOperationImpact,
   getOperationLabel,
@@ -13,6 +15,7 @@ import {
   getRestoredSlugChanges,
   getRestoreToastMessage,
   getViewMoveTargetPosition,
+  groupSameChangeRequests,
 } from "./change-request";
 import { shortIdentifier } from "./format";
 
@@ -172,9 +175,7 @@ describe("a File node's new version", () => {
 
   it("falls back to the generic label when an old payload has no file name", () => {
     const operation = fileVersion({ assetId: "ast_r14" });
-    expect(getOperationTitle(operation, null, coreMessagesEn)).toBe(
-      `Upload new version ${shortIdentifier("cmtmxhviiowgeo2397")}`,
-    );
+    expect(getOperationTitle(operation, null, coreMessagesEn)).toBe("Upload new version");
   });
 });
 
@@ -187,4 +188,130 @@ it("names a new page in the reader's language", () => {
   expect(getOperationLabel(operation, coreMessagesEn)).toBe("Create doc");
   expect(getOperationLabel(operation, dashboardZhCN)).toBe("创建文档");
   expect(getOperationLabel(operation, dashboardDe)).toBe("Erstellen Dokument");
+});
+
+describe("what a row of the list says", () => {
+  const base = {
+    id: "bse_people",
+    name: "People",
+    fields: [
+      { id: "fld_name", slug: "name", name: { en: "Name" }, type: "text", position: 0 },
+      { id: "fld_note", slug: "note", name: { en: "Note" }, type: "longtext", position: 1 },
+      { id: "fld_rare", slug: "rare", name: { en: "Rare" }, type: "select", position: 2 },
+    ],
+  };
+  const operation = (
+    kind: string,
+    payload: Record<string, unknown>,
+    more: Record<string, unknown> = {},
+  ) => ({
+    operation: kind,
+    headCommitId: "cmtmy6tsg7yxv2wdwh",
+    baseFields: null,
+    headCommit: { payload, message: "Add people" },
+    ...more,
+  });
+  const change = (
+    operations: ReturnType<typeof operation>[],
+    more: Record<string, unknown> = {},
+  ): ChangeRequestVO =>
+    ({
+      id: "crq_1",
+      base,
+      status: "in_review",
+      submittedBy: "u1",
+      operations,
+      primaryOperation: operations[0],
+      operationCount: operations.length,
+      ...more,
+    }) as unknown as ChangeRequestVO;
+  const person = (name: string) => operation("record_create", { name });
+
+  it("names the records that several operations are about", () => {
+    const people = change([person("Ada"), person("Alan")]);
+    expect(getChangeRequestTitle(people, coreMessagesEn)).toBe("Create 2 records: Ada, Alan");
+    expect(getChangeRequestTitle(people, dashboardZhCN)).toBe("创建 2 条记录：Ada、Alan");
+    expect(getChangeRequestTitle(people)).toBe("Create 2 records: Ada, Alan");
+  });
+
+  it("does not say what it cannot know about the rest of a big import", () => {
+    const imported = change([person("Ada"), person("Alan")], { operationCount: 50 });
+    expect(getChangeRequestTitle(imported, coreMessagesEn)).toBe("50 changes: Ada, Alan…");
+    // It used to count the two that came along.
+    expect(getChangeRequestSummary(imported, coreMessagesEn)).toBe("50 items");
+  });
+
+  it("counts different kinds together, and one record once", () => {
+    const mixed = change([
+      person("Ada"),
+      operation("record_update", { note: "x" }, { baseFields: { name: "Ada", note: "" } }),
+      operation("base_add_field", { name: { en: "Born" }, slug: "born" }),
+    ]);
+    expect(getChangeRequestTitle(mixed, coreMessagesEn)).toBe("3 changes: Ada, Born");
+  });
+
+  it("names the column and both types, never a commit", () => {
+    const convert = (payload: Record<string, unknown>) =>
+      getChangeRequestTitle(
+        change([
+          operation("base_convert_field", { fromType: "select", newType: "checkbox", ...payload }),
+        ]),
+        dashboardZhCN,
+      );
+    expect(convert({ fieldId: "fld_rare" })).toBe("转换字段 Rare (单选 → 复选框)");
+    // The column is gone since.
+    expect(convert({ fieldId: "fld_gone" })).toBe("转换字段 单选 → 复选框");
+  });
+
+  it("does not end in the word none where there is no node to name", () => {
+    const remove = operation("base_delete_field", { fieldId: "fld_rare" });
+    expect(getOperationImpact(remove as unknown as OperationVO, dashboardZhCN)).toBe("删除字段");
+  });
+
+  it("lists the fields that change, not all that were sent along", () => {
+    const update = (payload: Record<string, unknown>, baseFields: Record<string, unknown>) =>
+      getChangedFields(change([operation("record_update", payload, { baseFields })]));
+    expect(update({ name: "Ada", note: "new", rare: null }, { name: "Ada", note: "old" })).toEqual({
+      isComplete: true,
+      names: ["Note"],
+    });
+    // Both long texts were left out of the list, so whether they differ is not known.
+    expect(
+      update(
+        { name: "Ada L.", note: LIST_OMITTED_LONG_TEXT_VALUE },
+        { name: "Ada", note: LIST_OMITTED_LONG_TEXT_VALUE },
+      ),
+    ).toEqual({ isComplete: false, names: ["Name"] });
+    expect(getChangedFields(change([person("Ada")]))).toEqual({ isComplete: true, names: [] });
+  });
+
+  it("puts copies of one change together, and only real copies", () => {
+    const ada = (more: Record<string, unknown>) => change([person("Ada")], more);
+    const groups = groupSameChangeRequests([
+      ada({ id: "crq_1" }),
+      change([person("Alan")], { id: "crq_2" }),
+      ada({ id: "crq_3" }),
+      ada({ id: "crq_4", submittedBy: "u2" }),
+      ada({ id: "crq_5", status: "approved" }),
+      // The same first one of many says nothing about the others.
+      ada({ id: "crq_6", operationCount: 9 }),
+      ada({ id: "crq_7", operationCount: 9 }),
+    ]);
+    expect(groups.map(({ copies, first }) => [first.id, ...copies.map(({ id }) => id)])).toEqual([
+      ["crq_1", "crq_3"],
+      ["crq_2"],
+      ["crq_4"],
+      ["crq_5"],
+      ["crq_6"],
+      ["crq_7"],
+    ]);
+  });
+
+  it("does not call two alike when a long text was left out of both", () => {
+    const long = (id: string) =>
+      change([operation("record_create", { name: "Ada", note: LIST_OMITTED_LONG_TEXT_VALUE })], {
+        id,
+      });
+    expect(groupSameChangeRequests([long("crq_1"), long("crq_2")])).toHaveLength(2);
+  });
 });

@@ -22,9 +22,10 @@ import { fmt, useCoreI18n, useCoreLocale } from "../../../i18n";
 import { presentCoreError } from "../../../i18n/localize-error";
 import { recordRevertMessages } from "../../../i18n/record-revert";
 import { isRecordCreation } from "../../base/utils/record-revert-plan";
+import { PersonName } from "../../people/components/person-name";
 import { getChangeRequestTitle } from "../helpers/change-request";
 import { getRelationRecordIds } from "../helpers/field";
-import { formatFullTime, formatUserRefLabel } from "../helpers/format";
+import { formatFullTime } from "../helpers/format";
 import { invalidateRecordHistory } from "../helpers/record-history-query";
 import { useLinkedRecords } from "../hooks/use-linked-records";
 import { useDashboardOrpc } from "../orpc-context";
@@ -128,7 +129,6 @@ function ChangeRequestSummaryRow({
   summary: RecordRevertPreviewVO["undoneChangeRequests"][number];
   selected: boolean;
 }) {
-  const messages = useCoreI18n();
   const locale = useCoreLocale();
   const copy = recordRevertMessages[locale];
   return (
@@ -138,7 +138,11 @@ function ChangeRequestSummaryRow({
           {markdownOneLine(summary.message) || summary.id}
         </div>
         <div className="mt-0.5 text-muted-foreground text-xs">
-          {formatUserRefLabel(summary.submittedByUser, summary.submittedBy, messages)}
+          <PersonName
+            className=""
+            fallbackId={summary.submittedBy}
+            user={summary.submittedByUser}
+          />
           {" · "}
           {formatFullTime(summary.mergedAt ?? summary.createdAt, locale)}
         </div>

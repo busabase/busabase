@@ -5,6 +5,7 @@
  */
 import { z } from "zod";
 import { destructiveAutoMerge } from "../../contract/auto-merge";
+import { changeMessage } from "../../contract/create-message";
 
 /**
  * Derived text-slot status for an Asset (Drive Grep Retrieval). `missing` is
@@ -366,9 +367,7 @@ export const EditAssetContentInputSchema = z.object({
     .string()
     .optional()
     .default("Edit file content")
-    .describe(
-      'Explanation shown to the human reviewer. Write a conventional-commit style subject — imperative verb + what + why, e.g. "Fix typo in setup instructions".',
-    ),
+    .describe(changeMessage("Fix typo in setup instructions")),
   submittedBy: z.string().optional().default("agent"),
   autoMerge: destructiveAutoMerge(
     "This rewrites the real mounted file bytes; the previous content stays in the Change Request history, so it is recoverable but not one-click undoable.",

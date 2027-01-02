@@ -53,6 +53,7 @@ const model = {
 function session(id: string, modelOption: AgentSessionVO["modelOption"] = null): AgentSessionVO {
   return {
     id,
+    title: null,
     slug: "agent",
     agentName: "Agent",
     transport: "local-subprocess",

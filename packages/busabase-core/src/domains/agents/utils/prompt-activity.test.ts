@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  getComposerPlaceholder,
-  getPromptActivityState,
-  isComposerDisabled,
-} from "./prompt-activity";
+import { getComposerPlaceholder, getPromptActivityState } from "./prompt-activity";
 
 describe("getPromptActivityState", () => {
   it("keeps Stop available while a restored turn waits for permission without a local send", () => {
@@ -22,36 +18,6 @@ describe("getPromptActivityState", () => {
 
   it("leaves an idle session inactive", () => {
     expect(getPromptActivityState("idle", false)).toEqual({ active: false, starting: false });
-  });
-});
-
-describe("isComposerDisabled", () => {
-  it("disables while a turn is actively streaming", () => {
-    expect(isComposerDisabled("idle", true, false)).toBe(true);
-  });
-
-  it("disables while a permission request is open", () => {
-    expect(isComposerDisabled("waiting_permission", false, false)).toBe(true);
-  });
-
-  it("disables while a config option mutation is pending", () => {
-    expect(isComposerDisabled("idle", false, true)).toBe(true);
-  });
-
-  it("stays enabled for an ended session that isn't streaming, waiting, or mutating", () => {
-    expect(isComposerDisabled("ended", false, false)).toBe(false);
-  });
-
-  it("stays enabled for a failed session that isn't streaming, waiting, or mutating", () => {
-    expect(isComposerDisabled("failed", false, false)).toBe(false);
-  });
-
-  it("stays enabled for an idle session with nothing pending", () => {
-    expect(isComposerDisabled("idle", false, false)).toBe(false);
-  });
-
-  it("stays enabled for a connecting session with nothing pending", () => {
-    expect(isComposerDisabled("connecting", false, false)).toBe(false);
   });
 });
 

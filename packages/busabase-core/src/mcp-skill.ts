@@ -314,7 +314,7 @@ inspect the target -> propose a change request -> check the write response.
 A human reads what you write — in the review inbox while it waits for review, in the history once it has merged. Two things decide whether it reads like "Create Acme Corp" or like "Create cmtmr1th34":
 
 1. **The PRIMARY field** — the Base's *first* field, often \`title\` or \`name\` — becomes the change request's title, relation chips, and search results. Always give it a short, specific, human-readable value. Never an id, a hash, a timestamp, or a placeholder.
-2. **\`message\`** is your commit message, shown under the title. Write it like a conventional-commit subject: imperative verb + what + why. Good: "Add Acme Corp — qualified lead from the June webinar". Bad: "update", "agent change", or omitting it.
+2. **\`message\`** is shown under the title: what changes and why, in one plain sentence. Somebody who was not in your conversation decides by it, so no ids, batch numbers or internal codes. Use the language of the content you change, whatever language you were asked in. Good: "Add Acme Corp — qualified lead from the June webinar" among English rows, "新增客户 Acme：六月线上活动来的，有采购意向" among Chinese ones. Bad: "Add batch 42 rows", "update", or omitting it.
 
 If one change request bundles several operations, give each its own specific message.
 

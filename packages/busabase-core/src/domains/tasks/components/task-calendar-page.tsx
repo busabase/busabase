@@ -4,9 +4,9 @@ import type { QueryKey } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { Partly } from "../../waiting/components/waiting-row";
 import { type PageInput, type PageOf, useEveryPage } from "../hooks/use-every-page";
-import { useKept } from "../hooks/use-kept";
+import { type Opened, useOpenedTask } from "../hooks/use-opened-task";
 import { useTaskCopy } from "../hooks/use-task-copy";
-import { useCalendarStart, useOpenTask } from "../hooks/use-task-layout";
+import { useCalendarStart } from "../hooks/use-task-layout";
 import { weeksFrom } from "../utils/calendar-layout";
 import { addDays, type DaysChange } from "../utils/task-days";
 import { fill, localDay } from "../utils/task-view";
@@ -17,17 +17,6 @@ interface DayFilter {
   from?: string;
   to?: string;
   undated?: boolean;
-}
-
-/** What stands over the calendar. It is still handed over while it closes. */
-export interface Opened<T> {
-  id: string;
-  isOpen: boolean;
-  /** It is not in the calendar any more: finished, or on a day further away. */
-  isGone: boolean;
-  onClose: () => void;
-  /** As the calendar had it last. Not there when only the address names it. */
-  task: T | null;
 }
 
 interface Props<T> {
@@ -75,13 +64,12 @@ export function TaskCalendarPage<T extends { id: string; overdue: boolean }>({
   const partly = [dated, undated, begun].filter(
     (list) => list.isPartly || (list === begun && list.error),
   );
-  const { openId, setOpenId } = useOpenTask();
-  const shownId = useKept(openId);
-  const found = [...tasks, ...begun.items].find(({ id }) => id === openId);
-  const kept = useKept(found);
-  const isSettled = ![dated, undated, begun].some((list) => list.isReading || list.isFetching);
+  const { open, opened } = useOpenedTask(
+    [...tasks, ...begun.items],
+    ![dated, undated, begun].some((list) => list.isReading || list.isFetching),
+  );
   const rows = (some: readonly T[]) => (
-    <ul className="grid gap-2">{some.map((task) => renderRow(task, () => setOpenId(task.id)))}</ul>
+    <ul className="grid gap-2">{some.map((task) => renderRow(task, () => open(task.id)))}</ul>
   );
 
   return (
@@ -102,13 +90,13 @@ export function TaskCalendarPage<T extends { id: string; overdue: boolean }>({
       ) : null}
       <TaskCalendar
         entries={tasks.map(toEntry)}
-        isCovered={openId !== null}
+        isCovered={opened?.isOpen ?? false}
         isReading={dated.isReading || undated.isReading}
         onMove={async (id, change) => {
           const task = tasks.find((one) => one.id === id);
           if (task) await onMove(task, change);
         }}
-        onOpen={setOpenId}
+        onOpen={open}
         onTurn={setStart}
         renderRows={(ids) => rows(tasks.filter(({ id }) => ids.has(id)))}
         weeks={weeks}
@@ -120,15 +108,7 @@ export function TaskCalendarPage<T extends { id: string; overdue: boolean }>({
           {fill(copy.calendarCut, { count: Math.max(dated.items.length, undated.items.length) })}
         </p>
       ) : null}
-      {shownId
-        ? renderOpened({
-            id: shownId,
-            isOpen: openId !== null,
-            isGone: openId !== null && !found && isSettled,
-            onClose: () => setOpenId(null),
-            task: kept?.id === shownId ? kept : null,
-          })
-        : null}
+      {opened ? renderOpened(opened) : null}
     </div>
   );
 }

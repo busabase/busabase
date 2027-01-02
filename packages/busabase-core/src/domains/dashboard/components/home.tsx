@@ -14,7 +14,12 @@ import { HomeWeek, useNextDays } from "../../tasks/components/home-week";
 import { useStandBack } from "../../tasks/hooks/use-stand-back";
 import { HomeWaiting } from "../../waiting/components/home-waiting";
 import { useWaiting } from "../../waiting/hooks/use-waiting";
-import { type ActivityEvent, buildActivityEventFromItem } from "../helpers/activity-events";
+import {
+  type ActivityEvent,
+  buildActivityEventFromItem,
+  MOST_REPEATS,
+  withoutRepeats,
+} from "../helpers/activity-events";
 import {
   getChangeRequestScopeName,
   getChangeRequestTitle,
@@ -227,13 +232,16 @@ export function HomeView({
   const keepFocus = useKeepFocus<HTMLDivElement>();
 
   const activityQuery = useQuery(
-    orpc.activity.listPaged.queryOptions({ input: { limit: HOME_ACTIVITY_PREVIEW_COUNT } }),
+    orpc.activity.listPaged.queryOptions({
+      input: { limit: HOME_ACTIVITY_PREVIEW_COUNT * MOST_REPEATS },
+    }),
   );
   const activityEvents = useMemo(
     () =>
-      (activityQuery.data?.items ?? [])
+      withoutRepeats(activityQuery.data?.items ?? [])
         .map((item) => buildActivityEventFromItem(item, messages))
-        .filter((event): event is ActivityEvent => event !== null),
+        .filter((event): event is ActivityEvent => event !== null)
+        .slice(0, HOME_ACTIVITY_PREVIEW_COUNT),
     [activityQuery.data, messages],
   );
 
@@ -318,7 +326,7 @@ export function HomeView({
           ) : null}
           {showSections ? (
             <>
-              <HomeWeek tasks={nextDays.tasks} />
+              <HomeWeek days={nextDays} orpc={orpc} />
 
               {/* An empty "Waiting for you" card is exactly the cold greeting this
                 landing page exists to avoid: then it is one quiet line. Not before

@@ -3,6 +3,7 @@ import {
   formatFileSize,
   getFileTooLargeErrorData,
 } from "open-domains/attachments/utils";
+import { CONVERT_FIELD_GONE_MESSAGE } from "../domains/base/utils/field-conversion";
 import {
   FORM_REQUIRED_WHITEBOARD_MESSAGE,
   FORM_WHITEBOARD_UNSUPPORTED_MESSAGE,
@@ -45,6 +46,9 @@ export const VIEW_TOO_LARGE_MESSAGE =
 const MAX_PRESENTED_ERROR_LENGTH = 300;
 
 export function localizeCoreErrorMessage(messages: CoreI18nMessages, message: string): string {
+  if (message === CONVERT_FIELD_GONE_MESSAGE) {
+    return messages.base.conversionFieldGone;
+  }
   if (message === FORM_SUBMISSION_KEY_CONFLICT_MESSAGE) {
     return messages.form.submissionChanged;
   }

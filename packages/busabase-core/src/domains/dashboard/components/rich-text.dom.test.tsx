@@ -29,7 +29,7 @@ const show = async (text: string, done?: string, mentions: CommentMentionVO[] = 
 };
 
 const chips = (container: HTMLElement) =>
-  [...container.querySelectorAll("span[title]")].map(({ textContent }) => textContent);
+  [...container.querySelectorAll("[data-mention]")].map(({ textContent }) => textContent);
 
 describe("RichText", () => {
   it("shows a text without Markdown as it was typed", async () => {

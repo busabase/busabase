@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readAgentSignal, unknownReaderName } from "./agent-reader";
+import { isCrawlerOrPreview, readAgentSignal, unknownReaderName } from "./agent-reader";
 
 const CHROME =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
@@ -139,5 +139,23 @@ describe("naming a reader we may have missed", () => {
     expect(name({ "user-agent": "X/1", cookie: "better-auth.session_token=a" })).toBeNull();
     expect(name({ "user-agent": "Slackbot-LinkExpanding 1.0" })).toBeNull();
     expect(name({ "user-agent": "curl/8.5.0", accept: "*/*" })).toBeNull();
+  });
+});
+
+describe("who draws a card for a link", () => {
+  const draws = (userAgent?: string) =>
+    isCrawlerOrPreview(new Headers(userAgent ? { "user-agent": userAgent } : {}));
+
+  it.each([
+    "facebookexternalhit/1.1",
+    "WhatsApp/2.23.20.0",
+    "Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)",
+    "TelegramBot (like TwitterBot)",
+  ])("%s does", (userAgent) => {
+    expect(draws(userAgent)).toBe(true);
+  });
+
+  it.each([CHROME, "curl/8.5.0", "Claude-User/1.0", undefined])("%s does not", (userAgent) => {
+    expect(draws(userAgent)).toBe(false);
   });
 });

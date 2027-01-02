@@ -1,8 +1,11 @@
 import { eventIterator, oc } from "@orpc/contract";
 import { z } from "zod";
 import {
+  AddComputerAgentInputSchema,
   AgentAnswerVOSchema,
   AgentCatalogEntryVOSchema,
+  AgentComputerInputSchema,
+  AgentComputersVOSchema,
   AgentConnectionDetailVOSchema,
   AgentConnectionInputSchema,
   AgentConnectionIssueVOSchema,
@@ -27,7 +30,9 @@ import {
   ListAgentSessionsPagedInputSchema,
   ListAgentsOutputSchema,
   PromptAgentSessionInputSchema,
+  RenameAgentComputerInputSchema,
   RenameAgentConnectionInputSchema,
+  RenameAgentSessionInputSchema,
   ResolveAgentResourceInputSchema,
   RespondToAgentInputSchema,
   RespondToAgentPermissionInputSchema,
@@ -154,6 +159,21 @@ export const agentsContract = {
       .output(AgentConnectionDetailVOSchema),
   },
 
+  /** The caller's own computers and the agents on them. */
+  computers: {
+    list: agentProcedure.output(AgentComputersVOSchema),
+    addAgent: agentProcedure
+      .input(AddComputerAgentInputSchema)
+      .output(z.object({ slug: z.string() })),
+    rename: agentProcedure
+      .input(RenameAgentComputerInputSchema)
+      .output(z.object({ ok: z.boolean() })),
+    /** Ends its conversations here and signs the computer out of every space. */
+    disconnect: agentProcedure
+      .input(AgentComputerInputSchema)
+      .output(z.object({ ok: z.boolean() })),
+  },
+
   sessions: {
     list: agentProcedure.output(AgentSessionVOSchema.array()),
 
@@ -196,6 +216,9 @@ export const agentsContract = {
     cancel: agentProcedure.input(AgentSessionIdInputSchema).output(z.object({ ok: z.boolean() })),
 
     close: agentProcedure.input(AgentSessionIdInputSchema).output(z.object({ ok: z.boolean() })),
+
+    /** Name one conversation for good; ended ones too, since they stay in the list. */
+    rename: agentProcedure.input(RenameAgentSessionInputSchema).output(AgentSessionVOSchema),
 
     /**
      * Answer a pending `session/request_permission`. There is no auto-approve

@@ -6,8 +6,22 @@ import {
   type listActivityResponseSchema,
   listRecordActivityPagedInputSchema,
 } from "busabase-contract/contract/activity-schemas";
+import { activityTypeOf, auditActionsOfType } from "busabase-contract/contract/activity-types";
 import type { AuditEventVO, ChangeRequestVO, RecordVO } from "busabase-contract/types";
-import { and, type Column, desc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  type Column,
+  desc,
+  eq,
+  exists,
+  gte,
+  inArray,
+  lt,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
+import type { PgColumn } from "drizzle-orm/pg-core";
 import type { z } from "zod";
 
 // oRPC handlers return values matching the contract output schema's INPUT type
@@ -20,6 +34,7 @@ import { getDb } from "../db";
 import {
   busabaseAuditEvents,
   busabaseChangeRequests,
+  busabaseCommits,
   busabaseOperations,
   busabaseRecords,
 } from "../db/schema";
@@ -145,6 +160,29 @@ export const listActivityPaged = async (
   const spaceId = getContextSpaceId();
   const initialCursor = parsed.cursor ? decodeActivityCursor(parsed.cursor) : null;
   const batchSize = limit + 1;
+  const { actorId, from, to, type } = parsed;
+  // Change requests, operations and records are changes; every other type is in the audit log.
+  const hasChanges = !type || type === "changes";
+  const isSparse = Boolean(actorId || type);
+  const during = (at: PgColumn) =>
+    and(from ? gte(at, new Date(from)) : undefined, to ? lt(at, new Date(to)) : undefined);
+  /** Whose name the row carries: whoever wrote the commit it shows. */
+  const writtenByActor = (headCommitId: Column) =>
+    actorId
+      ? exists(
+          db
+            .select({ one: sql`1` })
+            .from(busabaseCommits)
+            .where(
+              and(
+                eq(busabaseCommits.id, headCommitId),
+                // Or PostgreSQL may read the commits of every space to find theirs.
+                eq(busabaseCommits.spaceId, spaceId),
+                eq(busabaseCommits.author, actorId),
+              ),
+            ),
+        )
+      : undefined;
 
   // Access is decided in each source's WHERE — the same rule
   // `assertAuditSubjectPermission(event, "read")` applies per event (see
@@ -175,10 +213,15 @@ export const listActivityPaged = async (
   const fetchWindow = async (cursor: typeof initialCursor) => {
     const readChangeRequests = () => {
       const { id, spaceId: inSpace, updatedAt } = busabaseChangeRequests;
-      const where = and(eq(inSpace, spaceId), keysetFor("change_request", updatedAt, id, cursor));
+      const where = and(
+        eq(inSpace, spaceId),
+        actorId ? eq(busabaseChangeRequests.submittedBy, actorId) : undefined,
+        during(updatedAt),
+        keysetFor("change_request", updatedAt, id, cursor),
+      );
       return readNewestFirst(
         db,
-        { table: busabaseChangeRequests, at: updatedAt, id, where },
+        { table: busabaseChangeRequests, at: updatedAt, id, where, isSparse },
         batchSize,
         ({ newest, plan, within }) => {
           const acl = changeRequestAcl(id, plan);
@@ -207,11 +250,13 @@ export const listActivityPaged = async (
               eq(busabaseOperations.mergedRecordId, recordId),
             )
           : undefined,
+        writtenByActor(busabaseOperations.headCommitId),
+        during(updatedAt),
         keysetFor("operation", updatedAt, id, cursor),
       );
       return readNewestFirst(
         db,
-        { table: busabaseOperations, at: updatedAt, id, where },
+        { table: busabaseOperations, at: updatedAt, id, where, isSparse },
         batchSize,
         ({ newest, plan, within }) => {
           const acl = changeRequestAcl(changeRequestId, plan);
@@ -237,11 +282,13 @@ export const listActivityPaged = async (
         // Match the feed's record source (records.list is active-only), so
         // archived records don't flood the activity feed with new events.
         eq(status, "active"),
+        writtenByActor(busabaseRecords.headCommitId),
+        during(updatedAt),
         keysetFor("record", updatedAt, id, cursor),
       );
       return readNewestFirst(
         db,
-        { table: busabaseRecords, at: updatedAt, id, where },
+        { table: busabaseRecords, at: updatedAt, id, where, isSparse },
         batchSize,
         ({ newest, plan, within }) =>
           db
@@ -257,11 +304,14 @@ export const listActivityPaged = async (
       const where = and(
         eq(inSpace, spaceId),
         recordId ? eq(busabaseAuditEvents.recordId, recordId) : undefined,
+        actorId ? eq(busabaseAuditEvents.actorId, actorId) : undefined,
+        type ? inArray(busabaseAuditEvents.action, auditActionsOfType(type)) : undefined,
+        during(createdAt),
         keysetFor("audit", createdAt, id, cursor),
       );
       return readNewestFirst(
         db,
-        { table: busabaseAuditEvents, at: createdAt, id, where },
+        { table: busabaseAuditEvents, at: createdAt, id, where, isSparse },
         batchSize,
         ({ newest, plan, within }) => {
           const acl = auditAcl(plan);
@@ -286,9 +336,9 @@ export const listActivityPaged = async (
       );
     };
     const [crRows, opRows, recordRows, auditRows] = await Promise.all([
-      recordId ? [] : readChangeRequests(),
-      readOperations(),
-      recordId ? [] : readRecords(),
+      recordId || !hasChanges ? [] : readChangeRequests(),
+      hasChanges ? readOperations() : [],
+      recordId || !hasChanges ? [] : readRecords(),
       readAuditEvents(),
     ]);
     const events: RawEvent[] = [
@@ -454,7 +504,8 @@ export const listActivityPaged = async (
   const changeRequestIds = [
     ...new Set(
       page
-        .filter((event) => event.kind === "change_request" || event.kind === "operation")
+        // An audit event about a record is named after the record.
+        .filter((event) => event.kind !== "audit" || !event.recordId)
         .map((event) => event.changeRequestId)
         .filter((id): id is string => Boolean(id)),
     ),
@@ -567,6 +618,7 @@ export const listActivityPaged = async (
           record: event.recordId ? (recordById.get(event.recordId) ?? null) : null,
           task: taskById.get(taskIdOf.get(event.id) ?? "") ?? null,
           node: nodeById.get(event.nodeId ?? "") ?? null,
+          changeRequest: crById.get(event.changeRequestId ?? "") ?? null,
         });
     }
   }
@@ -593,6 +645,7 @@ export const buildActivityItemsFromVOs = (
   auditEvents: AuditEventVO[],
 ): ActivityItem[] => {
   const recordById = new Map(records.map((record) => [record.id, record]));
+  const crById = new Map(changeRequests.map((changeRequest) => [changeRequest.id, changeRequest]));
   const items: ActivityItem[] = [];
   for (const changeRequest of changeRequests) {
     items.push({ kind: "change_request", timestamp: changeRequest.updatedAt, changeRequest });
@@ -614,9 +667,38 @@ export const buildActivityItemsFromVOs = (
       timestamp: auditEvent.createdAt,
       auditEvent,
       record: auditEvent.recordId ? (recordById.get(auditEvent.recordId) ?? null) : null,
+      changeRequest: crById.get(auditEvent.changeRequestId ?? "") ?? null,
     });
   }
   return items.sort(
     (first, second) => new Date(second.timestamp).getTime() - new Date(first.timestamp).getTime(),
   );
+};
+
+/** The filters of `listActivityPaged`, for a list that is already in memory (the demo). */
+export const matchesActivityFilters = (
+  item: ActivityItem,
+  filters: z.input<typeof listActivityPagedInputSchema>,
+): boolean => {
+  const { actorId, from, to, type } = filters ?? {};
+  const at = new Date(item.timestamp);
+  if ((from && at < new Date(from)) || (to && at >= new Date(to))) return false;
+  if (type && type !== (item.kind === "audit" ? activityTypeOf(item.auditEvent.action) : "changes"))
+    return false;
+  return !actorId || actorId === actorOf(item);
+};
+
+/** Whose name the row of an item carries. */
+const actorOf = (item: ActivityItem): string | undefined => {
+  switch (item.kind) {
+    case "change_request":
+      return item.changeRequest.submittedBy;
+    case "operation":
+      return item.changeRequest.operations.find(({ id }) => id === item.operationId)?.headCommit
+        .author;
+    case "record":
+      return item.record.headCommit.author;
+    case "audit":
+      return item.auditEvent.actorId;
+  }
 };

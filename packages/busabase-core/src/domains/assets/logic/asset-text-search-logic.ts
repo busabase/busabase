@@ -10,7 +10,6 @@ import {
   eq,
   exists,
   gt,
-  ilike,
   isNull,
   lt,
   max,
@@ -27,6 +26,7 @@ import {
   busabaseAssetUsages,
   busabaseNodes,
 } from "../../../db/schema";
+import { containsText, hasTrigram, scannedContains } from "../../../logic/text-match";
 import {
   busabaseAssetTextSearch,
   busabaseAssetTextSearchChunks,
@@ -499,13 +499,13 @@ export const assetTextCoverageGap = async (
  * wildcards holds three word characters. Anything shorter has no trigrams, so
  * the match must read every stored chunk.
  */
-export const queryUsesTrigramIndex = (query: string): boolean => /[\p{L}\p{N}]{3,}/u.test(query);
+export const queryUsesTrigramIndex = hasTrigram;
 
 /** Matching chunks read for one search; more means the answer may be incomplete. */
 export const ASSET_TEXT_MATCH_MAX_CHUNKS = 2_000;
 
 /**
- * Assets whose CURRENT indexed text contains `pattern`.
+ * Assets whose CURRENT indexed text contains `query`.
  *
  * Runs in its own statement, never inside the row query. Chunk text sits in
  * TOAST, so the heap has a few hundred pages however much text there is, and
@@ -530,14 +530,17 @@ export const matchAssetTextAssetIds = async (
   db: Db,
   spaceId: string,
   query: string,
-  pattern: string,
   opts: { statementMs: number; maxChunks?: number },
 ): Promise<{ assetIds: string[]; capped: boolean }> => {
   const maxChunks = opts.maxChunks ?? ASSET_TEXT_MATCH_MAX_CHUNKS;
   await db.execute(sql`select set_config('statement_timeout', ${String(opts.statementMs)}, true)`);
-  if (queryUsesTrigramIndex(query)) {
-    await db.execute(sql`select set_config('enable_seqscan', 'off', true)`);
-  }
+  await db.execute(
+    queryUsesTrigramIndex(query)
+      ? sql`select set_config('enable_seqscan', 'off', true)`
+      : // Asset by asset from the space's own: a hash join would read the text
+        // of every space first.
+        sql`select set_config('enable_seqscan', 'off', true), set_config('enable_hashjoin', 'off', true), set_config('enable_mergejoin', 'off', true)`,
+  );
   const rows = await db
     .select({ assetId: busabaseAssetTextSearchChunks.assetId })
     .from(busabaseAssetTextSearchChunks)
@@ -556,7 +559,7 @@ export const matchAssetTextAssetIds = async (
     .where(
       and(
         eq(busabaseAssetTextSearch.spaceId, spaceId),
-        ilike(busabaseAssetTextSearchChunks.contentText, pattern),
+        containsText(busabaseAssetTextSearchChunks.contentText, query),
       ),
     )
     .limit(maxChunks + 1);
@@ -594,7 +597,7 @@ export const matchAssetTextAssetIds = async (
 export const matchAssetTextAssetIdsInOrderPage = async (
   db: Db,
   spaceId: string,
-  pattern: string,
+  query: string,
   opts: {
     statementMs: number;
     limit: number;
@@ -697,7 +700,7 @@ export const matchAssetTextAssetIdsInOrderPage = async (
       and(
         lt(page.chunksBefore, maxChunks),
         eq(busabaseAssetTextSearchChunks.assetId, page.assetId),
-        ilike(busabaseAssetTextSearchChunks.contentText, pattern),
+        scannedContains(busabaseAssetTextSearchChunks.contentText, query),
       ),
     )
     .limit(1)
@@ -733,13 +736,13 @@ export interface AssetTextInOrderPage {
 export const matchAssetTextAssetIdsInOrder = async (
   db: Db,
   spaceId: string,
-  pattern: string,
+  query: string,
   opts: Parameters<typeof matchAssetTextAssetIdsInOrderPage>[3],
 ): Promise<{ assetIds: string[]; complete: boolean }> => {
   const assetIds = new Set<string>();
   let offset = opts.offset ?? 0;
   while (true) {
-    const page = await matchAssetTextAssetIdsInOrderPage(db, spaceId, pattern, {
+    const page = await matchAssetTextAssetIdsInOrderPage(db, spaceId, query, {
       ...opts,
       offset,
       limit: opts.limit - assetIds.size,

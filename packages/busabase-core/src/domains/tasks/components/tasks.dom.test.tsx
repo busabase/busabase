@@ -104,6 +104,58 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
+describe("the tasks of one person", () => {
+  const asked = (server: ReturnType<typeof serve>["server"]) =>
+    server.tasks.list.mock.calls.map(([input]) => input);
+
+  it("shows what they have to do, and keeps the choice in the address", async () => {
+    const { orpc, server } = serve([taskFixture({ id: "a", title: "Hang the lights" })]);
+    window.history.replaceState(null, "", "/tasks");
+    show(<TasksView id={null} orpc={orpc} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Person" }));
+    fireEvent.click(screen.getByRole("button", { name: /Ana/ }));
+    const heading = await screen.findByRole("heading", { name: /^Ana has to do/ });
+    const list = heading.closest("section") as HTMLElement;
+    expect(await within(list).findByText("Hang the lights")).toBeTruthy();
+    expect(window.location.search).toBe("?taskPerson=ana");
+    expect(asked(server)).toContainEqual(
+      expect.objectContaining({ person: "ana", view: "assigned", page: 1 }),
+    );
+    press("Clear filters");
+    expect(await screen.findByRole("heading", { name: /^Your turn/ })).toBeTruthy();
+  });
+
+  it("combines with the status and with words", async () => {
+    const { orpc, server } = serve([
+      taskFixture({ id: "a", title: "Hang the lights" }),
+      taskFixture({ id: "b", title: "Long done", status: "done" }),
+    ]);
+    window.history.replaceState(null, "", "/tasks?taskPerson=ana&taskStatus=closed");
+    show(<TasksView id={null} orpc={orpc} />);
+    expect(await screen.findByText("Long done")).toBeTruthy();
+    expect(screen.queryByText("Hang the lights")).toBeNull();
+    write(screen.getByRole("searchbox"), "done");
+    await waitFor(() =>
+      expect(asked(server)).toContainEqual(
+        expect.objectContaining({ person: "ana", query: "done", status: "closed" }),
+      ),
+    );
+  });
+
+  it("is on the calendar as well, without what the reader wrote down for themselves", async () => {
+    const { orpc, server } = serve([taskFixture({ id: "a", title: "Hang the lights" })]);
+    window.history.replaceState(null, "", "/tasks?taskLayout=calendar&taskPerson=ana");
+    show(<TasksView id={null} orpc={orpc} />);
+    await waitFor(() =>
+      expect(asked(server)).toContainEqual(
+        expect.objectContaining({ person: "ana", undated: true }),
+      ),
+    );
+    expect(server.personalTasks.list).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Status" })).toBeNull();
+  });
+});
+
 describe("the task page", () => {
   it("says on each tab how many of its tasks wait for the reader", async () => {
     const { orpc } = serve([taskFixture({ id: "a", title: "Mine to do" })]);

@@ -37,28 +37,27 @@ const MAX_FOUND = 2000;
 /** Permissions are checked afterwards, only until the page is full: see `findReadableComments`. */
 const CHECKED_AT_ONCE = 100;
 
-const findDiscussions = (db: Db, view: ListDiscussionsInput["view"]): PromiseLike<Found[]> => {
+const findDiscussions = (
+  db: Db,
+  { authorId, view }: Pick<ListDiscussionsInput, "authorId" | "view">,
+): PromiseLike<Found[]> => {
   const spaceId = getContextSpaceId();
   const root = alias(busabaseComments, "discussion_root");
-  const mine = alias(busabaseComments, "discussion_mine");
+  const said = alias(busabaseComments, "discussion_said");
   const discussion = discussionOf();
   const atEnd = (order: SQL) =>
     sql<string>`(array_agg(${busabaseComments.id} order by ${busabaseComments.createdAt} ${order}, ${busabaseComments.id} ${order}))[1]`;
+  const joinedBy = (personId: string) =>
+    inArray(
+      discussion,
+      db
+        .select({ discussion: discussionOf(said) })
+        .from(said)
+        .where(and(eq(said.spaceId, spaceId), eq(said.authorId, personId), isNull(said.deletedAt))),
+    );
   const isWanted =
     view === "joined"
-      ? inArray(
-          discussion,
-          db
-            .select({ discussion: discussionOf(mine) })
-            .from(mine)
-            .where(
-              and(
-                eq(mine.spaceId, spaceId),
-                eq(mine.authorId, resolveActorId(CURRENT_USER_ID)),
-                isNull(mine.deletedAt),
-              ),
-            ),
-        )
+      ? joinedBy(resolveActorId(CURRENT_USER_ID))
       : // What is said in a task ends with the task, and the task page lists those.
         and(
           isNull(busabaseComments.taskId),
@@ -74,7 +73,14 @@ const findDiscussions = (db: Db, view: ListDiscussionsInput["view"]): PromiseLik
     })
     .from(busabaseComments)
     .innerJoin(root, eq(root.id, rootId))
-    .where(and(eq(busabaseComments.spaceId, spaceId), isNull(busabaseComments.deletedAt), isWanted))
+    .where(
+      and(
+        eq(busabaseComments.spaceId, spaceId),
+        isNull(busabaseComments.deletedAt),
+        isWanted,
+        authorId ? joinedBy(authorId) : undefined,
+      ),
+    )
     .groupBy(discussion)
     .orderBy(desc(sql`max(${busabaseComments.createdAt})`), desc(discussion))
     .limit(MAX_FOUND);
@@ -176,12 +182,12 @@ const describe = async (db: Db, found: readonly Found[]): Promise<DiscussionVO[]
  */
 export const listDiscussions = async (
   db: Db,
-  { page, pageSize, view }: ListDiscussionsInput,
+  { authorId, page, pageSize, view }: ListDiscussionsInput,
 ): Promise<DiscussionPageVO> => {
   const start = (page - 1) * pageSize;
   const wanted = start + pageSize + 1;
   const readable: Found[] = [];
-  const found = await findDiscussions(db, view);
+  const found = await findDiscussions(db, { authorId, view });
   for (let from = 0; from < found.length && readable.length < wanted; from += CHECKED_AT_ONCE) {
     const some = found.slice(from, from + CHECKED_AT_ONCE);
     const comments = await loadComments(

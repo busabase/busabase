@@ -29,6 +29,8 @@ import {
   trimmedSubmission,
 } from "../../../logic/comment-mentions";
 import { isPeopleFieldType } from "../../base/field-types";
+import { PeopleInText, PersonLink, PersonName } from "../../people/components/person-name";
+import { markPeople } from "../../people/utils/people-in-text";
 import { PreparedForTask, WaitsForTheirOk, YourOk } from "../../tasks/components/draft-review";
 import {
   changeRequestStatusLabel,
@@ -58,7 +60,6 @@ import { useDashboardOrpc } from "../orpc-context";
 import { useIsAnonymousVisitor } from "../visitor-context";
 import { SubjectCommentThread } from "./comments";
 import { FieldConversionPreview } from "./field-conversion-preview";
-import { UserRefButton } from "./identity";
 import { memberUserMap, useSpaceMemberRoster } from "./member-field";
 import { useMentionComposer } from "./mention-picker";
 import { AgentStartsHint, MentionTextarea } from "./mention-textarea";
@@ -614,11 +615,7 @@ export function ReviewTimelineEntry({
       </span>
       <div className="min-w-0">
         <div className="text-sm">
-          <UserRefButton
-            fallbackId={review.reviewerId}
-            user={review.reviewer}
-            title={messages.identity.reviewerDetail}
-          />{" "}
+          <PersonName fallbackId={review.reviewerId} user={review.reviewer} />{" "}
           {approved ? messages.review.approvedChangeRequest : messages.review.requestedChanges}
           <span className="ml-2 text-muted-foreground text-xs">
             {formatDetailTime(review.createdAt, locale)}
@@ -643,11 +640,7 @@ export function MergeTimelineEntry({ event }: { event: AuditEventVO }) {
       </span>
       <div className="min-w-0">
         <div className="text-sm">
-          <UserRefButton
-            fallbackId={event.actorId}
-            user={event.actor}
-            title={messages.identity.mergerDetail}
-          />{" "}
+          <PersonName fallbackId={event.actorId} user={event.actor} />{" "}
           {messages.review.mergedThisChangeRequest}
           <span className="ml-2 text-muted-foreground text-xs">
             {formatDetailTime(event.createdAt, locale)}
@@ -669,11 +662,7 @@ export function RevisionTimelineEntry({ event }: { event: AuditEventVO }) {
       </span>
       <div className="min-w-0">
         <div className="text-sm">
-          <UserRefButton
-            fallbackId={event.actorId}
-            user={event.actor}
-            title={messages.identity.reviewerDetail}
-          />{" "}
+          <PersonName fallbackId={event.actorId} user={event.actor} />{" "}
           {messages.review.revisedThisChangeRequest}
           <span className="ml-2 text-muted-foreground text-xs">
             {formatDetailTime(event.createdAt, locale)}
@@ -1201,15 +1190,15 @@ export function ChangeRequestReviewLayout({
   const { task } = changeRequest;
   const isSettled = !["in_review", "changes_requested", "approved"].includes(changeRequest.status);
   const heldForYou = orpc && task?.heldForYou && task.id ? { orpc, taskId: task.id } : null;
+  const people = markPeople((user) => formatUserRefLabel(user, null, messages));
   // Nobody reviews this one yet: it waits for one person's yes.
   const waitsForOk =
     task?.heldFor && changeRequest.status === "in_review"
       ? task.heldForYou
         ? taskMessages[locale].needsYourOk
-        : fmt(taskMessages[locale].needsOk, {
-            name: formatUserRefLabel(task.heldFor, task.heldFor.id, messages),
-          })
+        : fmt(taskMessages[locale].needsOk, { name: people.nameOf(task.heldFor) })
       : null;
+  const okSentence = waitsForOk ? <PeopleInText parts={people.split(waitsForOk)} /> : null;
   const submissionIdentity = resolveSubmissionIdentity(
     changeRequest.submittedByUser,
     changeRequest.submittedBy,
@@ -1283,17 +1272,12 @@ export function ChangeRequestReviewLayout({
               channelLabel={submissionIdentity.channelLabel}
               credentialLabel={submissionIdentity.credentialLabel}
               owner={
-                changeRequest.submittedByUser ? (
-                  <UserRefButton
-                    fallbackId={changeRequest.submittedBy}
-                    label={submissionIdentity.ownerLabel}
-                    labelClassName="font-medium text-muted-foreground"
-                    title={messages.identity.submitterDetail}
-                    user={changeRequest.submittedByUser}
-                  />
-                ) : (
-                  <span className="font-medium">{submissionIdentity.ownerLabel}</span>
-                )
+                <PersonLink
+                  className="font-medium underline-offset-2 [a&]:hover:underline"
+                  person={changeRequest.submittedByUser}
+                >
+                  {submissionIdentity.ownerLabel}
+                </PersonLink>
               }
             />
             {changeRequest.sourceAttribution?.playbook ? (
@@ -1327,7 +1311,7 @@ export function ChangeRequestReviewLayout({
               <span
                 className={`rounded-full px-2 py-0.5 font-medium text-xs ${statusTone(changeRequest.status)}`}
               >
-                {waitsForOk ?? changeRequestStatusLabel(changeRequest.status, messages)}
+                {okSentence ?? changeRequestStatusLabel(changeRequest.status, messages)}
               </span>
               {getChangeRequestRiskHints(changeRequest, messages).map((risk) => (
                 <span
@@ -1409,17 +1393,15 @@ export function ChangeRequestReviewLayout({
 
           <SidebarPanel quiet title={messages.common.description}>
             <div className="mb-3 text-sm">
-              {waitsForOk ?? getChangeRequestReviewMessage(changeRequest, messages)}
+              {okSentence ?? getChangeRequestReviewMessage(changeRequest, messages)}
             </div>
             {approvedReview ? (
               <SidebarRow
                 label={messages.review.approvedBy}
                 value={
                   <span className="inline-flex min-w-0 items-center gap-1">
-                    <UserRefButton
+                    <PersonName
                       fallbackId={approvedReview.reviewerId}
-                      labelClassName="font-medium"
-                      title={messages.identity.reviewerDetail}
                       user={approvedReview.reviewer}
                     />
                     <span className="shrink-0">·</span>
@@ -1435,12 +1417,7 @@ export function ChangeRequestReviewLayout({
                 label={messages.review.mergedBy}
                 value={
                   <span className="inline-flex min-w-0 items-center gap-1">
-                    <UserRefButton
-                      fallbackId={mergeEvent.actorId}
-                      labelClassName="font-medium"
-                      title={messages.identity.mergerDetail}
-                      user={mergeEvent.actor}
-                    />
+                    <PersonName fallbackId={mergeEvent.actorId} user={mergeEvent.actor} />
                     <span className="shrink-0">·</span>
                     <span className="shrink-0">
                       {formatDetailTime(mergeEvent.createdAt, locale)}

@@ -36,10 +36,21 @@ export interface NewestFirstStep {
  *
  * `where` are the conditions of `read` other than access: what the caller would
  * walk if it could see everything. `read` runs once or twice.
+ *
+ * `isSparse` says that `where` may hold for few of the rows, such as those of one
+ * person. The walk would then check access on every row it passes, also on the ones
+ * of everybody else: 2.5 to 8 s for somebody who did 30 of 660,000 things. So the
+ * newest {@link NEAR_ROWS} that fit are picked first, and only those are checked.
  */
 export const readNewestFirst = async <Row>(
   db: Db,
-  source: { table: PgTable; at: PgColumn; id: PgColumn; where: SQL | undefined },
+  source: {
+    table: PgTable;
+    at: PgColumn;
+    id: PgColumn;
+    where: SQL | undefined;
+    isSparse?: boolean;
+  },
   size: number,
   read: (step: NewestFirstStep) => Promise<Row[]>,
 ): Promise<Row[]> => {
@@ -51,10 +62,20 @@ export const readNewestFirst = async <Row>(
       .orderBy(desc(source.at), desc(source.id))
       .limit(1)
       .offset(NEAR_ROWS);
+  const picked = () =>
+    db
+      .select({ value: source.id })
+      .from(source.table)
+      .where(source.where)
+      .orderBy(desc(source.at), desc(source.id))
+      .limit(NEAR_ROWS + 1);
   const near = await read({
     plan: "few",
     // By id as well: an import writes any number of rows at one and the same moment.
-    within: sql`(${source.at}, ${source.id}) >= (coalesce((${edge(source.at)}), '-infinity'::timestamptz), coalesce((${edge(source.id)}), ''))`,
+    within: source.isSparse
+      ? // An array, not a join: PostgreSQL then looks those rows up and nothing else.
+        sql`${source.id} = any(array(${picked()}))`
+      : sql`(${source.at}, ${source.id}) >= (coalesce((${edge(source.at)}), '-infinity'::timestamptz), coalesce((${edge(source.id)}), ''))`,
     newest: desc(source.at),
   });
   if (near.length >= size || (await edge(source.id)).length === 0) return near;

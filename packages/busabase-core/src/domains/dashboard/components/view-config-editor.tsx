@@ -81,11 +81,11 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { fmt, useCoreI18n, useCoreLocale, useIString } from "../../../i18n";
 import { fieldVisibilityMessages } from "../../../i18n/field-visibility";
-import { isFileFieldType } from "../../base/field-types";
+import { isFileFieldType, isReverseRelationDef } from "../../base/field-types";
 import { getPrimaryField } from "../../base/utils/primary-field";
 import { formatUserRefLabel } from "../helpers/format";
 import {
@@ -762,6 +762,12 @@ export function ViewConfigEditorDialog({
   const session = useRef<{ request: ViewConfigEditorRequest; viewId: string } | null>(null);
   const [savingMode, setSavingMode] = useState<"request" | "merge" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Reverse relation columns are computed from links and cannot be filtered or
+  // sorted by (the server refuses it), so they are not offered here.
+  const queryableFields = useMemo(
+    () => fields.filter((field) => !isReverseRelationDef(field)),
+    [fields],
+  );
 
   useEffect(() => {
     if (!request || !view) {
@@ -774,9 +780,9 @@ export function ViewConfigEditorDialog({
     session.current = { request, viewId: view.id };
     setSection(request.section);
     setBaseline(view.config);
-    setDraft(withContextCondition(view.config, fields, request));
+    setDraft(withContextCondition(view.config, queryableFields, request));
     setError(null);
-  }, [fields, request, view]);
+  }, [queryableFields, request, view]);
 
   useEffect(() => {
     if (!request?.focusedFieldId) {
@@ -937,14 +943,14 @@ export function ViewConfigEditorDialog({
             <ViewFiltersEditor
               client={client}
               config={draft}
-              fields={fields}
+              fields={queryableFields}
               focusedFieldId={request.focusedFieldId}
               onChange={setDraft}
             />
           ) : (
             <ViewSortsEditor
               config={draft}
-              fields={fields}
+              fields={queryableFields}
               focusedFieldId={request.focusedFieldId}
               onChange={setDraft}
             />

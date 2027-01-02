@@ -14,6 +14,7 @@ import { SPALink as Link } from "openlib/ui/dashboard";
 import { type ReactNode, useMemo } from "react";
 import { useCoreI18n, useCoreLocale } from "../../../i18n";
 import { presentCoreError } from "../../../i18n/localize-error";
+import { PersonLink } from "../../people/components/person-name";
 import {
   type ActivityEvent,
   type ActivityEventTone,
@@ -140,7 +141,9 @@ export function ActivityRow({ event }: { event: ActivityEvent }) {
             aria-hidden="true"
             className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border/60 transition-colors group-hover:bg-border"
           />
-          <ActivityAvatar event={event} />
+          <PersonLink isRepeated person={event.actor} within={Boolean(event.href)}>
+            <ActivityAvatar event={event} />
+          </PersonLink>
         </div>
         <div
           className={`min-w-0 flex-1 border-border/50 border-b py-3.5 pr-2 transition-colors group-last:border-b-0 ${event.href ? "group-hover:border-transparent" : ""}`}
@@ -150,7 +153,15 @@ export function ActivityRow({ event }: { event: ActivityEvent }) {
               <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
                 <SourceAttributionInline
                   className="max-w-full font-semibold text-foreground"
-                  owner={event.actorName}
+                  owner={
+                    <PersonLink
+                      className="underline-offset-2 [a&]:hover:underline"
+                      person={event.actor}
+                      within={Boolean(event.href)}
+                    >
+                      {event.actorName}
+                    </PersonLink>
+                  }
                 />
                 <span className="text-muted-foreground">{event.actionLabel}</span>
               </div>
@@ -296,7 +307,13 @@ export function NodeActivitySummary({
                 linkClassName="hover:bg-accent/40"
               >
                 <span className="min-w-0 truncate">
-                  <span className="font-medium text-foreground">{event.actorName}</span>
+                  <PersonLink
+                    className="font-medium text-foreground underline-offset-2 [a&]:hover:underline"
+                    person={event.actor}
+                    within={Boolean(event.href)}
+                  >
+                    {event.actorName}
+                  </PersonLink>
                   <span className="text-muted-foreground"> {event.actionLabel}</span>
                   {detail ? <span className="text-foreground/80"> · {detail}</span> : null}
                 </span>

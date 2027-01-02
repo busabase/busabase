@@ -64,6 +64,7 @@ export default defineConfig({
       "src/domains/tasks/components/**/*.test.tsx",
       "src/domains/tasks/hooks/**/*.test.ts",
       "src/domains/tasks/utils/**/*.test.ts",
+      "src/domains/people/**/*.test.{ts,tsx}",
       "src/domains/personal-tasks/**/*.test.{ts,tsx}",
       "src/domains/waiting/**/*.test.{ts,tsx}",
       "src/domains/templates/components/**/*.test.tsx",

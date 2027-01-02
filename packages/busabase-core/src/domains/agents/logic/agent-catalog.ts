@@ -3,9 +3,16 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import type { AgentCatalogEntryVO, AgentTransport } from "busabase-contract/domains/agents/types";
-import { getContextActorId } from "../../../context";
+import { getContextActorId, getContextComputerAgents } from "../../../context";
 import { resolveAcprouterEnrollmentOrigin } from "./acprouter-origin-config";
 import { getBudaAcpUrl, getBudaConnection, listBudaConnections } from "./buda-connection";
+import {
+  computerSlug,
+  type HostedAgentConnection,
+  isComputerAgentSlug,
+  listAgentComputers,
+  resolveComputerAgentLaunch,
+} from "./computer-agents";
 import { listRouterConnections, resolveRouterConnectionLaunch } from "./router-connection";
 
 /**
@@ -124,6 +131,8 @@ export interface ResolvedLaunch {
   authHeader?: string;
   /** Server-only stable credential/grant identity for supervised binding. */
   bindingRef?: string;
+  /** Instead of `url`: an agent on one of the caller's computers, reached by the host. */
+  hosted?: HostedAgentConnection;
 }
 
 const findSpec = (slug: string): CatalogSpec | undefined =>
@@ -155,6 +164,10 @@ function isCloudHost(): boolean {
 
 const CLOUD_LOCAL_AGENT_REASON =
   "Local agents run on your own machine, not on Busabase Cloud. Install the Busabase desktop app, or connect your machine via Local↔Cloud Tunnel, to use this agent.";
+
+/** The same refusal where the person can connect that machine right here. */
+const CLOUD_CONNECT_COMPUTER_REASON =
+  "This agent runs on your own computer. Connect the computer on the Agents page to use it here.";
 
 /**
  * The env-fallback path for Buda: `BUDA_API_KEY` + `BUDA_AGENT_ID` let OSS/desktop
@@ -409,7 +422,7 @@ export async function listCatalog(): Promise<AgentCatalogEntryVO[]> {
     }
   })();
 
-  return CATALOG.map((spec) => {
+  const entries = CATALOG.map((spec): AgentCatalogEntryVO => {
     let available = false;
     let unavailableReason: string | null = null;
 
@@ -420,7 +433,9 @@ export async function listCatalog(): Promise<AgentCatalogEntryVO[]> {
         // Don't even probe the binary on Cloud's own server — that would be
         // checking whether *Cloud's* PATH has npx, which is irrelevant to
         // whether the user's own machine can run this agent.
-        unavailableReason = CLOUD_LOCAL_AGENT_REASON;
+        unavailableReason = getContextComputerAgents()
+          ? CLOUD_CONNECT_COMPUTER_REASON
+          : CLOUD_LOCAL_AGENT_REASON;
       } else if (
         process.env.APP_ENV === "DESKTOP" &&
         (spec.slug === "codex-acp" || spec.slug === "claude-acp")
@@ -491,6 +506,36 @@ export async function listCatalog(): Promise<AgentCatalogEntryVO[]> {
             : [],
     };
   });
+  return [...entries, ...(await listComputerEntries())];
+}
+
+/**
+ * Each connected computer is a connector row like Buda's: never a target
+ * itself, its agents are. An offline one keeps naming them, so a schedule still
+ * shows who it asks, but offers none.
+ */
+async function listComputerEntries(): Promise<AgentCatalogEntryVO[]> {
+  const { computers } = await listAgentComputers();
+  return computers.map((computer) => {
+    const agents = computer.agents.filter((agent) => agent.added);
+    return {
+      slug: computerSlug(computer.id),
+      name: computer.name,
+      description: "",
+      transport: "remote-websocket",
+      version: null,
+      available: computer.online && agents.length > 0,
+      comingSoon: false,
+      unavailableReason: !computer.online
+        ? "This computer is offline. Turn it on and check that it is connected to the internet."
+        : agents.length === 0
+          ? "No agent on this computer has been added yet. Add one on the Agents page."
+          : null,
+      connectionRequired: false,
+      connectedAgentName: null,
+      connectedAgents: agents.map(({ slug, name }) => ({ slug, name })),
+    };
+  });
 }
 
 /**
@@ -498,6 +543,10 @@ export async function listCatalog(): Promise<AgentCatalogEntryVO[]> {
  * this is the choke point the whole allowlist argument above depends on.
  */
 export async function resolveLaunch(slug: string): Promise<ResolvedLaunch> {
+  if (isComputerAgentSlug(slug)) {
+    const { name, bindingRef, ...hosted } = await resolveComputerAgentLaunch(slug);
+    return { slug, name, transport: "remote-websocket", bindingRef, hosted };
+  }
   const spec = findSpec(slug);
   if (!spec) {
     throw new Error(`Unknown agent "${slug}". Only agents in Busabase's catalog can be launched.`);

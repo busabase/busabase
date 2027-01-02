@@ -69,6 +69,7 @@ export const URL_LOCATOR_TABLE_MARKDOWN = `| Path after the space | Target | Wha
 | \`/inbox/<changeRequestId>\` (\`crq…\`; also \`/change-requests/<changeRequestId>\`), \`/inbox/<changeRequestId>/<operationId>\` | a change request (one of its operations) | the change request id |
 | \`/assets/<assetId>\` | one uploaded asset | the asset id |
 | \`/tasks/<taskId>\` (\`tsk…\`) | one task | the task id |
+| \`/members/<userId>\` | one person of the space | the user id |
 | \`/home\`, \`/inbox\`, \`/change-requests\`, \`/comments\`, \`/tasks\`, \`/schedules\`, \`/assets\`, \`/search\`, \`/playbooks\`, \`/activity\`, \`/archived\`, \`/graph\`, \`/apps\`, \`/agents/…\`, \`/templates/…\`, \`/shared\`, \`/embed-links\`, \`/insights\`, \`/spaces\` | a space-level page, not one object | the space only — work from what the user asks |
 | \`/embed/emb_…?token=…\` (no space in the path) | a read-only embed of one node, record, or change request | the \`emb_…\` id only, never the token |
 

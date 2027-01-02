@@ -1,3 +1,4 @@
+import { changeMessage } from "../contract/create-message";
 import type { BusabaseTaskClient, TaskDefinition, TaskParam } from "./types";
 
 /**
@@ -296,8 +297,7 @@ export const nodeFilesChangeRequestTask: TaskDefinition<FileTreeChangeRequestInp
     {
       name: "message",
       kind: "string",
-      description:
-        'Explanation for the reviewer. Conventional-commit style, e.g. "Rewrite README quickstart for the new auth flow".',
+      description: changeMessage("Rewrite README quickstart for the new auth flow"),
     },
     { name: "submittedBy", kind: "string", description: "Producer label recorded on the change." },
     {

@@ -67,9 +67,5 @@ export function agentFidelityLabels(locale: string): NonNullable<AcpTranscriptPr
       failed: traditional ? "失敗" : "失败",
       cancelled: "已取消",
     },
-    citations: {
-      sources: traditional ? "參考來源" : "参考来源",
-      partial: traditional ? "部分來源資訊不完整" : "部分来源信息不完整",
-    },
   };
 }

@@ -36,6 +36,7 @@ const CALLS: [string, () => Promise<unknown>][] = [
   ["sessions.prompt", () => client.sessions.prompt({ sessionId: "s1", text: "hi" })],
   ["sessions.cancel", () => client.sessions.cancel({ sessionId: "s1" })],
   ["sessions.close", () => client.sessions.close({ sessionId: "s1" })],
+  ["sessions.rename", () => client.sessions.rename({ sessionId: "s1", title: "Pricing" })],
   [
     "sessions.respondToPermission",
     () => client.sessions.respondToPermission({ sessionId: "s1", requestId: "r", optionId: "o" }),
