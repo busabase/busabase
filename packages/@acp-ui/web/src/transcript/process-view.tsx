@@ -7,18 +7,9 @@ import type {
   AcpTurnBlock,
   AcpTurnUsage,
 } from "@acp-ui/core/reduce";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "kui/collapsible";
-import {
-  CheckCircle2Icon,
-  CheckIcon,
-  ChevronDownIcon,
-  CircleHelpIcon,
-  CircleIcon,
-  Loader2Icon,
-  PauseIcon,
-  XCircleIcon,
-} from "lucide-react";
+import { CheckIcon, CircleIcon, Loader2Icon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
+import { ChatProcess, type ChatProcessStatus, formatChatDuration } from "../chat/process";
 
 export interface AcpProcessLabels {
   workingFor: (duration: string) => string;
@@ -54,15 +45,6 @@ export const defaultProcessLabels: AcpProcessLabels = {
   planTitle: "Plan",
   planProgress: (completed, total) => `${completed} of ${total} completed`,
 };
-
-function formatDuration(start: string, end: string | undefined, now: number): string {
-  const milliseconds = (end ? Date.parse(end) : now) - Date.parse(start);
-  if (!Number.isFinite(milliseconds) || milliseconds < 0) return "—";
-  const seconds = Math.floor(milliseconds / 1000);
-  if (seconds < 1) return "<1s";
-  if (seconds < 60) return `${seconds}s`;
-  return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-}
 
 export function AcpProcessView({
   turn,
@@ -100,18 +82,16 @@ export function AcpProcessView({
   );
   const confirming = confirmingInput || confirmingPermission;
   const active = turn.status === "running" || awaitingInput || awaitingPermission || confirming;
-  const [open, setOpen] = useState(active);
   const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    setOpen(active);
-  }, [active]);
   useEffect(() => {
     if (!active) return;
     setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [active]);
-  const duration = formatDuration(turn.startedAt, turn.endedAt, now);
+  const duration = formatChatDuration(
+    (turn.endedAt ? Date.parse(turn.endedAt) : now) - Date.parse(turn.startedAt),
+  );
   const usage = turn.usage
     ? (labels.usage?.(turn.usage) ??
       [
@@ -151,59 +131,38 @@ export function AcpProcessView({
         ? confirmationTitle
         : `${workTitle} · ${confirmationTitle}`
       : workTitle;
-  const Icon =
+  const status: ChatProcessStatus =
     awaitingInput || awaitingPermission
-      ? CircleHelpIcon
-      : turn.status === "cancelled"
-        ? PauseIcon
-        : turn.status === "running" || confirming
-          ? Loader2Icon
-          : turn.status === "completed"
-            ? CheckCircle2Icon
-            : XCircleIcon;
-  const description = `${title}${summary ? ` · ${summary}` : ""}`;
+      ? "waiting"
+      : active
+        ? "running"
+        : turn.status === "completed"
+          ? "done"
+          : turn.status === "cancelled"
+            ? "stopped"
+            : "failed";
   return (
-    <Collapsible
-      open={open}
-      onOpenChange={setOpen}
-      className="group my-3 min-w-0"
-      data-testid="acp-process"
-      data-turn-id={turn.id}
-      data-status={turn.status}
+    <ChatProcess
+      status={status}
+      title={title}
+      description={summary ? `${title} · ${summary}` : title}
+      testId="acp-process"
+      data={{ "data-turn-id": turn.id, "data-status": turn.status }}
     >
-      <CollapsibleTrigger
-        className="inline-flex w-fit max-w-full cursor-pointer items-center gap-2 rounded-md px-1.5 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
-        data-testid="acp-process-summary"
-        aria-label={description}
-        title={description}
-      >
-        <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted/60">
-          <Icon
-            aria-hidden="true"
-            className={`size-3.5 shrink-0 ${turn.status === "completed" && !active ? "text-primary/80" : "text-primary"} ${(turn.status === "running" || confirming) && !awaitingInput && !awaitingPermission ? "animate-spin" : ""}`}
-          />
-        </span>
-        <span className="min-w-0 truncate text-left font-medium">{title}</span>
-        <ChevronDownIcon
-          aria-hidden="true"
-          className="size-4 shrink-0 transition-transform group-data-[state=open]:rotate-180"
-        />
-      </CollapsibleTrigger>
-      <CollapsibleContent
-        className="mt-1 min-w-0 space-y-1 border-l border-border/70 bg-transparent py-1 pl-3 pr-1"
-        data-testid="acp-process-content"
-      >
-        {usage && (
-          <p
-            className="mb-1 break-words text-muted-foreground text-xs"
-            data-testid="acp-turn-usage"
-          >
-            {usage}
-          </p>
-        )}
-        {children}
-      </CollapsibleContent>
-    </Collapsible>
+      {usage || children ? (
+        <>
+          {usage && (
+            <p
+              className="mb-1 break-words text-muted-foreground text-xs"
+              data-testid="acp-turn-usage"
+            >
+              {usage}
+            </p>
+          )}
+          {children}
+        </>
+      ) : null}
+    </ChatProcess>
   );
 }
 

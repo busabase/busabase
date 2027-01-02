@@ -1,8 +1,8 @@
 "use client";
 
 import type { AcpResource, ContentBlock, ToolCallContent } from "@acp-ui/core/reduce";
-import { Response } from "kui/ai-elements/response";
 import { type ComponentType, useMemo } from "react";
+import { ChatProse } from "../chat/markdown";
 import { type AcpResourceLabels, type AcpResourceResolver, AcpResourceView } from "./resource-view";
 
 export function resourceFromContent(content: ContentBlock): AcpResource | undefined {
@@ -44,7 +44,7 @@ export function resourceFromContent(content: ContentBlock): AcpResource | undefi
 
 export function AcpContentView({
   content,
-  Markdown = Response,
+  Markdown = ChatProse,
   resolveResource,
   resourceLabels,
 }: {
@@ -110,7 +110,7 @@ export function AcpToolContentView({
 }) {
   if (plainText && content.type === "content" && content.content.type === "text")
     return (
-      <pre className="max-h-68 overflow-auto whitespace-pre-wrap break-words rounded-md border-0 bg-muted/40 px-3 py-2 font-mono text-xs leading-relaxed shadow-none">
+      <pre className="max-h-68 overflow-auto whitespace-pre-wrap break-words rounded-md border-0 bg-muted/40 px-3 py-2 text-xs leading-relaxed shadow-none">
         {content.content.text === "" ? '""' : content.content.text}
       </pre>
     );

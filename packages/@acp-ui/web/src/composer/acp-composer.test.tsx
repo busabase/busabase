@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AcpComposer,
   AcpContextChip,
@@ -135,7 +135,7 @@ describe("sending", () => {
     const box = screen.getByRole("textbox");
     await userEvent.type(box, "original draft");
     await userEvent.click(submitButton());
-    await waitFor(() => expect(box).toBeDisabled());
+    await waitFor(() => expect(box).toHaveAttribute("readonly"));
     rerender(
       <AcpComposer disabled={false} onSend={onSend} draft={{ id: "new", text: "new insertion" }} />,
     );
@@ -268,13 +268,13 @@ describe("ACP slash commands", () => {
     const box = screen.getByRole("textbox");
     await userEvent.type(box, "/co");
     await userEvent.click(submitButton());
-    await waitFor(() => expect(box).toBeDisabled());
+    await waitFor(() => expect(box).toHaveAttribute("readonly"));
     expect(box).toHaveValue("");
     expect(screen.queryByRole("listbox", { name: "Available commands" })).not.toBeInTheDocument();
 
     await act(async () => rejectSend(new Error("Reference unavailable")));
 
-    await waitFor(() => expect(box).toBeEnabled());
+    await waitFor(() => expect(box).not.toHaveAttribute("readonly"));
     expect(box).toHaveValue("/co");
     expect(screen.getByRole("option", { name: /\/compact/i })).toHaveAttribute(
       "aria-selected",
@@ -663,6 +663,125 @@ describe("disabled", () => {
   });
 });
 
+describe("while the agent is still answering", () => {
+  it("lets the next message be written, and sends it only once sending is possible", async () => {
+    const onSend = vi.fn();
+    const props = { disabled: false, onSend, onStop: vi.fn() };
+    const { rerender } = render(<AcpComposer {...props} holdSend sending />);
+    const box = screen.getByRole("textbox");
+    await userEvent.type(box, "and then this{Enter}");
+    // Enter reaches kui's form, which clears the field before anyone can object.
+    expect(box).toHaveValue("and then this");
+    expect(onSend).not.toHaveBeenCalled();
+
+    rerender(<AcpComposer {...props} />);
+    expect(box).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(onSend).toHaveBeenCalledWith("and then this", undefined));
+  });
+
+  it("keeps the caret in the field through sending", async () => {
+    let accept: () => void = () => undefined;
+    const onSend = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          accept = resolve;
+        }),
+    );
+    render(<AcpComposer disabled={false} onSend={onSend} />);
+    const box = screen.getByRole("textbox");
+    await userEvent.type(box, "hello");
+    await userEvent.click(submitButton());
+    await waitFor(() => expect(onSend).toHaveBeenCalled());
+    await act(async () => accept());
+    expect(box).toHaveFocus();
+  });
+});
+
+describe("moving between conversations", () => {
+  const pointer = (matches: boolean) => {
+    vi.stubGlobal("matchMedia", () => ({ matches }));
+    vi.stubGlobal("navigator", { ...navigator, maxTouchPoints: matches ? 0 : 5 });
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("hands over what was not sent, and takes it back", async () => {
+    const onUnsent = vi.fn();
+    const props = { disabled: false, onSend: vi.fn(), onUnsent };
+    const { unmount } = render(<AcpComposer {...props} />);
+    await userEvent.type(screen.getByRole("textbox"), "half a thought");
+    unmount();
+    expect(onUnsent).toHaveBeenLastCalledWith("half a thought");
+
+    render(<AcpComposer {...props} initialText="half a thought" />);
+    expect(screen.getByRole("textbox")).toHaveValue("half a thought");
+  });
+
+  it("hands over a message that failed after the user had left", async () => {
+    let fail: (reason: unknown) => void = () => undefined;
+    const onSend = vi.fn(
+      () =>
+        new Promise<void>((_, reject) => {
+          fail = reject;
+        }),
+    );
+    const onUnsent = vi.fn();
+    const { unmount } = render(
+      <AcpComposer disabled={false} onSend={onSend} onUnsent={onUnsent} />,
+    );
+    await userEvent.type(screen.getByRole("textbox"), "do not lose me{Enter}");
+    await waitFor(() => expect(onSend).toHaveBeenCalled());
+    unmount();
+    expect(onUnsent).toHaveBeenLastCalledWith("");
+    await act(async () => fail(new Error("offline")));
+    expect(onUnsent).toHaveBeenLastCalledWith("do not lose me");
+  });
+
+  it("puts the caret in the field on a computer, not on a phone", () => {
+    pointer(true);
+    const { unmount } = render(<AcpComposer autoFocus disabled={false} onSend={vi.fn()} />);
+    expect(screen.getByRole("textbox")).toHaveFocus();
+    unmount();
+    pointer(false);
+    render(<AcpComposer autoFocus disabled={false} onSend={vi.fn()} />);
+    expect(screen.getByRole("textbox")).not.toHaveFocus();
+  });
+
+  it("leaves the caret alone when the user has already opened a menu or writes elsewhere", () => {
+    pointer(true);
+    const page = (chat: boolean) => (
+      <>
+        <div role="dialog" data-state="open">
+          <button type="button">A session</button>
+        </div>
+        <input aria-label="Name" />
+        {chat ? <AcpComposer autoFocus disabled={false} onSend={vi.fn()} /> : null}
+      </>
+    );
+    const { rerender } = render(page(false));
+    for (const elsewhere of [screen.getByText("A session"), screen.getByLabelText("Name")]) {
+      elsewhere.focus();
+      rerender(page(true));
+      expect(elsewhere).toHaveFocus();
+      rerender(page(false));
+    }
+  });
+
+  it("takes it when it opens inside the layer the user is in", () => {
+    pointer(true);
+    const panel = (chat: boolean) => (
+      <div role="dialog" data-state="open">
+        <button type="button">Agents</button>
+        {chat ? <AcpComposer autoFocus disabled={false} onSend={vi.fn()} /> : null}
+      </div>
+    );
+    const { rerender } = render(panel(false));
+    screen.getByText("Agents").focus();
+    rerender(panel(true));
+    expect(screen.getByRole("textbox")).toHaveFocus();
+  });
+});
+
 describe("stopping mid-stream", () => {
   // Both hosts fold `sending` into `disabled`, which would otherwise leave a
   // freshly-shown stop button unclickable the instant it appears.
@@ -678,20 +797,6 @@ describe("stopping mid-stream", () => {
     await userEvent.click(submitButton());
     expect(onStop).toHaveBeenCalledTimes(1);
     expect(onSend).not.toHaveBeenCalled();
-  });
-
-  it("uses a restrained destructive treatment for Stop only", () => {
-    const { rerender } = render(
-      <AcpComposer disabled={true} onSend={vi.fn()} onStop={vi.fn()} sending={true} />,
-    );
-    expect(submitButton()).toHaveClass(
-      "border-destructive/40",
-      "text-destructive",
-      "hover:bg-destructive/10",
-    );
-
-    rerender(<AcpComposer disabled={false} onSend={vi.fn()} onStop={vi.fn()} sending={false} />);
-    expect(submitButton()).not.toHaveClass("border-destructive/40", "text-destructive");
   });
 
   // Without onStop, behavior is exactly what it was before this existed:

@@ -7,7 +7,12 @@ import type {
 } from "@acp-ui/core/reduce";
 import { parseAcpInputFields, validateAcpInputResponse } from "@acp-ui/core/reduce";
 import { Button } from "kui/button";
+import { RadioGroup } from "kui/radio-group";
 import { useId, useLayoutEffect, useRef, useState } from "react";
+import { ChatOptionItem } from "../chat/option-item";
+
+/** More choices than this read better as a dropdown than as a wall of rows. */
+const MAX_OPTION_ROWS = 8;
 
 export interface AcpInputLabels {
   waiting: string;
@@ -151,47 +156,56 @@ export function AcpInputView({
           {fields.map((field) => {
             const id = `${prefix}-${field.name}`;
             const error = errors[field.name];
+            // A group of rows is named by `aria-label`; only a single control can be a label's target.
+            const asRows =
+              Boolean(field.options?.length) &&
+              (field.type === "array" || (field.options?.length ?? 0) <= MAX_OPTION_ROWS);
+            const Title = asRows ? "p" : "label";
             const common = {
               id,
               "aria-label": field.title,
               disabled,
+              // The name leaves out the "*" people see, so say it this way.
+              "aria-required": field.required || undefined,
               "aria-invalid": Boolean(error),
               "aria-describedby": error ? `${id}-error` : undefined,
             };
             return (
               <div key={field.name} className="space-y-1">
-                <label className="block font-medium text-sm" htmlFor={id}>
+                <Title className="block font-medium text-sm" {...(asRows ? {} : { htmlFor: id })}>
                   {field.title}
                   {field.required ? " *" : ""}
-                </label>
+                </Title>
                 {field.description ? (
                   <p className="text-muted-foreground text-xs">{field.description}</p>
                 ) : null}
                 {field.type === "array" && field.options?.length ? (
-                  <fieldset disabled={disabled} className="space-y-1" aria-label={field.title}>
-                    {field.options?.map((option) => (
-                      <label key={option.value} className="flex items-center gap-2 text-sm">
-                        <input
-                          type="checkbox"
-                          checked={
-                            Array.isArray(values[field.name]) &&
-                            (values[field.name] as string[]).includes(option.value)
-                          }
-                          onChange={(event) => {
-                            const current = Array.isArray(values[field.name])
-                              ? (values[field.name] as string[])
-                              : [];
+                  <fieldset disabled={disabled} className="space-y-2" aria-label={field.title}>
+                    {field.options.map((option) => {
+                      const chosen = Array.isArray(values[field.name])
+                        ? (values[field.name] as string[])
+                        : [];
+                      const checked = chosen.includes(option.value);
+                      return (
+                        <ChatOptionItem
+                          key={option.value}
+                          id={`${id}-${option.value}`}
+                          value={option.value}
+                          label={option.label}
+                          multiple
+                          checked={checked}
+                          disabled={disabled}
+                          onToggle={() =>
                             update(
                               field.name,
-                              event.target.checked
-                                ? [...current, option.value]
-                                : current.filter((item) => item !== option.value),
-                            );
-                          }}
+                              checked
+                                ? chosen.filter((item) => item !== option.value)
+                                : [...chosen, option.value],
+                            )
+                          }
                         />
-                        {option.label}
-                      </label>
-                    ))}
+                      );
+                    })}
                   </fieldset>
                 ) : field.type === "array" ? (
                   <textarea
@@ -214,6 +228,29 @@ export function AcpInputView({
                     checked={values[field.name] === true}
                     onChange={(event) => update(field.name, event.target.checked)}
                   />
+                ) : field.options && asRows ? (
+                  <RadioGroup
+                    aria-label={common["aria-label"]}
+                    aria-required={common["aria-required"]}
+                    aria-invalid={common["aria-invalid"]}
+                    aria-describedby={common["aria-describedby"]}
+                    className="gap-2"
+                    disabled={disabled}
+                    value={String(values[field.name] ?? "")}
+                    onValueChange={(value) => update(field.name, value)}
+                  >
+                    {field.options.map((option) => (
+                      <ChatOptionItem
+                        key={option.value}
+                        id={`${id}-${option.value}`}
+                        value={option.value}
+                        label={option.label}
+                        checked={values[field.name] === option.value}
+                        disabled={disabled}
+                        onClear={field.required ? undefined : () => update(field.name, undefined)}
+                      />
+                    ))}
+                  </RadioGroup>
                 ) : field.options ? (
                   <select
                     {...common}

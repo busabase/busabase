@@ -1,8 +1,9 @@
 import { type AcpMessageBlock, type AcpUiEvent, reduceAcpEvents } from "@acp-ui/core/reduce";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { AcpTranscript } from "./acp-transcript";
-import { citationMarkdown, citationPresentation } from "./citations";
+import { citationPresentation, citationsInRun } from "./citations";
 
 const source = {
   type: "resource_link",
@@ -69,27 +70,30 @@ describe("citation contract adaptation", () => {
     expect(presentation.citations[0]).toMatchObject({
       start: 6,
       end: 9,
-      quote: "[1]",
       sourceId: "source",
+      generatedMarker: true,
     });
-    expect(citationMarkdown(block.text, presentation.citations)).toBe(
-      "😀 中文 [\\[1\\]](<https://example.com/docs>)",
-    );
     expect(block.text).toBe("😀 中文 [1]");
   });
-  it("renders a bound inline source link after a serialized replay", () => {
+  it("names the source in the sentence and opens it on click, after a serialized replay", async () => {
     const replay = JSON.parse(JSON.stringify([answer()]));
     render(<AcpTranscript blocks={replay} onAnswerPermission={() => undefined} />);
-    expect(screen.getByRole("button", { name: "[1]" })).toBeVisible();
-    expect(screen.getByRole("link", { name: "Documentation" })).toHaveAttribute(
+    const pill = screen.getByRole("button", { name: "Open source: Documentation" });
+    expect(pill).toHaveTextContent(/^Documentation$/);
+    expect(screen.queryByText("[1]")).toBeNull();
+    await userEvent.click(pill);
+    expect(screen.getByRole("link", { name: /Documentation/ })).toHaveAttribute(
       "href",
       "https://example.com/docs",
     );
-    expect(screen.getByTestId("acp-citations")).toHaveTextContent("Documentation");
-    expect(screen.getByTestId("acp-citations").querySelector("li")).toHaveAttribute(
-      "data-citation-start",
-      "6",
+  });
+  it("keeps the marker out of copied text", async () => {
+    const user = userEvent.setup();
+    render(
+      <AcpTranscript blocks={[answer()]} onAnswerPermission={() => undefined} messageActions />,
     );
+    await user.click(screen.getByRole("button", { name: "Copy message" }));
+    expect(await navigator.clipboard.readText()).toBe("😀 中文");
   });
   it("rejects unmatched, unsafe, overlapping and malformed citations", () => {
     expect(
@@ -123,35 +127,17 @@ describe("citation contract adaptation", () => {
     block.content?.push({ ...source, uri: "https://conflicting.example/" } as never);
     expect(citationPresentation(block).kind).toBe("invalid");
   });
-  it("leaves code, existing links and spans across formatting unchanged", () => {
-    const text = "`[1]` and **bold**";
-    expect(
-      citationMarkdown(text, [
-        {
-          start: 1,
-          end: 4,
-          url: "https://example.com/docs",
-          title: "Code",
-          sourceId: "source",
-          quote: "[1]",
-        },
-      ]),
-    ).toBe(text);
-    const link = "[existing](https://existing.example)";
-    expect(
-      citationMarkdown(link, [
-        {
-          start: 1,
-          end: 9,
-          url: "https://example.com/docs",
-          title: "Source",
-          sourceId: "source",
-          quote: "existing",
-        },
-      ]),
-    ).toBe(link);
+  it("gives each run of text only its own citations, counted from its start", () => {
+    const at = (start: number, end: number) => ({
+      start,
+      end,
+      url: "https://example.com/docs",
+      title: "Docs",
+      sourceId: "source",
+    });
+    expect(citationsInRun([at(1, 4), at(10, 12), at(19, 22)], 8, 12)).toEqual([at(2, 4)]);
   });
-  it("projects a citation into the correct interleaved text segment", () => {
+  it("projects a citation into the correct interleaved text segment", async () => {
     const metadata = {
       ...contract,
       annotations: [{ ...contract.annotations[0], start_index: 2, end_index: 3 }],
@@ -168,8 +154,8 @@ describe("citation contract adaptation", () => {
       ],
     );
     render(<AcpTranscript blocks={blocks} onAnswerPermission={() => undefined} />);
-    expect(screen.getByRole("button", { name: "后" })).toBeVisible();
-    expect(screen.getByRole("link", { name: "Documentation" })).toHaveAttribute(
+    await userEvent.click(screen.getByRole("button", { name: "后" }));
+    expect(screen.getByRole("link", { name: /Documentation/ })).toHaveAttribute(
       "href",
       "https://example.com/docs",
     );

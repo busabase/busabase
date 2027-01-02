@@ -36,3 +36,10 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   if (!realFetch) throw new Error(`No real fetch available and no mock blob registered for ${url}`);
   return realFetch(input, init);
 }) as typeof fetch;
+
+// jsdom has no layout, so no ResizeObserver; Radix controls measure themselves with it.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};

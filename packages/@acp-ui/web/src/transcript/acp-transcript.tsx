@@ -13,21 +13,23 @@ import {
   ConversationEmptyState,
   ConversationScrollButton,
 } from "kui/ai-elements/conversation";
-import { Response } from "kui/ai-elements/response";
 import type { ToolPart } from "kui/ai-elements/tool";
 import { Fragment, type ReactNode } from "react";
+import { chatCitationCopyText } from "../chat/citation-markdown";
+import { ChatProse } from "../chat/markdown";
+import { isLongChatMessage } from "../chat/message";
+import { citationPresentation } from "./citations";
 import { type AcpInputLabels, AcpInputView } from "./input-view";
 import { AcpMessageView } from "./message-view";
 import { AcpNoteView } from "./note-view";
 import { AcpPermissionView } from "./permission-view";
 import { AcpPlanView, type AcpProcessLabels, AcpProcessView, AcpStepView } from "./process-view";
 import { type AcpResourceLabels, type AcpResourceResolver, AcpResourceView } from "./resource-view";
-import type { AcpCitationLabels, AcpReasoningLabels, AcpTranscriptSlots } from "./slots";
+import type { AcpReasoningLabels, AcpTranscriptSlots } from "./slots";
 import { AcpToolCallView, type AcpToolDetailLabels } from "./tool-call-view";
 import { type AcpToolRunLabels, AcpToolRunView } from "./tool-run-view";
 
 export interface AcpTranscriptLabels {
-  citations?: Partial<AcpCitationLabels>;
   process?: Partial<AcpProcessLabels>;
   input?: Partial<AcpInputLabels>;
   resources?: Partial<AcpResourceLabels>;
@@ -50,11 +52,72 @@ export interface AcpTranscriptProps {
   onAnswerPermission: (block: AcpPermissionBlock, optionId: string) => void;
   onAnswerInput?: (block: AcpInputBlock, response: AcpInputResponse) => void;
   resolveResource?: AcpResourceResolver;
+  /**
+   * Copy buttons, times and folding under messages. Off by default: a host that
+   * wraps the transcript in its own message shell already has them.
+   */
+  messageActions?: boolean;
   /** True while a turn is in flight — drives the reasoning panel's live state. */
   streaming?: boolean;
   slots?: AcpTranscriptSlots;
   className?: string;
   labels?: AcpTranscriptLabels;
+}
+
+interface MessageFooter {
+  copyText: string;
+  at?: string;
+}
+
+type MessageBlock = Extract<AcpBlock, { kind: "message" }>;
+
+const isAgentText = (block: AcpBlock): block is MessageBlock =>
+  block.kind === "message" &&
+  block.role === "agent" &&
+  block.variant === "message" &&
+  block.text.length > 0;
+
+/**
+ * Which messages carry a footer, and what it copies.
+ *
+ * An agent's reply may arrive as several blocks around its tool calls, so the
+ * footer goes under the last one only: what the user wants to copy is the
+ * answer, not each remark on the way there.
+ */
+function messageFooters(blocks: readonly AcpBlock[], streaming: boolean) {
+  const footers = new Map<AcpBlock, MessageFooter>();
+  const turns = new Map(blocks.flatMap((b) => (b.kind === "turn" ? [[b.id, b] as const] : [])));
+  let reply: MessageBlock[] = [];
+  let toolSinceReply = false;
+  const endReply = () => {
+    const last = reply.at(-1);
+    const at = (last?.turnId && turns.get(last.turnId)?.endedAt) || last?.at;
+    if (last)
+      footers.set(last, {
+        copyText: reply
+          .map((block) => chatCitationCopyText(block.text, citationPresentation(block).citations))
+          .join("\n\n"),
+        ...(at ? { at } : {}),
+      });
+    reply = [];
+    toolSinceReply = false;
+  };
+  for (const block of blocks) {
+    if (block.kind === "message" && block.role === "user") {
+      endReply();
+      if (block.text)
+        footers.set(block, { copyText: block.text, ...(block.at ? { at: block.at } : {}) });
+    } else if (isAgentText(block)) {
+      const previous = reply.at(-1);
+      if (previous && previous.turnId !== block.turnId) endReply();
+      if (toolSinceReply) reply = [];
+      toolSinceReply = false;
+      reply.push(block);
+    } else if (block.kind === "tool_call") toolSinceReply = true;
+  }
+  const running = blocks.some((block) => block.kind === "turn" && block.status === "running");
+  if (!streaming && !running) endReply();
+  return footers;
 }
 
 /**
@@ -71,11 +134,12 @@ export function AcpTranscript({
   onAnswerInput,
   resolveResource,
   streaming = false,
+  messageActions = false,
   slots = {},
   className,
   labels,
 }: AcpTranscriptProps) {
-  const Markdown = slots.Markdown ?? Response;
+  const Markdown = slots.Markdown ?? ChatProse;
   const MessageView = slots.Message ?? AcpMessageView;
   const ToolCallView = slots.ToolCall ?? AcpToolCallView;
   const PermissionView = slots.Permission ?? AcpPermissionView;
@@ -88,6 +152,11 @@ export function AcpTranscript({
   // inside a run.
   const tail = blocks.length > 0 ? blocks[blocks.length - 1] : undefined;
 
+  const footers = messageActions
+    ? messageFooters(blocks, streaming)
+    : new Map<AcpBlock, MessageFooter>();
+  const latestMessage = blocks.findLast((block) => block.kind === "message");
+
   const renderSingle = (block: AcpBlock) => {
     // Only the tail block can still be receiving chunks.
     const isTail = streaming && block === tail;
@@ -98,9 +167,11 @@ export function AcpTranscript({
             key={block.id}
             block={block}
             streaming={isTail}
+            copyText={footers.get(block)?.copyText}
+            at={footers.get(block)?.at}
+            collapsible={messageActions && block !== latestMessage && isLongChatMessage(block.text)}
             Markdown={Markdown}
             reasoningLabel={labels?.reasoning}
-            citationLabels={labels?.citations}
             resolveResource={resolveResource}
             resourceLabels={labels?.resources}
           />
@@ -265,7 +336,7 @@ export function AcpTranscript({
       <Fragment key={`turn:${block.id}`}>
         {renderFlat(plans)}
         <AcpProcessView turn={block} blocks={owned} summary={summary} labels={labels?.process}>
-          {renderFlat(process)}
+          {process.length > 0 ? renderFlat(process) : null}
         </AcpProcessView>
         {answers.length > 0 && (
           <div className="mt-3 px-1 leading-relaxed">{renderFlat(answers)}</div>
@@ -281,6 +352,8 @@ export function AcpTranscript({
 export interface AcpConversationProps extends AcpTranscriptProps {
   emptyTitle?: string;
   emptyDescription?: string;
+  /** For the scrolled column, e.g. a centred reading width. */
+  contentClassName?: string;
   /** Host-owned activity rendered after the transcript, inside the scroll surface. */
   activity?: ReactNode;
 }
@@ -295,19 +368,30 @@ export function AcpConversation({
   emptyDescription,
   activity,
   className,
+  contentClassName,
+  messageActions = true,
   ...props
 }: AcpConversationProps) {
   return (
     <Conversation className={className}>
-      <ConversationContent>
+      <ConversationContent className={contentClassName}>
         {props.blocks.length === 0 && !activity ? (
           (props.slots?.empty ?? (
-            <ConversationEmptyState title={emptyTitle} description={emptyDescription} />
+            // A session's history takes a moment to arrive. Until then it is not empty.
+            <ConversationEmptyState
+              className="acp-appear-late"
+              title={emptyTitle}
+              description={emptyDescription}
+            />
           ))
         ) : (
           <div className="flex flex-col gap-4">
             {props.blocks.length > 0 ? (
-              <AcpTranscript {...props} className="flex flex-col gap-4" />
+              <AcpTranscript
+                {...props}
+                messageActions={messageActions}
+                className="flex flex-col gap-4"
+              />
             ) : null}
             {activity}
           </div>

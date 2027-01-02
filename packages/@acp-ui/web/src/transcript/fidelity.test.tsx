@@ -229,7 +229,7 @@ describe("structured user input", () => {
     const { rerender } = render(<AcpInputView block={question} onAnswer={answer} />);
     await userEvent.click(screen.getByRole("button", { name: "Send answer" }));
     expect(answer).not.toHaveBeenCalled();
-    await userEvent.selectOptions(screen.getByLabelText("Approach *"), "full");
+    await userEvent.click(screen.getByRole("radio", { name: "full" }));
     await userEvent.click(screen.getByLabelText("API"));
     await userEvent.type(screen.getByLabelText("Notes *"), "Keep history");
     await userEvent.click(screen.getByRole("button", { name: "Send answer" }));
@@ -241,6 +241,48 @@ describe("structured user input", () => {
     expect(screen.getByLabelText("Notes *")).toHaveValue("Keep history");
     expect(screen.getByLabelText("API")).toBeChecked();
     expect(screen.getByRole("alert")).toHaveTextContent("Try again");
+  });
+  it("lets an optional choice be taken back, and a required one not", async () => {
+    const answer = vi.fn();
+    const choice = (required: boolean): AcpInputBlock => ({
+      ...question,
+      requestedSchema: {
+        type: "object",
+        ...(required ? { required: ["tone"] } : {}),
+        properties: { tone: { type: "string", title: "Tone", enum: ["calm", "bold"] } },
+      },
+    });
+    const pickTwice = async () => {
+      await userEvent.click(screen.getByText("calm"));
+      await userEvent.click(screen.getByText("calm"));
+      await userEvent.click(screen.getByRole("button", { name: "Send answer" }));
+    };
+    const { unmount } = render(<AcpInputView block={choice(false)} onAnswer={answer} />);
+    await pickTwice();
+    expect(answer).toHaveBeenLastCalledWith({ action: "accept", content: {} });
+    unmount();
+    render(<AcpInputView block={choice(true)} onAnswer={answer} />);
+    await pickTwice();
+    expect(answer).toHaveBeenLastCalledWith({ action: "accept", content: { tone: "calm" } });
+  });
+  it("keeps a long list of choices in a dropdown", async () => {
+    const answer = vi.fn();
+    const cities = Array.from({ length: 9 }, (_, index) => `City ${index}`);
+    render(
+      <AcpInputView
+        block={{
+          ...question,
+          requestedSchema: {
+            type: "object",
+            properties: { city: { type: "string", title: "City", enum: cities } },
+          },
+        }}
+        onAnswer={answer}
+      />,
+    );
+    await userEvent.selectOptions(screen.getByLabelText("City"), "City 8");
+    await userEvent.click(screen.getByRole("button", { name: "Send answer" }));
+    expect(answer).toHaveBeenCalledWith({ action: "accept", content: { city: "City 8" } });
   });
   it("offers distinct decline and cancel decisions and disables an in-flight answer", async () => {
     const answer = vi.fn();
@@ -438,7 +480,8 @@ describe("unknown decision confirmation", () => {
     );
     expect(screen.getByLabelText("Notes *")).toHaveValue("Original answer");
     expect(screen.getByLabelText("Notes *")).toBeDisabled();
-    expect(screen.getByLabelText("Approach *")).toBeDisabled();
+    expect(screen.getByRole("radio", { name: "full" })).toBeDisabled();
+    expect(screen.getByRole("radio", { name: "full" })).toBeChecked();
     expect(screen.queryByRole("button", { name: "Decline" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Retry the same answer" }));
     expect(onAnswer).toHaveBeenCalledWith(response);

@@ -39,6 +39,22 @@ describe("shared native form bindings", () => {
     expect(document.body.textContent).not.toContain("volatile-secret");
   });
 
+  it("tells a screen reader which answers are required, as the star tells everyone else", () => {
+    const requestedSchema = {
+      type: "object",
+      required: ["scope", "notes"],
+      properties: {
+        scope: { type: "string", title: "Scope", enum: ["All", "Some"] },
+        notes: { type: "string", title: "Notes" },
+        extra: { type: "string", title: "Extra" },
+      },
+    };
+    render(<AcpInputView block={{ ...block, requestedSchema }} onAnswer={vi.fn()} />);
+    expect(screen.getByRole("radiogroup", { name: "Scope" })).toBeRequired();
+    expect(screen.getByLabelText("Notes")).toBeRequired();
+    expect(screen.getByLabelText("Extra")).not.toBeRequired();
+  });
+
   it("redacts private values in resolved recap instead of exposing restored answers", () => {
     render(
       <AcpInputView

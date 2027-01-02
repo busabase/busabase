@@ -7,12 +7,18 @@ import {
   AttachmentPreview,
   Attachments,
 } from "kui/ai-elements/attachments";
-import { Message, MessageContent } from "kui/ai-elements/message";
-import { Reasoning, ReasoningContent, ReasoningTrigger } from "kui/ai-elements/reasoning";
-import { Shimmer } from "kui/ai-elements/shimmer";
 import { Fragment, type ReactNode } from "react";
+import {
+  ChatCopyAction,
+  ChatMessageActions,
+  ChatMessageCollapse,
+  ChatMessageFooter,
+  ChatMessageFrame,
+  ChatMessageTime,
+} from "../chat/message";
+import { ChatThinking } from "../chat/thinking";
 import { AcpResourceContextChip } from "../composer/context-chip";
-import { citationMarkdown, citationPresentation } from "./citations";
+import { citationPresentation, citationsInRun } from "./citations";
 import { AcpContentView } from "./content-view";
 import type { AcpMessageViewProps } from "./slots";
 
@@ -102,7 +108,6 @@ export function AcpMessageContent({
   block,
   streaming = false,
   Markdown,
-  citationLabels,
   resolveResource,
   resourceLabels,
   renderAttachment,
@@ -124,11 +129,14 @@ export function AcpMessageContent({
   const content: ReactNode[] | undefined = block.content ? [] : undefined;
   const flushText = () => {
     if (!textRun) return;
-    const projected =
-      citations.kind === "valid"
-        ? citationMarkdown(textRun, citations.citations, runOffset)
-        : textRun;
-    content?.push(<Markdown key={`${block.id}:${runIndex}`}>{projected}</Markdown>);
+    content?.push(
+      <Markdown
+        key={`${block.id}:${runIndex}`}
+        citations={citationsInRun(citations.citations, runOffset, textRun.length)}
+      >
+        {textRun}
+      </Markdown>,
+    );
     textRun = "";
   };
   let attachmentIndex = 0;
@@ -229,42 +237,13 @@ export function AcpMessageContent({
           )}
         </>
       )}
-      {citations.kind === "valid" && citations.citations.length > 0 ? (
-        <details className="mt-2 text-xs" data-testid="acp-citations">
-          <summary className="cursor-pointer text-muted-foreground">
-            {citationLabels?.sources ?? "Sources"}
-            {citations.partial ? ` · ${citationLabels?.partial ?? "Partial"}` : ""}
-          </summary>
-          <ol className="mt-2 space-y-2">
-            {citations.citations.map((citation, index) => (
-              <li
-                key={`${citation.sourceId}:${index}`}
-                data-citation-start={citation.start}
-                data-citation-end={citation.end}
-              >
-                <a
-                  href={citation.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="break-words text-primary underline"
-                >
-                  {citation.title || citation.url}
-                </a>
-                <blockquote className="mt-1 whitespace-pre-wrap break-words border-l pl-2 text-muted-foreground">
-                  {citation.quote}
-                </blockquote>
-              </li>
-            ))}
-          </ol>
-        </details>
-      ) : null}
     </>
   );
 }
 
 /** Default ACP shell; hosts may reuse the canonical body in their existing message component. */
 export function AcpMessageView(props: AcpMessageViewProps) {
-  const { block, streaming = false, reasoningLabel } = props;
+  const { block, streaming = false, reasoningLabel, copyText, at, collapsible = false } = props;
   if (
     !block.text &&
     !block.attachments?.length &&
@@ -273,35 +252,35 @@ export function AcpMessageView(props: AcpMessageViewProps) {
     return null;
   if (block.variant === "thought") {
     return (
-      <Reasoning isStreaming={streaming} data-testid="acp-thought">
-        <ReasoningTrigger
-          getThinkingMessage={
-            reasoningLabel
-              ? (isStreaming, duration) => {
-                  if (isStreaming || duration === 0) {
-                    return <Shimmer duration={1}>{reasoningLabel.thinking}</Shimmer>;
-                  }
-                  return duration === undefined
-                    ? reasoningLabel.brief
-                    : reasoningLabel.duration(duration);
-                }
-              : undefined
-          }
-        />
-        <ReasoningContent>{block.text}</ReasoningContent>
-      </Reasoning>
+      <ChatThinking streaming={streaming} labels={reasoningLabel} data-testid="acp-thought">
+        {block.text}
+      </ChatThinking>
     );
   }
 
+  const role = block.role === "user" ? "user" : "assistant";
   return (
-    <Message
-      from={block.role === "user" ? "user" : "assistant"}
+    <ChatMessageFrame
+      role={role}
       data-testid={`acp-message-${block.role}`}
       data-block-id={block.id}
+      // The footer's own line already separates a prompt from its answer; with
+      // the transcript's gap on top the two would drift apart.
+      className={copyText && role === "user" ? "-mb-4" : undefined}
+      footer={
+        copyText ? (
+          <ChatMessageFooter role={role}>
+            {at ? <ChatMessageTime at={at} /> : null}
+            <ChatMessageActions>
+              <ChatCopyAction text={copyText} />
+            </ChatMessageActions>
+          </ChatMessageFooter>
+        ) : null
+      }
     >
-      <MessageContent className="[overflow-wrap:anywhere] [&_p]:[overflow-wrap:anywhere]">
+      <ChatMessageCollapse role={role} collapsible={collapsible}>
         <AcpMessageContent {...props} />
-      </MessageContent>
-    </Message>
+      </ChatMessageCollapse>
+    </ChatMessageFrame>
   );
 }

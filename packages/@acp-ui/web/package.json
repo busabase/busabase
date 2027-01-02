@@ -7,6 +7,15 @@
   "publishConfig": {
     "access": "public",
     "exports": {
+      "./chat": {
+        "types": "./dist/chat/index.d.ts",
+        "default": "./dist/chat/index.js"
+      },
+      "./chat/citation-markdown": {
+        "types": "./dist/chat/citation-markdown.d.ts",
+        "default": "./dist/chat/citation-markdown.js"
+      },
+      "./chat.css": "./src/chat/chat.css",
       "./transcript": {
         "types": "./dist/transcript/index.d.ts",
         "default": "./dist/transcript/index.js"
@@ -26,7 +35,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "src/chat/chat.css"
   ],
   "repository": {
     "type": "git",
@@ -47,6 +57,15 @@
     "lint:err": "biome format . --write && biome check . --write --diagnostic-level=error"
   },
   "exports": {
+    "./chat": {
+      "types": "./src/chat/index.ts",
+      "default": "./src/chat/index.ts"
+    },
+    "./chat/citation-markdown": {
+      "types": "./src/chat/citation-markdown.ts",
+      "default": "./src/chat/citation-markdown.ts"
+    },
+    "./chat.css": "./src/chat/chat.css",
     "./transcript": {
       "types": "./src/transcript/index.ts",
       "default": "./src/transcript/index.ts"
@@ -67,7 +86,9 @@
   "dependencies": {
     "@acp-ui/core": "workspace:*",
     "lucide-react": "^1.34.0",
-    "mdast-util-from-markdown": "^2.0.2"
+    "mdast-util-from-markdown": "^2.0.2",
+    "micromark-util-decode-string": "^2.0.1",
+    "streamdown": "^2.5.0"
   },
   "peerDependencies": {
     "kui": "workspace:*",
