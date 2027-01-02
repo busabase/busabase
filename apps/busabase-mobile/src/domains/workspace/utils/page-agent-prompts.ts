@@ -15,6 +15,7 @@ const DETAIL_PAGES: Record<string, string> = {
   "change-requests": "inbox",
   agents: "agents",
   asset: "assets",
+  members: "members",
   tasks: "tasks",
   templates: "templates",
 };

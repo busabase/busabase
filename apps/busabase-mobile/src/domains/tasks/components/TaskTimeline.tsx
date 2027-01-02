@@ -1,5 +1,6 @@
 import type { TaskDetailVO } from "busabase-contract/domains/tasks/types";
 import { formatMoment } from "busabase-core/dashboard/format";
+import { markPeople } from "busabase-core/domains/people/people-in-text";
 import {
   describeTaskEvent,
   fill,
@@ -9,6 +10,7 @@ import type { ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { RichText } from "~/components/RichText";
 import { useConnection } from "~/connection/connection-store";
+import { PeopleInText, PersonName } from "~/domains/people/components/PersonName";
 import { useI18n } from "~/i18n";
 import { spacing, typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
@@ -24,14 +26,15 @@ export function TaskTimeline({ task }: { task: TaskDetailVO }) {
   const webUrl = connection ? taskWebUrl(connection, task.id) : null;
   const quiet = { color: tokens.mutedForeground };
   const now = new Date();
-  const withVia = (name: string, via: string | null | undefined) =>
-    via ? `${name} ${fill(t.recordView.via, { client: via })}` : name;
+  const viaOf = (via: string | null | undefined) =>
+    via ? ` ${fill(t.recordView.via, { client: via })}` : "";
 
   // A note goes with what was done at the same moment, so that comes first.
   const entries: { at: string; id: string; node: ReactNode }[] = [
     ...task.history.flatMap((event) => {
-      const who = `${withVia(nameOf(event.actor), event.via)}${event.via ? " " : ""}`;
-      const text = describeTaskEvent(event, copy, nameOf, who, locale, now);
+      const people = markPeople(nameOf);
+      const who = `${people.nameOf(event.actor)}${viaOf(event.via)}${event.via ? " " : ""}`;
+      const text = describeTaskEvent(event, copy, people.nameOf, who, locale, now);
       const words = taskEventWords(event, copy);
       if (!text) return [];
       return {
@@ -40,7 +43,8 @@ export function TaskTimeline({ task }: { task: TaskDetailVO }) {
         node: (
           <>
             <Text style={[typography.small, quiet]}>
-              {`${text} · ${formatMoment(event.createdAt, locale)}`}
+              <PeopleInText parts={people.split(text)} />
+              {` · ${formatMoment(event.createdAt, locale)}`}
             </Text>
             {!words ? null : event.action === "task.edited" ? (
               <Text style={[typography.small, { color: tokens.foreground }]}>{words}</Text>
@@ -60,7 +64,8 @@ export function TaskTimeline({ task }: { task: TaskDetailVO }) {
         <>
           <Text style={[typography.small, quiet]}>
             <Text style={[styles.author, { color: tokens.foreground }]}>
-              {withVia(comment.author ? nameOf(comment.author) : comment.authorId, comment.via)}
+              <PersonName fallbackId={comment.authorId} user={comment.author} />
+              {viaOf(comment.via)}
             </Text>
             {` · ${formatMoment(comment.createdAt, locale)}`}
           </Text>

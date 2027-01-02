@@ -8,6 +8,7 @@ import {
   getChangeRequestScopeName,
   getChangeRequestSummary,
 } from "busabase-core/dashboard/change-request";
+import { formatUserRefLabel } from "busabase-core/dashboard/format";
 import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
 import { isMissingRouteError } from "~/api/mobile-api-compat";
@@ -179,7 +180,7 @@ export async function checkForNewChangeRequests(
       await Notifications.scheduleNotificationAsync({
         content: {
           title: `New change request: ${title}`,
-          body: `${getChangeRequestScopeName(changeRequest)} · ${getChangeRequestSummary(changeRequest)} · from ${changeRequest.submittedBy}`,
+          body: `${getChangeRequestScopeName(changeRequest)} · ${getChangeRequestSummary(changeRequest)} · from ${formatUserRefLabel(changeRequest.submittedByUser, changeRequest.submittedBy)}`,
           data: { changeRequestId: changeRequest.id },
           sound: "default",
         },

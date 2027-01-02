@@ -42,6 +42,7 @@ interface SearchResultsListProps {
   contentResults: SearchResultVO[];
   /** The author filter currently applied, so the active row can show as such. */
   createdByFilter: string;
+  nameOfId: (actorId: string) => string;
   /** Tapping an author narrows to them — see below for why there is no toggle. */
   onFilterByAuthor: (actorId: string) => void;
   displayedError: string | null;
@@ -56,6 +57,7 @@ interface SearchResultsListProps {
 export function SearchResultsList({
   contentResults,
   createdByFilter,
+  nameOfId,
   onFilterByAuthor,
   displayedError,
   hasQuery,
@@ -119,7 +121,7 @@ export function SearchResultsList({
                 {result.createdBy ? (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={`Filter by ${result.createdBy}`}
+                    accessibilityLabel={`Filter by ${nameOfId(result.createdBy)}`}
                     hitSlop={mobile.hitSlop}
                     style={({ pressed }) => [styles.authorRow, { opacity: pressed ? 0.72 : 1 }]}
                     onPress={() => onFilterByAuthor(result.createdBy as string)}
@@ -136,7 +138,7 @@ export function SearchResultsList({
                         },
                       ]}
                     >
-                      {result.createdBy}
+                      {nameOfId(result.createdBy)}
                     </Text>
                   </Pressable>
                 ) : null}

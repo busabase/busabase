@@ -34,8 +34,8 @@ export function NativeSection({ title, caption, children, style }: NativeSection
 }
 
 interface NativeRowProps {
-  title: string;
-  subtitle?: string;
+  title: ReactNode;
+  subtitle?: ReactNode;
   /** Lines the subtitle may wrap to; 0 means no limit. Defaults to one line. */
   subtitleLines?: number;
   meta?: string;

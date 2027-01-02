@@ -1,4 +1,4 @@
-import { skipToken, useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { skipToken, useInfiniteQuery } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useMemo } from "react";
 import { useBusabaseOrpc } from "~/api/use-busabase-orpc";
@@ -11,7 +11,10 @@ import {
   NativeSection,
 } from "~/components/native-screen";
 import { Button } from "~/components/ui/Button";
+import { useAgentName } from "~/domains/agents/hooks/use-agent-connections";
+import { useStartAgentSession } from "~/domains/agents/hooks/use-start-agent-session";
 import { agentSessionStatusLabel } from "~/domains/agents/utils/session-status";
+import { BackButton } from "~/domains/workspace/components/BackButton";
 import { ConnectionGuard } from "~/domains/workspace/components/ConnectionGuard";
 import { DrawerScaffold } from "~/domains/workspace/components/DrawerScaffold";
 import { fmt, useI18n } from "~/i18n";
@@ -25,13 +28,6 @@ function AgentSessionsContent() {
   const router = useRouter();
   const { locale, t } = useI18n();
   const buda = useBusabaseOrpc();
-  const queryClient = useQueryClient();
-
-  const connection = useMemo(
-    () =>
-      buda ? buda.orpc.agents.connections.list.queryOptions({ input: { scope: "mine" } }) : null,
-    [buda],
-  );
 
   const sessionsOptions = useMemo(
     () =>
@@ -54,34 +50,14 @@ function AgentSessionsContent() {
   );
   const sessions = sessionsQuery.data?.pages.flatMap((page) => page.items) ?? [];
 
-  const createSessionOptions = useMemo(
-    () => (buda ? buda.orpc.agents.sessions.create.mutationOptions() : null),
-    [buda],
-  );
-  const createSession = useMutation({
-    mutationFn:
-      createSessionOptions?.mutationFn ?? (async () => Promise.reject(new Error("Not connected"))),
-    onSuccess: (session) => {
-      if (buda) void queryClient.invalidateQueries({ queryKey: buda.orpc.agents.sessions.key() });
-      if (connection) void queryClient.invalidateQueries({ queryKey: connection.queryKey });
-      router.push({
-        pathname: "/agents/[slug]/[sessionId]",
-        params: { slug, sessionId: session.id },
-      });
-    },
-  });
+  const start = useStartAgentSession(slug);
 
-  // The connections list is where a session's agent NAME lives; this screen
-  // is addressed by slug alone (the route param), so it looks the name up
-  // from that same "mine" query rather than fetching or duplicating it.
-  const agentName =
-    queryClient
-      .getQueryData<Array<{ slug: string; agentName: string }>>(connection?.queryKey ?? [])
-      ?.find((entry) => entry.slug === slug)?.agentName ?? slug;
+  const agentName = useAgentName(slug);
 
   return (
     <DrawerScaffold
       title={agentName}
+      headerLeading={<BackButton otherwise="/drawer/agents" />}
       refreshing={sessionsQuery.isRefetching}
       onRefresh={() => void sessionsQuery.refetch()}
       footer={
@@ -89,8 +65,8 @@ function AgentSessionsContent() {
           <Button
             label={t.agents.newSession}
             fullWidth
-            disabled={createSession.isPending}
-            onPress={() => createSession.mutate({ slug })}
+            disabled={start.isPending}
+            onPress={() => start.mutate()}
           />
         </NativeActionBar>
       }

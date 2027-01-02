@@ -4,6 +4,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { NativeActionBar, NativeInlineError } from "~/components/native-screen";
 import { Button } from "~/components/ui/Button";
 import { TextInput } from "~/components/ui/TextInput";
+import { useNameOfId } from "~/domains/people/hooks/use-person";
 import { ConnectionGuard } from "~/domains/workspace/components/ConnectionGuard";
 import { DrawerScaffold } from "~/domains/workspace/components/DrawerScaffold";
 import { spacing, typography } from "~/theme/tokens";
@@ -18,6 +19,7 @@ function SearchContent() {
   const search = useSearchController();
   const tokens = useTokens();
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const nameOfId = useNameOfId(search.hasQuery);
   const filterCount = activeFilterCount(search.filters);
 
   return (
@@ -47,7 +49,7 @@ function SearchContent() {
           />
           {search.filters.createdBy ? (
             <Button
-              label={`By ${search.filters.createdBy} ✕`}
+              label={`By ${nameOfId(search.filters.createdBy)} ✕`}
               variant="secondary"
               onPress={() => search.setFilters({ ...search.filters, createdBy: "" })}
             />
@@ -76,6 +78,7 @@ function SearchContent() {
       <SearchResultsList
         contentResults={search.contentResults}
         createdByFilter={search.filters.createdBy}
+        nameOfId={nameOfId}
         onFilterByAuthor={(actorId) => search.setFilters({ ...search.filters, createdBy: actorId })}
         displayedError={search.displayedError}
         hasQuery={search.hasQuery}

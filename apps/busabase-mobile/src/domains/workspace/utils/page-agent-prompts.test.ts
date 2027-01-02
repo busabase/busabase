@@ -27,6 +27,7 @@ describe("promptScreen", () => {
     ["/change-requests/crq1/operations/op1", undefined, "change-request", "/inbox/crq1/op1"],
     ["/asset/ast1", undefined, "asset", "/assets/ast1"],
     ["/agents/helper", undefined, "agent", "/agents/helper"],
+    ["/members/usr1", undefined, "person", "/members/usr1"],
   ])("%s (%s) is the page %s", (pathname, tab, page, path) => {
     expect(promptScreen(pathname, tab)).toEqual({ page, path });
   });

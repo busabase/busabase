@@ -2,6 +2,7 @@ import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/reac
 import type { ChangeRequestVO } from "busabase-contract/types";
 import { getChangeRequestTitle, getRecordTitle } from "busabase-core/dashboard/change-request";
 import { formatMemberChipLabel } from "busabase-core/dashboard/format";
+import { markPeople } from "busabase-core/domains/people/people-in-text";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import {
   ArrowLeft,
@@ -30,6 +31,8 @@ import { LinkedRecordsProvider } from "~/domains/base/hooks/use-linked-record-ti
 import { useRecordLayouts } from "~/domains/base/hooks/use-record-layouts";
 import { pendingChangeRequestId } from "~/domains/base/utils/change-request-result";
 import { collectRelationRecordIds } from "~/domains/base/utils/relation-ids";
+import { PeopleInText } from "~/domains/people/components/PersonName";
+import { usePeopleCopy } from "~/domains/people/hooks/use-people-copy";
 import { CommentsSection } from "~/domains/review/components/CommentsSection";
 import { StatusBadge, useStatusLabel } from "~/domains/review/components/StatusBadge";
 import { SUBMITTED_BY } from "~/domains/review/utils/submitted-by";
@@ -57,6 +60,7 @@ function RecordDetailContent() {
   const tokens = useTokens();
   const { locale, t } = useI18n();
   const statusLabel = useStatusLabel();
+  const { nameOf } = usePeopleCopy();
   const buda = useBusabaseOrpc();
   const currentScope = useCurrentWorkspaceScope(buda?.scopeKey);
   const queryClient = useQueryClient();
@@ -170,6 +174,7 @@ function RecordDetailContent() {
     );
   }
 
+  const people = markPeople((user) => formatMemberChipLabel(user, record.createdBy));
   const linkedRecordIds = collectRelationRecordIds([record.headCommit.payload], record.base.fields);
 
   return (
@@ -212,10 +217,16 @@ function RecordDetailContent() {
       <NativeSection title={t.recordView.statusSection}>
         <NativeRow
           title={statusLabel(record.status)}
-          subtitle={fmt(t.recordView.commitBy, {
-            commit: shortId(record.headCommitId),
-            name: formatMemberChipLabel(record.createdByUser, record.createdBy),
-          })}
+          subtitle={
+            <PeopleInText
+              parts={people.split(
+                fmt(t.recordView.commitBy, {
+                  commit: shortId(record.headCommitId),
+                  name: people.nameOf(record.createdByUser),
+                }),
+              )}
+            />
+          }
           last
         />
       </NativeSection>
@@ -242,7 +253,7 @@ function RecordDetailContent() {
             <NativeRow
               key={changeRequest.id}
               title={getChangeRequestTitle(changeRequest)}
-              subtitle={`${changeRequest.submittedByUser?.name || changeRequest.submittedBy} · ${formatDate(changeRequest.updatedAt, locale)}`}
+              subtitle={`${nameOf(changeRequest.submittedByUser, changeRequest.submittedBy)} · ${formatDate(changeRequest.updatedAt, locale)}`}
               trailing={<StatusBadge status={changeRequest.status} />}
               onPress={() =>
                 router.push({

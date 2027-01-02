@@ -22,6 +22,7 @@ import {
 } from "~/components/native-screen";
 import { RichText } from "~/components/RichText";
 import { Button } from "~/components/ui/Button";
+import { PersonName } from "~/domains/people/components/PersonName";
 import { useI18n } from "~/i18n";
 import { formatDate, shortId } from "~/lib/format";
 import { useTokens } from "~/theme/use-tokens";
@@ -52,7 +53,12 @@ export function ReviewHistorySection({ changeRequest }: { changeRequest: ChangeR
           <NativeRow
             key={review.id}
             title={statusLabel(review.verdict)}
-            subtitle={`${review.reviewerId} · ${formatDate(review.createdAt, locale)}`}
+            subtitle={
+              <>
+                <PersonName fallbackId={review.reviewerId} user={review.reviewer} />
+                {` · ${formatDate(review.createdAt, locale)}`}
+              </>
+            }
             leading={<UserRound size={18} color={tokens.mutedForeground} />}
             last={index === changeRequest.reviews.length - 1}
           >
@@ -72,7 +78,15 @@ export function ChangeRequestSummarySection({ changeRequest }: { changeRequest: 
     <NativeSection title="Summary">
       <NativeRow
         title={getChangeRequestReviewCue(changeRequest)}
-        subtitle={`${getChangeRequestSummary(changeRequest)} · submitted by ${changeRequest.submittedByUser?.name || changeRequest.submittedBy}`}
+        subtitle={
+          <>
+            {`${getChangeRequestSummary(changeRequest)} · submitted by `}
+            <PersonName
+              fallbackId={changeRequest.submittedBy}
+              user={changeRequest.submittedByUser}
+            />
+          </>
+        }
         trailing={<StatusBadge status={changeRequest.status} />}
         last={!changeRequest.rejectedReason}
       />

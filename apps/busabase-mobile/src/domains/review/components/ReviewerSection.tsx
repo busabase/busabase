@@ -16,6 +16,7 @@ import {
   NativeSection,
 } from "~/components/native-screen";
 import { Button } from "~/components/ui/Button";
+import { PersonName } from "~/domains/people/components/PersonName";
 import { useTaskCopy } from "~/domains/tasks/hooks/use-task-copy";
 import { useTaskPeople, useTaskTeams } from "~/domains/tasks/hooks/use-tasks";
 import { askedChoices, toAsked } from "~/domains/tasks/utils/asked-choices";
@@ -88,7 +89,7 @@ export function ReviewerSection({ changeRequestId }: { changeRequestId: string }
         last={!canChange && !canTake}
         leading={<Face color={tokens.mutedForeground} size={18} />}
         subtitle={whyThisReviewer(data, copy) ?? undefined}
-        title={person ? nameOf(person) : (team?.name ?? copy.nobody)}
+        title={person ? <PersonName user={person} /> : (team?.name ?? copy.nobody)}
       />
       {canTake ? (
         <NativeRow
