@@ -2,6 +2,7 @@ import type { CommentMentionVO } from "busabase-contract/types";
 import { markInMarkdown, mayBeMarkdown } from "openlib/utils/markdown-preview";
 import { useCallback } from "react";
 import { Text } from "react-native";
+import { IdentityLink } from "~/domains/people/components/PersonName";
 import { briefMarkdown } from "~/domains/tasks/utils/brief-markdown";
 import { useI18n } from "~/i18n";
 import { type Tokens, typography } from "~/theme/tokens";
@@ -33,10 +34,19 @@ export function RichText({ children, mentions = [], webUrl = null }: Props) {
     (index: number) => {
       const mention = mentions[index];
       if (!mention) return null;
+      const { label: name, targetId, type } = mention;
       return (
-        <Text key={mention.id} style={styleOf(mention, tokens)}>
+        <IdentityLink
+          key={mention.id}
+          style={styleOf(mention, tokens)}
+          who={
+            type === "agent"
+              ? { agent: { name, slug: targetId } }
+              : { person: { id: targetId, name } }
+          }
+        >
           {children.slice(mention.start, mention.end)}
-        </Text>
+        </IdentityLink>
       );
     },
     [children, mentions, tokens],

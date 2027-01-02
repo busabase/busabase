@@ -1,11 +1,8 @@
-import { formatUserRefLabel } from "busabase-core/dashboard/format";
 import { explainTaskRefusal, type NameOf } from "busabase-core/domains/tasks/utils/task-view";
-import { coreMessagesEn } from "busabase-core/i18n/messages";
 import { type TaskMessages, taskMessages } from "busabase-core/i18n/tasks";
-// Loading a language also registers the words above in it.
-import { dashboardZhCN } from "busabase-core/i18n/zh-CN";
 import { useMemo } from "react";
-import { type Locale, useI18n } from "~/i18n";
+import { usePeopleCopy } from "~/domains/people/hooks/use-people-copy";
+import type { Locale } from "~/i18n";
 
 export interface TaskCopy {
   copy: TaskMessages;
@@ -16,15 +13,15 @@ export interface TaskCopy {
 
 /** The same words about tasks as the web pages, in the app's language. */
 export function useTaskCopy(): TaskCopy {
-  const { locale } = useI18n();
+  const { locale, nameOf } = usePeopleCopy();
   return useMemo(() => {
     const copy = taskMessages[locale];
-    const messages = locale === "zh-CN" ? dashboardZhCN : coreMessagesEn;
     return {
       copy,
       locale,
-      nameOf: (user) => formatUserRefLabel(user, user?.id, messages),
+      // Of the person alone: it is given to `map`, which passes more.
+      nameOf: (user) => nameOf(user),
       whyFailed: (error, otherwise = copy.failed) => explainTaskRefusal(error, copy) ?? otherwise,
     };
-  }, [locale]);
+  }, [locale, nameOf]);
 }

@@ -23,6 +23,7 @@ import {
 } from "~/components/native-screen";
 import { RichText } from "~/components/RichText";
 import { Button } from "~/components/ui/Button";
+import { IdentityLink, PersonName } from "~/domains/people/components/PersonName";
 import { useWaitingCopy } from "~/domains/waiting/hooks/use-waiting";
 import { fmt, useI18n } from "~/i18n";
 import { formatDate } from "~/lib/format";
@@ -42,9 +43,6 @@ type ComposerTarget =
   | { kind: "new" }
   | { kind: "reply"; rootCommentId: string }
   | { kind: "edit"; comment: CommentVO };
-
-const authorName = (comment: CommentVO) =>
-  comment.author?.name?.trim() || comment.author?.email?.trim() || comment.authorId;
 
 export function CommentsSection({ subjectType, subjectId }: CommentsSectionProps) {
   const tokens = useTokens();
@@ -254,7 +252,7 @@ export function CommentsSection({ subjectType, subjectId }: CommentsSectionProps
     return (
       <View key={comment.id} style={indent}>
         <NativeRow
-          title={authorName(comment)}
+          title={<PersonName fallbackId={comment.authorId} user={comment.author} />}
           meta={[
             comment.via ? fmt(t.recordView.via, { client: comment.via }) : null,
             formatDate(comment.createdAt, locale),
@@ -509,11 +507,15 @@ function AgentMentionStatus({
             { color: mention.dispatchStatus === "failed" ? tokens.destructive : color },
           ]}
         >
+          {mention.dispatchStatus === "queued" ? "Starting " : null}
+          <IdentityLink who={{ agent: { name: mention.label, slug: mention.targetId } }}>
+            {mention.label}
+          </IdentityLink>
           {mention.dispatchStatus === "failed"
-            ? `${mention.label} couldn't start — ${mention.error ?? "no reason reported"}`
+            ? ` couldn't start — ${mention.error ?? "no reason reported"}`
             : mention.dispatchStatus === "queued"
-              ? `Starting ${mention.label}…`
-              : `${mention.label} was asked to help.`}
+              ? "…"
+              : " was asked to help."}
         </Text>
       ))}
     </View>

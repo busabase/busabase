@@ -1,10 +1,8 @@
 import type { DiscussionVO, UserRefVO } from "busabase-contract/types";
-import { formatUserRefLabel } from "busabase-core/dashboard/format";
-import { coreMessagesEn } from "busabase-core/i18n/messages";
-import { dashboardZhCN } from "busabase-core/i18n/zh-CN";
 import { MessageCircle } from "lucide-react-native";
 import { markdownOneLine } from "openlib/utils/markdown-preview";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { usePeopleCopy } from "~/domains/people/hooks/use-people-copy";
 import { useI18n } from "~/i18n";
 import { formatListTime } from "~/lib/format";
 import { mobile, spacing, typography } from "~/theme/tokens";
@@ -47,8 +45,8 @@ export function CommentCard({
 }: Props) {
   const tokens = useTokens();
   const { locale } = useI18n();
-  const messages = locale === "zh-CN" ? dashboardZhCN : coreMessagesEn;
-  const name = formatUserRefLabel(author, authorId, messages);
+  const { nameOf } = usePeopleCopy();
+  const name = nameOf(author, authorId);
   const quiet = { color: tokens.mutedForeground };
 
   const content = (
@@ -73,8 +71,7 @@ export function CommentCard({
       </Text>
       {answer ? (
         <Text numberOfLines={1} style={[typography.small, quiet]}>
-          {formatUserRefLabel(answer.author, answer.authorId, messages)}:{" "}
-          {markdownOneLine(answer.body)}
+          {nameOf(answer.author, answer.authorId)}: {markdownOneLine(answer.body)}
         </Text>
       ) : null}
     </>

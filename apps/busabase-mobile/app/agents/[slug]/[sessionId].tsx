@@ -22,6 +22,7 @@ import {
 import { Button } from "~/components/ui/Button";
 import { AcpComposer } from "~/domains/agents/components/AcpComposer";
 import { AcpTranscript } from "~/domains/agents/components/AcpTranscript";
+import { useAgentName } from "~/domains/agents/hooks/use-agent-connections";
 import {
   agentSessionStatusLabel,
   deriveAgentSessionStatus,
@@ -64,10 +65,7 @@ function AgentChatContent({ buda }: { buda: Buda }) {
   const connectionsQueryKey = buda.orpc.agents.connections.list.queryKey({
     input: { scope: "mine" },
   });
-  const agentName =
-    queryClient
-      .getQueryData<Array<{ slug: string; agentName: string }>>(connectionsQueryKey)
-      ?.find((entry) => entry.slug === slug)?.agentName ?? slug;
+  const agentName = useAgentName(slug);
 
   const pagedSessionQueryKey = buda.orpc.agents.sessions.listPaged.infiniteKey({
     input: (cursor: string | undefined) => ({ slug, limit: 20, cursor }),

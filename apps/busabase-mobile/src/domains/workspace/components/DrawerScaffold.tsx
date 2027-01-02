@@ -20,6 +20,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useBusabaseOrpc } from "~/api/use-busabase-orpc";
 import { NativeScreen } from "~/components/native-screen";
 import { InstallFromGithubSheet } from "~/domains/install/components/InstallFromGithubSheet";
+import { PeopleSheetProvider } from "~/domains/people/components/PeopleSheet";
 import { useWaitingCount } from "~/domains/waiting/hooks/use-waiting";
 import { useI18n } from "~/i18n";
 import { mobile } from "~/theme/tokens";
@@ -314,7 +315,7 @@ export function DrawerScaffold({
   );
 
   return (
-    <>
+    <PeopleSheetProvider>
       <View style={styles.scaffold}>
         {navigationLayout.persistentSidebar ? drawerPanel : null}
         <View style={styles.contentPane}>
@@ -388,6 +389,6 @@ export function DrawerScaffold({
           router.push({ pathname: "/change-requests/[id]", params: { id: changeRequestId } });
         }}
       />
-    </>
+    </PeopleSheetProvider>
   );
 }

@@ -3,7 +3,7 @@ import { changeDays, type TaskDays } from "busabase-core/domains/tasks/utils/tas
 import { fill } from "busabase-core/domains/tasks/utils/task-view";
 import { newCommentIdempotencyKey } from "busabase-core/logic/comment-mentions";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { ArrowLeft, ChevronDown } from "lucide-react-native";
+import { ChevronDown } from "lucide-react-native";
 import { type ReactNode, useRef, useState } from "react";
 import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
 import {
@@ -15,6 +15,7 @@ import {
 import { Button } from "~/components/ui/Button";
 import { TextInput } from "~/components/ui/TextInput";
 import { useConnection } from "~/connection/connection-store";
+import { BackButton } from "~/domains/workspace/components/BackButton";
 import { ConnectionGuard } from "~/domains/workspace/components/ConnectionGuard";
 import { DrawerScaffold } from "~/domains/workspace/components/DrawerScaffold";
 import { useI18n } from "~/i18n";
@@ -49,6 +50,8 @@ function NewTaskContent() {
     name?: string;
     /** What they had written down for themselves, and now ask somebody else. */
     personalTaskId?: string;
+    /** Whoever they asked from: the card or the page of a person. */
+    assignee?: string;
     title?: string;
     materials?: string;
     dueDate?: string;
@@ -68,7 +71,8 @@ function NewTaskContent() {
   const people = useTaskPeople(content);
   const teams = useTaskTeams(content);
   const [title, setTitle] = useState(asText(params.title) ?? "");
-  const [asked, setAsked] = useState<string[]>([]);
+  const assignee = asText(params.assignee);
+  const [asked, setAsked] = useState<string[]>(assignee ? [assignee] : []);
   const [days, setDays] = useState<TaskDays>({
     dueDate: asText(params.dueDate) ?? null,
     startDate: asText(params.startDate) ?? null,
@@ -144,16 +148,7 @@ function NewTaskContent() {
           />
         </NativeActionBar>
       }
-      headerLeading={
-        <Pressable
-          accessibilityLabel={t.recordView.goBack}
-          accessibilityRole="button"
-          hitSlop={mobile.hitSlop}
-          onPress={leave}
-        >
-          <ArrowLeft color={tokens.foreground} size={22} />
-        </Pressable>
-      }
+      headerLeading={<BackButton otherwise="/drawer/tasks" />}
       subtitle={place ? fill(copy.on, { place }) : undefined}
       title={copy.newTask}
     >

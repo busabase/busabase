@@ -1,4 +1,5 @@
 import type { TaskDetailVO, TaskVO } from "busabase-contract/domains/tasks/types";
+import { markPeople } from "busabase-core/domains/people/people-in-text";
 import {
   canFinishInMenu,
   canFinishToo,
@@ -14,7 +15,7 @@ import {
   mainTaskAction,
 } from "busabase-core/domains/tasks/utils/task-view";
 import { type Href, useLocalSearchParams, useRouter } from "expo-router";
-import { ArrowLeft, CalendarDays, FileText, ListTodo, MoreHorizontal } from "lucide-react-native";
+import { CalendarDays, FileText, ListTodo, MoreHorizontal } from "lucide-react-native";
 import { type ReactNode, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
@@ -28,6 +29,8 @@ import {
 import { RichText } from "~/components/RichText";
 import { Button } from "~/components/ui/Button";
 import { useConnection } from "~/connection/connection-store";
+import { PeopleInText } from "~/domains/people/components/PersonName";
+import { BackButton } from "~/domains/workspace/components/BackButton";
 import { ConnectionGuard } from "~/domains/workspace/components/ConnectionGuard";
 import { DrawerScaffold } from "~/domains/workspace/components/DrawerScaffold";
 import { useI18n } from "~/i18n";
@@ -55,24 +58,12 @@ interface FrameProps {
 }
 
 function Frame({ children, footer, headerAction, isRefreshing, onRefresh }: FrameProps) {
-  const { t } = useI18n();
-  const tokens = useTokens();
-  const router = useRouter();
   const { copy } = useTaskCopy();
   return (
     <DrawerScaffold
       footer={footer}
       headerAction={headerAction}
-      headerLeading={
-        <Pressable
-          accessibilityLabel={t.recordView.goBack}
-          accessibilityRole="button"
-          hitSlop={mobile.hitSlop}
-          onPress={() => (router.canGoBack() ? router.back() : router.replace("/drawer/tasks"))}
-        >
-          <ArrowLeft color={tokens.foreground} size={22} />
-        </Pressable>
-      }
+      headerLeading={<BackButton otherwise="/drawer/tasks" />}
       onRefresh={onRefresh}
       refreshing={isRefreshing}
       title={copy.title}
@@ -197,7 +188,8 @@ function OneTask({
   const finishesToo = canFinishToo(task);
   const finishesInMenu = !finishesToo && canFinishInMenu(task);
   const passesOn = canPassOn(task);
-  const together = describeTogether(task, copy, nameOf, locale);
+  const people = markPeople(nameOf);
+  const together = describeTogether(task, copy, people.nameOf, locale);
   const explanation = explainTaskState(task, copy);
   const [draft] = draftsToDecide(task);
   const destination = placeDestination(task.place);
@@ -334,11 +326,13 @@ function OneTask({
               numberOfLines={1}
               style={[typography.small, styles.people, { color: tokens.mutedForeground }]}
             >
-              {describeTaskPeople(task, copy, nameOf)}
+              <PeopleInText parts={people.split(describeTaskPeople(task, copy, people.nameOf))} />
             </Text>
           </View>
           {together ? (
-            <Text style={[typography.small, { color: tokens.mutedForeground }]}>{together}</Text>
+            <Text style={[typography.small, { color: tokens.mutedForeground }]}>
+              <PeopleInText parts={people.split(together)} />
+            </Text>
           ) : null}
         </View>
         {missed && task.assignee && !task.you.assignee ? (

@@ -1,4 +1,3 @@
-import type { ListTasksInput, TaskVO } from "busabase-contract/domains/tasks/types";
 import { localDay, sortIntoSections } from "busabase-core/domains/tasks/utils/task-view";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { CalendarDays, List, Plus } from "lucide-react-native";
@@ -21,64 +20,13 @@ import { mobile, spacing, typography } from "~/theme/tokens";
 import { useTokens } from "~/theme/use-tokens";
 import { useTaskCopy } from "../hooks/use-task-copy";
 import { useTaskPage } from "../hooks/use-tasks";
+import { PagedTaskRows, TaskRows } from "./PagedTaskRows";
 import { SpaceCalendar } from "./SpaceCalendar";
 import { TaskFold } from "./TaskFold";
-import { TaskListRow } from "./TaskListRow";
 import { TaskLoadProblem } from "./TaskParts";
 
 /** One person rarely has more open; whoever does finds the rest by searching. */
 const MY_TASKS = 100;
-const PAGE_SIZE = 20;
-/** The most the server gives at once. */
-const MAX_PAGE_SIZE = 100;
-
-function Rows({
-  heading,
-  tasks,
-  withMore = false,
-}: {
-  heading?: string;
-  tasks: readonly TaskVO[];
-  /** Something follows the last one. */
-  withMore?: boolean;
-}) {
-  return tasks.map((task, index) => (
-    <TaskListRow
-      heading={heading}
-      key={task.id}
-      last={!withMore && index === tasks.length - 1}
-      task={task}
-    />
-  ));
-}
-
-/** Rows read a few at a time, more of them when somebody asks. */
-function PagedRows({ filter, heading }: { filter: ListTasksInput; heading?: string }) {
-  const { t } = useI18n();
-  const { copy } = useTaskCopy();
-  const [pageSize, setPageSize] = useState(PAGE_SIZE);
-  const page = useTaskPage({ ...filter, pageSize });
-  if (page.isPending) return <NativeLoadingState label={t.common.loading} />;
-  if (page.isError) {
-    return <TaskLoadProblem error={page.error} onRetry={() => void page.refetch()} />;
-  }
-  const { items, total } = page.data;
-  if (total === 0) return <NativeRow last title={copy.noMatch} />;
-  const canShowMore = total > items.length && pageSize < MAX_PAGE_SIZE;
-  return (
-    <>
-      <Rows heading={heading} tasks={items} withMore={canShowMore} />
-      {canShowMore ? (
-        <NativeRow
-          last
-          meta={`${items.length} / ${total}`}
-          onPress={() => setPageSize(MAX_PAGE_SIZE)}
-          title={t.tasks.showMore}
-        />
-      ) : null}
-    </>
-  );
-}
 
 type Tab = "space" | "personal";
 type Layout = "list" | "calendar";
@@ -221,40 +169,40 @@ function SpaceTasks({ layout, switcher, tabs }: TabProps) {
           </View>
           {query ? (
             <NativeSection>
-              <PagedRows filter={{ query, status: "all" }} key={query} />
+              <PagedTaskRows filter={{ query, status: "all" }} key={query} />
             </NativeSection>
           ) : (
             <>
               <NativeSection caption={`${needed.length}`} title={copy.needsYou}>
                 {needed.length > 0 ? (
-                  <Rows heading={copy.needsYou} tasks={needed} />
+                  <TaskRows heading={copy.needsYou} tasks={needed} />
                 ) : (
                   <NativeRow last title={copy.nothingWaiting} />
                 )}
               </NativeSection>
               {working.length > 0 ? (
                 <NativeSection caption={`${working.length}`} title={copy.yours}>
-                  <Rows heading={copy.yours} tasks={working} />
+                  <TaskRows heading={copy.yours} tasks={working} />
                 </NativeSection>
               ) : null}
               {waiting.length > 0 ? (
                 <NativeSection caption={`${waiting.length}`} title={copy.youWait}>
-                  <Rows tasks={waiting} />
+                  <TaskRows tasks={waiting} />
                 </NativeSection>
               ) : null}
               {nobody.data?.total ? (
                 <NativeSection caption={`${nobody.data.total}`} title={copy.nobody}>
-                  <PagedRows filter={{ view: "unassigned" }} heading={copy.unassigned} />
+                  <PagedTaskRows filter={{ view: "unassigned" }} heading={copy.unassigned} />
                 </NativeSection>
               ) : null}
               {others.data?.total ? (
                 <TaskFold count={others.data.total} title={copy.others}>
-                  <PagedRows filter={{ view: "others" }} />
+                  <PagedTaskRows filter={{ view: "others" }} />
                 </TaskFold>
               ) : null}
               {closed.data?.total ? (
                 <TaskFold count={closed.data.total} title={copy.finished}>
-                  <PagedRows filter={{ status: "closed" }} />
+                  <PagedTaskRows filter={{ status: "closed" }} />
                 </TaskFold>
               ) : null}
             </>

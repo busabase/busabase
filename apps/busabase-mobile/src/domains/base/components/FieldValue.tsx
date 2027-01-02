@@ -8,12 +8,12 @@ import {
   isPeopleFieldType,
 } from "busabase-core/base/field-types";
 import { getFieldChipEntries, getFieldPreviewText } from "busabase-core/dashboard/field";
-import { formatMemberChipLabel, isFormerMember } from "busabase-core/dashboard/format";
 import { stripHtmlTags } from "busabase-core/dashboard/html";
 import { lookupDisplayField, lookupItemValue } from "busabase-core/dashboard/lookup";
 import { useState } from "react";
-import { Image, Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { CollapsedMarkdown } from "~/components/MarkdownView";
+import { MemberChip } from "~/domains/people/components/MemberChip";
 import { stringifyFieldValue } from "~/domains/review/utils/busabase-display";
 import { fmt, useI18n } from "~/i18n";
 import { radius, typography } from "~/theme/tokens";
@@ -84,7 +84,7 @@ export function FieldValue({
     return (
       <View style={styles.chips}>
         {ids.map((id: string) => (
-          <MemberChip key={id} id={id} user={fieldUsers?.[id]} />
+          <MemberChip key={id} id={id} user={fieldUsers?.[id]} within={!interactive} />
         ))}
       </View>
     );
@@ -286,7 +286,6 @@ function DateValue({
   );
 }
 
-/** Initials for the avatar bubble — mirrors the web chip's `initialsFor`. */
 /**
  * A select / multiselect option, in its color — the same HEX the web badge uses
  * (`getChoicePreset` also maps older named colors to their preset), with black or
@@ -375,51 +374,6 @@ function LookupValue({
   );
 }
 
-const memberInitials = (label: string) => {
-  const clean = label.replace(/[^a-zA-Z0-9]+/g, " ").trim();
-  if (!clean) return "?";
-  const parts = clean.split(/\s+/);
-  return (parts.length > 1 ? `${parts[0][0]}${parts[1][0]}` : clean.slice(0, 2)).toUpperCase();
-};
-
-function MemberChip({ id, user }: { id: string; user?: UserRefVO }) {
-  const tokens = useTokens();
-  const { t } = useI18n();
-  // Same label rule as the web chip (`formatMemberChipLabel`), imported rather
-  // than re-implemented so the two platforms can never disagree about who a
-  // given id is.
-  const label = formatMemberChipLabel(user, id);
-  // Someone who left the space keeps their chip, greyed out — same rule as the web chip.
-  const former = isFormerMember(user);
-  return (
-    <View
-      accessibilityLabel={former ? `${label}, ${t.recordView.formerMember}` : undefined}
-      accessibilityState={former ? { disabled: true } : undefined}
-      style={[
-        styles.memberChip,
-        { backgroundColor: tokens.card, borderColor: tokens.border },
-        former ? styles.memberChipFormer : null,
-      ]}
-    >
-      {user?.image ? (
-        <Image source={{ uri: user.image }} style={styles.memberAvatar} />
-      ) : (
-        <View style={[styles.memberAvatar, { backgroundColor: tokens.muted }]}>
-          <Text style={[typography.caption, { color: tokens.mutedForeground }]}>
-            {memberInitials(label)}
-          </Text>
-        </View>
-      )}
-      <Text
-        numberOfLines={1}
-        style={[typography.small, { color: former ? tokens.mutedForeground : tokens.foreground }]}
-      >
-        {label}
-      </Text>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   chip: {
@@ -428,25 +382,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 3,
   },
-  memberChip: {
-    alignItems: "center",
-    borderRadius: radius.full,
-    borderWidth: StyleSheet.hairlineWidth,
-    flexDirection: "row",
-    gap: 6,
-    paddingLeft: 3,
-    paddingRight: 10,
-    paddingVertical: 3,
-  },
-  memberChipFormer: { borderStyle: "dashed", opacity: 0.7 },
   lookupValues: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  memberAvatar: {
-    alignItems: "center",
-    borderRadius: radius.full,
-    height: 20,
-    justifyContent: "center",
-    width: 20,
-  },
   link: { textDecorationLine: "underline" },
   expandText: { alignSelf: "flex-start", paddingVertical: 2 },
   highlight: { borderRadius: radius.sm, paddingHorizontal: 4 },
