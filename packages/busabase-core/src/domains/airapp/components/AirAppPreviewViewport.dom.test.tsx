@@ -45,6 +45,7 @@ describe("the shared running-app viewport", () => {
         "allow-popups",
         "allow-popups-to-escape-sandbox",
         "allow-modals",
+        "allow-downloads",
       ]),
     );
     expect(sandbox.has("allow-top-navigation")).toBe(false);

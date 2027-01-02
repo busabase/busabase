@@ -59,6 +59,7 @@ describe("session journal transactions against real PGLite", () => {
       createdAt: now,
       lastActivityAt: now,
       error: null,
+      title: null,
       modelOption: null,
     };
     await run(() => createJournalSession(vo, scope));
@@ -501,6 +502,7 @@ describe("session journal transactions against real PGLite", () => {
           createdAt: now,
           lastActivityAt: now,
           error: null,
+          title: null,
           modelOption: null,
         },
         scope,
@@ -556,6 +558,7 @@ describe("session journal transactions against real PGLite", () => {
             createdAt: now,
             lastActivityAt: now,
             error: null,
+            title: null,
             modelOption: null,
           },
           scope,

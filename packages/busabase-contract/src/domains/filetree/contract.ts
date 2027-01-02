@@ -1,6 +1,6 @@
 import { oc } from "@orpc/contract";
 import { z } from "zod";
-import { createMessageSchema } from "../../contract/create-message";
+import { changeMessage, createMessageSchema } from "../../contract/create-message";
 import {
   changeRequestSchema,
   nodeSchema,
@@ -189,9 +189,7 @@ export const createFileTreeChangeRequestInputSchema = z.object({
     .string()
     .optional()
     .default("Update file tree")
-    .describe(
-      'Explanation shown to the human reviewer. Write a conventional-commit style subject — imperative verb + what + why, e.g. "Rewrite README.md quickstart for the new auth flow".',
-    ),
+    .describe(changeMessage("Rewrite README.md quickstart for the new auth flow")),
   submittedBy: z
     .string()
     .optional()

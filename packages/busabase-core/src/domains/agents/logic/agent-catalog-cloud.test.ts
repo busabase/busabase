@@ -22,7 +22,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("node:child_process", () => ({ spawnSync: mocks.spawnSync }));
 // A non-undefined actor id IS the Cloud host detector — see isCloudHost().
-vi.mock("../../../context", () => ({ getContextActorId: () => "actor-1" }));
+vi.mock("../../../context", () => ({
+  getContextActorId: () => "actor-1",
+  getContextComputerAgents: () => undefined,
+}));
 vi.mock("./buda-connection", () => ({
   getBudaAcpUrl: (agentId: string) => `wss://buda.example/api/acp?agentId=${agentId}`,
   getBudaConnection: mocks.getBudaConnection,

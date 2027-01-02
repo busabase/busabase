@@ -15,7 +15,7 @@ import {
 
 const LEGACY_AUTH_MESSAGE =
   "Unauthorized: connect with a valid ACP OAuth token or `Authorization: Bearer sk_...` personal API key, plus `?agentId=<id>` naming an agent you have access to.";
-type Launch = Pick<ResolvedLaunch, "slug" | "url" | "bindingRef" | "authHeader">;
+type Launch = Pick<ResolvedLaunch, "slug" | "url" | "bindingRef" | "authHeader" | "hosted">;
 const isBuda = (launch: Launch) => launch.slug === "buda" || launch.slug.startsWith("buda:");
 
 /** HTTP auth rejection and ACP authRequired are independent transport stages. */
@@ -94,6 +94,8 @@ export function createAgentWebSocketStream(
     onSocket?: (socket: WebSocket) => void;
   } = {},
 ): Stream {
+  // On the caller's own computer: the host holds that connection already.
+  if (launch.hosted) return launch.hosted.openStream();
   class AgentWebSocket extends WebSocket {
     constructor(
       url: string,

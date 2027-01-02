@@ -80,6 +80,7 @@ import { isCoreLocale } from "../../../i18n/locales";
 import { AirAppEngineAvailabilityProvider } from "../../airapp/components/engine-availability-context";
 import type { AirAppRunnerKind } from "../../airapp/components/runners/types";
 import type { AirAppEnginePlanGate } from "../../airapp/utils/engine-plan-gate";
+import { IdentityCardsProvider } from "../../people/components/identity-cards";
 import { OpenVaultSettingsProvider } from "../../workflow/components/vault-settings-link";
 import { locatorExampleKind } from "../helpers/agent-locator";
 import { decideFolderFocusPersist } from "../helpers/folder-focus-persist";
@@ -580,7 +581,12 @@ export function BusabaseDashboardShell({
     // wrapped its whole tree turns this into a pass-through.
     <BusabaseFolderModeRouter>
       <SubmitPermissionProvider permissionLevel={submitPermissionLevel}>
-        <DashboardShellInner {...props} />
+        <CoreI18nProvider locale={props.locale}>
+          {/* A public page has no shell: who is in a space is not for its visitors to know. */}
+          <IdentityCardsProvider orpc={props.orpc} viewerId={props.currentUserId}>
+            <DashboardShellInner {...props} />
+          </IdentityCardsProvider>
+        </CoreI18nProvider>
       </SubmitPermissionProvider>
     </BusabaseFolderModeRouter>
   );

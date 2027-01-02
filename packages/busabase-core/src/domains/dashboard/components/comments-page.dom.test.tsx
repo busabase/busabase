@@ -44,6 +44,7 @@ const waitingOn = (needsYou: ReturnType<typeof waitingFixture>[]): WaitingVO => 
 const open = (search: string, waiting: WaitingVO = waitingOn([])) => {
   window.history.replaceState(null, "", `/comments${search}`);
   const server = {
+    spaces: { members: vi.fn(async () => [person("Lin"), person("Mei")]) },
     waiting: { list: vi.fn(async () => waiting) },
     comments: {
       listMentions: vi.fn(async () => ({
@@ -100,6 +101,26 @@ const listOpen = () => document.querySelector("[data-list][aria-current=page]")?
 afterEach(cleanup);
 
 describe("the comments page", () => {
+  it("can be narrowed to one person, and keeps them from one list to the next", async () => {
+    const comments = open("?commentList=open", waitingOn([]));
+    fireEvent.click(await screen.findByRole("button", { name: "Person" }));
+    fireEvent.click(screen.getByRole("button", { name: /Lin$/ }));
+    await vi.waitFor(() =>
+      expect(comments.listDiscussions).toHaveBeenLastCalledWith(
+        expect.objectContaining({ authorId: "Lin", page: 1, view: "open" }),
+        expect.anything(),
+      ),
+    );
+    expect(window.location.search).toBe("?commentList=open&commentBy=Lin");
+    fireEvent.click(screen.getByRole("link", { name: /^Mentions you/ }));
+    await vi.waitFor(() =>
+      expect(comments.listMentions).toHaveBeenCalledWith(
+        expect.objectContaining({ authorId: "Lin" }),
+        expect.anything(),
+      ),
+    );
+  });
+
   it("opens on what waits for an answer, and else on what mentions the reader", async () => {
     open(
       "",
@@ -149,7 +170,8 @@ describe("the comments page", () => {
 
   it("shows a discussion by its first word and its latest, and each one once", async () => {
     const comments = open("?commentList=joined");
-    expect(await screen.findByText(/Bo: The round one/)).toBeTruthy();
+    await screen.findByText(/The round one/);
+    expect(rows()[0]?.textContent).toContain("Bo: The round one");
     expect(rows()[0]?.textContent).toContain("Closed");
     expect(rows()[1]?.textContent).not.toContain("Closed");
     fireEvent.click(screen.getByRole("button", { name: "Load more" }));

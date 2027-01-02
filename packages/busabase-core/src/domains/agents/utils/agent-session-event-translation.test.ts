@@ -306,4 +306,20 @@ describe("translateAgentSessionEvent available commands", () => {
       { name: "status", description: "Display current status." },
     ]);
   });
+
+  it("ends a reply the connection was lost in, and only then", () => {
+    const event = (replyIssue?: AgentSessionEventVO["replyIssue"]) =>
+      translateAgentSessionEvent({
+        sessionId: "session-1",
+        seq: 1,
+        kind: "error",
+        message: "raw text from the computer",
+        ...(replyIssue ? { replyIssue } : {}),
+        at: "2027-01-01T00:00:00.000Z",
+      });
+    expect(event("interrupted").map((item) => item.type)).toEqual(["interrupted", "note"]);
+    expect(event("sign_in").map((item) => item.type)).toEqual(["note"]);
+    expect(JSON.stringify(event("sign_in"))).not.toContain("raw text");
+    expect(event()).toEqual([]);
+  });
 });

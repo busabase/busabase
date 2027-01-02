@@ -10,6 +10,7 @@ const confirmed: AgentSessionVO = {
   transport: "remote-websocket",
   status: "idle",
   error: null,
+  title: null,
   createdAt: "2026-10-28T00:00:00.000Z",
   lastActivityAt: "2026-10-28T00:00:00.000Z",
   modelOption: {

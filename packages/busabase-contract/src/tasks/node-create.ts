@@ -1,3 +1,4 @@
+import { changeMessage } from "../contract/create-message";
 import {
   type CustomAgentPrompts,
   customAgentPromptsSchema,
@@ -459,8 +460,7 @@ export const nodeCreateTask: TaskDefinition<NodeCreateInput> = {
     {
       name: "message",
       kind: "string",
-      description:
-        'Explanation for the human reviewer. Conventional-commit style, e.g. "Add Products Base for the Q3 catalog".',
+      description: changeMessage("Add Products Base for the Q3 catalog"),
     },
     { name: "submittedBy", kind: "string", description: "Producer label recorded on the change." },
     {

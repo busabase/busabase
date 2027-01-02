@@ -153,6 +153,7 @@ describe("Buda binding revision with encrypted real vault persistence", () => {
           createdAt: now,
           lastActivityAt: now,
           error: null,
+          title: null,
           modelOption: null,
         },
         scope,

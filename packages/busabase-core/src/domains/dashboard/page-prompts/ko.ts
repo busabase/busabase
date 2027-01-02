@@ -9,6 +9,7 @@ export const copy: PagePromptCopy = {
     "change-request": "이 변경 요청",
     task: "이 작업",
     "task-group": "한꺼번에 부탁한 이 작업들",
+    person: "이 구성원의 페이지",
     "personal-tasks": "내 개인 작업",
     asset: "이 파일",
     agent: "이 에이전트",
@@ -26,6 +27,7 @@ export const copy: PagePromptCopy = {
     "change-request": '변경 요청 "{title}"',
     task: '작업 "{title}"',
     asset: '파일 "{title}"',
+    person: '구성원 "{title}"의 페이지',
   },
   prompts: {
     home: {
@@ -162,6 +164,16 @@ export const copy: PagePromptCopy = {
       remind: [
         "남은 사람에게 알리기",
         "아직 끝내지 않은 사람에게 보낼 짧은 알림을 쓰고, 제가 좋다고 하면 보내 주세요.",
+      ],
+    },
+    person: {
+      busy: [
+        "지금 맡은 일 보기",
+        "이 사람의 끝나지 않은 작업, 가장 급한 것, 최근에 바꾼 내용을 알려 주세요. 읽기만 하고 바꾸지 마세요.",
+      ],
+      ask: [
+        "부탁하기",
+        "이 사람에게 부탁할 일을 말할게요. 날짜와 완료 기준을 넣어 작업으로 쓰고, 먼저 보여 준 다음 제가 좋다고 하면 보내 주세요.",
       ],
     },
     "personal-tasks": {

@@ -7,6 +7,7 @@ import type { TaskDraftVO, TaskEventVO, TaskVO } from "busabase-contract/domains
 import type { UserRefVO } from "busabase-contract/types";
 import { markdownOneLine } from "openlib/utils/markdown-preview";
 import type { TaskMessages } from "../../../i18n/tasks";
+import { withoutMarks } from "../../people/utils/people-in-text";
 
 // A plain range: the phone's engine has no `\p{Script=Han}`.
 const HAN = /[\u3400-\u9fff]/;
@@ -21,8 +22,9 @@ export const fill = (template: string, params: Record<string, string | number>):
     (whole, before: string, key: string, after: string) => {
       if (!(key in params)) return whole;
       const value = String(params[key]);
-      const left = HAN.test(before) && /^\w/.test(value) ? " " : "";
-      const right = HAN.test(after) && /\w$/.test(value) ? " " : "";
+      const read = withoutMarks(value);
+      const left = HAN.test(before) && /^\w/.test(read) ? " " : "";
+      const right = HAN.test(after) && /\w$/.test(read) ? " " : "";
       return `${before}${left}${after === " " ? value.trimEnd() : value}${right}`;
     },
   );

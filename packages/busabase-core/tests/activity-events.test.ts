@@ -1,6 +1,9 @@
 import type { ActivityItemVO, RecordVO } from "busabase-contract/types";
 import { describe, expect, it } from "vitest";
-import { buildActivityEventFromItem } from "../src/domains/dashboard/helpers/activity-events";
+import {
+  buildActivityEventFromItem,
+  withoutRepeats,
+} from "../src/domains/dashboard/helpers/activity-events";
 import { coreMessagesByLocale } from "../src/i18n/catalog";
 
 /**
@@ -258,5 +261,129 @@ describe("buildActivityEventFromItem", () => {
     expect(event?.provenance?.byline).not.toContain("Human");
     expect(event?.provenance?.byline).not.toContain("AI Agent");
     expect(event?.provenance?.byline).not.toContain("API Key:");
+  });
+});
+
+const change = (status: string, operationCount = 1) => {
+  const operation = (id: string, name: string) => ({
+    id,
+    operation: "record_create",
+    status: "pending",
+    headCommitId: `commit-${id}`,
+    headCommit: { author: "bob", authorUser: null, payload: { name }, message: "" },
+  });
+  const operations = ["Ann", "Cy"]
+    .slice(0, operationCount)
+    .map((name, i) => operation(`op${i}`, name));
+  return {
+    id: "cr1",
+    status,
+    submittedBy: "bob",
+    submittedByUser: { id: "bob", name: "Bob", email: null, image: null },
+    sourceAttribution: null,
+    sourceMeta: {},
+    base: {
+      id: "bse1",
+      name: "Leads",
+      slug: "leads",
+      fields: [{ slug: "name", name: "Name", type: "text", required: true, options: {} }],
+    },
+    operations,
+    operationCount,
+    primaryOperation: operations[0],
+  };
+};
+type Change = ReturnType<typeof change>;
+const timestamp = "2026-01-01T00:00:00.000Z";
+const sent = (changeRequest: Change) =>
+  ({ kind: "change_request", timestamp, changeRequest }) as unknown as ActivityItemVO;
+const part = (changeRequest: Change, operationId = "op0") =>
+  ({ kind: "operation", timestamp, operationId, changeRequest }) as unknown as ActivityItemVO;
+const did = (actorId: string, action: string, changeRequest: Change | null, verdict?: string) => {
+  const item = auditItem(`${actorId}-${action}`, null, null, "cr1");
+  if (item.kind !== "audit") throw new Error("expected an audit item");
+  return {
+    ...item,
+    changeRequest,
+    auditEvent: { ...item.auditEvent, actorId, action, metadata: { verdict } },
+  } as unknown as ActivityItemVO;
+};
+
+describe("a change request in the feed", () => {
+  const messages = coreMessagesByLocale.en;
+  const words = messages.activity;
+
+  it("does not say that whoever sent a change also merged or approved it", () => {
+    const label = (status: string) =>
+      buildActivityEventFromItem(sent(change(status)), messages)?.actionLabel;
+    expect(label("merged")).toBe("had a change request merged");
+    expect(label("approved")).toBe("had a change request approved");
+    expect(label("in_review")).toBe(words.openedChangeRequest);
+  });
+
+  it("names the change somebody sent, reviewed or merged", () => {
+    const rowOf = (action: string, verdict?: string) =>
+      buildActivityEventFromItem(did("kim", action, change("in_review"), verdict), messages);
+    const title = buildActivityEventFromItem(sent(change("in_review")), messages)?.title;
+    expect(title).toContain("Ann");
+    expect(rowOf("change_request.created")).toMatchObject({
+      actionLabel: words.openedChangeRequest,
+      sourceLabel: "Leads",
+      title,
+    });
+    expect(rowOf("change_request.merged")).toMatchObject({
+      actionLabel: words.mergedChangeRequest,
+      title,
+    });
+    expect(rowOf("change_request.reviewed", "approved")?.actionLabel).toBe(
+      words.approvedChangeRequest,
+    );
+    expect(rowOf("change_request.reviewed", "rejected")).toMatchObject({
+      actionLabel: words.reviewedChangeRequest,
+      body: words.verdictRejected,
+    });
+    // A comment on it, too.
+    expect(rowOf("comment.created")?.title).toBe(title);
+  });
+
+  it("shows one thing once", () => {
+    const open = change("in_review");
+    const created = did("bob", "change_request.created", open);
+    expect(withoutRepeats([created, sent(open), part(open)])).toEqual([created]);
+    expect(withoutRepeats([sent(open), part(open)])).toEqual([sent(open)]);
+    expect(withoutRepeats([part(open)])).toEqual([part(open)]);
+  });
+
+  it("shows one thing once without accounts, where the writer is always `producer`", () => {
+    const open = { ...change("in_review"), submittedBy: "local-editor" };
+    const larger = { ...change("in_review", 2), submittedBy: "local-editor" };
+    for (const { headCommit } of [...open.operations, ...larger.operations]) {
+      headCommit.author = "producer";
+    }
+    const created = did("local-editor", "change_request.created", open);
+    expect(withoutRepeats([created, sent(open), part(open)])).toEqual([created]);
+    const parts = [part(larger, "op0"), part(larger, "op1")];
+    expect(withoutRepeats([sent(larger), ...parts])).toEqual([sent(larger), ...parts]);
+    // Somebody else rewrote it since.
+    const rewritten = { ...change("in_review"), submittedBy: "local-editor" };
+    expect(withoutRepeats([sent(rewritten), part(rewritten)])).toHaveLength(2);
+  });
+
+  it("keeps what says something else", () => {
+    const merged = change("merged");
+    const byKim = did("kim", "change_request.merged", merged);
+    const created = did("bob", "change_request.created", merged);
+    // Kim merged it, Bob's was merged, and Bob sent it.
+    expect(withoutRepeats([byKim, sent(merged), part(merged), created])).toEqual([
+      byKim,
+      sent(merged),
+      created,
+    ]);
+    const larger = change("in_review", 2);
+    const parts = [part(larger, "op0"), part(larger, "op1")];
+    const event = did("bob", "change_request.created", larger);
+    expect(withoutRepeats([event, sent(larger), ...parts])).toEqual([event, ...parts]);
+    const comment = did("bob", "comment.created", merged);
+    expect(withoutRepeats([comment, sent(merged)])).toEqual([comment, sent(merged)]);
   });
 });

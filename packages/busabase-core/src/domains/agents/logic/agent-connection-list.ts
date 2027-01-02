@@ -4,9 +4,15 @@ import type {
 } from "busabase-contract/domains/agents/types";
 import { getContextActorId } from "../../../context";
 import { localBudaConfig } from "./agent-catalog";
+import {
+  connectionDisplayName,
+  connectionNameOwner,
+  listConnectionNames,
+} from "./agent-connection-name";
 import { listAgentSessions } from "./agent-session-manager";
 import { normalizeLegacyBudaSessions } from "./agent-session-store";
 import { listBudaConnections } from "./buda-connection";
+import { listComputerAgentConnections } from "./computer-agents";
 import { listRouterConnections } from "./router-connection";
 
 /** Display name for an env-configured Buda agent until a real session or vault row names it. */
@@ -72,6 +78,25 @@ export async function listAgentConnections(
         latest: sessions.find((session) => session.slug === connection.slug) ?? null,
         connected: connection.connectionState === "ready",
         connectionState: connection.connectionState,
+        ownedByCurrentUser: true,
+      });
+    }
+    // Only ever the caller's own computers, whichever tab they are looking at.
+    const onComputers = await listComputerAgentConnections();
+    const names = onComputers.length > 0 ? await listConnectionNames() : new Map<string, string>();
+    for (const connection of onComputers) {
+      connections.push({
+        ...connection,
+        agentName: connectionDisplayName(
+          names,
+          connectionNameOwner(),
+          connection.slug,
+          connection.agentName,
+        ),
+        transport: "remote-websocket",
+        sessionCount: sessions.filter((session) => session.slug === connection.slug).length,
+        latest: sessions.find((session) => session.slug === connection.slug) ?? null,
+        connected: connection.computer.online,
         ownedByCurrentUser: true,
       });
     }

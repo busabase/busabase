@@ -7,6 +7,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
 import { CoreI18nProvider } from "../../../i18n";
+import { localizeCoreErrorMessage } from "../../../i18n/localize-error";
+import { dashboardZhCN } from "../../../i18n/zh-CN";
+import { CONVERT_FIELD_GONE_MESSAGE } from "../../base/utils/field-conversion";
 import { DashboardOrpcProvider } from "../orpc-context";
 import { type DashboardVisitorKind, DashboardVisitorProvider } from "../visitor-context";
 import { ChangeRequestReviewLayout, reviewConversionPreviewState } from "./change-request-review";
@@ -497,6 +500,23 @@ describe("Failed dry run", () => {
     expect(markup).toContain("Field not found: fld_stage");
     expect(markup).not.toContain("Every value survives this change.");
     expect(markup).not.toContain("values will be cleared");
+  });
+
+  it("says in plain words that the field is gone, without the id the server answers with", () => {
+    const markup = renderPanel({
+      data: undefined,
+      error: Object.assign(new Error("Field not found: fld_stage"), { code: "NOT_FOUND" }),
+      isPending: false,
+    });
+
+    expect(markup).toContain("This field is no longer in the table");
+    expect(markup).not.toContain("fld_stage");
+  });
+
+  it("shows the merge refusal for a removed field in the reader's language", () => {
+    expect(localizeCoreErrorMessage(dashboardZhCN, CONVERT_FIELD_GONE_MESSAGE)).toBe(
+      "这个字段已经不在表里了，没法转换。",
+    );
   });
 
   it("still renders the counts on a successful check", () => {

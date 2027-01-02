@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { changeMessage } from "../../../contract/create-message";
 import { userRefSchema } from "../../../contract/schemas";
 import {
   GRID_ROW_HEIGHT_PRESETS,
@@ -8,6 +9,9 @@ import {
   VIEW_SUMMARY_FUNCTIONS,
   type ViewFilterConditionVO,
 } from "../types";
+
+// The variants of one endpoint share one sentence, so that a client sees one `message`.
+const viewMessage = changeMessage("Add a view of the orders that are still unpaid");
 
 // Base-owned view Zod schemas. Pure leaf: no kernel imports.
 
@@ -178,7 +182,7 @@ const autoMergeSchema = z
 export const createViewInputSchema = z.object({
   config: viewConfigSchema.optional().default({ filters: [], sorts: [] }),
   description: z.string().optional().default(""),
-  message: z.string().optional().default("Create view"),
+  message: z.string().optional().default("Create view").describe(viewMessage),
   name: z.string().min(1),
   type: viewTypeSchema.optional().default("table"),
   slug: z
@@ -201,7 +205,7 @@ export const updateViewInputSchema = z.object({
     .optional()
     .describe("Only supplied config keys change; empty arrays and null clear supported settings."),
   description: z.string().optional(),
-  message: z.string().optional().default("Update view"),
+  message: z.string().optional().default("Update view").describe(viewMessage),
   name: z.string().min(1).optional(),
   type: viewTypeSchema.optional(),
   position: z
@@ -217,13 +221,13 @@ export const updateViewInputSchema = z.object({
 });
 
 export const deleteViewInputSchema = z.object({
-  message: z.string().optional().default("Delete view"),
+  message: z.string().optional().default("Delete view").describe(viewMessage),
   submittedBy: z.string().optional().default("local-producer"),
   autoMerge: autoMergeSchema,
 });
 
 export const restoreViewInputSchema = z.object({
-  message: z.string().optional().default("Restore view"),
+  message: z.string().optional().default("Restore view").describe(viewMessage),
   submittedBy: z.string().optional().default("local-producer"),
   autoMerge: autoMergeSchema,
 });

@@ -1,26 +1,23 @@
 // @vitest-environment jsdom
 
-import { createTanstackQueryUtils } from "@orpc/tanstack-query";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import type { BusabaseORPCClient } from "busabase-contract/api-client/react-query";
-import type {
-  ListPersonalTasksInput,
-  PersonalTaskVO,
-} from "busabase-contract/domains/personal-tasks/types";
-import type { ListTasksInput, TaskVO } from "busabase-contract/domains/tasks/types";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { PersonalTaskVO } from "busabase-contract/domains/personal-tasks/types";
+import type { TaskVO } from "busabase-contract/domains/tasks/types";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { CoreI18nProvider } from "../../../i18n";
 import { personalTaskFixture } from "../../personal-tasks/utils/personal-fixture";
 import { taskFixture } from "../utils/task-fixture";
+import { serveTasks } from "../utils/task-server-fixture";
 import { HomeWeek, useNextDays } from "./home-week";
 
 function Week({ orpc }: { orpc: Parameters<typeof useNextDays>[0] }) {
-  const { isPartly, isReading, retry, tasks } = useNextDays(orpc);
+  const days = useNextDays(orpc);
+  const { isPartly, isReading, retry } = days;
   if (isReading) return <p>reading</p>;
   return (
     <>
-      <HomeWeek tasks={tasks} />
+      <HomeWeek days={days} orpc={orpc} />
       {isPartly ? (
         <button onClick={retry} type="button">
           Read again
@@ -31,20 +28,12 @@ function Week({ orpc }: { orpc: Parameters<typeof useNextDays>[0] }) {
 }
 
 const show = (tasks: TaskVO[], personal: PersonalTaskVO[] | Error = []) => {
-  const page = <T,>(items: T[]) => ({ items, total: items.length, page: 1, pageSize: 50 });
-  const server = {
-    tasks: { list: vi.fn(async (_: ListTasksInput) => page(tasks)) },
-    personalTasks: {
-      list: vi.fn(async (_: ListPersonalTasksInput) => {
-        if (personal instanceof Error) throw personal;
-        return page(personal);
-      }),
-    },
-  };
+  const { orpc, server } = serveTasks(tasks, personal instanceof Error ? [] : personal);
+  if (personal instanceof Error) server.personalTasks.list.mockRejectedValue(personal);
   render(
     <QueryClientProvider client={new QueryClient()}>
       <CoreI18nProvider locale="en">
-        <Week orpc={createTanstackQueryUtils(server as unknown as BusabaseORPCClient)} />
+        <Week orpc={orpc} />
       </CoreI18nProvider>
     </QueryClientProvider>,
   );
@@ -52,10 +41,10 @@ const show = (tasks: TaskVO[], personal: PersonalTaskVO[] | Error = []) => {
 };
 /** The seven columns; the same tasks stand in a list for narrow screens. */
 const bars = () =>
-  screen
-    .getAllByRole("link")
-    .filter((link) => link.closest("li")?.style.gridColumn)
-    .map((link) => [link.textContent, link.closest("li")?.style.gridColumn]);
+  [...document.querySelectorAll<HTMLElement>("[data-calendar-task]")].map((bar) => [
+    bar.textContent,
+    bar.style.gridColumn,
+  ]);
 
 beforeEach(() => {
   // A Friday.
@@ -64,6 +53,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  window.history.replaceState(null, "", "/");
 });
 
 describe("the next seven days on Home", () => {
@@ -81,12 +71,9 @@ describe("the next seven days on Home", () => {
     const days = { from: "2027-01-01", to: "2027-01-07" };
     expect(server.tasks.list.mock.calls[0]?.[0]).toMatchObject({ ...days, person: "me" });
     expect(server.personalTasks.list.mock.calls[0]?.[0]).toMatchObject(days);
-    for (const link of screen.getAllByRole("link", {
-      // The names of the days stand elsewhere: whoever hears only this has to know when.
-      name: "New passport, Thursday, Personal, only you see it",
-    })) {
-      expect(new URL((link as HTMLAnchorElement).href).pathname).toBe("/tasks/personal");
-    }
+    // The names of the days stand elsewhere: whoever hears only this has to know when.
+    const named = { name: "New passport, Thursday, Personal, only you see it" };
+    expect(screen.getAllByRole("button", named)).toHaveLength(2);
   });
 
   it("is not there when none of them has anything", async () => {
@@ -127,5 +114,69 @@ describe("the next seven days on Home", () => {
     await vi.waitFor(() => expect(bars()).toHaveLength(2));
     expect(server.tasks.list).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("button", { name: "Read again" })).toBeNull();
+  });
+});
+
+describe("something opened from the next seven days", () => {
+  const openTask = () => new URL(window.location.href).searchParams.get("openTask");
+  const MENU = taskFixture({
+    id: "menu",
+    title: "Print menus",
+    href: "/tasks/menu",
+    dueDate: "2027-01-02",
+  });
+  const PASSPORT = personalTaskFixture({ title: "New passport", dueDate: "2027-01-05" });
+  const press = async (role: "link" | "button", name: RegExp) =>
+    fireEvent.click((await screen.findAllByRole(role, { name }))[0] as HTMLElement);
+
+  // It comes on demand, and here that takes longer than a test waits.
+  beforeAll(async () => void (await import("./opened-task-dialog")));
+
+  it("is the whole task, over Home, and stays there when it was the last one", async () => {
+    const tasks = [MENU];
+    const server = show(tasks);
+    await press("link", /^Print menus/);
+    const dialog = await screen.findByRole("dialog", { name: "Print menus" });
+    expect(window.location.pathname).toBe("/");
+    expect(openTask()).toBe("menu");
+    // Finished, it is on none of the days, and those are gone with it.
+    server.tasks.list.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 50 });
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Done" }));
+    await waitFor(() => expect(bars()).toEqual([]));
+    expect(screen.getByRole("dialog", { name: "Print menus" })).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(openTask()).toBeNull();
+  });
+
+  it("leaves a press that asks for a new tab to the browser", async () => {
+    show([MENU]);
+    const [bar] = await screen.findAllByRole<HTMLAnchorElement>("link", { name: /^Print menus/ });
+    expect(new URL(bar?.href ?? "").pathname).toBe("/tasks/menu");
+    fireEvent.click(bar as HTMLElement, { ctrlKey: true });
+    expect(openTask()).toBeNull();
+  });
+
+  it("keeps a reminder that moves beyond them, with its new day, until it is done", async () => {
+    const personal = [PASSPORT];
+    const server = show([], personal);
+    await press("button", /^New passport/);
+    const dialog = await screen.findByRole("dialog", { name: "New passport" });
+    server.personalTasks.update.mockImplementationOnce(async () => {
+      personal[0] = { ...PASSPORT, dueDate: "2027-01-20" };
+      return personal[0];
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Change the day/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /January 20/ }));
+    await waitFor(() => expect(bars()).toEqual([]));
+    await waitFor(() => expect(within(dialog).getByText(/Jan(uary)? 20/)).toBeTruthy());
+    expect(openTask()).toBe("ptk_1");
+
+    server.personalTasks.update.mockImplementationOnce(
+      async () => personal.shift() as PersonalTaskVO,
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(openTask()).toBeNull();
   });
 });

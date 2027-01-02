@@ -52,6 +52,7 @@ import {
 } from "./relation-options";
 import {
   assertForwardFieldDeletableOrThrow,
+  assertReverseColumnRestorableOrThrow,
   isReverseRelationField,
   resolveReverseRelationOptions,
   resolveReverseRelationPatch,
@@ -1057,6 +1058,7 @@ export const createRestoreFieldChangeRequest = async (
   if (!field.deletedAt) {
     throw new ORPCError("CONFLICT", { message: `Field is not deleted: ${fieldId}` });
   }
+  await assertReverseColumnRestorableOrThrow(db, field);
 
   const changeRequestId = id("crq");
   const operationId = id("opr");

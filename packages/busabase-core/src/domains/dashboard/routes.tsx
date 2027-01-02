@@ -206,6 +206,12 @@ export const getBusabaseDashboardRoutes = (
       title: messages?.actor.agent ?? "Agent",
     },
     {
+      path: "/members/:personId",
+      component: dashboard,
+      breadcrumb: messages?.identity.memberDetail ?? "Member",
+      title: messages?.identity.memberDetail ?? "Member",
+    },
+    {
       path: "/assets",
       component: dashboard,
       breadcrumb: messages?.routes.assets ?? "Assets",

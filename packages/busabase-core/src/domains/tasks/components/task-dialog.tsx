@@ -31,7 +31,7 @@ interface FrameProps {
   onClose: () => void;
 }
 
-/** What stands over the calendar, as an open record does over its table. */
+/** What stands over the calendar or Home, as an open record does over its table. */
 export function DialogFrame({ children, className, href, id, isOpen, kind, onClose }: FrameProps) {
   const messages = useCoreI18n();
   const { copy } = useTaskCopy();
@@ -60,7 +60,9 @@ export function DialogFrame({ children, className, href, id, isOpen, kind, onClo
           const bar = document.querySelector<HTMLElement>(
             `[data-calendar-task=${JSON.stringify(id)}] [aria-haspopup="dialog"]`,
           );
-          restoreToolbarFocus(event, isThere ? from : bar);
+          // Finished, it is not there any more: then the keyboard goes on from the page itself.
+          const page = document.querySelector<HTMLElement>("[data-dashboard-scroll][tabindex]");
+          restoreToolbarFocus(event, isThere ? from : (bar ?? page));
         }}
         onEscapeKeyDown={(event) => {
           // It ends what is being typed, or a word that is still being put together.
@@ -126,7 +128,7 @@ export function DialogFrame({ children, className, href, id, isOpen, kind, onClo
   );
 }
 
-/** Everything that the page of a task has, without leaving the calendar for it. */
+/** Everything that the page of a task has, without leaving for it. */
 export function TaskDialog({
   id,
   isOpen,

@@ -1,3 +1,4 @@
+import { changeMessage } from "../contract/create-message";
 import type { BusabaseTaskClient, TaskDefinition } from "./types";
 
 /**
@@ -52,7 +53,7 @@ export const nodeArchiveTask: TaskDefinition<NodeArchiveInput> = {
     {
       name: "message",
       kind: "string",
-      description: "Explanation for the human reviewer of why this node should go.",
+      description: changeMessage("Archive the 2025 event plan, the event is over"),
     },
     { name: "submittedBy", kind: "string", description: "Producer label recorded on the change." },
     {

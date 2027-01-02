@@ -9,6 +9,7 @@ export const copy: PagePromptCopy = {
     "change-request": "this change request",
     task: "this task",
     "task-group": "these tasks, asked for in one go",
+    person: "this member's page",
     "personal-tasks": "my personal tasks",
     asset: "this file",
     agent: "this agent",
@@ -26,6 +27,7 @@ export const copy: PagePromptCopy = {
     "change-request": 'the change request "{title}"',
     task: 'the task "{title}"',
     asset: 'the file "{title}"',
+    person: 'the page of the member "{title}"',
   },
   prompts: {
     home: {
@@ -162,6 +164,16 @@ export const copy: PagePromptCopy = {
       remind: [
         "Remind the ones who are left",
         "Draft one short reminder for the people who haven't finished, and send it only after I say yes.",
+      ],
+    },
+    person: {
+      busy: [
+        "See what they are working on",
+        "Tell me which open tasks this person has, what is due first, and which changes they made lately. Read only.",
+      ],
+      ask: [
+        "Ask them for something",
+        "I'll tell you what I need from this person. Write it as a task with a day and what counts as done, show it to me, and send it only after I say yes.",
       ],
     },
     "personal-tasks": {

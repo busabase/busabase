@@ -19,6 +19,7 @@ describe("additive supervised session contract", () => {
     createdAt: "2026-11-03T00:00:00Z",
     lastActivityAt: "2026-11-03T00:00:00Z",
     error: null,
+    title: null,
     modelOption: null,
   };
   it("retains legacy session and prompt responses without reliability fields", () => {

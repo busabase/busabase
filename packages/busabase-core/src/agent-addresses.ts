@@ -48,6 +48,7 @@ export interface AgentTargetIds {
   taskGroupId?: string;
   assetId?: string;
   agentSlug?: string;
+  personId?: string;
   templateName?: string;
 }
 
@@ -156,6 +157,18 @@ export const WORKSPACE_ADDRESSES: readonly WorkspaceAddress[] = [
     read: () => ["agents list --output json"],
   },
   page("agents", "the agents set up in a space", ["agents list --output json"]),
+  {
+    id: "person",
+    paths: ["/members/:personId"],
+    answer: "guide",
+    about: "one of the people in a space",
+    read: ({ personId }) => [
+      "members list --output json",
+      `tasks list --view assigned --person ${personId} --output json`,
+    ],
+    scope: ({ personId }) =>
+      `Find the person with the id \`${personId}\` in the first answer and call them by name. Ask them for something only when the user wants that.`,
+  },
   {
     id: "template",
     paths: ["/templates/:templateName"],

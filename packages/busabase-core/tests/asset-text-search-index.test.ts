@@ -28,7 +28,6 @@ import {
   healAssetTextProjections,
 } from "../src/domains/assets/logic/asset-text-search-logic";
 import * as assetTextsLogic from "../src/domains/assets/logic/asset-texts-logic";
-import { literalSearchPattern } from "../src/logic/search-record-query";
 import { busabaseRouter } from "../src/router";
 
 type Client = ReturnType<typeof createRouterClient<typeof busabaseRouter, Record<never, never>>>;
@@ -609,16 +608,17 @@ describe("asset text search index", () => {
       timeout.mockRestore();
     }
 
-    // When the walk runs out of time too, the search must still answer.
+    // When the walk and the longer lookup after it run out of time too, the
+    // search must still answer.
     const firstTimeout = vi
       .spyOn(assetTextSearchLogic, "matchAssetTextAssetIds")
-      .mockRejectedValueOnce(new ORPCError("TIMEOUT", { message: "statement timeout" }));
+      .mockRejectedValue(new ORPCError("TIMEOUT", { message: "statement timeout" }));
     const walkTimeout = vi
       .spyOn(assetTextSearchLogic, "matchAssetTextAssetIdsInOrderPage")
       .mockRejectedValueOnce(new ORPCError("TIMEOUT", { message: "statement timeout" }));
     try {
       const degraded = await ids("DEGRADEMARKER");
-      expect(firstTimeout).toHaveBeenCalledOnce();
+      expect(firstTimeout).toHaveBeenCalledTimes(2);
       expect(walkTimeout).toHaveBeenCalledOnce();
       expect(degraded.has(named)).toBe(true);
       expect(degraded.has(bodyOnly)).toBe(false);
@@ -631,7 +631,7 @@ describe("asset text search index", () => {
     // A completed page is usable even if the next page's SQL times out.
     const globalTimeout = vi
       .spyOn(assetTextSearchLogic, "matchAssetTextAssetIds")
-      .mockRejectedValueOnce(new ORPCError("TIMEOUT", { message: "statement timeout" }));
+      .mockRejectedValue(new ORPCError("TIMEOUT", { message: "statement timeout" }));
     const laterTimeout = vi
       .spyOn(assetTextSearchLogic, "matchAssetTextAssetIdsInOrderPage")
       .mockResolvedValueOnce({
@@ -656,7 +656,7 @@ describe("asset text search index", () => {
     // This term has no filename or other-source match to answer with.
     const noAnswerGlobal = vi
       .spyOn(assetTextSearchLogic, "matchAssetTextAssetIds")
-      .mockRejectedValueOnce(new ORPCError("TIMEOUT", { message: "statement timeout" }));
+      .mockRejectedValue(new ORPCError("TIMEOUT", { message: "statement timeout" }));
     const noAnswerWalk = vi
       .spyOn(assetTextSearchLogic, "matchAssetTextAssetIdsInOrderPage")
       .mockRejectedValueOnce(new ORPCError("TIMEOUT", { message: "statement timeout" }));
@@ -720,13 +720,10 @@ describe("asset text search index", () => {
     const db = await getDb();
     const match = (maxChunks: number) =>
       db.transaction((tx) =>
-        assetTextSearchLogic.matchAssetTextAssetIds(
-          tx,
-          LOCAL_SPACE_ID,
-          "CAPPROBEMARKER",
-          literalSearchPattern("CAPPROBEMARKER"),
-          { statementMs: 30_000, maxChunks },
-        ),
+        assetTextSearchLogic.matchAssetTextAssetIds(tx, LOCAL_SPACE_ID, "CAPPROBEMARKER", {
+          statementMs: 30_000,
+          maxChunks,
+        }),
       );
     expect(await match(10)).toEqual({
       assetIds: expect.arrayContaining([first, second]),
@@ -854,38 +851,28 @@ describe("asset text search index", () => {
       }
       const walk = (maxChunks: number) =>
         db.transaction((tx) =>
-          assetTextSearchLogic.matchAssetTextAssetIdsInOrder(
-            tx,
-            spaceId,
-            literalSearchPattern("BUDGETPHRASE"),
-            {
-              statementMs: 30_000,
-              limit: 5,
-              scope: undefined,
-              order: { column: "updatedAt", ascending: false },
-              maxChunks,
-            },
-          ),
+          assetTextSearchLogic.matchAssetTextAssetIdsInOrder(tx, spaceId, "BUDGETPHRASE", {
+            statementMs: 30_000,
+            limit: 5,
+            scope: undefined,
+            order: { column: "updatedAt", ascending: false },
+            maxChunks,
+          }),
         );
       // Newest first, one chunk each: two chunks of budget never reach the oldest.
       expect(await walk(2)).toEqual({ assetIds: [], complete: false });
       expect(await walk(3)).toEqual({ assetIds: [ids[0]], complete: true });
       const page = (offset: number, maxChunks = 3) =>
         db.transaction((tx) =>
-          assetTextSearchLogic.matchAssetTextAssetIdsInOrderPage(
-            tx,
-            spaceId,
-            literalSearchPattern("BUDGETPHRASE"),
-            {
-              statementMs: 30_000,
-              limit: 5,
-              scope: undefined,
-              order: { column: "updatedAt", ascending: false },
-              maxChunks,
-              pageSize: 1,
-              offset,
-            },
-          ),
+          assetTextSearchLogic.matchAssetTextAssetIdsInOrderPage(tx, spaceId, "BUDGETPHRASE", {
+            statementMs: 30_000,
+            limit: 5,
+            scope: undefined,
+            order: { column: "updatedAt", ascending: false },
+            maxChunks,
+            pageSize: 1,
+            offset,
+          }),
         );
       // Nonmatching pages still advance. Each page is its own transaction,
       // and only the last candidate matches: never skip or reread an offset.
@@ -910,18 +897,13 @@ describe("asset text search index", () => {
         stopped: false,
       });
       const oldestFirst = await db.transaction((tx) =>
-        assetTextSearchLogic.matchAssetTextAssetIdsInOrderPage(
-          tx,
-          spaceId,
-          literalSearchPattern("BUDGETPHRASE"),
-          {
-            statementMs: 30_000,
-            limit: 1,
-            scope: undefined,
-            order: { column: "updatedAt", ascending: true },
-            pageSize: 1,
-          },
-        ),
+        assetTextSearchLogic.matchAssetTextAssetIdsInOrderPage(tx, spaceId, "BUDGETPHRASE", {
+          statementMs: 30_000,
+          limit: 1,
+          scope: undefined,
+          order: { column: "updatedAt", ascending: true },
+          pageSize: 1,
+        }),
       );
       expect(oldestFirst).toEqual({
         assetIds: [ids[0]],

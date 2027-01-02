@@ -11,7 +11,7 @@ import {
   createPromptResourceContext,
 } from "busabase-contract/domains/agents/prompt-context";
 import type { AgentConnectionVO, AgentSessionVO } from "busabase-contract/domains/agents/types";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CoreI18nProvider } from "../../../i18n";
 import { AgentIntegrationProvider } from "../../dashboard/agent-integration-context";
@@ -76,6 +76,9 @@ vi.mock("@acp-ui/web/composer", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@acp-ui/web/composer")>()),
   AcpComposer: ({
     disabled,
+    holdSend,
+    initialText,
+    onUnsent,
     footerControls,
     modelControls,
     permissionControls,
@@ -91,6 +94,9 @@ vi.mock("@acp-ui/web/composer", async (importOriginal) => ({
     hasAdditionalContent,
   }: {
     disabled?: boolean;
+    holdSend?: boolean;
+    initialText?: string;
+    onUnsent?: (text: string) => void;
     footerControls?: ReactNode;
     modelControls?: ReactNode;
     permissionControls?: ReactNode;
@@ -114,6 +120,13 @@ vi.mock("@acp-ui/web/composer", async (importOriginal) => ({
     hasAdditionalContent?: boolean;
   }) => {
     const canStop = sending && onStop;
+    const field = useRef<HTMLTextAreaElement>(null);
+    const unsent = useRef(onUnsent);
+    unsent.current = onUnsent;
+    useEffect(() => {
+      const textarea = field.current;
+      return () => unsent.current?.(textarea?.value ?? "");
+    }, []);
     const [resourceContext, setResourceContext] = useState<AcpResourceContext[]>([]);
     const stageResourceContext = (contexts: AcpResourceContext[]) => {
       setResourceContext(contexts);
@@ -125,6 +138,7 @@ vi.mock("@acp-ui/web/composer", async (importOriginal) => ({
         data-has-additional-content={String(Boolean(hasAdditionalContent))}
       >
         <div data-testid="composer-header">{headerControls}</div>
+        <textarea aria-label="Message" defaultValue={initialText} disabled={disabled} ref={field} />
         <button
           disabled={disabled}
           onClick={() => stageResourceContext([promptResourceContext()])}
@@ -160,7 +174,7 @@ vi.mock("@acp-ui/web/composer", async (importOriginal) => ({
         </div>
         <button
           aria-label={canStop ? (labels?.stopPrompt ?? "Stop") : undefined}
-          disabled={canStop ? false : disabled}
+          disabled={canStop ? false : disabled || holdSend}
           onClick={
             canStop
               ? onStop
@@ -208,6 +222,8 @@ vi.mock("@acp-ui/web/transcript", async (importOriginal) => {
                 block={block}
                 onAnswer={(optionId) => onAnswerPermission(block, optionId)}
               />
+            ) : block.kind === "message" && block.role === "user" ? (
+              <p key={block.id}>{block.text}</p>
             ) : null,
           )}
         </div>
@@ -250,11 +266,13 @@ vi.mock("./model-selector-row", () => ({
 }));
 
 const { AgentDetailView } = await import("./agent-detail-view");
+const { setAgentSessionPane } = await import("../hooks/use-agent-session-pane");
 // Registers the side-panel tab the workbench renders (loads the view on first use).
 await import("../../dashboard/components/agent-chat-side-panel");
 
 const SESSION: AgentSessionVO = {
   id: "sess-1",
+  title: null,
   slug: "test-agent",
   agentName: "Test Agent",
   transport: "local-subprocess",
@@ -278,6 +296,8 @@ const promptResourceContext = () =>
     }),
     "prompt-insertion-1",
   );
+
+const renameSession = vi.fn(async (_input: { sessionId: string; title: string }) => SESSION);
 
 const stubOrpc = (
   getItems: () => AgentSessionVO[],
@@ -338,6 +358,7 @@ const stubOrpc = (
           mutationOptions: () => ({ mutationFn: async () => getItems()[0] }),
         },
         close: { mutationOptions: () => ({ mutationFn: close }) },
+        rename: { mutationOptions: () => ({ mutationFn: renameSession }) },
       },
     },
   }) as unknown as BusabaseQueryUtils;
@@ -446,6 +467,18 @@ function SidePanelAgentTab({ agentSlug, orpc }: { agentSlug: string; orpc: Busab
   return <>{render({ orpc, payload: { agentSlug } })}</>;
 }
 
+/** Click the header's session title; answers the rows it opens, newest first. */
+const openSessionList = async () => {
+  fireEvent.click(await screen.findByTestId("agent-session-switcher"));
+  return screen.findAllByTestId("agent-session-item");
+};
+
+const switchToSession = async (index: number) => {
+  const rows = await openSessionList();
+  fireEvent.click(rows[index] as HTMLElement);
+  await waitFor(() => expect(screen.queryByTestId("agent-session-item")).toBeNull());
+};
+
 /** Radix opens its menu on pointerdown, which jsdom does not synthesize from a click. */
 const openSessionActions = async () => {
   const trigger = await screen.findByRole("button", { name: "Session actions" });
@@ -535,8 +568,7 @@ describe("AgentDetailView — end session", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Send test prompt" }));
     expect(await screen.findByRole("button", { name: "Stop response" })).toBeTruthy();
 
-    let rows = await screen.findAllByTestId("agent-session-item");
-    fireEvent.click(rows[1] as HTMLElement);
+    await switchToSession(1);
     const sessionBSend = await screen.findByRole("button", { name: "Send test prompt" });
     expect((sessionBSend as HTMLButtonElement).disabled).toBe(false);
 
@@ -549,13 +581,11 @@ describe("AgentDetailView — end session", () => {
       expect(screen.getByRole("button", { name: "Stop response" })).toBeTruthy();
     });
 
-    rows = await screen.findAllByTestId("agent-session-item");
-    fireEvent.click(rows[0] as HTMLElement);
+    await switchToSession(0);
     const sessionASend = await screen.findByRole("button", { name: "Send test prompt" });
     expect((sessionASend as HTMLButtonElement).disabled).toBe(false);
 
-    rows = await screen.findAllByTestId("agent-session-item");
-    fireEvent.click(rows[1] as HTMLElement);
+    await switchToSession(1);
     expect(await screen.findByRole("button", { name: "Stop response" })).toBeTruthy();
 
     releases.get("sess-b")?.({ accepted: true });
@@ -582,8 +612,7 @@ describe("AgentDetailView — end session", () => {
     renderView({ sessions: [sessionA, sessionB], prompt });
 
     fireEvent.click(await screen.findByRole("button", { name: "Send test prompt" }));
-    let rows = await screen.findAllByTestId("agent-session-item");
-    fireEvent.click(rows[1] as HTMLElement);
+    await switchToSession(1);
     rejectSessionA?.(new Error("Session A lost its connection"));
 
     await waitFor(() => {
@@ -591,8 +620,7 @@ describe("AgentDetailView — end session", () => {
     });
     expect(screen.queryByRole("alert")).toBeNull();
 
-    rows = await screen.findAllByTestId("agent-session-item");
-    fireEvent.click(rows[0] as HTMLElement);
+    await switchToSession(0);
     expect((await screen.findByRole("alert")).textContent).toContain(
       "Session A lost its connection",
     );
@@ -917,6 +945,103 @@ describe("AgentDetailView — end session", () => {
     expect(screen.getByTestId("model-selector-row").textContent).toContain("Claude Opus");
   });
 
+  describe("opening a new session", () => {
+    const created = { ...SESSION, id: "sess-2", status: "connecting" as const, title: null };
+    const named = { ...SESSION, title: "Plan the launch" };
+    const message = () => screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement;
+    const openNew = async () =>
+      fireEvent.click(await screen.findByRole("button", { name: "New session" }));
+
+    it("keeps what is typed while the server is still creating it", async () => {
+      let finish: (session: AgentSessionVO) => void = () => undefined;
+      const onSessionChange = vi.fn();
+      renderView({
+        sessions: [named],
+        create: vi.fn(
+          () =>
+            new Promise<AgentSessionVO>((resolve) => {
+              finish = resolve;
+            }),
+        ),
+        onSessionChange,
+      });
+      await screen.findByText("Plan the launch");
+      fireEvent.change(message(), { target: { value: "for the old session" } });
+
+      await openNew();
+      // Already in the new one: its own title, its own empty field.
+      expect(screen.queryByText("Plan the launch")).toBeNull();
+      const field = message();
+      expect(field.value).toBe("");
+      fireEvent.change(field, { target: { value: "typed right away" } });
+
+      await act(async () => finish(created));
+      await waitFor(() => expect(onSessionChange).toHaveBeenLastCalledWith("sess-2"));
+      // The very same field, so the caret and staged files stay as well.
+      expect(message()).toBe(field);
+      expect(field.value).toBe("typed right away");
+
+      await switchToSession(1);
+      await waitFor(() => expect(message().value).toBe("for the old session"));
+      await switchToSession(0);
+      await waitFor(() => expect(message().value).toBe("typed right away"));
+    });
+
+    it("sends a message written before the session exists, once it does", async () => {
+      let finish: (session: AgentSessionVO) => void = () => undefined;
+      const prompt = vi.fn(async () => ({ accepted: true }));
+      renderView({
+        sessions: [named],
+        create: vi.fn(
+          () =>
+            new Promise<AgentSessionVO>((resolve) => {
+              finish = resolve;
+            }),
+        ),
+        prompt,
+      });
+      await screen.findByText("Plan the launch");
+      await openNew();
+      fireEvent.click(screen.getByRole("button", { name: "Send test prompt" }));
+      // The field is empty by now, so the conversation has to show it.
+      expect(await screen.findByText("Next question")).toBeTruthy();
+      // Going elsewhere meanwhile neither loses it nor sends it there.
+      await switchToSession(0);
+      expect(screen.queryByText("Next question")).toBeNull();
+      expect(prompt).not.toHaveBeenCalled();
+
+      await act(async () => finish(created));
+      await waitFor(() => expect(prompt).toHaveBeenCalledTimes(1));
+      expect(prompt).toHaveBeenCalledWith(
+        expect.objectContaining({ sessionId: "sess-2", text: "Next question" }),
+      );
+      expect(screen.getByText("Plan the launch")).toBeTruthy();
+    });
+
+    it("stays in it with the text when it could not be created, and tries again", async () => {
+      const create = vi
+        .fn<() => Promise<AgentSessionVO>>()
+        .mockRejectedValueOnce(new Error("The agent is not answering"))
+        .mockResolvedValueOnce(created);
+      const onSessionChange = vi.fn();
+      renderView({ sessions: [named], create, onSessionChange });
+      await screen.findByText("Plan the launch");
+      await openNew();
+      expect((await screen.findByRole("alert")).textContent).toContain(
+        "The agent is not answering",
+      );
+      const field = message();
+      fireEvent.change(field, { target: { value: "still here" } });
+      expect(screen.queryByText("Next question")).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(onSessionChange).toHaveBeenLastCalledWith("sess-2"));
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(message()).toBe(field);
+      expect(field.value).toBe("still here");
+    });
+  });
+
   it("shows only the created session's model when the previous session has no model", async () => {
     const otherAgentModel = {
       id: "model",
@@ -1012,8 +1137,7 @@ describe("AgentDetailView — end session", () => {
     const onSessionChange = vi.fn();
     renderView({ sessions: () => items, create, onSessionChange });
 
-    const rows = await screen.findAllByTestId("agent-session-item");
-    fireEvent.click(rows[0] as HTMLElement);
+    await switchToSession(0);
     expect((await screen.findByTestId("model-selector-row")).textContent).toContain("GPT-5");
     await waitFor(() => expect(onSessionChange).toHaveBeenLastCalledWith("sess-old"));
 
@@ -1024,9 +1148,7 @@ describe("AgentDetailView — end session", () => {
       expect(screen.getByTestId("model-selector-row").textContent).toContain("Claude Opus"),
     );
     await waitFor(() => expect(onSessionChange).toHaveBeenLastCalledWith("sess-2"));
-    const oldRow = screen.getAllByTestId("agent-session-item")[1];
-    expect(oldRow).toBeTruthy();
-    fireEvent.click(oldRow as HTMLElement);
+    await switchToSession(1);
     await waitFor(() =>
       expect(screen.getByTestId("model-selector-row").textContent).toContain("GPT-5"),
     );
@@ -1163,13 +1285,134 @@ describe("AgentDetailView — end session", () => {
     expect(screen.queryByRole("button", { name: "Session actions" })).toBeNull();
   });
 
-  it("keeps side-panel session navigation in the header menu at every width", async () => {
+  it("names the agent and offers a way back in the side panel, which has no breadcrumb", async () => {
     renderView({ compactSessionNavigation: true });
 
-    await screen.findByTestId("agent-detail-view");
-    expect(screen.queryByRole("navigation", { name: "Sessions" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Agent menu" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Session actions" })).toBeNull();
+    expect((await screen.findByTestId("agent-session-switcher")).textContent).toContain(
+      "Test Agent",
+    );
+    expect(screen.getByRole("button", { name: "Agents" })).toBeTruthy();
+    // A list kept open would be a third column between the node and the chat.
+    await openSessionList();
+    expect(screen.queryByRole("button", { name: "Keep the list on the left" })).toBeNull();
+  });
+});
+
+describe("AgentDetailView — finding a session", () => {
+  const named = (id: string, title: string | null, daysAgo: number): AgentSessionVO => {
+    const at = new Date(Date.now() - daysAgo * 86_400_000).toISOString();
+    return { ...SESSION, id, title, createdAt: at, lastActivityAt: at };
+  };
+  const threeSessions = [
+    { ...named("sess-a", "Weekly sales report", 0), status: "busy" as const },
+    {
+      ...named("sess-b", "Clean up duplicate customers", 1),
+      status: "waiting_permission" as const,
+    },
+    named("sess-c", null, 9),
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    agentSession.blocks = [];
+    agentSession.sending = false;
+    setAgentSessionPane({ pinned: false, width: 256 });
+  });
+  afterEach(cleanup);
+
+  it("shows only the chat, with the session named in the header", async () => {
+    renderView({ sessions: threeSessions });
+
+    const switcher = await screen.findByTestId("agent-session-switcher");
+    expect(switcher.textContent).toContain("Weekly sales report");
+    // Another session needs a decision: said here, because its row is not visible.
+    expect(within(switcher).getByRole("img", { name: "Waiting for you" })).toBeTruthy();
+    expect(screen.queryByTestId("agent-session-pane")).toBeNull();
+    expect(screen.queryByTestId("agent-session-item")).toBeNull();
+  });
+
+  it("groups sessions by day and says when an unnamed old one started", async () => {
+    renderView({ sessions: threeSessions });
+
+    const rows = await openSessionList();
+    expect(screen.getByRole("region", { name: "Today" })).toContain(rows[0]);
+    expect(screen.getByRole("region", { name: "Yesterday" })).toContain(rows[1]);
+    expect(rows[2]?.textContent).toMatch(/Session of \w+/);
+  });
+
+  it("renames a session in place and keeps the new name while the list catches up", async () => {
+    let release: (session: AgentSessionVO) => void = () => {};
+    renameSession.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    const { client } = renderView({ sessions: threeSessions });
+
+    await openSessionList();
+    fireEvent.click(screen.getByRole("button", { name: "Rename: Weekly sales report" }));
+    const field = screen.getByRole("textbox", { name: "Session name" });
+    fireEvent.change(field, { target: { value: "  Q4 report  " } });
+    fireEvent.keyDown(field, { key: "Enter" });
+
+    await waitFor(() => expect(renameSession).toHaveBeenCalledOnce());
+    expect(renameSession.mock.calls[0]?.[0]).toEqual({ sessionId: "sess-a", title: "Q4 report" });
+    expect(screen.getByTestId("agent-session-switcher").textContent).toContain("Q4 report");
+
+    // A poll that left before the save brings the old name back; it must not show.
+    await act(async () => release({ ...SESSION, title: "Q4 report" }));
+    await act(() => client.refetchQueries({ queryKey: ["agents", "sessions", "listPaged"] }));
+    expect(screen.getByTestId("agent-session-switcher").textContent).toContain("Q4 report");
+  });
+
+  it("says so when a rename fails and shows the old name again", async () => {
+    renameSession.mockRejectedValueOnce(new Error("This workspace is being restored."));
+    renderView({ sessions: threeSessions });
+
+    await openSessionList();
+    fireEvent.click(screen.getByRole("button", { name: "Rename: Weekly sales report" }));
+    const field = screen.getByRole("textbox", { name: "Session name" });
+    fireEvent.change(field, { target: { value: "Q4 report" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("Couldn't rename this session.", expect.anything()),
+    );
+    expect(screen.getByTestId("agent-session-switcher").textContent).toContain(
+      "Weekly sales report",
+    );
+  });
+
+  it("does not offer renaming to a member below write", async () => {
+    renderView({ sessions: threeSessions, permissionLevel: "changeRequest" });
+
+    await openSessionList();
+    expect(screen.queryByRole("button", { name: /^Rename/ })).toBeNull();
+  });
+
+  it("keeps the list open on the left, resizable by keyboard, and remembers both", async () => {
+    renderView({ sessions: threeSessions });
+
+    await openSessionList();
+    fireEvent.click(screen.getByRole("button", { name: "Keep the list on the left" }));
+    const pane = await screen.findByTestId("agent-session-pane");
+    expect(within(pane).getAllByTestId("agent-session-item")).toHaveLength(3);
+
+    const separator = within(pane).getByRole("separator");
+    fireEvent.keyDown(separator, { key: "ArrowRight" });
+    expect(separator.getAttribute("aria-valuenow")).toBe("272");
+    fireEvent.keyDown(separator, { key: "End" });
+    expect(separator.getAttribute("aria-valuenow")).toBe("420");
+    expect(JSON.parse(localStorage.getItem("busabase.agents.sessionPane.v1") ?? "")).toEqual({
+      pinned: true,
+      width: 420,
+    });
+
+    cleanup();
+    renderView({ sessions: threeSessions });
+    fireEvent.click(await screen.findByRole("button", { name: "Hide the list" }));
+    await waitFor(() => expect(screen.queryByTestId("agent-session-pane")).toBeNull());
   });
 });
 
@@ -1323,7 +1566,7 @@ describe("AgentDetailView — node context chip", () => {
     const sessions = [SESSION, { ...SESSION, id: "sess-2", createdAt: "2026-09-12T00:00:00.000Z" }];
     const { prompt } = renderView({ contextNode: node, sessions });
     fireEvent.click(await screen.findByRole("button", { name: "Don't send this as context" }));
-    fireEvent.click((await screen.findAllByTestId("agent-session-item"))[1] as HTMLElement);
+    await switchToSession(1);
     expect(screen.getByTestId("composer-header").textContent).toContain("Visits");
     fireEvent.click(screen.getByRole("button", { name: "Send test prompt" }));
     await waitFor(() => expect(prompt).toHaveBeenCalledTimes(1));
@@ -1331,7 +1574,7 @@ describe("AgentDetailView — node context chip", () => {
       sessionId: "sess-2",
       contextReferences: [{ nodeId: node.id }],
     });
-    fireEvent.click((await screen.findAllByTestId("agent-session-item"))[0] as HTMLElement);
+    await switchToSession(0);
     expect(screen.getByTestId("composer-header").textContent).not.toContain("Visits");
     expect(screen.getByRole("button", { name: "Reference current page" })).toBeTruthy();
   });
@@ -1849,14 +2092,9 @@ describe("AgentDetailView — remote connection availability", () => {
     expect(
       (screen.getByRole("button", { name: "Send test prompt" }) as HTMLButtonElement).disabled,
     ).toBe(true);
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Agent menu" }), {
-      button: 0,
-      ctrlKey: false,
-      pointerType: "mouse",
-    });
     expect(
-      (await screen.findByRole("menuitem", { name: "New session" })).getAttribute("aria-disabled"),
-    ).toBe("true");
+      (screen.getByRole("button", { name: "New session" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
     expect(create).not.toHaveBeenCalled();
     expect(prompt).not.toHaveBeenCalled();
   });

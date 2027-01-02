@@ -7,7 +7,7 @@ import { DialogTitle } from "kui/dialog";
 import { Lock } from "lucide-react";
 import { SPALink as Link } from "openlib/ui/dashboard";
 import { type ReactNode, useRef, useState } from "react";
-import { UserAvatar } from "../../dashboard/components/identity";
+import { PersonFace, PersonName } from "../../people/components/person-name";
 import { useMarkTaskSeen, useTaskActions } from "../hooks/use-task-actions";
 import { useTaskCopy } from "../hooks/use-task-copy";
 import { canFinishInMenu, doersOf, explainTaskState, fill, isTaskClosed } from "../utils/task-view";
@@ -65,11 +65,11 @@ function FactButton({
 }
 
 function Person({ hasTurn = false, user }: { hasTurn?: boolean; user: UserRefVO }) {
-  const { copy, nameOf } = useTaskCopy();
+  const { copy } = useTaskCopy();
   return (
     <span className="flex min-w-0 items-center gap-1.5">
-      <UserAvatar className="size-5" fallbackId={user.id} user={user} />
-      <span className="min-w-0 truncate">{nameOf(user)}</span>
+      <PersonFace className="size-5" user={user} />
+      <PersonName className="" fallbackId={user.id} user={user} />
       {hasTurn ? (
         <span
           className="shrink-0 rounded-full bg-muted px-1.5 font-medium text-xs leading-5"

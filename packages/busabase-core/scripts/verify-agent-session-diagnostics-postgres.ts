@@ -131,6 +131,7 @@ async function worker(role: WorkerRole): Promise<void> {
                     transport: "remote-websocket",
                     status: "idle",
                     error: null,
+                    title: null,
                     modelOption: null,
                     createdAt: at,
                     lastActivityAt: at,

@@ -6,7 +6,7 @@ import {
   createPromptResourceContext,
 } from "busabase-contract/domains/agents/prompt-context";
 import type { AgentSessionEventVO, AgentSessionVO } from "busabase-contract/domains/agents/types";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   getContextActorId,
   getContextSpaceId,
@@ -285,6 +285,7 @@ const resetStoreMocks = () => {
         createdAt: session.createdAt,
         lastActivityAt: session.lastActivityAt,
         error: session.error,
+        title: session.title,
         modelOption: session.modelOption,
         thinkingOption: session.thinkingOption,
         modeOption: session.modeOption,
@@ -355,12 +356,33 @@ const runtimeRecord = (
     createdAt: new Date().toISOString(),
     lastActivityAt: new Date().toISOString(),
     error: null,
+    title: null,
     modelOption: null,
     ...overrides,
   },
   acpSessionId,
   lastEventSeq: 4,
 });
+
+/** An agent on the person's own computer; each opening of the line takes the next stream. */
+const computerLaunch = (...streams: Stream[]) => ({
+  slug: "computer:laptop:claude-acp",
+  name: "Claude Code",
+  transport: "remote-websocket",
+  hosted: {
+    openStream: () => {
+      const stream = streams.shift();
+      if (!stream) throw new Error("The computer was dialled more often than expected.");
+      return stream;
+    },
+    sessionMeta: async () => ({}),
+    limitToReading: async () => {},
+    readFailure: (error: unknown) => readAnswer(error),
+  },
+});
+/** What the fake computer's refusals mean; the host reads the real ones. */
+const readAnswer = (error: unknown) => (error as { data?: { why?: "sign_in" } }).data?.why ?? null;
+const computerSession = { slug: "computer:laptop:claude-acp", spaceId: LOCAL_SPACE_ID };
 
 /** Runs a scripted fake agent over one side of a linked stream pair. */
 function serveFakeAgent(
@@ -378,6 +400,8 @@ function serveFakeAgent(
     imageSupported?: boolean;
     embeddedContextSupported?: boolean;
     loadError?: Error;
+    /** What the agent reports after `session/load`, when it differs from before. */
+    loadConfigOptions?: acp.SessionConfigOption[];
     loadAvailableCommands?: acp.AvailableCommand[];
     loadReplayText?: string;
     loadSessionSupported?: boolean;
@@ -478,6 +502,7 @@ function serveFakeAgent(
             },
           });
         }
+        if (options?.loadConfigOptions) configOptions = options.loadConfigOptions;
         return { configOptions, modes };
       })
       .onRequest(acp.methods.agent.session.prompt, async (ctx) => {
@@ -488,7 +513,12 @@ function serveFakeAgent(
         const askPermission = async (toolCallId: string, title: string) => {
           const response = await ctx.client.request(acp.methods.client.session.requestPermission, {
             sessionId: ctx.params.sessionId,
-            toolCall: { toolCallId, title, kind: "execute", status: "pending" },
+            toolCall: {
+              toolCallId,
+              title,
+              kind: title.startsWith("mcp__") ? "other" : "execute",
+              status: "pending",
+            },
             options: [
               { optionId: "allow", name: "Allow", kind: "allow_once" },
               { optionId: "deny", name: "Deny", kind: "reject_once" },
@@ -1394,6 +1424,99 @@ describe("agent session manager — model config option", () => {
     expect((await waitUntilSettled(session.id)).modeOption?.currentValue).toBe("full-access");
     expect(agent.setConfigCallCount()).toBe(0);
     await closeAgentSessions([session.id]);
+  });
+
+  it("never raises an agent on someone's own computer, and lowers one that asks nothing", async () => {
+    for (const [currentValue, confirmed, changes] of [
+      ["default", "default", 0],
+      ["bypassPermissions", "default", 1],
+    ] as const) {
+      const [clientSide, side] = linkedStreams();
+      mocks.resolveLaunch.mockResolvedValueOnce(computerLaunch(clientSide));
+      const agent = serveFakeAgent(side, [
+        {
+          ...MODE_CONFIG,
+          currentValue,
+          options: [
+            { value: "default", name: "Manual" },
+            { value: "bypassPermissions", name: "Bypass Permissions" },
+          ],
+        },
+      ]);
+      const session = await createAgentSession(computerSession);
+      expect((await waitUntilSettled(session.id)).modeOption?.currentValue).toBe(confirmed);
+      expect(agent.setConfigCallCount()).toBe(changes);
+      await closeAgentSessions([session.id]);
+    }
+  });
+
+  describe("a conversation on someone's own computer, some time after the last message", () => {
+    const settings = (mode: string, model: string): acp.SessionConfigOption[] => [
+      { ...MODEL_CONFIG, currentValue: model },
+      {
+        ...MODE_CONFIG,
+        currentValue: mode,
+        options: [
+          { value: "default", name: "Manual" },
+          { value: "bypassPermissions", name: "Bypass Permissions" },
+        ],
+      },
+    ];
+    const later = (minutes: number) =>
+      vi.spyOn(Date, "now").mockReturnValue(Date.now() + minutes * 60_000);
+    const open = async (loadError?: Error) => {
+      const [line, side] = linkedStreams();
+      const launch = computerLaunch(line);
+      mocks.resolveLaunch.mockResolvedValue(launch);
+      const agent = serveFakeAgent(side, settings("default", "auto"), {
+        loadError,
+        // The idle process was ended. The one started again follows the computer's own
+        // settings, which on this computer never ask.
+        loadConfigOptions: settings("bypassPermissions", "auto"),
+      });
+      const session = await createAgentSession(computerSession);
+      await waitUntilSettled(session.id);
+      return { agent, session };
+    };
+    afterEach(() => vi.restoreAllMocks());
+
+    it("is opened again before the message is sent, with the choices it had", async () => {
+      const { agent, session } = await open();
+      await setAgentSessionConfigOption(session.id, "model", "fast");
+      expect(agent.loadedSessionIds()).toEqual([]);
+
+      later(12);
+      await promptAgentSession(session.id, "Still there?");
+
+      expect(agent.loadedSessionIds()).toEqual(["acp-sess-1"]);
+      expect(agent.promptTexts()).toEqual(["Still there?"]);
+      const [current] = await listAgentSessions();
+      expect(current?.modeOption?.currentValue).toBe("default");
+      expect(current?.modelOption?.currentValue).toBe("fast");
+
+      // Straight after an answer the process is still there.
+      await promptAgentSession(session.id, "And now?");
+      expect(agent.loadedSessionIds()).toHaveLength(1);
+      await closeAgentSessions([session.id]);
+    });
+
+    it("keeps the conversation when the computer cannot be reached, and sends nothing", async () => {
+      const { agent, session } = await open(new acp.RequestError(-32000, "Laptop is offline."));
+      later(12);
+      await expect(promptAgentSession(session.id, "Still there?")).rejects.toThrow("offline");
+      expect(agent.promptTexts()).toEqual([]);
+      expect((await listAgentSessions())[0]?.status).toBe("idle");
+      await closeAgentSessions([session.id]);
+    });
+
+    it("says it is signed out when the agent no longer opens the conversation", async () => {
+      const { session } = await open(new acp.RequestError(-32000, "no", { why: "sign_in" }));
+      later(12);
+      await expect(promptAgentSession(session.id, "Still there?")).rejects.toThrow("no");
+      const saved = JSON.stringify(mocks.persistSessionEvents.mock.calls);
+      expect(saved).toContain('"replyIssue":"sign_in"');
+      await closeAgentSessions([session.id]);
+    });
   });
 
   it("retains an advertised permission mode when Full is not offered", async () => {
@@ -3184,6 +3307,35 @@ describe("respondToAgentPermission — concurrent requests", () => {
   const statusOf = async (sessionId: string) =>
     (await listAgentSessions()).find((candidate) => candidate.id === sessionId)?.status;
 
+  it("on someone's own computer, asks before a command and not before Busabase's own tools", async () => {
+    const wanted = ["mcp__busabase__records_list", "busabase/run.sh"];
+    const agent = serveFakeAgent(agentSide, [], { parallelPermissions: wanted });
+    mocks.resolveLaunch.mockResolvedValueOnce(computerLaunch(mocks.createWebSocketStream()));
+    const session = await createAgentSession(computerSession);
+    await waitUntilSettled(session.id);
+    try {
+      await startAgentSessionPrompt(session.id, "read, then run something");
+      await vi.waitFor(() => expect(permissionCards(session.id)).toHaveLength(1));
+      expect(permissionCards(session.id)[0]?.title).toBe("busabase/run.sh");
+      await vi.waitFor(() =>
+        expect(agent.permissionOutcomes()).toEqual([
+          {
+            title: "mcp__busabase__records_list",
+            outcome: { outcome: "selected", optionId: "allow" },
+          },
+        ]),
+      );
+      respondToAgentPermission(
+        session.id,
+        permissionCards(session.id)[0]?.requestId ?? "missing",
+        "deny",
+      );
+      await waitUntilSettled(session.id);
+    } finally {
+      await closeAgentSessions([session.id]);
+    }
+  });
+
   it("answers two concurrent requests independently, last answer first", async () => {
     const agent = serveFakeAgent(agentSide, [], {
       parallelPermissions: ["Read the base", "List the records"],
@@ -3397,6 +3549,7 @@ describe("database-authoritative session identity", () => {
       transport: "remote-websocket",
       status: "ended",
       error: null,
+      title: null,
       createdAt: new Date().toISOString(),
       lastActivityAt: new Date().toISOString(),
       modelOption: null,

@@ -8,6 +8,12 @@ import {
   normalizeLegacyBudaSessions,
 } from "./agent-session-store";
 import { disconnectBuda, getOwnedBudaConnectionIdentity } from "./buda-connection";
+import {
+  computerSlug,
+  disconnectAgentComputer,
+  isComputerAgentSlug,
+  removeComputerAgent,
+} from "./computer-agents";
 import { beginRouterConnectionDisconnect, disconnectRouterConnection } from "./router-connection";
 
 const isBudaConnection = (slug: string) => slug === "buda" || slug.startsWith("buda:");
@@ -33,11 +39,23 @@ export async function disconnectAgentConnection(
   const routerDisconnected = slug.startsWith("acprouter:")
     ? await disconnectRouterConnection(slug)
     : false;
-  if (!routerDisconnected && !isBudaConnection(slug) && connectedSessions.length === 0) {
+  const removed =
+    routerDisconnected || (isComputerAgentSlug(slug) && (await removeComputerAgent(slug)));
+  if (!removed && !isBudaConnection(slug) && connectedSessions.length === 0) {
     throw new Error("Agent connection not found.");
   }
 
   return { ok: true, endedSessionCount: endedSessionIds.length };
+}
+
+/** Ends the conversations this space has with a computer's agents, then signs it out everywhere. */
+export async function disconnectComputer(computerId: string): Promise<void> {
+  const prefix = `${computerSlug(computerId)}:`;
+  const sessions = (await loadSessions()).filter((session) => session.slug.startsWith(prefix));
+  for (const slug of new Set(sessions.map((session) => session.slug)))
+    await endSessionsBySlug(slug);
+  await closeAgentSessions(sessions.map((session) => session.id));
+  await disconnectAgentComputer(computerId);
 }
 
 export async function deleteAgentHistory(

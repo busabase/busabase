@@ -32,6 +32,14 @@ export const busabaseAgentSessions = pgTable(
     agentName: text("agent_name").notNull(),
     transport: text("transport").$type<AgentTransport>().notNull(),
     status: text("status").$type<AgentSessionStatus>().notNull(),
+    /** What the conversation is about. Null until something names it. */
+    title: text("title"),
+    /**
+     * Who named it, which decides who may name it next: a person's name is
+     * final, the agent's replaces the one taken from the first message.
+     * Server-only: the precedence is enforced in `logic/agent-session-title.ts`.
+     */
+    titleSource: text("title_source").$type<"prompt" | "agent" | "user">(),
     /** The AGENT's own session id — required for `session/load` on remote transports. */
     acpSessionId: text("acp_session_id"),
     /** Set when status is `failed`; surfaced verbatim to the user. */

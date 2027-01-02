@@ -35,6 +35,10 @@ import type {
   PromptAttachmentInput,
 } from "busabase-contract/domains/agents/types";
 import { type DemoLocale, getContextDemoLocale } from "../../../context";
+import {
+  agentSessionTitleFromPerson,
+  agentSessionTitleFromPrompt,
+} from "../utils/agent-session-title";
 import { validateAgentPromptResourceContext } from "./agent-prompt-context";
 
 export const DEMO_AGENT_SLUG = "busabase-demo-agent";
@@ -139,6 +143,7 @@ interface DemoSession {
   status: AgentSessionStatus;
   createdAt: string;
   lastActivityAt: string;
+  title: string | null;
   seq: number;
   events: AgentSessionEventVO[];
   listeners: Set<(event: AgentSessionEventVO) => void>;
@@ -209,6 +214,7 @@ const toVO = (session: DemoSession): AgentSessionVO => ({
   createdAt: session.createdAt,
   lastActivityAt: session.lastActivityAt,
   error: null,
+  title: session.title,
   modelOption: null,
 });
 
@@ -233,6 +239,7 @@ export const createDemoAgentSession = (slug: string): AgentSessionVO => {
     status: "idle",
     createdAt: nowIso(),
     lastActivityAt: nowIso(),
+    title: null,
     seq: 0,
     events: [],
     listeners: new Set(),
@@ -385,6 +392,8 @@ export const promptDemoAgentSession = (
   }
   const validatedResourceContext = validateAgentPromptResourceContext(resourceContext);
   session.turn += 1;
+  // The scripted agent sends no title, so the first message or a rename stands.
+  session.title ??= agentSessionTitleFromPrompt(presentation?.text ?? text);
   // Echo the user's own message in busabase's synthetic `user_message` shape —
   // the client's `translate()` adapter unpacks it, so a late subscriber sees
   // the whole turn rather than a reply to nothing.
@@ -437,6 +446,14 @@ export const respondToDemoAgentPermission = (
     throw new Error(`"${optionId}" is not one of the offered options.`);
   }
   session.pendingPermission.resolve(optionId);
+};
+
+export const renameDemoAgentSession = (sessionId: string, title: string): AgentSessionVO => {
+  const session = requireDemoSession(sessionId);
+  const named = agentSessionTitleFromPerson(title);
+  if (!named) throw new Error("Enter a name for this conversation.");
+  session.title = named;
+  return toVO(session);
 };
 
 export const cancelDemoAgentSession = (sessionId: string): void => {

@@ -135,6 +135,7 @@ import { newWorkflowHookToken } from "../../workflow/utils/hook";
 import type { WorkflowRunStepState } from "../../workflow/utils/run-view";
 import { parseWorkflowRunLink } from "../../workflow/utils/run-view";
 import { localTimeZone } from "../../workflow/utils/schedule";
+import { agentNamesBySlug, workflowAgentName } from "../../workflow/utils/schedule-view";
 import { useRichNodeNavigationGuard } from "../hooks/use-rich-node-navigation-guard";
 import {
   RichNodeNotFound,
@@ -316,11 +317,14 @@ const runStateLabel = (state: WorkflowRunStepState, messages: CoreI18nMessages) 
         : messages.workflowRuns.stepFailed;
 
 const WorkflowMemberNamesContext = createContext<Record<string, string>>({});
+/** The names of the agents the steps ask, by slug. */
+const WorkflowAgentNamesContext = createContext<Record<string, string>>({});
 
 function WorkflowStepNode({ data, id, selected }: NodeProps<WorkflowFlowNode>) {
   const messages = useCoreI18n();
   const runState = useWorkflowRunStepState(id);
   const memberNames = useContext(WorkflowMemberNamesContext);
+  const agentNames = useContext(WorkflowAgentNamesContext);
   const Icon = workflowIcon[data.kind];
   const summary = workflowNodeSummary(data, messages);
   const displaySummary =
@@ -333,7 +337,9 @@ function WorkflowStepNode({ data, id, selected }: NodeProps<WorkflowFlowNode>) {
               : token,
           )
           .join("")
-      : summary;
+      : data.kind === "agent"
+        ? workflowAgentName(data.agent.agentSlug, agentNames, messages.richNodes.agent)
+        : summary;
   return (
     <div className="flex w-max items-center" data-run-state={runState ?? undefined}>
       <div
@@ -632,6 +638,12 @@ function GraphEditor({
       member.email && member.name ? [[member.email.toLowerCase(), member.name]] : [],
     ),
   );
+  const asksAnAgent = workflowDocument.nodes.some((entry) => entry.kind === "agent");
+  const agentsQuery = useQuery({
+    ...orpc.agents.catalog.queryOptions(),
+    enabled: !isAnonymous && asksAnAgent,
+  });
+  const agentNames = useMemo(() => agentNamesBySlug(agentsQuery.data ?? []), [agentsQuery.data]);
   const fullscreenState = usePreviewFullscreen({ syncWithUrl: true });
   const initialNodes = useMemo<WorkflowFlowNode[]>(
     () =>
@@ -722,9 +734,14 @@ function GraphEditor({
       workflowDocument.nodes.map((entry) => ({
         id: entry.id,
         label: entry.label,
-        ...(entry.kind === "agent" ? { agentSlug: entry.agentSlug } : {}),
+        ...(entry.kind === "agent"
+          ? {
+              agentSlug: entry.agentSlug,
+              agentName: workflowAgentName(entry.agentSlug, agentNames, messages.richNodes.agent),
+            }
+          : {}),
       })),
-    [workflowDocument.nodes],
+    [workflowDocument.nodes, agentNames, messages],
   );
   const { error, markDirty, reviewRequestId, save, status } = useNodeContentSave(
     orpc,
@@ -1168,33 +1185,38 @@ function GraphEditor({
           <div className="min-h-0 flex-1" ref={canvasRef}>
             <WorkflowRunHighlightContext.Provider value={runHighlight ?? EMPTY_RUN_HIGHLIGHT}>
               <WorkflowMemberNamesContext.Provider value={memberNames}>
-                <WorkflowCanvas
-                  edges={edges}
-                  nodes={nodes}
-                  onDeleteSelection={() => {
-                    if (nodes.some((item) => item.selected) || edges.some((item) => item.selected))
-                      deleteSelected();
-                  }}
-                  onConnect={(connection) => {
-                    if (readOnly) return;
-                    setEdges((current) =>
-                      addEdge(
-                        { ...connection, type: "smoothstep", data: { outcome: "default" } },
-                        current,
-                      ),
-                    );
-                    markDirty();
-                  }}
-                  onEdgeClick={(_, selected) => selectCanvasItem(null, selected.id)}
-                  onEdgesChange={onEdgesChange}
-                  onNodeClick={(event, selected) => {
-                    if ((event.target as Element).closest(".nodrag, [role='menu']")) return;
-                    selectCanvasItem(selected.id, null);
-                  }}
-                  onNodesChange={onNodesChange}
-                  onPaneClick={() => selectCanvasItem(null, null)}
-                  readOnly={readOnly}
-                />
+                <WorkflowAgentNamesContext.Provider value={agentNames}>
+                  <WorkflowCanvas
+                    edges={edges}
+                    nodes={nodes}
+                    onDeleteSelection={() => {
+                      if (
+                        nodes.some((item) => item.selected) ||
+                        edges.some((item) => item.selected)
+                      )
+                        deleteSelected();
+                    }}
+                    onConnect={(connection) => {
+                      if (readOnly) return;
+                      setEdges((current) =>
+                        addEdge(
+                          { ...connection, type: "smoothstep", data: { outcome: "default" } },
+                          current,
+                        ),
+                      );
+                      markDirty();
+                    }}
+                    onEdgeClick={(_, selected) => selectCanvasItem(null, selected.id)}
+                    onEdgesChange={onEdgesChange}
+                    onNodeClick={(event, selected) => {
+                      if ((event.target as Element).closest(".nodrag, [role='menu']")) return;
+                      selectCanvasItem(selected.id, null);
+                    }}
+                    onNodesChange={onNodesChange}
+                    onPaneClick={() => selectCanvasItem(null, null)}
+                    readOnly={readOnly}
+                  />
+                </WorkflowAgentNamesContext.Provider>
               </WorkflowMemberNamesContext.Provider>
             </WorkflowRunHighlightContext.Provider>
           </div>

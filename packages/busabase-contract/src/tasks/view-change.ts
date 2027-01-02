@@ -1,3 +1,4 @@
+import { changeMessage } from "../contract/create-message";
 import type { BusabaseTaskClient, TaskDefinition } from "./types";
 
 /**
@@ -217,7 +218,11 @@ export const viewChangeTask: TaskDefinition<ViewChangeInput> = {
       description:
         "Move the view to this 0-based index among the Base's views (update only); the others shift to make room. 0 makes it the view the Base opens on.",
     },
-    { name: "message", kind: "string", description: "Explanation for the reviewer." },
+    {
+      name: "message",
+      kind: "string",
+      description: changeMessage("Add a view of the orders that are still unpaid"),
+    },
     { name: "submittedBy", kind: "string", description: "Producer label recorded on the change." },
     {
       name: "autoMerge",

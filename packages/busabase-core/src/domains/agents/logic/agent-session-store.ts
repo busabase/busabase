@@ -582,6 +582,8 @@ export async function persistSessionEvents(
       acpExtension: event.acpExtension,
       status: event.status,
       message: event.message,
+      connectionIssue: event.connectionIssue,
+      replyIssue: event.replyIssue,
       permissionRequest: event.permissionRequest,
       permissionRequestId: event.permissionRequestId,
       permissionOptionId: event.permissionOptionId,
@@ -701,6 +703,7 @@ const toVO = (row: typeof busabaseAgentSessions.$inferSelect): AgentSessionVO =>
   createdAt: row.createdAt.toISOString(),
   lastActivityAt: row.lastActivityAt.toISOString(),
   error: row.error,
+  title: row.title,
   ...parseStoredConfigOptions(row),
   ...(row.journalMode === "supervised"
     ? {
@@ -1053,6 +1056,8 @@ export async function loadSessionEvents(
         acpExtension: payload.acpExtension,
         status: payload.status,
         message: payload.message,
+        connectionIssue: payload.connectionIssue,
+        replyIssue: payload.replyIssue,
         permissionRequest: payload.permissionRequest,
         permissionRequestId: payload.permissionRequestId,
         permissionOptionId: payload.permissionOptionId,

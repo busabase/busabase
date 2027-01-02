@@ -86,12 +86,12 @@ export function Section({
   children: ReactNode;
   count: number;
   name: string;
-  title: string;
+  title: ReactNode;
 }) {
   return (
     <section className="grid gap-2" data-task-section={name}>
       <h2 className="flex items-baseline gap-2 font-semibold text-sm">
-        {title}
+        <span>{title}</span>
         <span className="font-normal text-muted-foreground text-xs tabular-nums">{count}</span>
       </h2>
       {children}

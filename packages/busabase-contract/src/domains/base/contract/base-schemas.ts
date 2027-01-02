@@ -1,8 +1,16 @@
 import { iStringRecordSchema } from "openlib/i18n/i-string";
 import { z } from "zod";
 import { destructiveAutoMerge } from "../../../contract/auto-merge";
-import { createMessageSchema, FORMATTED_TEXT } from "../../../contract/create-message";
+import {
+  changeMessage,
+  createMessageSchema,
+  FORMATTED_TEXT,
+} from "../../../contract/create-message";
 import { customAgentPromptsSchema } from "../../../contract/node-agent-prompt-schemas";
+
+// The variants of one endpoint share one sentence, so that a client sees one `message`.
+const fieldMessage = changeMessage("Add a due date so that late orders can be sorted");
+const baseLifecycleMessage = changeMessage("Archive the 2025 events table, the season is over");
 
 // Base-owned field + base Zod schemas. Pure leaf: imports nothing from the kernel
 // contract, so the kernel can embed `baseSchema` eagerly with no import cycle.
@@ -338,14 +346,14 @@ const fieldAutoMergeSchema = z
   );
 
 export const createFieldChangeRequestInputSchema = createBaseFieldInputSchema.extend({
-  message: z.string().optional().default("Add field"),
+  message: z.string().optional().default("Add field").describe(fieldMessage),
   submittedBy: z.string().optional().default("local-editor"),
   autoMerge: fieldAutoMergeSchema,
 });
 
 export const deleteFieldChangeRequestInputSchema = z.object({
   fieldId: z.string().min(1),
-  message: z.string().optional(),
+  message: z.string().optional().describe(fieldMessage),
   submittedBy: z.string().optional().default("local-editor"),
   autoMerge: destructiveAutoMerge(
     "A deleted field is soft-deleted with its stored values and is brought back by the `restore` operation.",
@@ -388,7 +396,7 @@ export const updateFieldChangeRequestInputSchema = z.object({
       })
       .optional(),
   }),
-  message: z.string().optional(),
+  message: z.string().optional().describe(fieldMessage),
   submittedBy: z.string().optional().default("local-editor"),
   autoMerge: fieldAutoMergeSchema,
 });
@@ -442,7 +450,7 @@ export const convertFieldChangeRequestInputSchema = z.object({
   fieldId: z.string().min(1),
   newType: fieldTypeSchema,
   selectChoiceMode: z.enum(["auto_create", "null_on_missing"]).default("null_on_missing"),
-  message: z.string().optional(),
+  message: z.string().optional().describe(fieldMessage),
   submittedBy: z.string().optional().default("local-editor"),
   autoMerge: destructiveAutoMerge(
     "A convert can drop values that do not fit the new type — call `previewFieldConversion` first to see exactly which, and pass `autoMerge: false` if you want a human to sign off on that preview.",
@@ -451,13 +459,13 @@ export const convertFieldChangeRequestInputSchema = z.object({
 
 export const reorderFieldsChangeRequestInputSchema = z.object({
   fieldIds: z.array(z.string()).min(1),
-  message: z.string().optional(),
+  message: z.string().optional().describe(fieldMessage),
   submittedBy: z.string().optional().default("local-editor"),
   autoMerge: fieldAutoMergeSchema,
 });
 
 export const archiveBaseInputSchema = z.object({
-  message: z.string().optional(),
+  message: z.string().optional().describe(baseLifecycleMessage),
   submittedBy: z.string().optional().default("local-editor"),
   autoMerge: destructiveAutoMerge(
     'Archiving takes the Base and every record in it out of every listing at once. That is reversible via `operation: "restore"`, but it is the widest-blast-radius write in this family — pass `autoMerge: false` when it should stop for a human.',
@@ -465,7 +473,7 @@ export const archiveBaseInputSchema = z.object({
 });
 
 export const restoreBaseInputSchema = z.object({
-  message: z.string().optional(),
+  message: z.string().optional().describe(baseLifecycleMessage),
   submittedBy: z.string().optional().default("local-editor"),
   // Restoring an archived Base is the undo of a destructive act — nothing is at
   // risk, so it takes the same permission-aware default as everything else.
@@ -474,7 +482,7 @@ export const restoreBaseInputSchema = z.object({
 
 export const restoreFieldChangeRequestInputSchema = z.object({
   fieldId: z.string().min(1),
-  message: z.string().optional(),
+  message: z.string().optional().describe(fieldMessage),
   submittedBy: z.string().optional().default("local-editor"),
   autoMerge: fieldAutoMergeSchema,
 });

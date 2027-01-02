@@ -16,6 +16,7 @@ import type { MergeCtx } from "../../../../logic/cr-lifecycle";
 import { formulaStaleConflict } from "../../../../logic/formula-merge-conflict";
 import { id, requireBaseId } from "../../../../logic/kernel";
 import { colorNewChoices, nextChoiceColor } from "../../utils/choice-colors";
+import { CONVERT_FIELD_GONE_MESSAGE } from "../../utils/field-conversion";
 import { mergeFieldHelpOptions } from "../../utils/field-help-options";
 import { PRIMARY_FIELD_DELETE_MESSAGE } from "../../utils/primary-field";
 import { assertFieldDeletable } from "../field-deletion";
@@ -24,6 +25,7 @@ import { assertFormulaMergeValid, recalculateFormulaRecords } from "../formula-r
 import { getPrimaryFieldIdFromDb } from "../queries";
 import {
   assertForwardFieldDeletableOrThrow,
+  assertReverseColumnRestorableOrThrow,
   pairReverseRelationFields,
   resolveReverseRelationOptions,
 } from "../reverse-relations";
@@ -472,11 +474,18 @@ export const mergeBaseConvertField = async (
       slug: busabaseBaseFields.slug,
       baseId: busabaseBaseFields.baseId,
       options: busabaseBaseFields.options,
+      deletedAt: busabaseBaseFields.deletedAt,
     })
     .from(busabaseBaseFields)
     .where(eq(busabaseBaseFields.id, fieldData.fieldId))
     .limit(1);
-  const fieldSlug = fieldRow?.slug ?? fieldData.slug ?? null;
+  // The column can be removed while the change waits. Converting it then would
+  // rewrite values nobody can see and report success.
+  if (!fieldRow || fieldRow.deletedAt) {
+    const { ORPCError } = await import("@orpc/server");
+    throw new ORPCError("BAD_REQUEST", { message: CONVERT_FIELD_GONE_MESSAGE });
+  }
+  const fieldSlug = fieldRow.slug ?? fieldData.slug ?? null;
 
   // Field-value scan is chunked (id keyset) so converting a field on a large base
   // never loads the whole column — nor holds every converted value — in memory.
@@ -711,11 +720,18 @@ export const mergeBaseRestoreField = async (
   // with the same slug — fail with a clear message instead (mirrors the base/node
   // restore slug-collision guards).
   const [restoring] = await db
-    .select({ baseId: busabaseBaseFields.baseId, slug: busabaseBaseFields.slug })
+    .select({
+      id: busabaseBaseFields.id,
+      baseId: busabaseBaseFields.baseId,
+      slug: busabaseBaseFields.slug,
+      type: busabaseBaseFields.type,
+      options: busabaseBaseFields.options,
+    })
     .from(busabaseBaseFields)
     .where(eq(busabaseBaseFields.id, fieldData.fieldId))
     .limit(1);
   if (restoring) {
+    await assertReverseColumnRestorableOrThrow(db, restoring);
     const [slugTaken] = await db
       .select({ id: busabaseBaseFields.id })
       .from(busabaseBaseFields)

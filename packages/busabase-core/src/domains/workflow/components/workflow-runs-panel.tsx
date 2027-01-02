@@ -29,6 +29,9 @@ import { type CoreI18nMessages, fmt, useCoreI18n, useCoreLocale } from "../../..
 import { presentCoreError } from "../../../i18n/localize-error";
 import { openAgentChatTab } from "../../dashboard/components/side-panel-sources";
 import { formatListDateTime } from "../../dashboard/helpers/format";
+import { PeopleInText } from "../../people/components/person-name";
+import { markPeople } from "../../people/utils/people-in-text";
+import { toUserRef } from "../../people/utils/person-ref";
 import {
   formatWorkflowRunJson,
   isWorkflowRunCancellable,
@@ -61,6 +64,7 @@ interface WorkflowRunStepName {
   label: string;
   /** Agent steps: the agent asked, to open its conversation from a run. */
   agentSlug?: string;
+  agentName?: string;
 }
 
 interface WorkflowRunsPanelProps {
@@ -183,9 +187,11 @@ function ConfirmCancel({
 /** Opens an agent step's conversation in the side panel, where the person can read or answer it. */
 function OpenAgentConversation({
   agentSlug,
+  agentName,
   sessionId,
 }: {
   agentSlug: string | null;
+  agentName: string | undefined;
   sessionId: string;
 }) {
   const copy = useCoreI18n().schedules;
@@ -194,7 +200,7 @@ function OpenAgentConversation({
     <Button
       className="w-fit"
       data-workflow-run-open-conversation={sessionId}
-      onClick={() => openAgentChatTab(agentSlug, agentSlug, { sessionId })}
+      onClick={() => openAgentChatTab(agentSlug, agentName ?? agentSlug, { sessionId })}
       size="sm"
       type="button"
       variant="outline"
@@ -246,7 +252,11 @@ function AgentStepAnswer({
         </>
       ) : null}
       {output.sessionId ? (
-        <OpenAgentConversation agentSlug={agentSlug} sessionId={output.sessionId} />
+        <OpenAgentConversation
+          agentName={steps.find((step) => step.agentSlug === agentSlug)?.agentName}
+          agentSlug={agentSlug}
+          sessionId={output.sessionId}
+        />
       ) : null}
     </div>
   );
@@ -300,6 +310,8 @@ function WorkflowRunDetails({
   const messages = useCoreI18n();
   const locale = useCoreLocale();
   const copy = messages.workflowRuns;
+  const people = markPeople((user) => user?.name ?? user?.id ?? "");
+  const nameOf = (id: string) => people.nameOf(toUserRef({ id, name: actorNames[id] ?? null }));
   const orderedSteps = useMemo(() => orderedWorkflowRunSteps(run.outputs), [run.outputs]);
   const pause = run.pause;
 
@@ -320,12 +332,16 @@ function WorkflowRunDetails({
         </p>
       ) : null}
       <p className="break-words text-muted-foreground text-xs" data-workflow-run-started-by="">
-        {run.startedVia
-          ? fmt(copy.startedByVia, {
-              name: actorNames[run.startedBy] ?? run.startedBy,
-              via: run.startedVia.apiKeyName ?? run.startedVia.channel ?? copy.viaAgent,
-            })
-          : fmt(copy.startedBy, { name: actorNames[run.startedBy] ?? run.startedBy })}
+        <PeopleInText
+          parts={people.split(
+            run.startedVia
+              ? fmt(copy.startedByVia, {
+                  name: nameOf(run.startedBy),
+                  via: run.startedVia.apiKeyName ?? run.startedVia.channel ?? copy.viaAgent,
+                })
+              : fmt(copy.startedBy, { name: nameOf(run.startedBy) }),
+          )}
+        />
       </p>
 
       {run.status === "waiting" && pause?.kind === "wait" ? (
@@ -388,6 +404,7 @@ function WorkflowRunDetails({
           ) : null}
           {pause.agentSessionId ? (
             <OpenAgentConversation
+              agentName={steps.find((step) => step.id === pause.nodeId)?.agentName}
               agentSlug={steps.find((step) => step.id === pause.nodeId)?.agentSlug ?? null}
               sessionId={pause.agentSessionId}
             />
@@ -449,9 +466,11 @@ function WorkflowRunDetails({
           className="break-words border border-border bg-muted/40 px-2 py-1.5 text-muted-foreground text-xs leading-snug"
           data-workflow-run-cancelled=""
         >
-          {fmt(copy.cancelledBy, {
-            name: run.cancelledBy ? (actorNames[run.cancelledBy] ?? run.cancelledBy) : "",
-          })}
+          <PeopleInText
+            parts={people.split(
+              fmt(copy.cancelledBy, { name: run.cancelledBy ? nameOf(run.cancelledBy) : "" }),
+            )}
+          />
         </p>
       ) : null}
 
@@ -479,6 +498,7 @@ function WorkflowRunDetails({
 
       {run.status === "failed" && pause?.kind === "agent" && pause.agentSessionId ? (
         <OpenAgentConversation
+          agentName={steps.find((step) => step.id === pause.nodeId)?.agentName}
           agentSlug={steps.find((step) => step.id === pause.nodeId)?.agentSlug ?? null}
           sessionId={pause.agentSessionId}
         />

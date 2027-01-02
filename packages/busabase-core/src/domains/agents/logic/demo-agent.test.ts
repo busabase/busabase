@@ -352,4 +352,27 @@ describe("through the demo router", () => {
     expect(seen.some((event) => event.kind === "permissionRequest")).toBe(true);
     cancelDemoAgentSession(created.id);
   });
+
+  it("names a conversation after its first message until the visitor renames it", async () => {
+    const { createRouterClient } = await import("@orpc/server");
+    const { busabaseDemoRouter } = await import("../../../router-demo");
+    const { sessions } = createRouterClient(busabaseDemoRouter).agents;
+    const title = async (id: string) => (await sessions.list()).find((s) => s.id === id)?.title;
+
+    const { id, title: untouched } = await sessions.create({ slug: DEMO_AGENT_SLUG });
+    expect(untouched).toBeNull();
+    await sessions.prompt({ sessionId: id, text: "**What** would you change?" });
+    expect(await title(id)).toBe("What would you change?");
+    await sessions.cancel({ sessionId: id });
+
+    expect(await sessions.rename({ sessionId: id, title: "Demo talk" })).toMatchObject({
+      id,
+      title: "Demo talk",
+    });
+    await sessions.prompt({ sessionId: id, text: "/status" });
+    expect(await title(id)).toBe("Demo talk");
+    await expect(sessions.rename({ sessionId: "gone", title: "x" })).rejects.toThrow(
+      "no longer available",
+    );
+  });
 });

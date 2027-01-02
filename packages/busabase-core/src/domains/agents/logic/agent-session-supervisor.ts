@@ -554,6 +554,38 @@ async function drive(owner: Owner): Promise<void> {
     await retire(owner);
 }
 
+const agentAwayBrand = Symbol.for("busabase.agent-session.agent-away");
+interface AgentAway {
+  /**
+   * `away`: the computer is off, or the line broke. `blocked`: it answered that its owner has to
+   * do something there first. Conversations wait for both, however long.
+   * `refused`: it is there and said no. `unusable`: it opened, and is not to be worked with like
+   * that; the same conversation will not change, so it ends at once.
+   */
+  reason: "away" | "blocked" | "refused" | "unusable";
+  /** What the reader is told while it waits, or once it stops trying. */
+  message?: string;
+}
+/** The agent runs on somebody's computer and the conversation could not be opened there. */
+export class AgentAwayError extends Error {
+  readonly [agentAwayBrand]: AgentAway;
+  constructor(cause: unknown, away: AgentAway) {
+    super(cause instanceof Error ? cause.message : "The computer cannot be reached.", { cause });
+    this[agentAwayBrand] = away;
+  }
+}
+const AGENT_AWAY_RETRY_MS = 5_000;
+/** Each try starts the agent on the computer, so it is asked less often than an absent one. */
+const AGENT_BLOCKED_RETRY_MS = 15_000;
+
+function readAgentAway(error: unknown): AgentAway | undefined {
+  try {
+    return error && typeof error === "object" ? Reflect.get(error, agentAwayBrand) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function confirmedTransientConnectionFailure(error: unknown): boolean {
   const storage = describeAgentSessionStorageError(error);
   if (
@@ -574,10 +606,19 @@ function confirmedTransientConnectionFailure(error: unknown): boolean {
   }
 }
 
-async function freezeConnectionFailure(owner: Owner, diagnosticRef: string): Promise<void> {
+async function freezeConnectionFailure(
+  owner: Owner,
+  diagnosticRef: string,
+  /** The agent never opened this conversation and will not: there is no history to miss. */
+  neverStarted?: string,
+): Promise<void> {
   const saved = await updateJournalRuntime(
     owner.sessionId,
-    { connectionState: "disconnected", syncState: "gap", diagnosticRef },
+    {
+      connectionState: "disconnected",
+      ...(neverStarted ? {} : { syncState: "gap" as const }),
+      diagnosticRef,
+    },
     owner.lease,
     owner.scope,
   );
@@ -610,7 +651,12 @@ async function freezeConnectionFailure(owner: Owner, diagnosticRef: string): Pro
   );
   await updateJournalRuntime(
     owner.sessionId,
-    { executionState: uncertain ? "unknown" : "idle", ...(uncertain ? {} : { status: "idle" }) },
+    neverStarted
+      ? { executionState: "terminal", status: "failed", error: neverStarted }
+      : {
+          executionState: uncertain ? "unknown" : "idle",
+          ...(uncertain ? {} : { status: "idle" }),
+        },
     owner.lease,
     owner.scope,
   );
@@ -699,15 +745,22 @@ async function ensureOwner(sessionId: string, scope: AgentSessionScope): Promise
     .catch(async (error: unknown) => {
       if (owner.stopped) return;
       const diagnosticRef = `diag_${randomUUID().replaceAll("-", "")}`;
-      const failures = (state.retryAfter?.get(key)?.failures ?? 0) + 1;
-      const terminal = !confirmedTransientConnectionFailure(error) || failures >= 6;
+      const agent = readAgentAway(error);
+      const away = agent?.reason === "away" || agent?.reason === "blocked";
+      const failures = (state.retryAfter?.get(key)?.failures ?? 0) + (away ? 0 : 1);
+      const transient = agent?.reason === "refused" || confirmedTransientConnectionFailure(error);
+      const terminal = !away && (!transient || failures >= 6);
       state.retryAfter?.set(key, {
         failures,
         terminal,
         diagnosticRef,
         nextAt:
           Date.now() +
-          Math.min(30_000, 1_000 * 2 ** Math.min(5, failures - 1)) +
+          (away
+            ? agent.reason === "blocked"
+              ? AGENT_BLOCKED_RETRY_MS
+              : AGENT_AWAY_RETRY_MS
+            : Math.min(30_000, 1_000 * 2 ** Math.min(5, failures - 1))) +
           Math.floor(Math.random() * 100),
       });
       if ((state.retryAfter?.size ?? 0) > 500) {
@@ -721,7 +774,23 @@ async function ensureOwner(sessionId: string, scope: AgentSessionScope): Promise
         error,
         diagnosticRef,
       );
-      if (terminal) await freezeConnectionFailure(owner, diagnosticRef).catch(() => undefined);
+      if (terminal)
+        await freezeConnectionFailure(
+          owner,
+          diagnosticRef,
+          runtime.acpSessionId && agent?.reason !== "unusable" ? undefined : agent?.message,
+        ).catch(() => undefined);
+      else if (away)
+        await updateJournalRuntime(
+          sessionId,
+          {
+            connectionState: "disconnected",
+            diagnosticRef: null,
+            error: agent.message ?? null,
+          },
+          lease,
+          scope,
+        ).catch(() => false);
       else {
         const failedRuntime = await getJournalRuntime(sessionId, scope).catch(() => null);
         await updateJournalRuntime(

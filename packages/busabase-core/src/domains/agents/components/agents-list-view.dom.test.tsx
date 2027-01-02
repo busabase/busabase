@@ -24,6 +24,7 @@ const LONG_PROVIDER_SLUG = "future-provider-".repeat(20);
 
 const SESSION: AgentSessionVO = {
   id: "sess-1",
+  title: null,
   slug: "claude-acp",
   agentName: "Claude Code",
   transport: "local-subprocess",
@@ -93,6 +94,9 @@ function stubOrpc(options: {
   return {
     orpc: {
       agents: {
+        computers: {
+          list: { queryKey: () => ["agents", "computers"] },
+        },
         connections: {
           detail: {
             queryOptions: ({ input }: { input: { slug: string } }) => ({
@@ -357,6 +361,46 @@ describe("AgentsListView", () => {
     expect((addAgent as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(addAgent);
     expect(onAddAgent).toHaveBeenCalledOnce();
+  });
+
+  it("names a computer that is no longer connected in words, never by its internal id", async () => {
+    const gone = (id: string, ownedByCurrentUser: boolean): AgentConnectionVO => ({
+      ...CONNECTION,
+      slug: `computer:${id}:codex-acp`,
+      agentName: "Codex",
+      transport: "remote-websocket",
+      connected: false,
+      ownedByCurrentUser,
+    });
+    renderView({ listConnections: async () => [gone("mine", true), gone("theirs", false)] });
+    const [mine, theirs] = await screen.findAllByTestId("agent-connection-card");
+    expect(within(mine).getByTestId("agent-provider-badge").textContent).toBe("Your computer");
+    expect(within(theirs).queryByTestId("agent-provider-badge")).toBeNull();
+    expect(screen.queryByText(/computer:/)).toBeNull();
+  });
+
+  it("removes an agent of a computer that is off, and says the agent itself stays", async () => {
+    const { disconnect } = renderView({
+      listConnections: async () => [
+        {
+          ...ROUTER_CONNECTION,
+          slug: "computer:mac:gemini",
+          agentName: "Gemini CLI",
+          connected: false,
+          computer: { id: "mac", name: "Studio Mac", online: false },
+        },
+      ],
+    });
+    expect(await screen.findByText("Computer offline")).toBeTruthy();
+    await openAgentActions("Actions for Gemini CLI");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Remove" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Remove Gemini CLI?" });
+    expect(within(dialog).getByText(/It stays on your computer/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
+    await waitFor(() =>
+      expect(disconnect.mock.calls[0]?.[0]).toEqual({ slug: "computer:mac:gemini" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
 
   it.each([

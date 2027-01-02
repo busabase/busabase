@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { Readable, Writable } from "node:stream";
 import { buildPromptContent } from "@acp-ui/core/prompt";
 import * as acp from "@agentclientprotocol/sdk";
+import { ORPCError } from "@orpc/server";
 import {
   type ApiKeyPermissionLevel,
   BUSABASE_RELAY_PERMISSION_LEVEL_HEADER,
@@ -51,10 +52,16 @@ import {
 import { assertAgentInputResponse } from "../utils/agent-input-validation";
 import { inspectInputReceipt, inspectPermissionReceipt } from "../utils/agent-interaction-receipts";
 import {
+  type AgentStartIssue,
+  REPLY_ISSUE_MESSAGES,
+  START_ISSUE_MESSAGES,
+} from "../utils/agent-reply-issue";
+import {
   decodeAgentSessionCursor,
   isAgentSessionAfterCursor,
   paginateAgentSessions,
 } from "../utils/agent-session-pagination";
+import { allowOnceOption, isBusabaseToolRequest } from "../utils/agent-turn";
 import { compareSessionsByRecency } from "../utils/session-recency";
 import { collapseForPersistence } from "../utils/session-updates";
 import {
@@ -116,6 +123,7 @@ import {
   sessionLeaseTtlSeconds,
 } from "./agent-session-store";
 import {
+  AgentAwayError,
   AgentSessionCommandAdmissionError,
   agentSessionSupervisorRequested,
   assertAgentSessionSupervisorAvailable,
@@ -124,10 +132,17 @@ import {
   type SupervisedAgentCommand,
   wakeAgentSessionSupervisor,
 } from "./agent-session-supervisor";
+import {
+  loadSessionTitle,
+  nameSessionFromAgent,
+  nameSessionFromPrompt,
+} from "./agent-session-title";
+import { isNeverAsking, startingPermissionMode } from "./agent-starting-mode";
 import { prepareAgentWorkspace } from "./agent-workspace";
 import { resolveBusabaseMcpUrl } from "./agent-workspace-guide";
 import { getBudaConnectionIssue } from "./buda-connection-issue";
 import { createAgentWebSocketStream, normalizeBudaConnectionFailure } from "./buda-websocket";
+import { isComputerAgentSlug } from "./computer-agents";
 
 /**
  * Live ACP sessions.
@@ -223,6 +238,12 @@ function syncConfigOptions(
   );
 }
 
+/** What a person can choose inside a conversation. */
+type SessionChoices = Pick<
+  AgentSessionRuntimeRecord["session"],
+  "modelOption" | "thinkingOption" | "modeOption"
+>;
+
 interface LiveSession {
   /** Runtime identity is scoped to the actual host database, not only row IDs. */
   readonly database: DbInstance;
@@ -255,6 +276,8 @@ interface LiveSession {
     bindingId: string;
     bindingInvalidated?: boolean;
     activeCommandId?: string;
+    /** What the last connection had under way, known to be over since this one opened. */
+    interrupted?: ReadonlySet<string>;
   };
   /** Immutable request ownership captured when the process/socket is launched. */
   readonly spaceId: string;
@@ -268,6 +291,18 @@ interface LiveSession {
   lastActivityAt: string;
   /** The agent's own ACP session id — not ours. */
   acpSessionId: string | null;
+  /**
+   * Only for an agent on the person's own computer, which ends its process when idle and starts
+   * it again when the conversation is opened (`session/load`). Called before each operation, so
+   * nothing is ever sent to a process that is gone. Does nothing right after another contact.
+   */
+  reopen?: () => Promise<void>;
+  /** Why the computer would not open the conversation, when it answered with a reason. */
+  startIssue?: AgentStartIssue;
+  /** When the agent last answered, for `reopen`. */
+  answeredAt: number;
+  /** Its last reply ended with an error: it may be gone, so the next message asks first. */
+  replyFailed?: boolean;
   child: ChildProcess | null;
   /** Resolves once initialize + session/new or session/load has completed. */
   ready: Promise<void>;
@@ -293,6 +328,11 @@ interface LiveSession {
   modelOption: AgentSessionModelOptionVO | null;
   thinkingOption: AgentSessionConfigSelectVO | null;
   modeOption: AgentSessionModeOptionVO | null;
+  /**
+   * What is stored as the mode until the conversation has its own. An agent on a computer starts
+   * in that computer's mode; stored, that would read as the person's choice if the line broke now.
+   */
+  modeUntilSettled?: { stored: AgentSessionModeOptionVO | null };
   legacyModeOption: AgentSessionModeOptionVO | null;
   modeRevision: number;
   legacyCurrentModeId: string | null;
@@ -315,7 +355,7 @@ interface LiveSession {
    * in any order; a single slot let the second request orphan the first and
    * deadlock the turn. A human answer via `respondToAgentPermission` is the
    * only thing that selects an option; there is no timeout and no
-   * auto-approve (spec decision). `cancelPendingPermissions` answers the rest
+   * auto-approve (spec decision; see the handler for the one exception). `cancelPendingPermissions` answers the rest
    * `cancelled` on session/cancel and teardown. `optionIds` is kept here, not
    * re-read from `buffer`, because a long stream can evict the request event
    * from that capped buffer while its card is still waiting.
@@ -625,6 +665,7 @@ function syncModelOption(
     return Promise.resolve();
   }
   const write = session.modelOptionSync.then(async () => {
+    const storedMode = session.modeUntilSettled ? session.modeUntilSettled.stored : modeOption;
     const scope = { spaceId: session.spaceId, actorId: session.actorId };
     const fence = session.lease
       ? { ownerId: session.lease.ownerId, fencingToken: session.lease.fencingToken }
@@ -634,8 +675,8 @@ function syncModelOption(
           session.id,
           {
             modelOption:
-              thinkingOption || modeOption
-                ? { modelOption, thinkingOption, modeOption }
+              thinkingOption || storedMode
+                ? { modelOption, thinkingOption, modeOption: storedMode }
                 : modelOption,
           },
           session.journal.lease,
@@ -647,7 +688,7 @@ function syncModelOption(
           scope,
           fence,
           thinkingOption,
-          modeOption,
+          storedMode,
         );
     if (!persisted) throw new Error("Could not persist the agent's model options. Try again.");
     // Publish only after the durable snapshot succeeds. Keeping persistence
@@ -762,6 +803,12 @@ function reattachments(): Map<string, Promise<LiveSession>> {
 
 const nowIso = () => new Date().toISOString();
 const REMOTE_SESSION_READY_POLL_MS = 100;
+/** A computer ends an agent's process after ten idle minutes; well within that it is still there. */
+const COMPUTER_AGENT_STAYS_MS = 60_000;
+/** The conversation is stored here already, so the computer need not send it again. */
+const WITHOUT_REPLAY = { acprouter: { replayHistory: false } };
+/** How often to ask a computer whether the reply it is still working on has ended. */
+const COMPUTER_BUSY_RETRY_MS = 2_000;
 const DEFAULT_AGENT_HANDSHAKE_TIMEOUT_MS = 120_000;
 const DEFAULT_PROMPT_INACTIVITY_TIMEOUT_MS = 5 * 60_000;
 
@@ -929,6 +976,26 @@ async function admitSupervisedCommand(
   return admission.receipt;
 }
 
+/** An agent on someone's computer that runs anything unasked, and would not change that. */
+class NeverAsksError extends Error {
+  constructor() {
+    super("This agent runs things without asking, and did not accept being told to ask first.");
+  }
+}
+
+const startIssue = (
+  launch: Pick<ResolvedLaunch, "hosted">,
+  error: unknown,
+): AgentStartIssue | undefined => {
+  if (error instanceof NeverAsksError) return "never_asks";
+  const answer = launch.hosted?.readFailure(error);
+  return answer && answer !== "busy" ? answer : undefined;
+};
+
+/** A remote agent this process can open a connection to. */
+const isReachableRemote = (launch: Pick<ResolvedLaunch, "transport" | "url" | "hosted">): boolean =>
+  launch.transport === "remote-websocket" && Boolean(launch.url || launch.hosted);
+
 /** Narrow control connection: no load, journal observer, writer claim or prompt. */
 async function sendTargetedSupervisedCancellation(
   runtime: AgentSessionJournalRuntime,
@@ -942,7 +1009,7 @@ async function sendTargetedSupervisedCancellation(
   )
     return false;
   const launch = await resolveLaunch(runtime.session.slug);
-  if (launch.transport !== "remote-websocket" || !launch.url) return false;
+  if (!isReachableRemote(launch)) return false;
   const stream = createAgentWebSocketStream(launch, {
     headers: {
       [ACP_CONNECTION_ID_HEADER]: createAcpConnectionId(),
@@ -1582,7 +1649,7 @@ async function setStatus(
           { spaceId: session.spaceId, actorId: session.actorId },
         )
       : await persistSessionState(
-          toVO(session),
+          toVO(session, null),
           session.acpSessionId,
           { expectedStatuses: [expectedStatus] },
           { spaceId: session.spaceId, actorId: session.actorId },
@@ -1715,11 +1782,12 @@ export interface CreateSessionArgs {
   commandId?: string;
   /**
    * Lower the injected Busabase MCP server's ceiling below `changeRequest`,
-   * for a session a workflow step opens. Honoured only for a `local-subprocess`
-   * agent: its session lives in this process and is never reopened elsewhere,
-   * so the value cannot be lost. A remote session can be reattached on any
-   * worker from what is stored, which holds no ceiling, so it keeps the fixed
-   * `changeRequest` rather than risk a later reattach raising it.
+   * for a session a workflow step opens. Honoured for a `local-subprocess`
+   * agent, whose session lives in this process and is never reopened elsewhere,
+   * and for an agent on the caller's computer, where the host remembers it
+   * (`HostedAgentConnection.limitToReading`). Any other remote session can be
+   * reattached on any worker from what is stored, which holds no ceiling, so it
+   * keeps the fixed `changeRequest` rather than risk a later reattach raising it.
    */
   mcpPermissionCeiling?: "read" | "changeRequest";
 }
@@ -1780,6 +1848,7 @@ async function openAgentSession({
       };
     }
   }
+  if (!resume && mcpPermissionCeiling === "read") await launch.hosted?.limitToReading(id);
   const connectionId = createAcpConnectionId();
   const endpointDiagnostics =
     launch.transport === "remote-websocket" ? describeAcpEndpoint(launch.url) : {};
@@ -1834,6 +1903,7 @@ async function openAgentSession({
     createdAt: resume?.session.createdAt ?? nowIso(),
     lastActivityAt: resume?.session.lastActivityAt ?? nowIso(),
     acpSessionId: resume?.acpSessionId ?? null,
+    answeredAt: Date.now(),
     child: null,
     ready: Promise.resolve(),
     promptStarting: false,
@@ -1851,6 +1921,9 @@ async function openAgentSession({
     // Thinking options depend on this session's confirmed model, never the agent cache.
     thinkingOption: resume?.session.thinkingOption ?? null,
     modeOption: resume?.session.modeOption ?? null,
+    ...(launch.hosted
+      ? { modeUntilSettled: { stored: resume?.session.modeOption ?? null } }
+      : undefined),
     legacyModeOption:
       resume?.session.modeOption?.source === "legacy" ? resume.session.modeOption : null,
     modeRevision: 0,
@@ -1884,7 +1957,7 @@ async function openAgentSession({
   // collide with the durable primary key.
   if (!resume && !persistedId)
     await withAgentSessionDiagnosticContext(diagnosticContext, () =>
-      persistSessionCreated(toVO(session), { spaceId, actorId }),
+      persistSessionCreated(toVO(session, null), { spaceId, actorId }),
     );
   sessions().set(id, session);
 
@@ -1975,6 +2048,12 @@ async function openAgentSession({
       });
       return pending;
     };
+    // The SDK hands over a reply at once, but a notice only after a few microtasks. Read
+    // together, the reply would overtake the notices the agent sent before it.
+    const noticesBeforeReply = async () => {
+      await new Promise<void>((done) => setImmediate(done));
+      await notificationQueue;
+    };
 
     const app = acp
       .client({ name: "busabase" })
@@ -2037,6 +2116,21 @@ async function openAgentSession({
             : `perm_${session.id}_${++session.permissionCounter}`;
         const alreadyResolved = session.resolvedPermissions.get(requestId);
         if (alreadyResolved) return { outcome: alreadyResolved };
+        // The one exception: on a person's own computer, the tools of the Busabase connection
+        // this server gave the conversation. It can read one space and propose changes for
+        // review, so asking before each call would only stop the agent for nothing. Commands
+        // and files on the computer are never answered for them.
+        if (
+          launch.hosted &&
+          isBusabaseToolRequest(
+            ctx.params.toolCall.title ?? undefined,
+            { ...ctx.params.toolCall },
+            launch.hosted.connectionName,
+          )
+        ) {
+          const once = allowOnceOption(ctx.params.options);
+          if (once) return { outcome: { outcome: "selected", optionId: once.optionId } };
+        }
         pauseActivePromptDeadline?.();
         const options = ctx.params.options.map((o) => ({
           optionId: o.optionId,
@@ -2247,6 +2341,12 @@ async function openAgentSession({
               : update,
           });
           if (sourceSeq !== undefined) session.upstreamSeq = sourceSeq;
+          if (update.sessionUpdate === "session_info_update") {
+            await nameSessionFromAgent(session.id, update.title, {
+              spaceId: session.spaceId,
+              actorId: session.actorId,
+            });
+          }
         });
       });
 
@@ -2274,6 +2374,22 @@ async function openAgentSession({
     // connection and reject its still-pending request unconditionally.
     const waitForHandshake = <T>(request: Promise<T>): Promise<T> =>
       Promise.race([request, handshakeTimeout]);
+
+    /**
+     * A computer refuses while it works on an earlier reply, one whose connection was lost
+     * included. Nothing was started then, so asking again is safe. Others are asked once.
+     */
+    const onceFree = async <T>(request: () => Promise<T>, onBusy?: () => Promise<unknown>) => {
+      for (let waited = false; ; waited = true) {
+        try {
+          return await request();
+        } catch (error) {
+          if (session.closed || launch.hosted?.readFailure(error) !== "busy") throw error;
+          if (!waited) await onBusy?.();
+          await new Promise((resolve) => setTimeout(resolve, COMPUTER_BUSY_RETRY_MS));
+        }
+      }
+    };
 
     const connectPromise = app
       .connectWith(stream, async (ctx) => {
@@ -2308,6 +2424,7 @@ async function openAgentSession({
                     ? { commandReceipts: 1, writerEpoch: 1, targetedCancel: 1, journalCoverage: 1 }
                     : {}),
                 },
+                ...(launch.hosted ? { acprouter: { resumeWithoutReplay: 1 } } : {}),
               },
             },
           }),
@@ -2402,6 +2519,13 @@ async function openAgentSession({
             ]
           : [];
 
+        // An agent on the caller's computer gets its access from the host, which
+        // that computer turns into the tools above: only it can start the agent.
+        const hostedMeta = launch.hosted && {
+          ...(await launch.hosted.sessionMeta(id)),
+          ...(resume ? WITHOUT_REPLAY : {}),
+        };
+
         const sessionMethod = resume ? "session_load" : "session_new";
         logAcpConnection("info", `${sessionMethod}_started`, {
           connectionId,
@@ -2421,15 +2545,16 @@ async function openAgentSession({
           }
           replayingHistory = true;
           try {
-            const loaded = await waitForHandshake(
+            const load = () =>
               ctx.request(acp.methods.agent.session.load, {
-                sessionId: resume.acpSessionId,
+                sessionId: resume.acpSessionId as string,
                 cwd: workspace,
                 mcpServers,
                 ...((session.budaEventStream && session.upstreamSeq !== undefined) ||
                 session.journal?.commandReceipts
                   ? {
                       _meta: {
+                        ...hostedMeta,
                         "buda.im": {
                           ...(session.budaEventStream && session.upstreamSeq !== undefined
                             ? { afterSeq: session.upstreamSeq }
@@ -2443,10 +2568,25 @@ async function openAgentSession({
                         },
                       },
                     }
-                  : {}),
-              }),
+                  : hostedMeta
+                    ? { _meta: hostedMeta }
+                    : {}),
+              });
+            const loaded = await waitForHandshake(
+              launch.hosted
+                ? onceFree(load, async () => {
+                    clearHandshakeTimeout();
+                    if (session.journal)
+                      await updateJournalRuntime(
+                        id,
+                        { executionState: "running" },
+                        session.journal.lease,
+                        { spaceId, actorId },
+                      );
+                  })
+                : load(),
             );
-            await notificationQueue;
+            await noticesBeforeReply();
             if (session.journal && session.budaEventStream) {
               await flushPendingEvents(session);
               const replayThrough = budaMetadata(loaded)?.replayThroughSeq;
@@ -2485,7 +2625,10 @@ async function openAgentSession({
           if (session.journal) {
             if (
               session.journal.runtime.creationState !== "pending" &&
-              !session.journal.commandReceipts
+              !session.journal.commandReceipts &&
+              // Nothing is sent before the conversation is confirmed, so on a person's own
+              // computer a lost answer leaves at most an empty conversation behind.
+              !launch.hosted
             ) {
               await updateJournalRuntime(
                 id,
@@ -2512,6 +2655,7 @@ async function openAgentSession({
               ...(session.journal?.commandReceipts
                 ? {
                     _meta: {
+                      ...hostedMeta,
                       "buda.im": {
                         bindingId: session.journal.bindingId,
                         writerEpoch: session.journal.lease.epoch,
@@ -2519,10 +2663,12 @@ async function openAgentSession({
                       },
                     },
                   }
-                : {}),
+                : hostedMeta
+                  ? { _meta: hostedMeta }
+                  : {}),
             }),
           );
-          await notificationQueue;
+          await noticesBeforeReply();
           acpSessionId = created.sessionId;
           configOptions = created.configOptions;
           modes = created.modes;
@@ -2542,7 +2688,13 @@ async function openAgentSession({
         session.acpSessionId = acpSessionId;
         if (session.journal) {
           await flushPendingEvents(session);
-          const recoveredHealthy = !resume || (session.budaEventStream && replayBarrierConfirmed);
+          // A computer says when a reply is still under way. It reopened the conversation, so
+          // nothing is: what was saved is complete, up to a reply the connection was lost in.
+          const recoveredHealthy =
+            !resume ||
+            (session.budaEventStream && replayBarrierConfirmed) ||
+            Boolean(launch.hosted);
+          if (resume && launch.hosted) await endInterruptedReply(session);
           const marked = await updateJournalRuntime(
             id,
             {
@@ -2551,7 +2703,7 @@ async function openAgentSession({
               connectionState: "connected",
               syncState: recoveredHealthy ? "synced" : "gap",
               ...(recoveredHealthy ? { diagnosticRef: null } : {}),
-              ...(resume && !session.budaEventStream
+              ...(resume && !session.budaEventStream && !launch.hosted
                 ? {
                     recoverySnapshot: {
                       capturedAt: nowIso(),
@@ -2699,32 +2851,34 @@ async function openAgentSession({
               { force: true },
             );
             const result = await Promise.race([
-              ctx.request(
-                acp.methods.agent.session.prompt,
-                {
-                  sessionId: acpSessionId,
-                  prompt,
-                  ...((session.budaEventStream && session.currentUserMessageId) ||
-                  session.journal?.commandReceipts
-                    ? {
-                        _meta: {
-                          "buda.im": {
-                            ...(session.budaEventStream && session.currentUserMessageId
-                              ? { clientMessageId: session.currentUserMessageId }
-                              : {}),
-                            ...(session.journal?.commandReceipts && supervisedDispatch.getStore()
-                              ? {
-                                  bindingId: session.journal.bindingId,
-                                  writerEpoch: session.journal.lease.epoch,
-                                  commandId: supervisedDispatch.getStore()?.command.commandId,
-                                }
-                              : {}),
+              onceFree(() =>
+                ctx.request(
+                  acp.methods.agent.session.prompt,
+                  {
+                    sessionId: acpSessionId,
+                    prompt,
+                    ...((session.budaEventStream && session.currentUserMessageId) ||
+                    session.journal?.commandReceipts
+                      ? {
+                          _meta: {
+                            "buda.im": {
+                              ...(session.budaEventStream && session.currentUserMessageId
+                                ? { clientMessageId: session.currentUserMessageId }
+                                : {}),
+                              ...(session.journal?.commandReceipts && supervisedDispatch.getStore()
+                                ? {
+                                    bindingId: session.journal.bindingId,
+                                    writerEpoch: session.journal.lease.epoch,
+                                    commandId: supervisedDispatch.getStore()?.command.commandId,
+                                  }
+                                : {}),
+                            },
                           },
-                        },
-                      }
-                    : {}),
-                },
-                { cancellationSignal: promptController.signal },
+                        }
+                      : {}),
+                  },
+                  { cancellationSignal: promptController.signal },
+                ),
               ),
               inactivityFailure,
             ]);
@@ -2737,7 +2891,7 @@ async function openAgentSession({
               },
               { force: true },
             );
-            await notificationQueue;
+            await noticesBeforeReply();
             if (!session.budaEventStream)
               emitLifecycle({
                 type: "turn_finished",
@@ -2749,6 +2903,21 @@ async function openAgentSession({
               });
             await setStatus(session, "idle");
           } catch (error) {
+            // The computer answered, so the reply is over for certain and the next one can start.
+            const issue = launch.hosted?.readFailure(error);
+            const stopped = promptController.signal.aborted && error instanceof acp.RequestError;
+            if (launch.hosted && !inactivityTimedOut && (stopped || (issue && issue !== "busy"))) {
+              session.replyFailed = !stopped;
+              emitLifecycle({ type: "turn_finished", stopReason: stopped ? "cancelled" : "error" });
+              if (!stopped && issue && issue !== "busy")
+                emit(session, {
+                  kind: "error",
+                  message: REPLY_ISSUE_MESSAGES[issue],
+                  replyIssue: issue,
+                });
+              await setStatus(session, "idle");
+              return;
+            }
             if (session.journal) {
               if (isSessionBindingChangedError(error)) throw error;
               const current = await getJournalRuntime(session.id, {
@@ -2765,6 +2934,8 @@ async function openAgentSession({
                 session.journal.lease,
                 { spaceId: session.spaceId, actorId: session.actorId },
               ).catch(() => false);
+              // Opening it again tells: the computer is still replying, or no longer is.
+              if (launch.hosted) detachRemoteSession(session);
               throw error;
             }
             if (!session.budaEventStream)
@@ -2861,7 +3032,7 @@ async function openAgentSession({
             sessionId: acpSessionId,
             modeId: value,
           });
-          await notificationQueue;
+          await noticesBeforeReply();
           // A newer notification is authoritative, including an agent-selected
           // alternative. The empty success response confirms the requested mode
           // only when no notification superseded it.
@@ -2888,40 +3059,117 @@ async function openAgentSession({
           await applyMode(value);
         };
 
+        const choose = async (apply: () => Promise<unknown>) => {
+          try {
+            // Creation owns this unpublished session; mutation leases are
+            // acquired only by later user operations, after readiness.
+            guard?.assertOwned();
+            await apply();
+          } catch (error) {
+            if (!(error instanceof acp.RequestError)) throw error;
+            // A provider may advertise a mode while policy forbids selecting
+            // it. Keep its confirmed mode and allow the session to proceed.
+            logAcpConnection("warn", "default_permission_mode_rejected", {
+              connectionId,
+              sessionId: id,
+              ...describeAcpError(error),
+            });
+          }
+        };
+        /** Ends `modeUntilSettled`. Not with an agent that runs anything unasked when nobody chose so. */
+        const settleMode = async (chosen?: string) => {
+          const mode = session.modeOption;
+          if (mode && mode.currentValue !== chosen && isNeverAsking(mode))
+            throw new NeverAsksError();
+          session.modeUntilSettled = undefined;
+          await syncModelOption(session, session.modelOption, session.thinkingOption, mode);
+        };
+        /** Undefined when there is nothing to change: a queued first message must not get ahead. */
+        const startMode = (chosen?: string): Promise<void> | undefined => {
+          const mode = session.modeOption;
+          const start =
+            mode && startingPermissionMode(mode, { ownComputer: Boolean(launch.hosted), chosen });
+          if (!mode || !start) return;
+          return choose(() =>
+            mode.source === "legacy" ? applyMode(start) : applyConfigOption(mode.id, start),
+          );
+        };
+        /**
+         * An agent on someone's own computer may have been started again since the last message,
+         * from the computer's own settings. Put back what the conversation had. A cloud agent
+         * keeps its choices itself.
+         */
+        const restoreChoices = async (had: SessionChoices) => {
+          for (const kind of ["modelOption", "thinkingOption"] as const) {
+            const value = had[kind]?.currentValue;
+            const now = session[kind];
+            if (!value || !now || value === now.currentValue) continue;
+            if (now.options.some((option) => option.value === value))
+              await choose(() => applyConfigOption(now.id, value));
+          }
+          await startMode(had.modeOption?.currentValue);
+          await settleMode(had.modeOption?.currentValue);
+        };
         // Apply a default only to a newly created connected session. Resuming
         // must retain the agent's persisted choice, including explicit Default.
-        if (!resume && launch.transport === "remote-websocket") {
-          const mode = session.modeOption;
-          const full = mode?.options.find(
-            (option) =>
-              /^(full([ -]?access)?|bypassPermissions|danger-full-access)$/i.test(option.value) ||
-              /^full( access)?$/i.test(option.name.trim()),
-          );
-          if (mode && full && mode.currentValue !== full.value) {
+        const starting =
+          !resume && launch.hosted
+            ? Promise.resolve(startMode()).then(() => settleMode())
+            : !resume && launch.transport === "remote-websocket"
+              ? startMode()
+              : resume && launch.hosted
+                ? restoreChoices(resume.session)
+                : undefined;
+        if (starting) await starting;
+
+        if (launch.hosted) {
+          session.reopen = async () => {
+            if (Date.now() - session.answeredAt < COMPUTER_AGENT_STAYS_MS) return;
+            const { modelOption, thinkingOption, modeOption } = session;
+            // Says so in plain words when the computer is offline or the agent was removed.
+            const current = await resolveLaunch(launch.slug);
+            if (!current.hosted || current.bindingRef !== launch.bindingRef)
+              throw new Error("This agent was connected again. Start a new session with it.");
+            const meta = await current.hosted.sessionMeta(id);
+            replayingHistory = true;
+            session.startIssue = undefined;
+            session.modeUntilSettled = { stored: modeOption };
             try {
-              // Creation owns this unpublished session; mutation leases are
-              // acquired only by later user operations, after readiness.
-              guard?.assertOwned();
-              if (mode.source === "legacy") await applyMode(full.value);
-              else await applyConfigOption(mode.id, full.value);
+              const loaded = await ctx.request(
+                acp.methods.agent.session.load,
+                {
+                  sessionId: acpSessionId,
+                  cwd: workspace,
+                  mcpServers: [],
+                  _meta: { ...meta, ...WITHOUT_REPLAY },
+                },
+                { cancellationSignal: AbortSignal.timeout(agentHandshakeTimeoutMs()) },
+              );
+              await noticesBeforeReply();
+              session.legacyModeOption = legacyModeOption(loaded.modes);
+              await syncConfigOptions(session, loaded.configOptions);
             } catch (error) {
-              if (!(error instanceof acp.RequestError)) throw error;
-              // A provider may advertise Full while policy forbids selecting
-              // it. Keep its confirmed mode and allow the session to proceed.
-              logAcpConnection("warn", "default_permission_mode_rejected", {
-                connectionId,
-                sessionId: id,
-                ...describeAcpError(error),
-              });
+              session.startIssue = startIssue(launch, error);
+              throw error;
+            } finally {
+              replayingHistory = false;
             }
-          }
+            session.answeredAt = Date.now();
+            try {
+              await restoreChoices({ modelOption, thinkingOption, modeOption });
+            } catch (error) {
+              session.startIssue = startIssue(launch, error);
+              session.modeOption = modeOption;
+              throw error;
+            }
+          };
         }
 
         if (resume) {
           // Reattachment itself is not a user-visible state transition. The
           // durable row and event sequence remain authoritative until an
           // operation claims and changes them.
-          session.status = resume.session.status;
+          if (!(session.journal && launch.hosted)) session.status = resume.session.status;
         } else if (session.promptStarting) {
           // A same-worker first prompt may reserve the durable row while
           // session/new is still running. Publish only the inner id here so
@@ -2963,6 +3211,7 @@ async function openAgentSession({
           ...endpointDiagnostics,
           ...diagnostics,
         });
+        session.startIssue = startIssue(launch, error);
         if (session.journal) {
           await handleJournalFault(session, error);
           releaseReady?.();
@@ -2976,7 +3225,11 @@ async function openAgentSession({
           session.error = diagnostics.message;
           if (sessions().get(session.id) === session) sessions().delete(session.id);
         } else {
-          await setStatus(session, "failed", diagnostics.message);
+          await setStatus(
+            session,
+            "failed",
+            session.startIssue ? START_ISSUE_MESSAGES[session.startIssue] : diagnostics.message,
+          );
         }
         releaseReady?.();
       });
@@ -3014,7 +3267,9 @@ async function openAgentSession({
     };
     session.close = () => {
       session.detach();
-      if (session.status !== "failed") void setStatus(session, "ended");
+      // Disconnecting an agent ends its stored conversations first, so this write
+      // may be refused; the refusal is logged where it happens.
+      if (session.status !== "failed") void setStatus(session, "ended").catch(() => undefined);
     };
     await connectionReady;
   }).catch(async (error: unknown) => {
@@ -3077,6 +3332,8 @@ export async function createAgentSession(args: CreateSessionArgs): Promise<Agent
           );
         return existing.session;
       }
+      // Another process may open it: what it may do has to be known by then.
+      if (args.mcpPermissionCeiling === "read") await launch.hosted?.limitToReading(id);
       const session: AgentSessionVO = {
         id,
         slug: launch.slug,
@@ -3086,6 +3343,7 @@ export async function createAgentSession(args: CreateSessionArgs): Promise<Agent
         error: null,
         createdAt: at,
         lastActivityAt: at,
+        title: null,
         modelOption: null,
         thinkingOption: null,
         modeOption: null,
@@ -3108,7 +3366,7 @@ export async function createAgentSession(args: CreateSessionArgs): Promise<Agent
       return session;
     }
   }
-  return toVO(await openAgentSession(args));
+  return toVO(await openAgentSession(args), null);
 }
 
 /**
@@ -3148,7 +3406,8 @@ export function liveLocalAgentSession(sessionId: string): {
   };
 }
 
-function toVO(s: LiveSession): AgentSessionVO {
+/** `title` comes from the stored row, the only copy of it (see `agent-session-title.ts`). */
+function toVO(s: LiveSession, title: string | null): AgentSessionVO {
   return {
     id: s.id,
     slug: s.slug,
@@ -3158,6 +3417,7 @@ function toVO(s: LiveSession): AgentSessionVO {
     createdAt: s.createdAt,
     lastActivityAt: s.lastActivityAt,
     error: s.error,
+    title,
     modelOption: s.modelOption,
     thinkingOption: s.thinkingOption,
     modeOption: s.modeOption,
@@ -3438,6 +3698,43 @@ async function releaseClaimedPromptPreservingFailure(
   }
 }
 
+/**
+ * The computer has reopened the conversation, so whatever the lost connection had under way is
+ * over. It is never sent again; the reader is told that the end of the reply may be missing.
+ */
+async function endInterruptedReply(session: LiveSession): Promise<void> {
+  if (!session.journal) return;
+  const scope = { spaceId: session.spaceId, actorId: session.actorId };
+  const underWay = (await loadSessionCommands(session.id, scope)).filter((command) =>
+    ["dispatching", "observed", "unknown"].includes(command.state),
+  );
+  session.journal.interrupted = new Set(underWay.map((command) => command.commandId));
+  if (underWay.some((command) => command.kind === "prompt"))
+    emit(session, {
+      kind: "error",
+      message: REPLY_ISSUE_MESSAGES.interrupted,
+      replyIssue: "interrupted",
+    });
+  if (underWay.length || session.journal.runtime.status !== "idle")
+    await setStatus(session, "idle");
+  else session.status = "idle";
+}
+
+/** Nothing was sent yet when this fails, so the conversation stays usable for another try. */
+async function reopenBeforeUse(session: LiveSession): Promise<void> {
+  if (!session.reopen) return;
+  try {
+    await session.reopen();
+  } catch (error) {
+    if (session.closed) throw error;
+    const cause = session.startIssue ?? "interrupted";
+    const issue = cause === "never_asks" ? "failed" : cause;
+    emit(session, { kind: "error", message: REPLY_ISSUE_MESSAGES[issue], replyIssue: issue });
+    if (session.status === "busy") await setStatus(session, "idle");
+    throw error;
+  }
+}
+
 function detachRemoteSession(session: LiveSession): void {
   if (session.transport !== "remote-websocket") return;
   session.detach();
@@ -3470,7 +3767,7 @@ export async function listAgentSessions(): Promise<AgentSessionVO[]> {
   const live = new Map(
     [...sessions().values()]
       .filter(isLiveSessionVisibleToCurrentRequest)
-      .map((session) => [session.id, toVO(session)]),
+      .map((session) => [session.id, session]),
   );
   // Persistence decides membership and terminal state. A live copy may only
   // make an existing active row fresher; it can never resurrect a deleted or
@@ -3482,7 +3779,7 @@ export async function listAgentSessions(): Promise<AgentSessionVO[]> {
     // Both remote status and model selection are cross-worker state. A worker
     // may retain an older idle socket after another worker changes the model,
     // so its in-memory copy must never override the durable snapshot.
-    return row.transport === "remote-websocket" ? row : active;
+    return row.transport === "remote-websocket" ? row : toVO(active, row.title);
   });
   return merged.sort(compareSessionsByRecency);
 }
@@ -3500,7 +3797,6 @@ export async function listAgentSessionsPaged(
   const cursor = input.cursor ? decodeAgentSessionCursor(input.cursor) : null;
   const live = [...sessions().values()]
     .filter(isLiveSessionVisibleToCurrentRequest)
-    .map(toVO)
     .filter((session) => session.slug === input.slug);
   const liveById = new Map(live.map((session) => [session.id, session]));
   // A stored copy of every live session may occupy the database window, then
@@ -3516,7 +3812,7 @@ export async function listAgentSessionsPaged(
     .map((session) => {
       const active = liveById.get(session.id);
       if (!active) return session;
-      return session.transport === "remote-websocket" ? session : active;
+      return session.transport === "remote-websocket" ? session : toVO(active, session.title);
     })
     .filter((session) => isAgentSessionAfterCursor(session, cursor));
   return paginateAgentSessions(merged, input);
@@ -3626,6 +3922,7 @@ export function promptAgentSession(
           },
           options?.commandId,
         );
+        await nameSessionFromPrompt(args[0], options?.presentation?.text ?? args[1], scope);
         options?.onAccepted?.();
         return;
       }
@@ -3712,6 +4009,12 @@ async function performPromptAgentSession(
       s.currentUserMessageId = `busabase-user:${s.id}:${s.seq}`;
       await flushPendingEvents(s);
     }
+    // Named from what the person wrote, not the context added around it, and
+    // before "busy" is published: clients read the list again when they see it.
+    await nameSessionFromPrompt(s.id, options?.presentation?.text ?? text, {
+      spaceId: s.spaceId,
+      actorId: s.actorId,
+    });
     // Acceptance means the prompt is durable and the one-turn slot is owned.
     // Publish that state before waiting for initialize/session-load or the
     // remote agent's response: the browser RPC can now return quickly while
@@ -3745,6 +4048,8 @@ async function performPromptAgentSession(
     }
     assertSessionCanAcceptPrompt(s, true);
     guard?.assertOwned();
+    await reopenBeforeUse(s);
+    guard?.assertOwned();
     if (resourceContext.length > 0) {
       await s.prompt(text, attachments, promptController.signal, contextResources, resourceContext);
     } else if (contextResources.length > 0) {
@@ -3764,6 +4069,8 @@ async function performPromptAgentSession(
         startingPromptControllers.delete(s);
       }
       s.promptStarting = false;
+      s.answeredAt = operationError === undefined && !s.replyFailed ? Date.now() : 0;
+      s.replyFailed = false;
       if (s.status === "failed") detachRemoteSession(s);
     }
   }
@@ -3837,7 +4144,7 @@ async function cancelRemoteAgentSession(record: AgentSessionRuntimeRecord): Prom
   const launch = await resolveLaunch(record.session.slug);
   await assertScopedExtensionBinding(record, launch);
   const acpSessionId = record.acpSessionId;
-  if (launch.transport !== "remote-websocket" || !launch.url || !acpSessionId) {
+  if (!isReachableRemote(launch) || !acpSessionId) {
     throw new Error(`Unknown agent session: ${record.session.id}`);
   }
 
@@ -4011,6 +4318,8 @@ async function performSetAgentSessionConfigOption(
     if (s.closed || !s.acpSessionId) {
       throw new Error("This agent session is not connected.");
     }
+    await reopenBeforeUse(s);
+    guard?.assertOwned();
     const option = (
       source === "legacy"
         ? [s.modeOption?.source === "legacy" ? s.modeOption : null]
@@ -4025,7 +4334,7 @@ async function performSetAgentSessionConfigOption(
     if (source === "legacy") await s.setMode(value);
     else await s.setConfigOption(configId, value);
     guard?.assertOwned();
-    return toVO(s);
+    return toVO(s, await loadSessionTitle(sessionId));
   } catch (error) {
     operationError = error;
     // ACP applies the change before returning its new config snapshot. If the
@@ -4272,7 +4581,7 @@ async function requestScopedAgentExtension(
   if (!record?.acpSessionId) throw new Error(`Unknown agent session: ${sessionId}`);
   const launch = await resolveLaunch(record.session.slug);
   await assertScopedExtensionBinding(record, launch);
-  if (launch.transport !== "remote-websocket" || !launch.url)
+  if (!isReachableRemote(launch))
     throw new Error("This agent does not make this operation available in the panel.");
   const stream = createAgentWebSocketStream(launch, {
     headers: {
@@ -4476,19 +4785,57 @@ registerAgentSessionSupervisorDriver({
       : undefined;
     if (runtime.acpSessionId && !resume)
       throw new Error("Could not read the remote session identity.");
-    const session = await openAgentSession({
-      slug: runtime.session.slug,
-      spaceId: scope.spaceId,
-      ...(resume ? { resume } : {}),
-      persistedId: runtime.session.id,
-      journalLease: lease,
-      journalRuntime: runtime,
-    });
-    await session.ready;
-    if (session.closed || !session.acpSessionId || session.status === "failed")
-      throw (
-        session.journal?.failure ?? new Error("The supervised remote session did not become ready.")
-      );
+    let opened: LiveSession | undefined;
+    const open = async () => {
+      const session = await openAgentSession({
+        slug: runtime.session.slug,
+        spaceId: scope.spaceId,
+        ...(resume ? { resume } : {}),
+        persistedId: runtime.session.id,
+        journalLease: lease,
+        journalRuntime: runtime,
+      });
+      opened = session;
+      await session.ready;
+      if (session.closed || !session.acpSessionId || session.status === "failed")
+        throw (
+          session.journal?.failure ??
+          new Error("The supervised remote session did not become ready.")
+        );
+      if (runtime.session.error) {
+        session.error = null;
+        await updateJournalRuntime(runtime.session.id, { error: null }, lease, scope);
+      }
+    };
+    if (!isComputerAgentSlug(runtime.session.slug)) return open();
+    try {
+      await open();
+    } catch (error) {
+      if (
+        (error instanceof ORPCError && error.code === "NOT_FOUND") ||
+        isSessionBindingChangedError(error) ||
+        isJournalSynchronizationError(error)
+      )
+        throw error;
+      // A computer that is off, or a line that broke, only means: later. So does an agent its
+      // owner has to sign in to first. Any other answer is tried a few more times, then this
+      // ends like any failure.
+      const issue = opened?.startIssue;
+      if (issue === "sign_in" || issue === "usage_limit")
+        throw new AgentAwayError(error, {
+          reason: "blocked",
+          message: START_ISSUE_MESSAGES[issue],
+        });
+      throw new AgentAwayError(error, {
+        reason:
+          issue === "never_asks"
+            ? "unusable"
+            : issue || error instanceof acp.RequestError
+              ? "refused"
+              : "away",
+        ...(issue ? { message: START_ISSUE_MESSAGES[issue] } : {}),
+      });
+    }
   },
   async execute(sessionId, command, beforeDispatch) {
     const session = sessions().get(sessionId);
@@ -4651,6 +4998,8 @@ registerAgentSessionSupervisorDriver({
   async reconcile(sessionId, command) {
     const session = sessions().get(sessionId);
     if (!session?.journal || !session.requestExtension) return { state: "unknown" };
+    if (session.journal.interrupted?.has(command.commandId))
+      return { state: "completed", result: { outcome: "interrupted" } };
     await assertCurrentSessionBinding(session);
     if (
       (command.kind === "permission" || command.kind === "input") &&

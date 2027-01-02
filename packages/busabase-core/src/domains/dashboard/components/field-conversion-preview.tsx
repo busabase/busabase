@@ -1,6 +1,7 @@
 import type { BaseFieldVO } from "busabase-contract/types";
 import { fmt, useCoreI18n } from "../../../i18n";
 import { localizeCoreErrorMessage } from "../../../i18n/localize-error";
+import { isNotFoundError } from "../helpers/query-state";
 import { FieldValuePreview } from "./field-preview";
 
 /** `bases.previewFieldConversion` output — the dry run behind a field type change. */
@@ -58,12 +59,14 @@ export function FieldConversionPreview({
         </p>
       ) : preview.error ? (
         <p className="mt-1 text-rejected-strong text-xs">
-          {localizeCoreErrorMessage(
-            messages,
-            preview.error instanceof Error
-              ? preview.error.message
-              : messages.base.conversionPreviewFailed,
-          )}
+          {isNotFoundError(preview.error)
+            ? messages.base.conversionFieldGone
+            : localizeCoreErrorMessage(
+                messages,
+                preview.error instanceof Error
+                  ? preview.error.message
+                  : messages.base.conversionPreviewFailed,
+              )}
         </p>
       ) : preview.data ? (
         <>

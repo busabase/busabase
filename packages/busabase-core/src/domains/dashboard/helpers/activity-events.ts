@@ -25,6 +25,8 @@ export type ActivityEventTone = "audit" | "change_request" | "operation" | "comm
 
 export interface ActivityEvent {
   id: string;
+  /** Whoever did it, when that is somebody who can be named. */
+  actor?: UserRefVO | null;
   actorName: string;
   actorImage?: string | null;
   actionLabel: string;
@@ -105,17 +107,14 @@ const buildActivityIdentity = (
   };
 };
 
+/** The row names who sent the change, and somebody else may have approved or merged it. */
 const getChangeRequestActionLabel = (
   item: Extract<ActivityItemVO, { kind: "change_request" }>,
-  messages?: CoreI18nMessages,
+  { activity }: CoreI18nMessages = coreMessagesEn,
 ) => {
-  if (item.changeRequest.status === "merged") {
-    return messages?.activity.mergedChangeRequest ?? "merged a change request";
-  }
-  if (item.changeRequest.status === "approved") {
-    return messages?.activity.approvedChangeRequest ?? "approved a change request";
-  }
-  return messages?.activity.openedChangeRequest ?? "opened a change request";
+  if (item.changeRequest.status === "merged") return activity.gotChangeRequestMerged;
+  if (item.changeRequest.status === "approved") return activity.gotChangeRequestApproved;
+  return activity.openedChangeRequest;
 };
 
 /** What somebody did, for an action that has words of its own. */
@@ -149,7 +148,13 @@ const levelOf = (
 
 /** What an event with words of its own is about, and what else it names. */
 const auditSubject = (
-  { auditEvent: { action, metadata, recordId, changeRequestId }, node, record, task }: AuditItem,
+  {
+    auditEvent: { action, metadata, recordId, changeRequestId },
+    changeRequest,
+    node,
+    record,
+    task,
+  }: AuditItem,
   messages: CoreI18nMessages = coreMessagesEn,
 ): { title: string; body: string } => {
   const named = [
@@ -165,12 +170,14 @@ const auditSubject = (
       ? getRecordTitle(record, messages)
       : recordId
         ? shortIdentifier(recordId)
-        : changeRequestId
-          ? messages.activity.changeRequest
-          : // The node's id stays with the event when the node itself is purged.
-            metadata.nodeId || action === "node.purged"
-            ? (text(metadata.slug) ?? messages.activity.deletedContent)
-            : null);
+        : changeRequest
+          ? getChangeRequestTitle(changeRequest, messages)
+          : changeRequestId
+            ? messages.activity.changeRequest
+            : // The node's id stays with the event when the node itself is purged.
+              metadata.nodeId || action === "node.purged"
+              ? (text(metadata.slug) ?? messages.activity.deletedContent)
+              : null);
   const [title, ...rest] = content
     ? [content, ...named]
     : [...named, ...(named.length > 0 ? [] : [messages.activity.wholeSpace])];
@@ -181,11 +188,18 @@ const getAuditActionLabel = (event: AuditEventVO, messages?: CoreI18nMessages) =
   if (event.action === "record.viewed") {
     return messages?.activity.viewedRecord ?? "viewed a record";
   }
-  if (event.action === "change_request.reviewed") {
-    return messages?.activity.reviewedChangeRequest ?? "reviewed a change request";
-  }
-  if (event.action === "change_request.merged") {
-    return messages?.activity.mergedChangeRequest ?? "merged a change request";
+  const { activity } = messages ?? coreMessagesEn;
+  switch (event.action) {
+    case "change_request.created":
+    case "change_request.updated":
+    case "change_request.deleted":
+      return activity.openedChangeRequest;
+    case "change_request.reviewed":
+      return event.metadata.verdict === "approved"
+        ? activity.approvedChangeRequest
+        : activity.reviewedChangeRequest;
+    case "change_request.merged":
+      return activity.mergedChangeRequest;
   }
   const words = wordsOf(event.action, messages);
   if (words) return words;
@@ -236,6 +250,21 @@ const getReviewVerdictLabel = (verdict: unknown, messages: CoreI18nMessages): st
       return messages.activity.verdictReviewed;
   }
 };
+
+/** Which change somebody sent, reviewed or merged, and what a review came to. */
+const changeRequestSubject = (
+  { auditEvent: { action, metadata }, changeRequest }: AuditItem,
+  messages: CoreI18nMessages = coreMessagesEn,
+): { title: string; body: string } | null =>
+  changeRequest && action.startsWith("change_request.")
+    ? {
+        title: getChangeRequestTitle(changeRequest, messages),
+        body:
+          action === "change_request.reviewed" && metadata.verdict !== "approved"
+            ? getReviewVerdictLabel(metadata.verdict, messages)
+            : getChangeRequestSummary(changeRequest, messages),
+      }
+    : null;
 
 export const getLocalizedAuditEventTitle = (event: AuditEventVO, messages: CoreI18nMessages) => {
   if (event.action === "record.viewed") {
@@ -290,6 +319,7 @@ export const buildActivityEventFromItem = (
     const title = getChangeRequestTitle(changeRequest, messages);
     return {
       actionLabel: getChangeRequestActionLabel(item, messages),
+      actor: changeRequest.submittedByUser,
       actorImage: actor.image,
       actorName: actor.name,
       body: getChangeRequestSummary(changeRequest, messages),
@@ -325,6 +355,7 @@ export const buildActivityEventFromItem = (
         operation.status === "pending"
           ? (messages?.activity.proposedOperation ?? "proposed an operation")
           : (messages?.activity.committedOperation ?? "committed an operation"),
+      actor: operation.headCommit.authorUser ?? item.changeRequest.submittedByUser,
       actorImage: identity.image ?? actor.image,
       actorName: identity.name,
       body: `${getOperationLabel(operation, messages)} · ${getOperationImpact(operation, messages)}`,
@@ -356,6 +387,7 @@ export const buildActivityEventFromItem = (
         record.status === "archived"
           ? (messages?.activity.archivedRecord ?? "archived a record")
           : (messages?.activity.updatedRecord ?? "updated a record"),
+      actor: record.headCommit.authorUser ?? record.createdByUser,
       actorImage: actor.image,
       actorName: actor.name,
       body: fmt(messages?.activity.headCommit ?? "head commit {id}", {
@@ -373,7 +405,9 @@ export const buildActivityEventFromItem = (
 
   const event = item.auditEvent;
   const taskAction = taskActionOf(event);
-  const subject = wordsOf(event.action) ? auditSubject(item, messages) : null;
+  const subject = wordsOf(event.action)
+    ? auditSubject(item, messages)
+    : changeRequestSubject(item, messages);
   const actor = buildActivityIdentity(
     event.actor,
     event.actorId,
@@ -384,6 +418,7 @@ export const buildActivityEventFromItem = (
     actionLabel: taskAction
       ? (messages ?? coreMessagesEn).activity.taskActions[taskAction]
       : getAuditActionLabel(event, messages),
+    actor: event.actor,
     actorImage: actor.image,
     actorName: actor.name,
     body: subject?.body ?? "",
@@ -403,7 +438,9 @@ export const buildActivityEventFromItem = (
       : event.recordId
         ? item.record?.base.name
         : event.changeRequestId
-          ? (messages?.activity.changeRequest ?? "change request")
+          ? item.changeRequest
+            ? getChangeRequestScopeName(item.changeRequest, messages)
+            : (messages?.activity.changeRequest ?? "change request")
           : subject
             ? undefined
             : (messages?.activity.audit ?? "audit"),
@@ -419,4 +456,62 @@ export const buildActivityEventFromItem = (
             : getAuditEventTitle(event),
     tone: "audit",
   };
+};
+
+/** The change request a row tells of, and whose name it carries. */
+const changeOf = (item: ActivityItemVO): { id: string; by: string } | null => {
+  if (item.kind === "change_request") {
+    return { id: item.changeRequest.id, by: item.changeRequest.submittedBy };
+  }
+  if (item.kind === "operation") {
+    const { id, operations, submittedBy } = item.changeRequest;
+    const author = operations.find((operation) => operation.id === item.operationId)?.headCommit
+      .author;
+    // Without accounts, `producer` is written for whoever sent the change.
+    return { id, by: !author || author === "producer" ? submittedBy : author };
+  }
+  if (item.kind === "record") return null;
+  const { action, actorId, changeRequestId } = item.auditEvent;
+  return changeRequestId && action.startsWith("change_request.")
+    ? { id: changeRequestId, by: actorId }
+    : null;
+};
+
+/** Whether an event says what the row of a change request would say. */
+const isSaidBy = (status: string, item: ActivityItemVO): boolean => {
+  if (item.kind !== "audit") return false;
+  const { action } = item.auditEvent;
+  if (status === "merged") return action === "change_request.merged";
+  if (status === "approved") return action === "change_request.reviewed";
+  return ["created", "updated", "deleted"].some((name) => action === `change_request.${name}`);
+};
+
+/** How many rows one thing somebody did can take, before `withoutRepeats`. */
+export const MOST_REPEATS = 3;
+
+/**
+ * Somebody who sends one change leaves three rows at the same moment: the event, the
+ * change request and its only operation. Of those next to each other the one that says
+ * most stays. The operations of a larger change stay too: each names something else.
+ */
+export const withoutRepeats = (items: readonly ActivityItemVO[]): ActivityItemVO[] => {
+  const runs: ActivityItemVO[][] = [];
+  let last: ReturnType<typeof changeOf> = null;
+  for (const item of items) {
+    const change = changeOf(item);
+    if (change && last && change.id === last.id && change.by === last.by) runs.at(-1)?.push(item);
+    else runs.push([item]);
+    last = change;
+  }
+  return runs.flatMap((run) =>
+    run.filter((item) => {
+      if (item.kind === "change_request") {
+        return !run.some((other) => isSaidBy(item.changeRequest.status, other));
+      }
+      if (item.kind === "operation" && item.changeRequest.operationCount === 1) {
+        return run.every(({ kind }) => kind === "operation");
+      }
+      return true;
+    }),
+  );
 };

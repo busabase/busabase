@@ -14,6 +14,7 @@ import {
   type AgentTurnStart,
   agentReplyOf,
   openAgentQuestions,
+  turnCutShort,
   turnEvents,
 } from "../utils/agent-turn";
 import { resolveLaunch } from "./agent-catalog";
@@ -28,6 +29,7 @@ import {
 } from "./agent-session-manager";
 import { loadSessionEvents, loadSessionRuntime } from "./agent-session-store";
 import { getBudaConnectionIssue } from "./buda-connection-issue";
+import { computerSessionAccess, isComputerAgentSlug } from "./computer-agents";
 
 /**
  * One message to an agent and its answer, for callers that are not a person at
@@ -123,8 +125,8 @@ const scope = () => ({ spaceId: getContextSpaceId(), actorId: getContextActorId(
 
 /**
  * Whether a conversation can take this message: it exists for this person,
- * talks to the same agent, has not ended, and (for a local agent) has the
- * access the message asks for. `sent` when the message is already in it.
+ * talks to the same agent, has not ended, and (for an agent on their machine)
+ * has the access the message asks for. `sent` when the message is already in it.
  */
 const conversationState = async (
   call: AgentTurnRequest,
@@ -150,6 +152,12 @@ const conversationState = async (
   if (
     record.session.transport === "local-subprocess" &&
     agentSessionMcpPermissionCeiling(sessionId) !== call.access
+  ) {
+    return "unusable";
+  }
+  if (
+    isComputerAgentSlug(record.session.slug) &&
+    (await computerSessionAccess(sessionId)) !== call.access
   ) {
     return "unusable";
   }
@@ -262,11 +270,25 @@ export const pollAgentTurn = async (turn: AgentTurn): Promise<AgentTurnPoll> => 
     [...stored, ...(live?.unsaved ?? []).filter((event) => event.seq > lastStored)],
     turn,
   );
-  const asking = (): AgentTurnPoll => ({
-    kind: "asking",
-    questions: openAgentQuestions(ours.events),
-  });
-  const done = (): AgentTurnPoll => ({ kind: "done", reply: agentReplyOf(ours.events) });
+  const asking = (): AgentTurnPoll => {
+    const questions = openAgentQuestions(ours.events);
+    return {
+      kind: "asking",
+      // An agent on a computer got its yes for Busabase's own tools before it came to a question.
+      // What is left is its owner's to answer, whatever the tool calls itself.
+      questions: isComputerAgentSlug(record.session.slug)
+        ? questions.map((question) =>
+            question.kind === "permission" ? { ...question, busabaseTool: false } : question,
+          )
+        : questions,
+    };
+  };
+  const done = (): AgentTurnPoll => {
+    const cutShort = turnCutShort(ours.events);
+    return cutShort
+      ? { kind: "failed", message: cutShort }
+      : { kind: "done", reply: agentReplyOf(ours.events) };
+  };
 
   const runtime = await getJournalRuntime(turn.sessionId, scope());
   if (runtime?.journalMode === "supervised") {

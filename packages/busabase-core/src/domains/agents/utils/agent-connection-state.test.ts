@@ -41,6 +41,29 @@ describe("agent connection availability", () => {
     }
   });
 
+  it("follows a person's computer, which is on or not", () => {
+    const slug = "computer:laptop:claude-acp";
+    const state = (online: boolean) =>
+      getAgentConnectionAvailability({
+        slug,
+        connections: [
+          {
+            ...connection,
+            slug,
+            connected: online,
+            computer: { id: "laptop", name: "Mac", online },
+          },
+        ],
+        pending: false,
+        error: false,
+      });
+    expect(state(true)).toMatchObject({ state: "online", canChat: true });
+    expect(state(false)).toMatchObject({ state: "offline", canChat: false });
+    expect(
+      getAgentConnectionAvailability({ slug, connections: [], pending: false, error: false }),
+    ).toMatchObject({ state: "disconnected", canChat: false });
+  });
+
   it("does not block starting a local subprocess because its last session ended", () => {
     expect(
       getAgentConnectionAvailability({

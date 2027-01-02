@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../../../context", () => ({
   getContextActorId: () => mocks.actorId,
+  getContextComputerAgents: () => undefined,
 }));
 vi.mock("./agent-catalog", () => ({
   localBudaConfig: () => mocks.envConfig,
@@ -57,6 +58,7 @@ const session = (over: Partial<AgentSessionVO> & { slug: string }): AgentSession
   createdAt: "2026-08-27T10:00:00.000Z",
   lastActivityAt: "2026-08-27T10:00:00.000Z",
   error: null,
+  title: null,
   modelOption: null,
   ...over,
 });

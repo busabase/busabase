@@ -278,10 +278,9 @@ describe("procedure permission policy", () => {
   });
 
   it.each(
-    ["observation", "respondToInput", "snapshot", "resolveResource"].flatMap((procedure) => [
-      `agents.sessions.${procedure}`,
-      `workbench.agents.sessions.${procedure}`,
-    ]),
+    ["observation", "rename", "respondToInput", "snapshot", "resolveResource"].flatMap(
+      (procedure) => [`agents.sessions.${procedure}`, `workbench.agents.sessions.${procedure}`],
+    ),
   )("requires workspace manage for %s", (path) => {
     const segments = path.split(".");
     const policy = resolveProcedurePermissionPolicy(segments);

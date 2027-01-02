@@ -308,7 +308,7 @@ export function InlineMemberCellValue({
   value: unknown;
 }) {
   const rosterQuery = useSpaceMemberRoster(client, { enabled: false });
-  return <MemberChips users={memberUserMap(users, rosterQuery.data)} value={value} />;
+  return <MemberChips users={memberUserMap(users, rosterQuery.data)} value={value} within />;
 }
 
 /** Saving / waiting-for-review / failed, at the end of the cell. */

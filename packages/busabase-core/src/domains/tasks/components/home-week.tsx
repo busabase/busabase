@@ -4,13 +4,20 @@ import { useQuery } from "@tanstack/react-query";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import { AlarmClock } from "lucide-react";
 import { SPALink as Link } from "openlib/ui/dashboard";
+import { lazy, Suspense, useEffect } from "react";
 import { HomeSection, HomeSectionLink } from "../../dashboard/components/home-section";
+import { useOpenedTask } from "../hooks/use-opened-task";
 import { useTaskCopy } from "../hooks/use-task-copy";
-import { openCalendarHref, taskLayoutHref } from "../hooks/use-task-layout";
+import { openCalendarHref } from "../hooks/use-task-layout";
 import { agendaOf, type DayRange, isOn, layOutWeek, rangeOf } from "../utils/calendar-layout";
 import { nextDays, nextDaysInput } from "../utils/next-days";
 import type { TaskDays } from "../utils/task-days";
 import { describeDays, localDay } from "../utils/task-view";
+import { TaskOnDay } from "./task-parts";
+
+// It brings the whole page of a task with it, which Home can be read without.
+const loadDialog = () => import("./opened-task-dialog");
+const OpenedTaskDialog = lazy(async () => ({ default: (await loadDialog()).OpenedTaskDialog }));
 
 const MOST_LANES = 3;
 /** The server may have read them a moment ago, along with the page. */
@@ -19,7 +26,8 @@ const ONCE = { retry: false, staleTime: 2000 };
 interface NextTask extends TaskDays {
   id: string;
   title: string;
-  href: string;
+  /** What is only theirs has no page. */
+  href?: string;
   range: DayRange;
   tone: string;
   isPersonal: boolean;
@@ -49,14 +57,15 @@ export function useNextDays(orpc: BusabaseQueryUtils) {
     })),
     ...(personal.data?.items ?? []).map((task) => ({
       task,
-      // It has no page of its own.
-      href: taskLayoutHref("/tasks/personal", "list"),
+      href: undefined,
       isPersonal: true,
       tone: "bg-primary/15",
     })),
   ];
   return {
     isReading: space.isLoading || personal.isLoading,
+    isSettled: !space.isFetching && !personal.isFetching,
+    read: [...(space.data?.items ?? []), ...(personal.data?.items ?? [])],
     isPartly: [space, personal].some(({ data, isError }) => isError && !data),
     retry: () => {
       for (const list of [space, personal]) if (list.isError) void list.refetch();
@@ -69,11 +78,36 @@ export function useNextDays(orpc: BusabaseQueryUtils) {
   };
 }
 
-/** The next seven days, today first. Not there while none of them has anything. */
-export function HomeWeek({ tasks }: { tasks: readonly NextTask[] }) {
+/** The next seven days, and over the page what was opened there: also once it is finished. */
+export function HomeWeek({
+  days: { isSettled, read, tasks },
+  orpc,
+}: {
+  days: Pick<ReturnType<typeof useNextDays>, "isSettled" | "read" | "tasks">;
+  orpc: BusabaseQueryUtils;
+}) {
+  const { open, opened } = useOpenedTask(read, isSettled);
+  const hasTasks = tasks.length > 0;
+  // Before somebody presses one, or the first press would seem to do nothing.
+  useEffect(() => {
+    if (hasTasks) loadDialog().catch(() => {});
+  }, [hasTasks]);
+  return (
+    <>
+      {hasTasks ? <Week onOpen={open} tasks={tasks} /> : null}
+      {opened ? (
+        <Suspense>
+          <OpenedTaskDialog {...opened} orpc={orpc} />
+        </Suspense>
+      ) : null}
+    </>
+  );
+}
+
+/** Today first. */
+function Week({ onOpen, tasks }: { onOpen: (id: string) => void; tasks: readonly NextTask[] }) {
   const { copy, locale } = useTaskCopy();
   const week = nextDays(localDay(new Date()));
-  if (tasks.length === 0) return null;
   const bars = layOutWeek(week, tasks);
   const lanes = Math.min(MOST_LANES, Math.max(...bars.map(({ lane }) => lane + 1)));
   const name = (day: string, options: Intl.DateTimeFormatOptions) =>
@@ -128,20 +162,21 @@ export function HomeWeek({ tasks }: { tasks: readonly NextTask[] }) {
             .map(({ column, endsHere, entry, lane, span, startsHere }) => (
               <li
                 className="min-w-0 px-0.5 pb-0.5"
+                data-calendar-task={entry.id}
                 key={entry.id}
                 style={{ gridColumn: `${column + 1} / span ${span}`, gridRow: lane + 1 }}
               >
-                <Link
-                  aria-label={describe(entry)}
-                  className={`flex h-full items-center gap-1 px-1.5 text-xs hover:brightness-95 ${entry.tone} ${startsHere ? "rounded-l" : ""} ${endsHere ? "rounded-r" : ""}`}
+                <TaskOnDay
+                  className={`flex h-full w-full items-center gap-1 px-1.5 text-left text-xs hover:brightness-95 ${entry.tone} ${startsHere ? "rounded-l" : ""} ${endsHere ? "rounded-r" : ""}`}
                   href={entry.href}
-                  title={describe(entry)}
+                  name={describe(entry)}
+                  onOpen={() => onOpen(entry.id)}
                 >
                   {entry.isPersonal ? (
                     <AlarmClock aria-hidden className="shrink-0" size={12} />
                   ) : null}
                   <span className="truncate">{entry.title}</span>
-                </Link>
+                </TaskOnDay>
               </li>
             ))}
         </ul>
@@ -156,17 +191,18 @@ export function HomeWeek({ tasks }: { tasks: readonly NextTask[] }) {
             </span>
             <span className="grid min-w-0 gap-1">
               {here.map((task) => (
-                <Link
-                  aria-label={describe(task)}
-                  className="flex min-w-0 items-center gap-1.5"
+                <TaskOnDay
+                  className="flex min-w-0 items-center gap-1.5 text-left"
                   href={task.href}
                   key={task.id}
+                  name={describe(task)}
+                  onOpen={() => onOpen(task.id)}
                 >
                   {task.isPersonal ? (
                     <AlarmClock aria-hidden className="shrink-0 text-muted-foreground" size={13} />
                   ) : null}
                   <span className="truncate">{task.title}</span>
-                </Link>
+                </TaskOnDay>
               ))}
             </span>
           </li>

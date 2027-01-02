@@ -40,6 +40,7 @@ import { folderFocusRouter } from "./domains/folder-focus/router";
 import { formRouter } from "./domains/form/router";
 import { guidesRouter } from "./domains/guides/router";
 import { installRouter } from "./domains/install/router";
+import { getPerson } from "./domains/people/logic/person";
 import { personalTasksRouter } from "./domains/personal-tasks/router";
 import { getPlaybook, listPlaybooks, searchPlaybooks } from "./domains/playbooks/logic/playbooks";
 import { updateNodeContent } from "./domains/rich-node/handlers";
@@ -192,6 +193,7 @@ const busabaseRouterImpl: EnhancedRouter<
     // The roster a `member` field's picker offers. Delegates straight to the
     // host seam — this engine has no member table of its own.
     members: busabase.spaces.members.handler(async () => resolveMemberRoster()),
+    person: busabase.spaces.person.handler(({ input }) => getPerson(input.id)),
     teams: busabase.spaces.teams.handler(async ({ input }) =>
       listTeamChoices(await getDb(), input),
     ),

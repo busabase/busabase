@@ -135,6 +135,7 @@ describe("record search window", () => {
       scanUntil: 0,
       indexTimeoutMs: 1_000,
       chunkRows: 100,
+      smallSpaceValues: 0,
     });
     expect(outOfTime.truncated).toBe(true);
     expect(ids(outOfTime).length).toBeGreaterThan(0);
@@ -150,6 +151,7 @@ describe("record search window", () => {
       scanUntil: Number.POSITIVE_INFINITY,
       indexTimeoutMs: 1_000,
       chunkRows: 100,
+      smallSpaceValues: 0,
     });
     expect(complete.truncated).toBe(false);
     expect(ids(complete)).toEqual(fieldValueIds);
@@ -231,10 +233,11 @@ describe("record search window", () => {
         indexTimeoutMs: 5_000,
         chunkRows: 100,
         rangeTimeoutMs,
+        smallSpaceValues: 0,
       });
     // A word the trigram index answers.
     expect(ids(await find("legacyneedle")).sort()).toEqual([...legacyIds].sort());
-    // An input with no trigrams, scanned step by step to the end.
+    // Two characters, which the character index answers.
     expect(ids(await find("鲲鹏")).sort()).toEqual([...legacyIds].sort());
     // Without the space's own id range (its lookup timed out, or had no time),
     // the whole range is scanned: the same rows, current and legacy.

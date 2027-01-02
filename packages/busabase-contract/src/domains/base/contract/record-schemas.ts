@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { destructiveAutoMerge } from "../../../contract/auto-merge";
-import { MORE_BELOW } from "../../../contract/create-message";
+import { changeMessage, MORE_BELOW } from "../../../contract/create-message";
 // Records embed the kernel commit VO. This is a one-way import — the kernel
 // contract never imports record schemas — so there is no cycle and no z.lazy.
 import {
@@ -739,7 +739,7 @@ export const createChangeRequestInputSchema = z.object({
     .optional()
     .default("Initial change request")
     .describe(
-      `Explanation shown to the human reviewer. Write a conventional-commit style subject — imperative verb + what + why, e.g. "Add Acme Corp — qualified lead from the June webinar". ${MORE_BELOW}`,
+      `${changeMessage("Add Acme Corp — qualified lead from the June webinar")} ${MORE_BELOW}`,
     ),
   submittedBy: z.string().optional().default("local-producer"),
   idempotencyKey: z
@@ -771,7 +771,7 @@ export const createBulkChangeRequestInputSchema = z.object({
     .optional()
     .default("Bulk create records")
     .describe(
-      `Explanation shown to the human reviewer for the whole batch — e.g. "Import 240 June webinar leads". ${MORE_BELOW}`,
+      `For the whole batch. ${changeMessage("Import 240 leads from the June webinar")} ${MORE_BELOW}`,
     ),
   submittedBy: z.string().optional().default("local-producer"),
   idempotencyKey: z
@@ -797,13 +797,23 @@ const bulkRecordUpdateSchema = z.object({
       "The fields to change, keyed by field slug. A field id or its exact display name (any language, unambiguous) is mapped to the slug; an update in which no key names a field of the Base is a 400 listing the valid slugs.",
     ),
   baseCommitId: z.string().min(1).optional(),
-  message: z.string().min(1).optional(),
+  message: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      `For this record only. ${changeMessage("Mark Acme Corp as contacted after the July call")}`,
+    ),
 });
 
 export const createBulkUpdateChangeRequestInputSchema = z
   .object({
     updates: z.array(bulkRecordUpdateSchema).min(1).max(1000),
-    message: z.string().optional().default("Bulk update records"),
+    message: z
+      .string()
+      .optional()
+      .default("Bulk update records")
+      .describe(changeMessage("Mark the 12 leads from the June webinar as contacted")),
     submittedBy: z.string().optional().default("local-producer"),
     idempotencyKey: z.string().optional(),
     autoMerge: z.boolean().optional(),
@@ -921,7 +931,10 @@ export const recordGetManyResponseSchema = z.object({
 });
 
 export const restoreRecordInputSchema = z.object({
-  message: z.string().optional(),
+  message: z
+    .string()
+    .optional()
+    .describe(changeMessage("Bring Acme Corp back, it was archived by mistake")),
   submittedBy: z.string().optional().default("local-editor"),
   autoMerge: destructiveAutoMerge(
     'Restoring is itself the undo of an archive, and is undone again by `operation: "delete"`.',
@@ -941,7 +954,7 @@ export const revertRecordInputSchema = z.object({
     .string()
     .optional()
     .describe(
-      "Explanation shown to the human reviewer. Omit for a generated `Revert to before …` message.",
+      `${changeMessage("Undo the June import, it overwrote the phone numbers")} Omit it for a generated \`Revert to before …\` message.`,
     ),
   submittedBy: z.string().optional().default("local-editor"),
   autoMerge: destructiveAutoMerge(

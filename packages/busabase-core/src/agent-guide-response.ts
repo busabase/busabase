@@ -8,9 +8,16 @@
  *   clearly an agent (`readAgentSignal`).
  */
 
-import { type AgentSignal, readAgentSignal, unknownReaderName } from "./agent-reader";
+import {
+  type AgentSignal,
+  isCrawlerOrPreview,
+  readAgentSignal,
+  unknownReaderName,
+} from "./agent-reader";
 import { parseNodeSkillUrl, parseWorkspacePath, workspacePagePath } from "./node-skill-url";
 import { buildWorkspaceGuideMarkdown } from "./workspace-guide";
+
+export { isCrawlerOrPreview };
 
 /**
  * Only a real browser page load goes to the human page: agent fetchers often send

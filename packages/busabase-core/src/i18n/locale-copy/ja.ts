@@ -2,6 +2,8 @@
 // a ja visitor downloads only ja strings. Registered by ../ja.ts when that
 // catalog loads (see ./registry.ts). Edit translations here; English stays in the module.
 
+import type { AgentChatMessages } from "../agent-chat";
+import type { agentComputerMessages } from "../agent-computers";
 import type { copy as agentPromptContextCopy_copy } from "../agent-prompt-context-copy";
 import type { airAppToolbarMessages as airappToolbar_airAppToolbarMessages } from "../airapp-toolbar";
 import type { attachedFileMessages } from "../attached-files";
@@ -16,6 +18,8 @@ import type { folderModeMessages as folderMode_folderModeMessages } from "../fol
 import type { gridGroupSummaryMessages as gridGroupSummary_gridGroupSummaryMessages } from "../grid-group-summary";
 import type { gridRowHeightMessages as gridRowHeight_gridRowHeightMessages } from "../grid-row-height";
 import type { inlineCellEditMessages as inlineCellEdit_inlineCellEditMessages } from "../inline-cell-edit";
+import type { listFilterMessages } from "../list-filters";
+import type { peopleMessages } from "../people";
 import type { recordEditMessages } from "../record-edit";
 import type { recordFindMessages as recordFind_recordFindMessages } from "../record-find";
 import type { recordReadingMessages } from "../record-reading";
@@ -33,14 +37,18 @@ import type { viewRecordHintMessages as viewRecordHints_viewRecordHintMessages }
 import type { waitingMessages } from "../waiting";
 
 export const localeCopyJa: {
+  "agent-chat:agentChatMessages": AgentChatMessages;
   "site-environment:siteEnvironmentMessages": (typeof siteEnvironment_siteEnvironmentMessages)["en"];
   "record-edit:recordEditMessages": (typeof recordEditMessages)["en"];
   "record-reading:recordReadingMessages": (typeof recordReadingMessages)["en"];
   "tasks:taskMessages": (typeof taskMessages)["en"];
   "waiting:waitingMessages": (typeof waitingMessages)["en"];
+  "agent-computers:agentComputerMessages": (typeof agentComputerMessages)["en"];
   "attached-files:attachedFileMessages": (typeof attachedFileMessages)["en"];
   "discussions:discussionMessages": (typeof discussionMessages)["en"];
+  "list-filters:listFilterMessages": (typeof listFilterMessages)["en"];
   "reviewers:reviewerMessages": (typeof reviewerMessages)["en"];
+  "people:peopleMessages": (typeof peopleMessages)["en"];
   "record-revert:recordRevertMessages": (typeof recordRevert_recordRevertMessages)["en"];
   "grid-group-summary:gridGroupSummaryMessages": (typeof gridGroupSummary_gridGroupSummaryMessages)["en"];
   "folder-mode:folderModeMessages": (typeof folderMode_folderModeMessages)["en"];
@@ -61,6 +69,121 @@ export const localeCopyJa: {
   "detail-values:detailValuesMessages": (typeof detailValues_detailValuesMessages)["en"];
   "view-record-hints:viewRecordHintMessages": (typeof viewRecordHints_viewRecordHintMessages)["en"];
 } = {
+  "agent-chat:agentChatMessages": {
+    ui: {
+      raw: "元データ",
+      showRaw: "元の入力と出力を表示",
+      showFormatted: "整形した表示に戻す",
+      parameters: "パラメータ",
+      result: "結果",
+      error: "エラー",
+      command: "コマンド",
+      output: "出力",
+      running: "実行中…",
+      commandFailed: "コマンドが失敗しました",
+      reading: "読み取り中…",
+      readFailed: "読み取りに失敗しました",
+      writing: "書き込み中…",
+      writeFailed: "書き込みに失敗しました",
+      searching: "検索中…",
+      searchFailed: "検索に失敗しました",
+      listing: "一覧を取得中…",
+      listingFailed: "一覧の取得に失敗しました",
+      fetching: "取得中…",
+      fetchFailed: "取得に失敗しました",
+      empty: "空",
+      noMatches: "一致なし",
+      path: "パス",
+      pattern: "パターン",
+      glob: "ファイルの範囲",
+      mode: "モード",
+      ignore: "除外",
+      toolResultShowMore: "もっと見る",
+      toolResultCopyAll: "すべてコピー",
+      toolResultCopied: "コピーしました",
+      toolResultShowPreview: "プレビューを表示",
+      toolResultImageAlt: "ツールが返した画像",
+      imagePreview: "画像プレビュー",
+      zoomIn: "拡大",
+      zoomOut: "縮小",
+      resetZoom: "元の大きさに戻す",
+      close: "閉じる",
+      copy: "メッセージをコピー",
+      copied: "コピーしました",
+      showFullMessage: "メッセージ全体を表示",
+      collapseMessage: "折りたたむ",
+      copyCode: "コードをコピー",
+      send: "送信",
+      stop: "停止",
+      openSource: "出典を開く",
+    },
+    counts: {
+      matches: "一致: {count} 件",
+      entries: "{count} 件",
+      more: "… ほか {count} 件",
+      moreCharacters: "…（残り {count} 文字）",
+      bytes: "{count} バイト",
+      offset: "{count} 行目から",
+      limit: "{count} 行",
+      toolResultShowing: "{total} 文字中 {shown} 文字を表示",
+      toolResultImageLabel: "{format} 画像 · {size}",
+    },
+    kinds: {
+      read: "読み取り",
+      edit: "編集",
+      delete: "削除",
+      move: "移動",
+      search: "検索",
+      execute: "コマンド",
+      think: "思考",
+      fetch: "取得",
+      switch_mode: "モード",
+      other: "ツール",
+    },
+    tool: {
+      command: "コマンド",
+      path: "パス",
+      query: "検索語",
+      pattern: "パターン",
+      url: "URL",
+      input: "入力",
+      output: "出力",
+      error: "エラー",
+      raw: "元データ",
+      title: "タイトル",
+      content: "内容",
+      searchResults: "検索結果",
+      structuredResult: "構造化された結果です。「元データ」を開いて確認してください。",
+    },
+    sessions: {
+      search: "セッションを検索",
+      noMatches: "一致するセッションはありません",
+      empty: "まだセッションがありません",
+      today: "今日",
+      yesterday: "昨日",
+      earlier: "それ以前",
+      rename: "名前を変更",
+      renameField: "セッション名",
+      save: "保存",
+      cancel: "キャンセル",
+      loadMore: "さらに読み込む",
+      loading: "読み込み中…",
+      waiting: "あなたの判断待ち",
+      running: "実行中",
+      failed: "失敗",
+    },
+    page: {
+      fresh: "新しいセッション",
+      untitled: "{time} のセッション",
+      switchSession: "セッションを切り替える",
+      pin: "左側に固定する",
+      unpin: "一覧を隠す",
+      resize: "ドラッグして一覧の幅を変更",
+      renameFailed: "名前を変更できませんでした。",
+      openFailed: "新しいセッションを開始できませんでした。",
+      retry: "再試行",
+    },
+  },
   "site-environment:siteEnvironmentMessages": {
     unboundTitle: "保存済み・このサイトでは未使用",
     unboundDescription:
@@ -771,6 +894,25 @@ export const localeCopyJa: {
     alreadyTaken: "{name}さんが先に引き受けました。",
     alreadyHandedOver: "これはすでに完了したか、引き継ぎ済みです。もう一度の依頼はしていません。",
   },
+  "people:peopleMessages": {
+    ask: "お願いする",
+    details: "詳細を見る",
+    left: "退出済み",
+    roleOwner: "オーナー",
+    roleAdmin: "管理者",
+    roleMember: "メンバー",
+    openTasks: "担当中のタスク {count} 件",
+    noTasks: "担当中のタスクはありません",
+    tasksTitle: "担当中のタスク",
+    changesTitle: "最近の変更",
+    noChanges: "変更はまだありません。",
+    onlyYours: "あなたが開けるものだけを表示しています。",
+    notFound: "この人はここにいません",
+    notFoundBody: "別のスペースのメンバーかもしれません。",
+    loadFailed: "この人の情報を読み込めませんでした。",
+    chat: "話しかける",
+    connectedBy: "{name} さんが接続",
+  },
   "reviewers:reviewerMessages": {
     title: "レビュー担当",
     defaultTitle: "既定のレビュー担当",
@@ -798,6 +940,114 @@ export const localeCopyJa: {
     openEmptyBody: "まだ解決済みになっていない会話が、誰が書いたものでもここに並びます。",
     loadFailed: "コメントを読み込めませんでした。",
     ended: "終了",
+  },
+  "agent-computers:agentComputerMessages": {
+    title: "あなたのコンピューター",
+    intro:
+      "普段お使いの Claude Code、Codex、Cursor などのエージェントがここで作業できます。あなたのコンピューター上で、あなた自身のアカウントで動き、使えるのはあなただけです。",
+    connectAnother: "別のコンピューターを接続",
+    pasteToAgent:
+      "そのコンピューターにある Claude Code や Codex などのエージェントに、これを貼り付けてください。",
+    copyPrompt: "エージェント用にコピー",
+    runInTerminal: "または、そのコンピューターのターミナルで実行します。Node.js が必要です。",
+    copyCommand: "コマンドをコピー",
+    copied: "コピーしました",
+    copyFailed: "コピーできませんでした。テキストを選択してコピーしてください。",
+    confirmHint:
+      "ブラウザーでページが開きます。そこで確認すると、コンピューターが自動でここに表示されます。",
+    waiting: "コンピューターの接続を待っています…",
+    connected: "{name} を接続しました。",
+    prompt:
+      "このコンピューターを {product} に接続し、ここにあるエージェントを {product} から使えるようにしてください。次を実行します：\n\n{command}\n\n私のブラウザーでページが開き、リンクも表示されます。ページが開かない場合は、すぐにリンクを教えてください。私が確認するまでコマンドは実行したままにしてください。終わったら、見つかったエージェントを教えてください。",
+    online: "オンライン",
+    offline: "オフライン",
+    lastSeen: "最後のオンライン：{time}",
+    offlineHint:
+      "電源を入れ、インターネットに接続してください。それでもオフラインの場合は、そのコンピューターで実行してください：",
+    updateHint:
+      "このコンピューターの {product} サービスは古くなっています。更新するには、そのコンピューターで実行してください：",
+    noAgents:
+      "このコンピューターにはエージェントが見つかりませんでした。下から選んでインストールしてください。",
+    startChat: "会話を始める",
+    starting: "開始しています…",
+    startFailed: "会話を始められませんでした。もう一度お試しください。",
+    moreAgents: "ほかに {count} 個のエージェント",
+    searchAgents: "エージェントを検索",
+    noMatch: "「{query}」に一致するエージェントはありません。",
+    notInstalled: "未インストール",
+    howToInstall: "インストール方法",
+    installHint: "{name} で実行してください。インストールが終わると上に表示されます。",
+    signInHint: "続いてサインインします：",
+    setupGuide: "セットアップガイド",
+    renameComputer: "コンピューター名を変更",
+    computerName: "コンピューター名",
+    save: "保存",
+    disconnectComputer: "コンピューターの接続を解除",
+    disconnectTitle: "{name} の接続を解除しますか？",
+    disconnectBody:
+      "このコンピューターのエージェントは、実行中の作業も含めてすぐに止まります。過去の会話は残り、あとで再び接続できます。",
+    disconnected: "{name} の接続を解除しました。",
+    removeTitle: "{name} を外しますか？",
+    removeBody:
+      "コンピューターには残り、過去の会話も残ります。「エージェントを追加」からいつでも戻せます。",
+    remove: "外す",
+    removed: "{name} を外しました。",
+    failed: "うまくいきませんでした。もう一度お試しください。",
+    otherWays: "エージェントを接続するほかの方法",
+    loadFailed: "コンピューターを読み込めませんでした。",
+    yourComputer: "あなたのコンピューター",
+    runsOn: "実行場所",
+    startIssues: {
+      sign_in:
+        "{agent} は {computer} でサインインしていません。そちらでサインインすると、この会話は自動で続きます。",
+      usage_limit:
+        "{agent} が {computer} で使うアカウントが上限に達しました。リセットされると、この会話は自動で続きます。",
+      failed:
+        "{agent} を {computer} で起動できませんでした。そちらのターミナルで一度実行して必要なものを確認し、新しい会話を始めてください。",
+      never_asks:
+        "{agent} は {computer} で確認なしに何でも実行する設定になっています。そちらでエージェントの設定を変更してから、新しい会話を始めてください。",
+    },
+    waitingForAgent: "{agent} を待っています",
+    signInCommand: "{computer} で次を実行してサインインします：",
+    replyIssues: {
+      sign_in:
+        "このエージェントはあなたのコンピューターでサインインしていません。サインインしてから、もう一度送信してください。",
+      usage_limit:
+        "このエージェントがあなたのコンピューターで使うアカウントが上限に達しました。リセットを待つか、上限を引き上げてください。",
+      failed: "エージェントはエラーで途中で止まりました。すでに行った作業は残っています。",
+      interrupted:
+        "この返信中にコンピューターとの接続が切れたため、最後の部分が欠けている可能性があります。もう一度頼む前に、何が終わったか確認してください。",
+    },
+  },
+  "list-filters:listFilterMessages": {
+    label: "絞り込み",
+    person: "メンバー",
+    everybody: "全員",
+    findPerson: "メンバーを探す",
+    noPerson: "該当する人がいません。",
+    type: "種類",
+    allTypes: "すべての種類",
+    changes: "変更",
+    tasks: "タスク",
+    comments: "コメント",
+    views: "レコードの閲覧",
+    agents: "エージェントとワークフロー",
+    access: "メンバーと権限",
+    settings: "設定と連携",
+    time: "期間",
+    anyTime: "すべての期間",
+    today: "今日",
+    week: "過去 7 日間",
+    month: "過去 30 日間",
+    status: "状態",
+    allStatuses: "すべての状態",
+    open: "終わっていないもの",
+    closed: "終わったもの",
+    clear: "絞り込みを解除",
+    noMatch: "条件に合うものはありません",
+    noMatchBody: "条件を変えるか、絞り込みを解除してください。",
+    theirTurn: "{name}さんの担当タスク",
+    theirPart: "{name}さんが関わるすべてのタスク",
   },
   "attached-files:attachedFileMessages": {
     attach: "ファイルを添付",
@@ -862,7 +1112,7 @@ export const localeCopyJa: {
     agentChanges: "あなたのエージェントが変更を提案",
     agentChangesVia: "{agent} があなたの代わりに変更を提案",
     changesCount: "確認待ちの変更 {count} 件",
-    openReviews: "レビュー担当のいない変更が {count} 件あります。引き受けられます。",
+    openReviews: "担当者のいない変更が {count} 件あります。引き受けられます。",
     records: "レコード",
     nodes: "ノード",
     storage: "ストレージ",

@@ -8,6 +8,8 @@ import { Check, ChevronDown, Plus, Search, X } from "lucide-react";
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { fmt, useCoreI18n } from "../../../i18n";
 import { getMemberIds } from "../../base/field-types";
+import { useIdentityCards } from "../../people/components/identity-cards";
+import { PersonLink } from "../../people/components/person-name";
 import { formatMemberChipLabel, formatUserRefLabel, isFormerMember } from "../helpers/format";
 import { UserAvatar } from "./identity";
 
@@ -98,46 +100,74 @@ export const memberUserMap = (
 /** How a chip for someone who left the space looks: still there, visibly inactive. */
 export const FORMER_MEMBER_CHIP_CLASS = "border-dashed text-muted-foreground opacity-70";
 
+/** One person in a value: in the table, on a board, in a record and in a change. */
+export function MemberChip({
+  className = "max-w-64 gap-1.5 py-0.5 pr-2 pl-0.5",
+  faceClassName = "size-5",
+  id,
+  user,
+  within,
+}: {
+  className?: string;
+  faceClassName?: string;
+  id: string;
+  user?: UserRefVO;
+  /** The value around it is pressed for a reason of its own. */
+  within?: boolean;
+}) {
+  const messages = useCoreI18n();
+  const hasCard = Boolean(useIdentityCards());
+  const label = formatMemberChipLabel(user, id, messages);
+  // A person who left the space keeps their chip and name, greyed out (Vika's `isLeave`).
+  const former = isFormerMember(user);
+  return (
+    <span
+      className={`inline-flex min-w-0 items-center rounded-full border bg-card text-xs ${className} ${former ? FORMER_MEMBER_CHIP_CLASS : ""}`}
+      data-former-member={former ? "true" : undefined}
+      data-member-id={id}
+      // The card says it better.
+      title={
+        hasCard
+          ? undefined
+          : [label, former && messages.base.formerMember].filter(Boolean).join(" · ")
+      }
+    >
+      <PersonLink
+        className="inline-flex min-w-0 items-center gap-[inherit]"
+        person={user}
+        within={within}
+      >
+        <UserAvatar
+          className={`${faceClassName} ${former ? "grayscale" : ""}`}
+          fallbackId={id}
+          user={user}
+        />
+        <span className="truncate">{label}</span>
+      </PersonLink>
+    </span>
+  );
+}
+
 export function MemberChips({
   className = "",
   users,
   value,
+  within,
 }: {
   className?: string;
   users?: Record<string, UserRefVO>;
   value: unknown;
+  within?: boolean;
 }) {
-  const messages = useCoreI18n();
   const ids = getMemberIds(value);
   if (ids.length === 0) {
     return <span className="text-muted-foreground">-</span>;
   }
   return (
     <div className={`flex min-w-0 flex-wrap items-center gap-1.5 ${className}`}>
-      {ids.map((id) => {
-        const user = users?.[id];
-        const label = formatMemberChipLabel(user, id, messages);
-        // A person who left the space keeps their chip and name, greyed out (Vika's `isLeave`).
-        const former = isFormerMember(user);
-        return (
-          <span
-            className={`inline-flex max-w-64 items-center gap-1.5 truncate rounded-full border bg-card py-0.5 pr-2 pl-0.5 text-xs ${former ? FORMER_MEMBER_CHIP_CLASS : ""}`}
-            data-former-member={former ? "true" : undefined}
-            data-member-id={id}
-            key={id}
-            title={[label, user?.email, former ? messages.base.formerMember : null]
-              .filter(Boolean)
-              .join(" · ")}
-          >
-            <UserAvatar
-              className={`size-5 ${former ? "grayscale" : ""}`}
-              fallbackId={id}
-              user={user}
-            />
-            <span className="truncate">{label}</span>
-          </span>
-        );
-      })}
+      {ids.map((id) => (
+        <MemberChip id={id} key={id} user={users?.[id]} within={within} />
+      ))}
     </div>
   );
 }

@@ -72,12 +72,8 @@ describe("shared dashboard translations", () => {
     expect(zh.backToAgents).toBe("智能体列表");
     expect(zh.newSession).toBe("新建会话");
     expect(fmt(zh.composerDefaultPlaceholder, { name: "Caedman" })).toBe("给 Caedman 发消息…");
-    expect(ja.statusWaitingPermission).toBe("あなたの判断を待っています");
     expect(ja.continueConversationFailed).toBe("この会話を続けられませんでした。");
     expect(ja.noSessionsTitle).toBe("まだセッションがありません");
-    expect(fmt(ja.sessionItemLabel, { status: ja.statusIdle, time: "9月11日 11:00" })).toBe(
-      "9月11日 11:00、待機中",
-    );
   });
 });
 

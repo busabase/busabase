@@ -240,14 +240,27 @@ const formatMemberChipLabel = (
  */
 const isFormerMember = (user: UserRefVO | null | undefined): boolean => user?.formerMember === true;
 
-const formatUserRefSubtitle = (user: UserRefVO | null | undefined) => {
-  if (user?.email?.trim() && user.email !== user.name) {
-    return user.email;
+// Chinese, Japanese and Korean. Plain ranges: the phone's engine has no `\p{Script=Han}`.
+const FULL_WIDTH =
+  /^[\u1100-\u11ff\u3005\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff\u{20000}-\u{3ffff}]/u;
+
+/** What stands where the picture of somebody is missing. */
+const initialsFor = (label: string) => {
+  const clean = label
+    .normalize("NFC")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+  if (!clean) {
+    return "?";
   }
-  if (user?.role?.trim()) {
-    return user.role;
+  // A single full-width glyph fits the compact 20px member-chip avatar.
+  if (FULL_WIDTH.test(clean)) {
+    return Array.from(clean)[0];
   }
-  return null;
+  const parts = clean.split(/\s+/).map((part) => Array.from(part));
+  return (
+    parts.length > 1 ? `${parts[0][0]}${parts[1][0]}` : parts[0].slice(0, 2).join("")
+  ).toUpperCase();
 };
 
 export {
@@ -266,5 +279,5 @@ export {
   isFormerMember,
   formatOpaqueUserId,
   formatUserRefLabel,
-  formatUserRefSubtitle,
+  initialsFor,
 };

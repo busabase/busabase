@@ -28,6 +28,16 @@ export function resolveBusabaseMcpUrl(): string {
   return `${base}/api/mcp`;
 }
 
+/** The guide's first line, by which a copy Busabase wrote is told from a person's own file. */
+export const AGENT_WORKSPACE_GUIDE_HEADING = "# Busabase agent workspace";
+
+/**
+ * Each ACP agent loads project instructions from its own file name: Claude Code reads
+ * `CLAUDE.md`, Codex reads `AGENTS.md`, Gemini CLI reads `GEMINI.md`. The same guide goes into
+ * all three so a non-Claude agent is not the one left without the "find the playbook first" rule.
+ */
+export const AGENT_WORKSPACE_GUIDE_FILES = ["CLAUDE.md", "AGENTS.md", "GEMINI.md"] as const;
+
 /**
  * The guide seeded into the scratch workspace as `CLAUDE.md`, `AGENTS.md`, and `GEMINI.md`.
  *
@@ -45,8 +55,11 @@ export function resolveBusabaseMcpUrl(): string {
  * for files, finds none, and concludes the workspace is empty instead of
  * reaching for the MCP tools that actually hold the user's content.
  */
-export function buildAgentWorkspaceGuide(spaceId: string): string {
-  return `# Busabase agent workspace
+export function buildAgentWorkspaceGuide(
+  spaceId: string | null,
+  options: { webUrl?: string } = {},
+): string {
+  return `${AGENT_WORKSPACE_GUIDE_HEADING}
 
 ## This directory is empty on purpose — the data is not in files
 
@@ -88,13 +101,19 @@ reason about it, make the write and read the response's status, then report what
 actually happened: "I've updated X" when it merged, "I've proposed X for your
 review" when it did not. Do not review or merge a proposal the user has not asked
 you to decide on.
-
+${options.webUrl ? buildLinksSection(options.webUrl) : ""}
 ## Files you create here
 
 Anything you write to this directory is scratch — it is local to this machine,
 not part of the user's workspace, and not visible in Busabase. To put something
 into the workspace, use the MCP tools.
-
-<!-- workspace: ${spaceId} -->
-`;
+${spaceId ? `\n<!-- workspace: ${spaceId} -->\n` : ""}`;
 }
+
+/** Only where the agent has no other way to know the address, i.e. on someone's own computer. */
+const buildLinksSection = (webUrl: string): string => `
+## Links
+
+The workspace is at ${webUrl}. When you propose a change, give its link:
+\`${webUrl}/dashboard/<space slug>/inbox/<change request id>\` (\`auth_verify\` returns the slug).
+`;

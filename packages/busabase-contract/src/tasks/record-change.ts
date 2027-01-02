@@ -1,3 +1,4 @@
+import { changeMessage } from "../contract/create-message";
 import type { BusabaseTaskClient, TaskDefinition } from "./types";
 
 /**
@@ -88,8 +89,7 @@ export const recordChangeTask: TaskDefinition<RecordChangeInput> = {
     {
       name: "message",
       kind: "string",
-      description:
-        'Explanation for the reviewer — imperative verb + what + why, e.g. "Update deal stage to qualified — demo booked".',
+      description: changeMessage("Update deal stage to qualified — demo booked"),
     },
     { name: "submittedBy", kind: "string", description: "Producer label recorded on the change." },
     {

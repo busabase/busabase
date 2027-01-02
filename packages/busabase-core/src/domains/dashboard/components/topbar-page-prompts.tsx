@@ -21,7 +21,7 @@ export function TopbarPagePrompts({
   orpc: BusabaseQueryUtils;
 }) {
   const match = matchAgentAddress(WORKSPACE_ADDRESSES, path);
-  const { taskId = "", assetId = "" } = match?.params ?? {};
+  const { taskId = "", assetId = "", personId = "" } = match?.params ?? {};
   // `enabled: false`: the page below loads these. This only reads the title out of its answer.
   const task = useQuery({
     ...orpc.tasks.get.queryOptions({ input: { taskId } }),
@@ -29,6 +29,10 @@ export function TopbarPagePrompts({
   });
   const asset = useQuery({
     ...orpc.assets.get.queryOptions({ input: { assetId } }),
+    enabled: false,
+  });
+  const person = useQuery({
+    ...orpc.spaces.person.queryOptions({ input: { id: personId } }),
     enabled: false,
   });
   if (!match || !isPromptPage(match.address.id)) return null;
@@ -39,6 +43,7 @@ export function TopbarPagePrompts({
     "change-request": changeRequestTitle,
     task: task.data?.title,
     asset: asset.data?.asset.name,
+    person: person.data?.name ?? undefined,
   };
   return (
     <PageAgentPromptsButton key={path} orpc={orpc} page={page} path={path} title={titles[page]} />

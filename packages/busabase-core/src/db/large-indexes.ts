@@ -39,3 +39,10 @@ export const LARGE_INDEXES: LargeIndex[] = [
     on: 'USING btree ("space_id","updated_at","id")',
   },
 ];
+
+/**
+ * Listed in an earlier version, and taken away before the migrations. This one put the
+ * characters of every text in the order of the database's language: 25 ms for a long
+ * article, hours for all of them, and no new version could start meanwhile (2027-01-01).
+ */
+export const RETIRED_INDEXES = ["busabase_field_values_cjk_characters_idx"];

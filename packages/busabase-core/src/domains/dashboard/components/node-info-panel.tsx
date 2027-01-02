@@ -13,13 +13,13 @@ import { SPALink as Link } from "openlib/ui/dashboard";
 import { toast } from "sonner";
 import { fmt, useCoreI18n, useCoreLocale } from "../../../i18n";
 import { presentCoreError } from "../../../i18n/localize-error";
+import { PersonName } from "../../people/components/person-name";
 import { formatFullTime } from "../helpers/format";
 import { nodeHref } from "../helpers/nav-tree";
 import { getNodeInfoSections, type NodePropertyItem } from "../helpers/node-property-items";
 import { dashboardNodeShareUrl } from "../utils/share-url";
 import { NodeActivitySummary } from "./activity";
 import { AssetMetadataBlock } from "./assets";
-import { UserRefButton } from "./identity";
 import { EmptyState } from "./primitives";
 import { RichText } from "./rich-text";
 import { ShimmerSkeleton as Skeleton } from "./shimmer-skeleton";
@@ -306,7 +306,7 @@ function PersonRow({
       <dt className="shrink-0 text-muted-foreground">{label}</dt>
       <dd className="min-w-0 truncate text-foreground/80">
         {id ? (
-          <UserRefButton fallbackId={id} user={user} />
+          <PersonName fallbackId={id} user={user} />
         ) : (
           <span>{messages.identity.unknownUser}</span>
         )}

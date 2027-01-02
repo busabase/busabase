@@ -263,6 +263,12 @@ export const AgentSessionVOSchema = z.object({
   /** Set when status is "failed"; surfaced verbatim to the user. */
   error: z.string().nullable().default(null),
   /**
+   * What the conversation is about, so a list can tell it apart. A person's own
+   * name for it wins over the agent's, which wins over its first message.
+   * `null` when nothing has named it yet.
+   */
+  title: z.string().nullable(),
+  /**
    * Present only while the agent's `session/new` (or a later
    * `config_option_update`) has advertised a `category: "model"` select.
    * `null` for agents that offer no model choice, and for every session
@@ -306,10 +312,69 @@ export const AgentConnectionVOSchema = z.object({
   connected: z.boolean(),
   connectionIssue: AgentConnectionIssueVOSchema.optional(),
   connectionState: z.enum(["ready", "activating", "disconnecting"]).optional(),
+  /** Set for an agent that runs on one of the caller's own computers. */
+  computer: z.object({ id: z.string(), name: z.string(), online: z.boolean() }).optional(),
   /** Controls owner-only actions such as deleting the saved OAuth grant. */
   ownedByCurrentUser: z.boolean(),
 });
 export type AgentConnectionVO = z.infer<typeof AgentConnectionVOSchema>;
+
+/** One agent as it can be used on one connected computer. */
+export const AgentOnComputerVOSchema = z.object({
+  /** The agent's own id, the same on every computer, such as `claude-acp`. */
+  agentSlug: z.string().min(1),
+  /** This agent on this computer: what `sessions.create` and `disconnect` take. */
+  slug: z.string().min(1),
+  name: z.string().min(1),
+  /** Another name people look for. */
+  alias: z.string().nullable().default(null),
+  /** Well-known agents, listed first. */
+  featured: z.boolean().default(false),
+  /** Its owner uses it from Busabase: it shows with their other agents. */
+  added: z.boolean(),
+  /**
+   * `ready`: can start now. `not_installed`: needs its own program on that
+   * computer first. `update_needed`: that computer's Busabase service is too
+   * old to run it.
+   */
+  state: z.enum(["ready", "not_installed", "update_needed"]),
+  setupUrl: z.string(),
+  /** One command that installs it, where one works on every system. */
+  install: z.string().nullable().default(null),
+  /** Command that signs in, run once on that computer. */
+  signIn: z.string().nullable().default(null),
+});
+export type AgentOnComputerVO = z.infer<typeof AgentOnComputerVOSchema>;
+
+/** A computer the caller connected. Nobody else sees it or can use it. */
+export const AgentComputerVOSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  /** `darwin`, `linux` or `win32`; null until it reported one. */
+  platform: z.string().nullable(),
+  online: z.boolean(),
+  lastSeenAt: z.string().nullable(),
+  updateNeeded: z.boolean(),
+  agents: AgentOnComputerVOSchema.array(),
+});
+export type AgentComputerVO = z.infer<typeof AgentComputerVOSchema>;
+
+export const AgentComputersVOSchema = z.object({
+  /** False where computers cannot be connected, such as a self-hosted Busabase. */
+  enabled: z.boolean(),
+  /** What a person, or their agent, runs on the computer to connect it. */
+  connectCommand: z.string().nullable(),
+  computers: AgentComputerVOSchema.array(),
+});
+export type AgentComputersVO = z.infer<typeof AgentComputersVOSchema>;
+
+export const AgentComputerInputSchema = z.object({ computerId: z.string().trim().min(1).max(64) });
+export const AddComputerAgentInputSchema = AgentComputerInputSchema.extend({
+  agentSlug: z.string().trim().min(1).max(100),
+});
+export const RenameAgentComputerInputSchema = AgentComputerInputSchema.extend({
+  name: z.string().trim().min(1).max(100),
+});
 
 /** Display names are workspace labels, independent of the provider's agent identity. */
 export const AgentConnectionNameSchema = z.string().trim().min(1).max(100);
@@ -334,7 +399,7 @@ export type RenameAgentConnectionInput = z.infer<typeof RenameAgentConnectionInp
 export const AgentConnectionDetailVOSchema = z.object({
   slug: z.string(),
   agentName: z.string(),
-  provider: z.enum(["buda", "acprouter"]),
+  provider: z.enum(["buda", "acprouter", "computer"]),
   providerAgentName: z.string(),
   agentId: z.string(),
   transport: AgentTransportSchema,
@@ -352,8 +417,18 @@ export const AgentConnectionDetailVOSchema = z.object({
   routerWorkspaceName: z.string().optional(),
   routerWorkspaceId: z.string().optional(),
   deviceId: z.string().optional(),
+  /** Set when `provider` is `computer`: where the agent runs. */
+  computer: z.object({ id: z.string(), name: z.string(), online: z.boolean() }).optional(),
 });
 export type AgentConnectionDetailVO = z.infer<typeof AgentConnectionDetailVOSchema>;
+
+/**
+ * Why a reply ended early on someone's own computer. The agent is not signed in there, its
+ * account has reached a limit, it stopped with an error, or the connection to the computer
+ * was lost, so what it did last may be missing here.
+ */
+export const AgentReplyIssueSchema = z.enum(["sign_in", "usage_limit", "failed", "interrupted"]);
+export type AgentReplyIssue = z.infer<typeof AgentReplyIssueSchema>;
 
 /**
  * One streamed event from a session.
@@ -390,6 +465,8 @@ export const AgentSessionEventVOSchema = z.object({
   status: AgentSessionStatusSchema.optional(),
   message: z.string().optional(),
   connectionIssue: AgentConnectionIssueVOSchema.optional(),
+  /** Present on an `error` event of an agent on someone's own computer. */
+  replyIssue: AgentReplyIssueSchema.optional(),
   permissionRequest: AgentPermissionRequestVOSchema.optional(),
   /** Present on a `permissionResolved` event — which request, and what the user picked. */
   permissionRequestId: z.string().optional(),
@@ -553,6 +630,16 @@ export const AgentSessionIdInputSchema = z.object({
   commandId: AgentSessionCommandIdSchema.optional(),
 });
 export type AgentSessionIdInput = z.infer<typeof AgentSessionIdInputSchema>;
+
+/** The longest title a conversation keeps, whoever gave it. */
+export const AGENT_SESSION_TITLE_MAX = 120;
+
+/** Name a conversation. Neither its agent nor its messages rename it afterwards. */
+export const RenameAgentSessionInputSchema = z.object({
+  sessionId: z.string().min(1),
+  title: z.string().trim().min(1).max(AGENT_SESSION_TITLE_MAX),
+});
+export type RenameAgentSessionInput = z.infer<typeof RenameAgentSessionInputSchema>;
 
 export const RespondToAgentPermissionInputSchema = z.object({
   sessionId: z.string().min(1),

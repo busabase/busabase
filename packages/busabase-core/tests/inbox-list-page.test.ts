@@ -137,4 +137,15 @@ describe("changeRequests.listPage", () => {
     }
     expect(mine.total).toBeLessThan(PENDING);
   });
+
+  it("lists what one person submitted, whoever asks", async () => {
+    const theirs = await client.changeRequests.list({
+      submittedBy: "local-producer",
+      limit: 100,
+    } as never);
+    expect(theirs.changeRequests).toHaveLength(PENDING);
+    expect(
+      (await client.changeRequests.list({ submittedBy: "nobody" } as never)).changeRequests,
+    ).toEqual([]);
+  });
 });

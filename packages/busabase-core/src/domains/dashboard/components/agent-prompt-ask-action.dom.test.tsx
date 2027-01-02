@@ -31,6 +31,7 @@ const session = (id: string, slug: string, agentName: string): AgentSessionVO =>
   createdAt: "2026-09-16T00:00:00.000Z",
   lastActivityAt: "2026-09-16T00:00:00.000Z",
   error: null,
+  title: null,
   modelOption: null,
 });
 

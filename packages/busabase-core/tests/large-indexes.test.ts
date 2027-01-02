@@ -3,10 +3,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
-import { buildLargeIndexes, type LargeIndex } from "openlib/db/large-indexes";
+import { buildLargeIndexes, dropRetiredIndexes, type LargeIndex } from "openlib/db/large-indexes";
 import postgres from "postgres";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { LARGE_INDEXES } from "../src/db/large-indexes";
+import { LARGE_INDEXES, RETIRED_INDEXES } from "../src/db/large-indexes";
 
 const migrationsFolder = path.resolve(__dirname, "../../../apps/busabase/src/db/migrations");
 
@@ -17,6 +17,17 @@ it.each(LARGE_INDEXES)("makes $name just like the migration does", ({ name, tabl
     .map((file) => readFileSync(path.join(migrationsFolder, file), "utf8"))
     .join("\n");
   expect(migrations).toContain(`CREATE INDEX IF NOT EXISTS "${name}" ON "${table}" ${on};`);
+});
+
+// One statement is enough to keep everybody waiting for hours.
+it.each(RETIRED_INDEXES)("no migration builds %s, and one drops it", (name) => {
+  const migrations = readdirSync(migrationsFolder)
+    .filter((file) => file.endsWith(".sql"))
+    .sort()
+    .map((file) => readFileSync(path.join(migrationsFolder, file), "utf8"))
+    .join("\n");
+  expect(migrations).not.toContain(`CREATE INDEX IF NOT EXISTS "${name}"`);
+  expect(migrations).toContain(`DROP INDEX IF EXISTS "${name}";`);
 });
 
 /**
@@ -176,6 +187,43 @@ describe.skipIf(!adminUrl)("building large indexes on a real PostgreSQL", () => 
       await Promise.all([theirs, ours]);
       expect(await state()).toEqual([{ valid: true, id: made?.id }]);
     }
+  });
+
+  const retire = () =>
+    dropRetiredIndexes(sql, {
+      names: [index.name],
+      lookAgainMs: 20,
+      log: (line) => log.push(line),
+    });
+
+  it("takes away an index that is not used any more, finished or not", async () => {
+    await retire();
+    expect(log).toEqual([]);
+    await build();
+    await retire();
+    expect(await state()).toEqual([]);
+    await interrupt();
+    await retire();
+    expect(await state()).toEqual([]);
+  });
+
+  it("also while the version before is still building it, and keeps nobody waiting", async () => {
+    const finish = await holdOpen();
+    const before = connect();
+    const theirs = build(before).catch(() => "ended");
+    const other = connect();
+    await expect.poll(() => state(other)).toMatchObject([{ valid: false }]);
+    const ours = retire();
+    await expect.poll(() => log.join("\n")).toContain("starting again");
+    await other`set statement_timeout = 1000`;
+    await other`insert into notes values (-2, 'meanwhile')`;
+    expect(await other`select 1 from notes where id = -2`).toHaveLength(1);
+    // Its container is stopped, and the open transaction ends.
+    await before.end({ timeout: 0 });
+    await finish();
+    await ours;
+    expect(await theirs).toBe("ended");
+    expect(await state(other)).toEqual([]);
   });
 
   it("gives up in the end, and says why", async () => {

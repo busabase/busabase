@@ -29,6 +29,8 @@ import { CommentItem } from "../../dashboard/components/comments";
 import { RichText } from "../../dashboard/components/rich-text";
 import { commentsClientFromOrpc } from "../../dashboard/helpers/comments-client";
 import { formatFullTime, formatMoment } from "../../dashboard/helpers/format";
+import { PeopleInText } from "../../people/components/person-name";
+import { markPeople } from "../../people/utils/people-in-text";
 import { useRefreshTasks } from "../hooks/use-task-actions";
 import { useTaskCopy } from "../hooks/use-task-copy";
 import { describeTaskEvent, fill, taskEventWords } from "../utils/task-view";
@@ -113,8 +115,9 @@ export function TaskTimeline({ orpc, task }: Props) {
   const entries: { at: string; id: string; node: ReactNode }[] = [
     ...task.history.flatMap((event) => {
       const via = event.via ? ` ${fill(messages.comments.via, { client: event.via })} ` : "";
-      const who = `${nameOf(event.actor)}${via}`;
-      const text = describeTaskEvent(event, copy, nameOf, who, locale, now);
+      const people = markPeople(nameOf);
+      const who = `${people.nameOf(event.actor)}${via}`;
+      const text = describeTaskEvent(event, copy, people.nameOf, who, locale, now);
       const words = taskEventWords(event, copy);
       if (!text) return [];
       return {
@@ -128,7 +131,7 @@ export function TaskTimeline({ orpc, task }: Props) {
             <EventIcon action={event.action} />
             <div className="min-w-0 flex-1">
               <p>
-                {text}
+                <PeopleInText parts={people.split(text)} />
                 {" · "}
                 <time dateTime={event.createdAt} title={formatFullTime(event.createdAt, locale)}>
                   {formatMoment(event.createdAt, locale)}

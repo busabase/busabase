@@ -21,6 +21,10 @@ const en = {
   waiting: "Needs input",
   failed: "Last chat failed",
   sessionConnecting: "Connecting…",
+  online: "Computer online",
+  offline: "Computer offline",
+  offlineHint:
+    "This computer is offline. Turn it on and connect it to the internet to continue. Your draft is kept.",
 };
 
 type AvailabilityCopy = { [Key in keyof typeof en]: string };
@@ -47,6 +51,9 @@ const translations: Record<Exclude<CoreLocale, "en">, readonly string[]> = {
     "需要你处理",
     "上次对话失败",
     "正在连接…",
+    "电脑在线",
+    "电脑离线",
+    "这台电脑现在不在线。打开电脑并连上网就能继续，草稿会保留。",
   ],
   "zh-TW": [
     "已儲存連線",
@@ -69,6 +76,9 @@ const translations: Record<Exclude<CoreLocale, "en">, readonly string[]> = {
     "需要你處理",
     "上次對話失敗",
     "正在連線…",
+    "電腦在線上",
+    "電腦離線",
+    "這台電腦目前離線。開啟電腦並連上網路即可繼續，草稿會保留。",
   ],
   ja: [
     "接続を保存済み",
@@ -91,6 +101,9 @@ const translations: Record<Exclude<CoreLocale, "en">, readonly string[]> = {
     "入力が必要",
     "前回のチャットが失敗",
     "接続中…",
+    "パソコンはオンライン",
+    "パソコンはオフライン",
+    "このパソコンはオフラインです。電源を入れてインターネットに接続すると続けられます。下書きは保持されます。",
   ],
   ko: [
     "연결 저장됨",
@@ -113,6 +126,9 @@ const translations: Record<Exclude<CoreLocale, "en">, readonly string[]> = {
     "입력 필요",
     "이전 채팅 실패",
     "연결 중…",
+    "컴퓨터 온라인",
+    "컴퓨터 오프라인",
+    "이 컴퓨터가 오프라인입니다. 켜서 인터넷에 연결하면 계속할 수 있습니다. 초안은 유지됩니다.",
   ],
   es: [
     "Conexión guardada",
@@ -135,6 +151,9 @@ const translations: Record<Exclude<CoreLocale, "en">, readonly string[]> = {
     "Necesita tu respuesta",
     "El último chat falló",
     "Conectando…",
+    "Ordenador conectado",
+    "Ordenador sin conexión",
+    "Este ordenador no tiene conexión. Enciéndelo y conéctalo a internet para continuar. Se conserva el borrador.",
   ],
   pt: [
     "Conexão salva",
@@ -157,6 +176,9 @@ const translations: Record<Exclude<CoreLocale, "en">, readonly string[]> = {
     "Precisa da sua resposta",
     "O último chat falhou",
     "Conectando…",
+    "Computador online",
+    "Computador offline",
+    "Este computador está offline. Ligue-o e conecte-o à internet para continuar. Seu rascunho é mantido.",
   ],
   vi: [
     "Đã lưu kết nối",
@@ -179,6 +201,9 @@ const translations: Record<Exclude<CoreLocale, "en">, readonly string[]> = {
     "Cần bạn phản hồi",
     "Hội thoại trước đã thất bại",
     "Đang kết nối…",
+    "Máy tính đang trực tuyến",
+    "Máy tính ngoại tuyến",
+    "Máy tính này đang ngoại tuyến. Bật máy và kết nối internet để tiếp tục. Bản nháp được giữ lại.",
   ],
   fr: [
     "Connexion enregistrée",
@@ -201,6 +226,9 @@ const translations: Record<Exclude<CoreLocale, "en">, readonly string[]> = {
     "Votre réponse est requise",
     "Le dernier chat a échoué",
     "Connexion en cours…",
+    "Ordinateur en ligne",
+    "Ordinateur hors ligne",
+    "Cet ordinateur est hors ligne. Allumez-le et connectez-le à internet pour continuer. Le brouillon est conservé.",
   ],
   de: [
     "Verbindung gespeichert",
@@ -223,6 +251,9 @@ const translations: Record<Exclude<CoreLocale, "en">, readonly string[]> = {
     "Eingabe erforderlich",
     "Letzter Chat fehlgeschlagen",
     "Verbindung wird hergestellt…",
+    "Computer online",
+    "Computer offline",
+    "Dieser Computer ist offline. Schalte ihn ein und verbinde ihn mit dem Internet, um fortzufahren. Dein Entwurf bleibt erhalten.",
   ],
 };
 

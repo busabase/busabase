@@ -450,13 +450,18 @@ const demoMentionedCommentIds = (): CommentVO[] =>
     )
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
-export const demoListMentionInbox = (input: { page: number; pageSize: number }) => {
-  const all = demoMentionedCommentIds();
+export const demoListMentionInbox = (input: {
+  authorId?: string;
+  page: number;
+  pageSize: number;
+}) => {
+  const everybodys = demoMentionedCommentIds();
+  const all = everybodys.filter(({ authorId }) => !input.authorId || authorId === input.authorId);
   const offset = (input.page - 1) * input.pageSize;
   return {
     all,
     page: all.slice(offset, offset + input.pageSize),
-    unreadCount: all.filter((comment) => !demoReadMentionCommentIds.has(comment.id)).length,
+    unreadCount: everybodys.filter((comment) => !demoReadMentionCommentIds.has(comment.id)).length,
     isUnread: (commentId: string) => !demoReadMentionCommentIds.has(commentId),
   };
 };
@@ -506,6 +511,7 @@ export const demoCommentHref = ({
 
 /** The discussions of the demo space, as `logic/comment-discussions.ts` lists real ones. */
 export const demoListDiscussions = ({
+  authorId: wantedId,
   page,
   pageSize,
   view,
@@ -532,7 +538,7 @@ export const demoListDiscussions = ({
     const open = !closed && !first.resolvedAt;
     const isWanted =
       view === "open" ? open : said.some(({ authorId }) => authorId === DEMO_ACTOR_ID);
-    if (!isWanted) return [];
+    if (!isWanted || (wantedId && !said.some(({ authorId }) => authorId === wantedId))) return [];
     return [
       {
         id,

@@ -284,6 +284,7 @@ export const listNodeActivity = async (
       auditEvent,
       record: auditEvent.recordId ? (auditRecordById.get(auditEvent.recordId) ?? null) : null,
       node: nodeById.get(visibleAuditRows[index].nodeId ?? "") ?? null,
+      changeRequest: crById.get(auditEvent.changeRequestId ?? "") ?? null,
     });
   });
 

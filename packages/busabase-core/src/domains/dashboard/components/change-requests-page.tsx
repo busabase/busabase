@@ -2,12 +2,14 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
-import type { ChangeRequestVO } from "busabase-contract/types";
+import type { ChangeRequestCountsVO, ChangeRequestVO } from "busabase-contract/types";
+import { ChevronRight } from "lucide-react";
 import { SPALink as Link } from "openlib/ui/dashboard";
 import { markdownOneLine } from "openlib/utils/markdown-preview";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useLocation, useSearch } from "wouter";
 import { fmt, useCoreI18n, useCoreLocale } from "../../../i18n";
+import { PersonLink } from "../../people/components/person-name";
 import { WaitingListPage } from "../../waiting/components/waiting-list-page";
 import { useWaitingCopy } from "../../waiting/components/waiting-row";
 import { useOpensOnWaiting } from "../../waiting/hooks/use-opens-on-waiting";
@@ -15,12 +17,13 @@ import { useWaiting } from "../../waiting/hooks/use-waiting";
 import { numbersOf, UNASSIGNED_REVIEWS } from "../../waiting/utils/waiting-view";
 import {
   changeRequestStatusLabel,
+  getChangedFields,
   getChangeRequestMessage,
-  getChangeRequestOperationLabel,
-  getChangeRequestRiskHints,
+  getChangeRequestReviewMessage,
   getChangeRequestScopeName,
-  getChangeRequestSummary,
   getChangeRequestTitle,
+  groupSameChangeRequests,
+  isDestructiveChangeRequest,
   statusAccent,
   statusTone,
 } from "../helpers/change-request";
@@ -34,6 +37,7 @@ import {
   getLocationPath,
   INBOX_PAGE_SIZES,
   type InboxPageSize,
+  readChangeBy,
   readChangeList,
   readChangeQueue,
   readPile,
@@ -43,6 +47,7 @@ import { formatListTime } from "../helpers/format";
 import { useHrefWithCurrentSearch } from "../helpers/link-search";
 import { resolveSubmissionIdentity } from "../helpers/source-attribution";
 import type { BusabaseListGroup } from "../helpers/view-types";
+import { NothingMatches, PersonFilter } from "./list-filters";
 import { ListPage, ListTabs } from "./list-page";
 import { PlaybookChip } from "./playbook-chip";
 import { EmptyState } from "./primitives";
@@ -88,14 +93,24 @@ export function ChangeRequestsView({ orpc, ...props }: Props) {
  * The numbers come along with every page of a list and are kept in the same place,
  * so the tabs ask for them only while no list is open.
  */
-function ChangeListTabs({ active, orpc }: { active: ChangeListKey; orpc: BusabaseQueryUtils }) {
+function ChangeListTabs({
+  active,
+  narrowed,
+  orpc,
+}: {
+  active: ChangeListKey;
+  /** The numbers of one person's changes, instead of everybody's. */
+  narrowed?: { counts: ChangeRequestCountsVO | undefined };
+  orpc: BusabaseQueryUtils;
+}) {
   const messages = useCoreI18n();
   const { copy } = useWaitingCopy();
   const { data: waiting } = useWaiting(orpc);
-  const { data: counts } = useQuery({
+  const { data: everybodys } = useQuery({
     ...orpc.changeRequests.counts.queryOptions({}),
     enabled: active === "waiting",
   });
+  const counts = narrowed ? narrowed.counts : everybodys;
   return (
     <ListTabs
       active={active}
@@ -111,6 +126,9 @@ function ChangeListTabs({ active, orpc }: { active: ChangeListKey; orpc: Busabas
 }
 
 const PAGE_SIZE = 50;
+
+/** Enough to tell what an update is about; opening it shows them all. */
+const MAX_CHANGED_FIELDS = 3;
 
 function ChangeRequestList({
   emptyGuide,
@@ -132,7 +150,17 @@ function ChangeRequestList({
   const page = urlContext?.list === list ? urlContext.page : 1;
   const pageSize: InboxPageSize = urlContext?.pageSize ?? PAGE_SIZE;
   const pile = list === "review" ? readPile(search) : undefined;
-  const queueContext: ChangeQueueContext = { list, page, pageSize, pile };
+  const by = readChangeBy(search, list);
+  const queueContext: ChangeQueueContext = { by, list, page, pageSize, pile };
+  const setBy = (next: string | null) =>
+    setLocation(
+      `${getLocationPath(location)}?${writeChangeQueue(search, {
+        ...queueContext,
+        by: next ?? undefined,
+        page: 1,
+      })}`,
+      { replace: true },
+    );
   const setPagination = (nextPage: number, nextPageSize: InboxPageSize = pageSize) => {
     const nextSearch = writeChangeQueue(search, {
       ...queueContext,
@@ -145,7 +173,7 @@ function ChangeRequestList({
   // biome-ignore lint/correctness/useExhaustiveDependencies: clear when the list changes only
   useEffect(() => {
     setSelectedIds(new Set());
-  }, [list, pile]);
+  }, [by, list, pile]);
 
   const snapshotQuery = useQuery(
     orpc.changeRequests.inboxSnapshot.queryOptions({
@@ -155,7 +183,7 @@ function ChangeRequestList({
   // Seed both the public counts cache and the lightweight global review badge
   // from the same snapshot while this page is open.
   useEffect(() => {
-    if (snapshotQuery.data?.counts) {
+    if (snapshotQuery.data?.counts && !by) {
       queryClient.setQueryData(
         orpc.changeRequests.counts.queryOptions({}).queryKey,
         snapshotQuery.data.counts,
@@ -164,7 +192,7 @@ function ChangeRequestList({
         review: snapshotQuery.data.counts.review,
       });
     }
-  }, [orpc, queryClient, snapshotQuery.data?.counts]);
+  }, [by, orpc, queryClient, snapshotQuery.data?.counts]);
   const activeChangeRequests = useMemo(
     () => snapshotQuery.data?.changeRequests ?? [],
     [snapshotQuery.data],
@@ -189,7 +217,31 @@ function ChangeRequestList({
     });
   const clearSelection = () => setSelectedIds(new Set());
 
-  const renderRow = (changeRequest: ChangeRequestVO) =>
+  // An agent that sends the same change again leaves copies. They are one row until opened, and
+  // only what is on the screen can be ticked: approving every copy would make as many records.
+  const [openedIds, setOpenedIds] = useState<Set<string>>(new Set());
+  const sameGroups = useMemo(
+    () => groupSameChangeRequests(activeChangeRequests),
+    [activeChangeRequests],
+  );
+  const tickableIds = sameGroups.flatMap(({ copies, first }) =>
+    openedIds.has(first.id) ? [first.id, ...copies.map(({ id }) => id)] : [first.id],
+  );
+  const toggleCopies = (firstId: string, copies: readonly ChangeRequestVO[]) => {
+    const isOpen = openedIds.has(firstId);
+    setOpenedIds((prev) => {
+      const next = new Set(prev);
+      if (isOpen) next.delete(firstId);
+      else next.add(firstId);
+      return next;
+    });
+    if (isOpen) {
+      const hidden = new Set(copies.map(({ id }) => id));
+      setSelectedIds((prev) => new Set([...prev].filter((id) => !hidden.has(id))));
+    }
+  };
+
+  const renderChange = (changeRequest: ChangeRequestVO) =>
     selectable ? (
       <SelectableChangeRequestRow
         changeRequest={changeRequest}
@@ -205,6 +257,30 @@ function ChangeRequestList({
         queueContext={queueContext}
       />
     );
+  const renderRows = (changeRequests: readonly ChangeRequestVO[]) =>
+    groupSameChangeRequests(changeRequests).map(({ copies, first }) =>
+      copies.length === 0 ? (
+        renderChange(first)
+      ) : (
+        <div key={first.id}>
+          {renderChange(first)}
+          <button
+            aria-expanded={openedIds.has(first.id)}
+            className={`flex items-center gap-1 pb-2.5 text-muted-foreground text-xs transition-colors hover:text-foreground ${selectable ? "pl-14" : "pl-5"}`}
+            onClick={() => toggleCopies(first.id, copies)}
+            type="button"
+          >
+            <ChevronRight
+              aria-hidden="true"
+              className={`transition-transform ${openedIds.has(first.id) ? "rotate-90" : ""}`}
+              size={13}
+            />
+            {fmt(messages.operation.sameChanges, { count: copies.length })}
+          </button>
+          {openedIds.has(first.id) ? copies.map(renderChange) : null}
+        </div>
+      ),
+    );
 
   const isOpenStatus = (status: ChangeRequestVO["status"]) =>
     status === "in_review" || status === "changes_requested" || status === "approved";
@@ -219,41 +295,43 @@ function ChangeRequestList({
       ? [
           {
             count: openCreated.length,
-            items: openCreated.map(renderRow),
+            items: renderRows(openCreated),
             title: messages.inbox.openChangeRequests,
           },
           {
             count: closedCreated.length,
-            items: closedCreated.map(renderRow),
+            items: renderRows(closedCreated),
             title: messages.inbox.closedChangeRequests,
           },
         ]
       : [
           {
             count: activeChangeRequests.length,
-            items: activeChangeRequests.map(renderRow),
+            items: renderRows(activeChangeRequests),
           },
         ];
 
   return (
     <ListPage
       empty={
-        <EmptyState
-          action={emptyGuide}
-          body={messages.inbox.emptyBody}
-          title={fmt(messages.inbox.empty, {
-            label: changeListLabel(messages, waitingCopy, list),
-          })}
-        />
+        by ? (
+          <NothingMatches onClear={() => setBy(null)} />
+        ) : (
+          <EmptyState
+            action={emptyGuide}
+            body={messages.inbox.emptyBody}
+            title={fmt(messages.inbox.empty, {
+              label: changeListLabel(messages, waitingCopy, list),
+            })}
+          />
+        )
       }
       groups={groups}
       header={
         <ListHeader
-          onSelectAll={(all) =>
-            setSelectedIds(new Set(all ? activeChangeRequests.map(({ id }) => id) : []))
-          }
+          onSelectAll={(all) => setSelectedIds(new Set(all ? tickableIds : []))}
           pile={pile}
-          selectable={selectable ? activeChangeRequests.length : 0}
+          selectable={selectable ? tickableIds.length : 0}
           selected={selected.length}
           total={snapshotQuery.data?.total ?? 0}
         />
@@ -280,7 +358,14 @@ function ChangeRequestList({
       onRetry={() => void snapshotQuery.refetch()}
       toolbar={
         <>
-          <ChangeListTabs active={list} orpc={orpc} />
+          <ChangeListTabs
+            active={list}
+            narrowed={by ? { counts: snapshotQuery.data?.counts } : undefined}
+            orpc={orpc}
+          />
+          {list === "created" || selected.length > 0 ? null : (
+            <PersonFilter onChange={setBy} orpc={orpc} value={by ?? null} />
+          )}
           {selectable && selected.length > 0 ? (
             <div className="flex shrink-0 items-center gap-2">
               <span className="text-muted-foreground text-xs">
@@ -416,8 +501,13 @@ function ReviewChangeRequestRow({
   const messages = useCoreI18n();
   const locale = useCoreLocale();
   const updatedAt = formatListTime(changeRequest.updatedAt, locale);
-  const riskHints = getChangeRequestRiskHints(changeRequest, messages);
   const statusLabel = changeRequestStatusLabel(changeRequest.status, messages);
+  // Where a list holds one status only, its name says it already.
+  const isMixedList = queueContext.list === "created" || Boolean(queueContext.pile);
+  const showsStatus = isMixedList && changeRequest.status !== "in_review";
+  const changed = getChangedFields(changeRequest);
+  const changedFields = changed.names.slice(0, MAX_CHANGED_FIELDS);
+  const hasMoreFields = changed.names.length > changedFields.length || !changed.isComplete;
   const message = getChangeRequestMessage(changeRequest);
   const submissionIdentity = resolveSubmissionIdentity(
     changeRequest.submittedByUser,
@@ -452,9 +542,9 @@ function ReviewChangeRequestRow({
           <div className="truncate font-semibold text-sm leading-5">
             {getChangeRequestTitle(changeRequest, messages)}
           </div>
-          {riskHints.length > 0 ? (
-            <span className="hidden shrink-0 rounded-md border border-review/35 bg-review/17 px-1.5 py-0.5 font-medium text-[11px] text-review-strong sm:inline-flex dark:text-review-soft">
-              {riskHints.join(" · ")}
+          {isDestructiveChangeRequest(changeRequest) ? (
+            <span className="shrink-0 rounded-md border border-review/35 bg-review/17 px-1.5 py-0.5 font-medium text-[11px] text-review-strong dark:text-review-soft">
+              {messages.operation.destructive}
             </span>
           ) : null}
         </div>
@@ -466,13 +556,25 @@ function ReviewChangeRequestRow({
         <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs">
           <span className="truncate">{getChangeRequestScopeName(changeRequest, messages)}</span>
           <span>·</span>
-          <span>{getChangeRequestOperationLabel(changeRequest, messages)}</span>
-          <span>·</span>
+          {changedFields.length > 0 ? (
+            <>
+              <span className="max-w-full truncate">
+                {fmt(messages.operation.changedFields, {
+                  fields: `${changedFields.join(messages.operation.listSeparator)}${hasMoreFields ? "…" : ""}`,
+                })}
+              </span>
+              <span>·</span>
+            </>
+          ) : null}
           <SourceAttributionInline
             channelLabel={submissionIdentity.channelLabel}
             className="min-w-0 truncate"
             credentialLabel={submissionIdentity.credentialLabel}
-            owner={submissionIdentity.ownerLabel}
+            owner={
+              <PersonLink person={changeRequest.submittedByUser} within>
+                {submissionIdentity.ownerLabel}
+              </PersonLink>
+            }
             showChannel={false}
           />
           {changeRequest.sourceAttribution?.playbook ? (
@@ -485,9 +587,13 @@ function ReviewChangeRequestRow({
         </div>
       </div>
       <div className="flex min-w-0 items-center justify-between gap-3 text-muted-foreground text-xs md:justify-end">
-        <span className="hidden min-w-0 truncate md:block">
-          {getChangeRequestSummary(changeRequest, messages)}
-        </span>
+        {showsStatus ? (
+          <span className="min-w-0 truncate">
+            {changeRequest.status === "approved"
+              ? getChangeRequestReviewMessage(changeRequest, messages)
+              : statusLabel}
+          </span>
+        ) : null}
         <span
           className="shrink-0 font-mono text-[11px] transition-colors group-hover:text-foreground"
           data-testid="change-request-updated-at"

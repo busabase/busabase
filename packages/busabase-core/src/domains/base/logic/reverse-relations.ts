@@ -853,6 +853,41 @@ export const resolveReverseRelationPatch = async <T extends Record<string, unkno
   return patchOptions;
 };
 
+/**
+ * Restoring a deleted reverse column must not break the rules a create enforces:
+ * its forward field has to be live (or the column would come back as an orphan
+ * that reads nothing and refuses edits), and the forward field may have only one
+ * live reverse column (a new one may have been added while this one was gone).
+ */
+export const assertReverseColumnRestorableOrThrow = async (
+  db: Db,
+  field: { id: string; slug: string; type: string; options: Record<string, unknown> | null },
+) => {
+  if (field.type !== "relation") return;
+  const forwardFieldId = reverseOfFieldIdOf(field as FieldLike);
+  if (!forwardFieldId) return;
+  const [forward] = await db
+    .select({ id: busabaseBaseFields.id })
+    .from(busabaseBaseFields)
+    .where(and(eq(busabaseBaseFields.id, forwardFieldId), isNull(busabaseBaseFields.deletedAt)))
+    .limit(1);
+  if (!forward) {
+    throw badReverseOptions(
+      field.slug,
+      "forward_not_found",
+      "its forward relation field has been deleted. Restore that field first.",
+    );
+  }
+  const other = await findReverseColumnOf(db, forwardFieldId);
+  if (other && other.id !== field.id) {
+    throw badReverseOptions(
+      field.slug,
+      "duplicate_reverse",
+      `its forward field already has another reverse column ("${other.slug}"). Delete that column first.`,
+    );
+  }
+};
+
 /** Refuse to delete a forward field while its reverse column is still live. */
 export const assertForwardFieldDeletableOrThrow = async (
   db: Db,
@@ -941,5 +976,25 @@ export const assertNoReverseRelationQueryOrThrow = (
         `Filter the linked Base by its forward relation field instead. / 反向关联列暂不支持筛选、排序和分组。`,
       data: { slug, reason: "reverse_relation_not_queryable" },
     });
+  }
+};
+
+/**
+ * A saved view's filters, sorts and board grouping run as queries every time the
+ * view opens, so a view naming a reverse column would save fine and then fail on
+ * every load. Refuse it when the view is saved instead.
+ */
+export const assertViewConfigQueryableOrThrow = (
+  fields: ReadonlyArray<FieldLike>,
+  config:
+    | { filters?: unknown; sorts?: unknown; stackByFieldSlug?: string | null }
+    | null
+    | undefined,
+) => {
+  if (!config) return;
+  assertNoReverseRelationQueryOrThrow(fields, collectFieldSlugs(config.filters), "filter");
+  assertNoReverseRelationQueryOrThrow(fields, collectFieldSlugs(config.sorts), "sort");
+  if (config.stackByFieldSlug) {
+    assertNoReverseRelationQueryOrThrow(fields, [config.stackByFieldSlug], "group");
   }
 };

@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
 import type {
   AgentCatalogEntryVO,
+  AgentComputersVO,
   AgentConnectionVO,
   AgentSessionVO,
 } from "busabase-contract/domains/agents/types";
@@ -68,6 +69,7 @@ const UNAVAILABLE_LOCAL_ENTRY: AgentCatalogEntryVO = {
 
 const SESSION: AgentSessionVO = {
   id: "sess-1",
+  title: null,
   slug: "claude-acp",
   agentName: "Claude Code",
   transport: "local-subprocess",
@@ -98,6 +100,8 @@ type ConnectBuda = (input: {
 function stubOrpc(options: {
   catalog?: () => Promise<AgentCatalogEntryVO[]>;
   connections?: () => Promise<AgentConnectionVO[]>;
+  computers?: () => Promise<AgentComputersVO>;
+  addAgent?: ReturnType<typeof vi.fn>;
   create?: ReturnType<typeof vi.fn<CreateSession>>;
   connectBuda?: ReturnType<typeof vi.fn<ConnectBuda>>;
 }) {
@@ -119,6 +123,20 @@ function stubOrpc(options: {
         queryOptions: () => ({ queryKey: ["agents", "catalog"], queryFn: catalogFn }),
         queryKey: () => ["agents", "catalog"],
       },
+      computers: {
+        list: {
+          queryOptions: () => ({
+            queryKey: ["agents", "computers"],
+            queryFn:
+              options.computers ??
+              (async () => ({ enabled: false, connectCommand: null, computers: [] })),
+          }),
+          queryKey: () => ["agents", "computers"],
+        },
+        addAgent: { call: options.addAgent ?? vi.fn() },
+        rename: { mutationOptions: () => ({ mutationFn: vi.fn() }) },
+        disconnect: { mutationOptions: () => ({ mutationFn: vi.fn() }) },
+      },
       connections: {
         connectBuda: { mutationOptions: () => ({ mutationFn: options.connectBuda ?? vi.fn() }) },
         list: {
@@ -135,7 +153,7 @@ function stubOrpc(options: {
       },
       sessions: {
         list: { queryKey: () => ["agents", "sessions", "list"] },
-        create: { mutationOptions: () => ({ mutationFn: create }) },
+        create: { mutationOptions: () => ({ mutationFn: create }), call: create },
       },
     },
   } as unknown as BusabaseQueryUtils;
@@ -144,6 +162,8 @@ function stubOrpc(options: {
 function renderView(options: {
   catalog?: () => Promise<AgentCatalogEntryVO[]>;
   connections?: () => Promise<AgentConnectionVO[]>;
+  computers?: () => Promise<AgentComputersVO>;
+  addAgent?: ReturnType<typeof vi.fn>;
   create?: ReturnType<typeof vi.fn<CreateSession>>;
   connectBuda?: ReturnType<typeof vi.fn<ConnectBuda>>;
   onBack?: () => void;
@@ -168,6 +188,123 @@ function renderView(options: {
   );
   return { onBack, onConnected, client, orpc, ...rendered };
 }
+
+describe("AgentsAddView — agents on the person's computers", () => {
+  afterEach(cleanup);
+
+  const COMMAND = "npx -y busabase-cli@latest daemon start";
+  const agent = (agentSlug: string, name: string, more: object = {}) => ({
+    agentSlug,
+    slug: `computer:mac:${agentSlug}`,
+    name,
+    alias: null,
+    featured: false,
+    added: false,
+    state: "ready" as const,
+    setupUrl: "https://example.com/setup",
+    install: null,
+    signIn: null,
+    ...more,
+  });
+  const computers = (online = true): AgentComputersVO => ({
+    enabled: true,
+    connectCommand: COMMAND,
+    computers: [
+      {
+        id: "mac",
+        name: "Studio Mac",
+        platform: "darwin",
+        online,
+        lastSeenAt: null,
+        updateNeeded: false,
+        agents: [
+          agent("claude-acp", "Claude Code", { added: true }),
+          agent("gemini", "Gemini CLI"),
+          agent("cursor", "Cursor", {
+            state: "not_installed",
+            install: "npm i -g cursor-agent",
+            signIn: "cursor-agent login",
+          }),
+        ],
+      },
+    ],
+  });
+
+  it("shows how to connect the first computer, and nothing about ones that cannot be", async () => {
+    renderView({
+      computers: async () => ({ enabled: true, connectCommand: COMMAND, computers: [] }),
+    });
+    expect(await screen.findByTestId("connect-computer-guide")).toBeTruthy();
+    expect(screen.getByText(COMMAND)).toBeTruthy();
+    cleanup();
+
+    renderView({});
+    await screen.findByText("Claude Code");
+    expect(screen.queryByTestId("computer-agents")).toBeNull();
+  });
+
+  it("starts a chat with an agent that is there, adding it first when it is new", async () => {
+    const create = vi.fn<CreateSession>(async ({ slug }) => ({ ...SESSION, slug }));
+    const addAgent = vi.fn(async () => ({ slug: "computer:mac:gemini" }));
+    const { onConnected } = renderView({ computers: async () => computers(), create, addAgent });
+
+    const panel = within(await screen.findByTestId("agent-computer"));
+    fireEvent.click(panel.getByRole("button", { name: "Start chat" }));
+    await waitFor(() => expect(onConnected).toHaveBeenCalledWith("computer:mac:claude-acp"));
+    expect(addAgent).not.toHaveBeenCalled();
+
+    fireEvent.click(panel.getByRole("button", { name: "2 more agents" }));
+    fireEvent.change(panel.getByRole("searchbox"), { target: { value: "gem" } });
+    expect(panel.queryByText("Cursor")).toBeNull();
+    fireEvent.click(panel.getAllByRole("button", { name: "Start chat" })[1] as HTMLElement);
+    await waitFor(() => expect(onConnected).toHaveBeenCalledWith("computer:mac:gemini"));
+    expect(addAgent).toHaveBeenCalledWith({ computerId: "mac", agentSlug: "gemini" });
+  });
+
+  it("says how to install one that is not there", async () => {
+    renderView({ computers: async () => computers() });
+    const panel = within(await screen.findByTestId("agent-computer"));
+    fireEvent.click(panel.getByRole("button", { name: "2 more agents" }));
+    fireEvent.click(panel.getByRole("button", { name: "How to install" }));
+    expect(panel.getByText("npm i -g cursor-agent")).toBeTruthy();
+    expect(panel.getByText("cursor-agent login")).toBeTruthy();
+  });
+
+  it("calls a new computer connected once it is online, and not offline before that", async () => {
+    let now: AgentComputersVO = { enabled: true, connectCommand: COMMAND, computers: [] };
+    const { client } = renderView({ computers: async () => now });
+    await screen.findByTestId("connect-computer-guide");
+
+    now = computers(false);
+    await client.invalidateQueries();
+    const panel = within(await screen.findByTestId("agent-computer"));
+    expect(panel.getByText("connecting…")).toBeTruthy();
+    expect(panel.queryByText("Offline")).toBeNull();
+    expect(panel.queryByText(COMMAND)).toBeNull();
+    expect(screen.queryByText("Studio Mac is connected.")).toBeNull();
+
+    now = computers(true);
+    await client.invalidateQueries();
+    expect(await screen.findByText("Studio Mac is connected.")).toBeTruthy();
+    expect(panel.getByText("Online")).toBeTruthy();
+
+    // It went away later: that is offline, and no longer "connected".
+    now = computers(false);
+    await client.invalidateQueries();
+    expect(await panel.findByText("Offline")).toBeTruthy();
+    expect(screen.queryByText("Studio Mac is connected.")).toBeNull();
+  });
+
+  it("starts nothing on a computer that is off, and says how to bring it back", async () => {
+    renderView({ computers: async () => computers(false) });
+    const panel = within(await screen.findByTestId("agent-computer"));
+    expect(panel.getByText("Offline")).toBeTruthy();
+    expect(panel.getByText(COMMAND)).toBeTruthy();
+    expect((panel.getByRole("button", { name: "Start chat" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+  });
+});
 
 describe("AgentsAddView — persistent shell", () => {
   afterEach(() => {

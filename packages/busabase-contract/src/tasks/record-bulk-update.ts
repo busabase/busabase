@@ -1,3 +1,4 @@
+import { changeMessage } from "../contract/create-message";
 import type { BusabaseTaskClient, TaskDefinition } from "./types";
 
 export interface RecordBulkUpdateInput {
@@ -38,7 +39,11 @@ export const recordBulkUpdateTask: TaskDefinition<RecordBulkUpdateInput> = {
       description:
         'JSON array of {recordId, fields, baseCommitId?, message?}, e.g. [{"recordId":"rec_1","fields":{"status":"published"}}].',
     },
-    { name: "message", kind: "string", description: "Reviewer-facing message for the batch." },
+    {
+      name: "message",
+      kind: "string",
+      description: changeMessage("Mark the 12 leads from the June webinar as contacted"),
+    },
     { name: "submittedBy", kind: "string", description: "Producer label recorded on the change." },
     {
       name: "idempotencyKey",

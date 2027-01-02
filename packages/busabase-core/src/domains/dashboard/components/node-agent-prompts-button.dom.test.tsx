@@ -46,6 +46,7 @@ const connection = (
         createdAt: "2026-09-14T00:00:00.000Z",
         lastActivityAt: "2026-09-14T00:00:00.000Z",
         error: null,
+        title: null,
         modelOption: null,
       }
     : null,

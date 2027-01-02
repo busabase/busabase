@@ -26,6 +26,7 @@ import {
   WhiteboardDocumentSchema,
   WorkflowDocumentSchema,
 } from "../domains/rich-node/types";
+import { changeMessage } from "./create-message";
 
 // The node types this endpoint accepts — each owns exactly one document.
 // Multi-file types (skill/drive/airapp) and relational types (base/form) are
@@ -112,9 +113,7 @@ export const updateNodeContentInputSchema = z.object({
     .string()
     .optional()
     .default(DEFAULT_NODE_CONTENT_MESSAGE)
-    .describe(
-      'Explanation shown to the human reviewer. Write a conventional-commit style subject — imperative verb + what + why, e.g. "Add rollback steps to the deploy runbook".',
-    ),
+    .describe(changeMessage("Add rollback steps to the deploy runbook")),
   submittedBy: z.string().optional().default("local-producer"),
   // Server-decided, not client-decided: `shouldAutoMerge(autoMerge, hasWrite) =
   // autoMerge !== false && hasWrite`. Omitted/true merges immediately IF the

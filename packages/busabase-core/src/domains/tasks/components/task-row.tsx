@@ -4,7 +4,7 @@ import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-quer
 import type { TaskVO } from "busabase-contract/domains/tasks/types";
 import { Button } from "kui/button";
 import { SPALink as Link } from "openlib/ui/dashboard";
-import { UserAvatar } from "../../dashboard/components/identity";
+import { PersonFace } from "../../people/components/person-name";
 import { useTakenNotice } from "../hooks/use-taken-notice";
 import { useTaskActions } from "../hooks/use-task-actions";
 import { useTaskCopy } from "../hooks/use-task-copy";
@@ -54,7 +54,7 @@ export function TaskRow({ heading, hideGroup, onOpen, onTaken, orpc, task }: Pro
       data-task-row={task.id}
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <UserAvatar className="size-8" fallbackId={person.id} user={person} />
+        <PersonFace className="size-8" user={person} />
         <div className="min-w-48 flex-1">
           <div className="flex min-w-0 items-center gap-1.5">
             <TaskLink

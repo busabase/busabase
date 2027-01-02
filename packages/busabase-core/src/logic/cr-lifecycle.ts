@@ -1969,6 +1969,7 @@ const decodeChangeRequestCursor = (cursor: string): { createdAt: Date; id: strin
 const mineActorId = () => resolveActorId("local-editor");
 
 type ChangeRequestListFilters = {
+  submittedBy?: string;
   status?: ChangeRequestPO["status"][];
   mine?: boolean;
   affectsNodeId?: string;
@@ -2009,6 +2010,9 @@ const buildChangeRequestListFilters = (
       ? eq(busabaseChangeRequests.submittedBy, mineActorId())
       : isNull(busabaseChangeRequests.heldFor),
   );
+  if (input.submittedBy) {
+    filters.push(eq(busabaseChangeRequests.submittedBy, input.submittedBy));
+  }
   if (input.waitingIds) filters.push(inArray(busabaseChangeRequests.id, input.waitingIds));
   if (!input.affectsNodeId) return filters;
 
@@ -2083,7 +2087,7 @@ export const LIST_MAX_OPERATIONS_PER_CHANGE_REQUEST = 5;
  * Keyset-paginated change request list mirroring listRecordsPaged. Orders by
  * (createdAt DESC, id DESC) and walks backwards via an opaque base64 cursor.
  * `status` narrows to specific statuses (inbox tabs); `mine` narrows to the
- * acting user's submissions.
+ * acting user's submissions, `submittedBy` to somebody else's.
  */
 export const listChangeRequestsPaged = async (
   input?: z.input<typeof listChangeRequestsPagedInputSchema>,
@@ -2263,15 +2267,17 @@ const matchesInboxFilter = (
 ) => {
   if (waitingIds && !waitingIds.has(row.id)) return false;
   if (input.status && input.status.length > 0 && !input.status.includes(row.status)) return false;
+  if (input.submittedBy && row.submittedBy !== input.submittedBy) return false;
   return input.mine ? row.submittedBy === mineActorId() : row.heldFor === null;
 };
 
-const countInboxCandidateRows = (rows: InboxCandidateRow[]) => {
+/** By status only what `submittedBy` sent; `created` is always the caller's own. */
+const countInboxCandidateRows = (rows: InboxCandidateRow[], submittedBy?: string) => {
   const statusCount = new Map<string, number>();
   let created = 0;
   const actorId = mineActorId();
   for (const row of rows) {
-    if (row.heldFor === null) {
+    if (row.heldFor === null && (!submittedBy || row.submittedBy === submittedBy)) {
       statusCount.set(row.status, (statusCount.get(row.status) ?? 0) + 1);
     }
     if (row.submittedBy === actorId) created += 1;
@@ -2306,7 +2312,13 @@ export const getInboxSnapshot = async (input?: z.input<typeof inboxSnapshotInput
       })
       .from(busabaseChangeRequests)
       .where(
-        and(eq(busabaseChangeRequests.spaceId, spaceId), isNull(busabaseChangeRequests.heldFor)),
+        and(
+          eq(busabaseChangeRequests.spaceId, spaceId),
+          isNull(busabaseChangeRequests.heldFor),
+          parsed.submittedBy
+            ? eq(busabaseChangeRequests.submittedBy, parsed.submittedBy)
+            : undefined,
+        ),
       )
       .groupBy(busabaseChangeRequests.status);
     const [mineRow] = await db
@@ -2336,7 +2348,7 @@ export const getInboxSnapshot = async (input?: z.input<typeof inboxSnapshotInput
     candidateRows = rows.length;
     const allRows = await keepVisibleChangeRequestCandidates(rows);
     visibleRows = allRows.length;
-    counts = countInboxCandidateRows(allRows);
+    counts = countInboxCandidateRows(allRows, parsed.submittedBy);
     const wanted = waitingIds && new Set(waitingIds);
     matchingIds = allRows
       .filter((row) => matchesInboxFilter(row, parsed, wanted))

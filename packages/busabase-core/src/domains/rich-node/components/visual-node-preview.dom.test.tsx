@@ -160,6 +160,9 @@ const workflowDetail: Extract<NodeDetailVO, { type: "workflow" }> = {
 };
 
 const agents = {
+  catalog: {
+    queryOptions: () => ({ queryKey: ["agents", "catalog"], queryFn: async () => [] }),
+  },
   connections: {
     list: { queryOptions: () => ({ queryKey: ["agents"], queryFn: async () => [] }) },
   },

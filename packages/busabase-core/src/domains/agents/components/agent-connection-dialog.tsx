@@ -15,12 +15,13 @@ import {
 import { Input } from "kui/input";
 import { Label } from "kui/label";
 import { Loader2, Pencil } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { toast } from "sonner";
 import { useCoreI18n, useCoreLocale } from "../../../i18n";
+import { agentComputerMessages } from "../../../i18n/agent-computers";
 import { agentConnectionCopy } from "../../../i18n/agent-connection-copy";
 import { presentCoreError } from "../../../i18n/localize-error";
-import { formatUserRefLabel } from "../../dashboard/helpers/format";
+import { PersonName } from "../../people/components/person-name";
 
 export function AgentConnectionDialog({
   orpc,
@@ -38,6 +39,7 @@ export function AgentConnectionDialog({
   const messages = useCoreI18n();
   const locale = useCoreLocale();
   const copy = agentConnectionCopy(locale);
+  const computerCopy = agentComputerMessages[locale];
   const queryClient = useQueryClient();
   const nameId = useId();
   const [name, setName] = useState("");
@@ -75,19 +77,39 @@ export function AgentConnectionDialog({
     if (!rename.isPending) onClose();
   };
 
-  const fields = detail
-    ? [
-        [copy.provider, detail.provider === "buda" ? "Buda" : "ACPRouter"],
-        [copy.transport, copy.remote],
-        [copy.status, copy[detail.status]],
-        [copy.providerName, detail.providerAgentName],
-        [copy.agentId, detail.agentId],
-        [copy.connectedBy, formatUserRefLabel(detail.connectedBy, null, messages)],
-        ...(detail.routerWorkspaceName ? [[copy.workspace, detail.routerWorkspaceName]] : []),
-        ...(detail.routerWorkspaceId ? [[copy.workspaceId, detail.routerWorkspaceId]] : []),
-        ...(detail.deviceId ? [[copy.deviceId, detail.deviceId]] : []),
-      ]
-    : [];
+  const fields: (readonly [label: string, value: ReactNode])[] = !detail
+    ? []
+    : detail.computer
+      ? [
+          [computerCopy.runsOn, detail.computer.name] as const,
+          [
+            copy.status,
+            detail.computer.online ? computerCopy.online : computerCopy.offline,
+          ] as const,
+          [copy.providerName, detail.providerAgentName] as const,
+          [
+            copy.connectedBy,
+            <PersonName className="" key="by" user={detail.connectedBy} />,
+          ] as const,
+        ]
+      : [
+          [copy.provider, detail.provider === "buda" ? "Buda" : "ACPRouter"] as const,
+          [copy.transport, copy.remote] as const,
+          [copy.status, copy[detail.status]] as const,
+          [copy.providerName, detail.providerAgentName] as const,
+          [copy.agentId, detail.agentId] as const,
+          [
+            copy.connectedBy,
+            <PersonName className="" key="by" user={detail.connectedBy} />,
+          ] as const,
+          ...(detail.routerWorkspaceName
+            ? [[copy.workspace, detail.routerWorkspaceName] as const]
+            : []),
+          ...(detail.routerWorkspaceId
+            ? [[copy.workspaceId, detail.routerWorkspaceId] as const]
+            : []),
+          ...(detail.deviceId ? [[copy.deviceId, detail.deviceId] as const] : []),
+        ];
 
   return (
     <Dialog
@@ -219,7 +241,9 @@ export function AgentConnectionDialog({
                   </div>
                 ))}
               </dl>
-              <p className="text-muted-foreground text-xs">{copy.statusHint}</p>
+              {detail.computer ? null : (
+                <p className="text-muted-foreground text-xs">{copy.statusHint}</p>
+              )}
             </div>
           </div>
         ) : null}

@@ -32,6 +32,7 @@ const orpc = {
   },
   tasks: { get: query("task", readTask) },
   assets: { get: query("asset") },
+  spaces: { person: query("person") },
 } as unknown as BusabaseQueryUtils;
 
 const show = (

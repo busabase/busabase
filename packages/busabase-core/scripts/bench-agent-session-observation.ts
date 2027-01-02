@@ -125,6 +125,7 @@ try {
       createdAt: now,
       lastActivityAt: now,
       error: null,
+      title: null,
       modelOption: null,
     }),
   );

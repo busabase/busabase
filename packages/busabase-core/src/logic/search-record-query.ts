@@ -3,13 +3,12 @@ import "server-only";
 import {
   and,
   asc,
+  count,
   desc,
   eq,
   gt,
   gte,
-  ilike,
   inArray,
-  like,
   lt,
   lte,
   or,
@@ -20,17 +19,13 @@ import {
 import type { DbInstance } from "../db";
 import { busabaseCommits, busabaseFieldValues } from "../db/schema";
 import { busabaseBases } from "../domains/base/schema";
-
-/** Ordinary search treats LIKE metacharacters as text; grep owns patterns. */
-export const literalSearchPattern = (query: string): string =>
-  `%${query.replace(/[\\%_]/g, "\\$&")}%`;
-
-/**
- * A substring with no three consecutive word characters cannot use a selective
- * trigram lookup. Count Unicode characters so two-character CJK queries retain
- * substring semantics. Conservative fallback also covers separated short words.
- */
-export const needsScopedRecordScan = (query: string): boolean => !/[\p{L}\p{N}]{3}/u.test(query);
+import {
+  fullTextLookup,
+  hasTrigram,
+  indexedContains,
+  scannedContains,
+  scannedTextMatch,
+} from "./text-match";
 
 /**
  * Matching field values one search ranks: the newest this many, plus however
@@ -72,76 +67,30 @@ const RANGE_LOOKUP_MAX_MS = 300;
  */
 const ID_RANGE_SLACK_MS = 60 * 60_000;
 
-/** Lowercasing changes nothing (CJK, digits, symbols): LIKE and ILIKE agree, and LIKE skips the case folding. */
-const isCaseless = (query: string): boolean => query.toLowerCase() === query.toUpperCase();
-
-/** Every letter that has case is ASCII, so folding ASCII alone matches ILIKE. */
-const hasOnlyAsciiCase = (query: string): boolean =>
-  [...query].every((char) => char.toLowerCase() === char.toUpperCase() || char <= "\u007f");
-
-/**
- * One run of letters/digits parses to a single lexeme. A value holding that
- * lexeme holds the query as a substring, so the substring test already finds
- * every full-text match.
- */
-const isSingleWord = (query: string): boolean => /^[\p{L}\p{N}]+$/u.test(query);
-
-/** Substring test the trigram indexes can answer (only for inputs with trigrams). */
-const indexedSubstring = (query: string): SQL => {
-  const pattern = literalSearchPattern(query);
-  const contains = isCaseless(query) ? like : ilike;
-  return (
-    or(
-      contains(busabaseFieldValues.valueText, pattern),
-      contains(busabaseFieldValues.fieldSlug, pattern),
-    ) ?? sql`false`
-  );
-};
-
-/**
- * `column` contains `text`, as cheaply as the text allows. ILIKE folds the
- * whole value through the database locale on every row; folding under the C
- * collation (ASCII only) costs a fraction and gives the same answer when every
- * cased letter in `text` is ASCII, and caseless text needs no folding at all.
- * `strpos` is also invisible to the trigram indexes, so a pattern with no
- * trigrams can never turn into a read of the whole index across every space.
- */
-const scannedContains = (column: SQLWrapper, text: string): SQL =>
-  isCaseless(text)
-    ? sql`strpos(${column}, ${text}) > 0`
-    : hasOnlyAsciiCase(text)
-      ? sql`strpos(lower(${column} collate "C"), ${text.toLowerCase()}) > 0`
-      : sql`strpos(lower(${column}), lower(${text})) > 0`;
-
-const fullTextMatch = (query: string): SQL =>
-  sql`to_tsvector('simple', coalesce(${busabaseFieldValues.valueText}, '')) @@ plainto_tsquery('simple', ${query})`;
-
 /**
  * Whether a field value matches, for scanning row by row: the query as a
  * substring of the value or the field slug, or — for a multi-word query — full
- * text. A full-text match holds every word of the query as a substring, so
- * those cheap tests run first and `to_tsvector` parses only the rows that pass.
+ * text.
  */
-const scannedMatch = (query: string): SQL => {
-  const substring =
-    or(
-      scannedContains(busabaseFieldValues.valueText, query),
-      scannedContains(busabaseFieldValues.fieldSlug, query),
-    ) ?? sql`false`;
-  if (isSingleWord(query)) return substring;
-  const words = query.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  const everyWord = and(
-    ...words.map((word) => scannedContains(busabaseFieldValues.valueText, word)),
-    fullTextMatch(query),
-  );
-  return or(substring, everyWord) ?? substring;
-};
+const scannedMatch = (query: string): SQL =>
+  or(
+    scannedTextMatch(busabaseFieldValues.valueText, query),
+    scannedContains(busabaseFieldValues.fieldSlug, query),
+  ) ?? sql`false`;
 
-/** The same match, in the form the trigram and full-text indexes can answer. */
-const indexedMatch = (query: string): SQL =>
-  isSingleWord(query)
-    ? indexedSubstring(query)
-    : (or(indexedSubstring(query), fullTextMatch(query)) ?? indexedSubstring(query));
+/**
+ * The conditions whose matches together are the query's, each for a lookup of
+ * its own, or none when no index can answer it. Substring and full text are
+ * not one lookup: its bitmap would have every value checked again for both,
+ * and `to_tsvector` over the ones that only hold the words apart took 1.0 of
+ * 1.3 seconds, while the full-text index alone is exact.
+ */
+const indexedMatches = (query: string): SQL[] => {
+  if (!hasTrigram(query)) return [];
+  const { fieldSlug, valueText } = busabaseFieldValues;
+  const substring = or(indexedContains(valueText, query), indexedContains(fieldSlug, query));
+  return [substring, fullTextLookup(valueText, query)].filter((match) => match !== undefined);
+};
 
 const fieldValueIdAt = (epochMs: number) => `fvl${Math.max(0, epochMs).toString(36)}`;
 
@@ -245,6 +194,14 @@ type MatchRecord = Pick<
   "id" | "recordId" | "changeRequestId" | "updatedAt" | "createdAt"
 >;
 
+/** The same order for rows already read. */
+const byTime =
+  (oldestFirst: boolean) =>
+  (left: MatchRow, right: MatchRow): number =>
+    oldestFirst
+      ? left.at - right.at || (left.id < right.id ? -1 : 1)
+      : right.at - left.at || (left.id < right.id ? 1 : -1);
+
 /** Rows found through an index or by update time carry their write time as `updatedAt`. */
 const timedByUpdate = (row: MatchRecord): MatchRow => ({ ...row, at: row.updatedAt.getTime() });
 
@@ -296,6 +253,8 @@ interface WindowInput {
    * whole range is scanned, as when it times out.
    */
   rangeTimeoutMs?: number;
+  /** A space with at most this many values is read outright; defaults to `SMALL_SPACE_VALUES`. */
+  smallSpaceValues?: number;
 }
 
 const order = (oldestFirst: boolean) =>
@@ -361,34 +320,97 @@ export const withinTime = async <T>(
 /**
  * The newest `rows + 1` matches the indexes can find — current and legacy ids
  * alike — in bitmap scans only (an ordered walk would read the space instead
- * of the index). `null` means it could not finish in `timeoutMs` (common
- * trigrams around a rare phrase) and scanning has to answer instead.
+ * of the index, and a sequential scan every space). `null` means it could not
+ * finish in `timeoutMs` (common trigrams around a rare phrase) and scanning has
+ * to answer instead.
  */
 const indexWindow = async (
   db: DbInstance,
   input: WindowInput & { range: IdRange },
+  lookups: SQL[],
   timeoutMs: number,
 ): Promise<{ matches: MatchRow[]; truncated: boolean } | null> => {
   // An expression, so the id regions stay filters: ANDing the primary key's
   // bitmap for the whole space costs more than the match bitmap itself.
   const id = sql`(${busabaseFieldValues.id} || '')`;
-  const rows = await withinTime(db, timeoutMs, async (savepoint) => {
-    await savepoint.execute(sql`select set_config('enable_indexscan', 'off', true)`);
+  const until = Date.now() + timeoutMs;
+  const found = await withinTime(db, timeoutMs, async (savepoint) => {
+    await savepoint.execute(
+      sql`select set_config('enable_indexscan', 'off', true), set_config('enable_seqscan', 'off', true)`,
+    );
+    const rowsById = new Map<string, MatchRow>();
+    for (const [index, match] of lookups.entries()) {
+      if (index > 0) await limitStatements(savepoint, until - Date.now());
+      const rows = await savepoint
+        .select(matchColumns)
+        .from(busabaseFieldValues)
+        .where(
+          and(
+            input.eligibility,
+            sql`(${currentRegion(id, input.range)} or ${legacyRegion(id, input.range)})`,
+            match,
+          ),
+        )
+        .orderBy(...timeOrder(input.oldestFirst))
+        .limit(input.rows + 1);
+      for (const row of rows) rowsById.set(row.id, timedByUpdate(row));
+    }
+    return [...rowsById.values()].sort(byTime(input.oldestFirst));
+  });
+  if (!found) return null;
+  return { matches: found.slice(0, input.rows + 1), truncated: found.length > input.rows };
+};
+
+/** Values a space may hold for its own to be read outright; at most about 0.15 s. */
+const SMALL_SPACE_VALUES = 50_000;
+
+/**
+ * Every match of a space with few values, by reading exactly those through its
+ * Bases. The scan below walks ids, and those of all spaces lie mixed: a space
+ * with 5,000 values had millions of other spaces' to step over, and a search
+ * for a two-character word ended after 2.5 s without reaching its own. `null`
+ * for a larger space, or when it did not finish in `timeoutMs`.
+ */
+const smallSpaceMatches = async (
+  db: DbInstance,
+  input: WindowInput & { spaceId: string },
+  timeoutMs: number,
+): Promise<MatchSet | null> => {
+  const smallSpaceValues = input.smallSpaceValues ?? SMALL_SPACE_VALUES;
+  if (smallSpaceValues <= 0 || timeoutMs < MIN_STATEMENT_MS) return null;
+  const until = Date.now() + timeoutMs;
+  const inOwnBase = inArray(
+    busabaseFieldValues.baseId,
+    db
+      .select({ id: busabaseBases.id })
+      .from(busabaseBases)
+      .where(eq(busabaseBases.spaceId, input.spaceId)),
+  );
+  const own = await withinTime(db, Math.min(RANGE_LOOKUP_MAX_MS, timeoutMs), async (savepoint) => {
+    const values = savepoint
+      .select({ one: sql`1`.as("one") })
+      .from(busabaseFieldValues)
+      .where(inOwnBase)
+      .limit(smallSpaceValues + 1)
+      .as("own_values");
+    const [counted] = await savepoint.select({ values: count() }).from(values);
+    return counted?.values ?? 0;
+  });
+  if (own === null || own > smallSpaceValues) return null;
+  const rows = await withinTime(db, until - Date.now(), async (savepoint) => {
+    await savepoint.execute(sql`select set_config('enable_seqscan', 'off', true)`);
     return savepoint
       .select(matchColumns)
       .from(busabaseFieldValues)
-      .where(
-        and(
-          input.eligibility,
-          sql`(${currentRegion(id, input.range)} or ${legacyRegion(id, input.range)})`,
-          indexedMatch(input.query),
-        ),
-      )
+      .where(and(input.eligibility, inOwnBase, scannedMatch(input.query)))
       .orderBy(...timeOrder(input.oldestFirst))
       .limit(input.rows + 1);
   });
   if (!rows) return null;
-  return { matches: rows.map(timedByUpdate), truncated: rows.length > input.rows };
+  return {
+    rows: rows.slice(0, input.rows).map(timedByUpdate),
+    truncated: rows.length > input.rows,
+  };
 };
 
 /**
@@ -438,8 +460,8 @@ interface ScanState extends MatchSet {
  * of a step is capped at the time left, so a step that would overrun stops
  * the scan with what was found instead of failing the search. Step sizes
  * follow the measured speed toward a fraction of the time left. With
- * `giveUpWhenSparse`, it also stops as soon as the matches found so far, at
- * the speed measured so far, would not fill the window before `scanUntil`.
+ * `fillWithinMs`, it also stops as soon as the matches found so far, at the
+ * speed measured so far, would take longer than that to fill the window.
  */
 const scanSpace = async (
   db: DbInstance,
@@ -447,7 +469,7 @@ const scanSpace = async (
     range: IdRange;
     from: ScanState;
     until: number;
-    giveUpWhenSparse?: boolean;
+    fillWithinMs?: number;
     progress?: MatchProgress;
   },
 ): Promise<ScanState> => {
@@ -501,12 +523,12 @@ const scanSpace = async (
       return { rows, truncated: false, finished: true, cursor, stepRows, scannedRows, scannedMs };
     }
     cursor = step.edge.id;
-    if (input.giveUpWhenSparse) {
+    if (input.fillWithinMs !== undefined) {
       const fillMs =
         rows.length === 0
           ? Number.POSITIVE_INFINITY
           : ((input.rows + 1 - rows.length) * scannedMs) / rows.length;
-      if (fillMs > input.scanUntil - Date.now()) {
+      if (fillMs > input.fillWithinMs) {
         return { rows, truncated: true, finished: false, cursor, stepRows, scannedRows, scannedMs };
       }
     }
@@ -522,12 +544,15 @@ const scanSpace = async (
 /** A current id's write time is in its name (`fvl` + base36 epoch ms). */
 const currentIdTime = (id: string) => Number.parseInt(id.slice(3, 11), 36);
 
+/** An index lookup answers in about this; only a word that fills the window sooner is scanned for. */
+const INDEX_LOOKUP_MS = 200;
+
 /**
  * Matches among the space's ids. The newest part of the space is scanned
  * first, for at most a third of the time and only while matches turn up fast
- * enough to fill the window; a common word fills it there. Otherwise the
- * indexes are asked, under a cap, for the newest matches
- * anywhere in the space, legacy ids included — a rare word is answered
+ * enough to fill the window before an index would have answered; a common word
+ * fills it there. Otherwise the indexes are asked, under a cap, for the newest
+ * matches anywhere in the space, legacy ids included — a rare word is answered
  * completely. An input the indexes cannot answer (no trigrams) or cannot
  * answer in time goes on scanning until the window is full or the time runs
  * out.
@@ -547,20 +572,21 @@ const spaceMatches = async (
     scannedRows: 0,
     scannedMs: 0,
   };
+  const lookups = indexedMatches(input.query);
   const first = await scanSpace(db, {
     ...input,
     from: start,
     until: startedAt + budgetMs / 3,
-    giveUpWhenSparse: true,
+    fillWithinMs: lookups.length > 0 ? INDEX_LOOKUP_MS : budgetMs,
   });
   if (first.rows.length > input.rows || first.finished) {
     return { matches: first.rows, truncated: first.truncated, legacyIncluded: false };
   }
   const indexTimeoutMs = Math.min(input.indexTimeoutMs, input.scanUntil - Date.now());
   const indexed =
-    needsScopedRecordScan(input.query) || indexTimeoutMs < MIN_STATEMENT_MS
+    lookups.length === 0 || indexTimeoutMs < MIN_STATEMENT_MS
       ? null
-      : await indexWindow(db, input, indexTimeoutMs);
+      : await indexWindow(db, input, lookups, indexTimeoutMs);
   if (indexed) {
     const seen = new Set(indexed.matches.map((match) => match.id));
     const extra = first.rows.filter((match) => !seen.has(match.id));
@@ -594,6 +620,11 @@ export const findRecordMatches = async (
   // These statements are many and short; compiling one costs more (~300 ms)
   // than running it. Local to this search's transaction.
   await db.execute(sql`select set_config('jit', 'off', true)`);
+  const small = await smallSpaceMatches(db, input, (input.scanUntil - Date.now()) / 2);
+  if (small) {
+    if (progress) progress.rows = small.rows;
+    return small;
+  }
   const rangeTimeoutMs =
     input.rangeTimeoutMs ??
     Math.min(RANGE_LOOKUP_MAX_MS, (input.scanUntil - Date.now()) * RANGE_LOOKUP_SHARE);
@@ -620,11 +651,7 @@ export const findRecordMatches = async (
         truncated: true,
       })
     : { matches: [] as MatchRow[], truncated: false };
-  const merged = [...found.matches, ...legacy.matches].sort((left, right) =>
-    input.oldestFirst
-      ? left.at - right.at || (left.id < right.id ? -1 : 1)
-      : right.at - left.at || (left.id < right.id ? 1 : -1),
-  );
+  const merged = [...found.matches, ...legacy.matches].sort(byTime(input.oldestFirst));
   return {
     rows: merged.slice(0, input.rows),
     truncated: merged.length > input.rows || found.truncated || legacy.truncated,

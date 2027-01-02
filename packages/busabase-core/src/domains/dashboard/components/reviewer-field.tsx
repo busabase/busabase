@@ -6,11 +6,10 @@ import type { ReviewerVO } from "busabase-contract/domains/reviewers/types";
 import { Button } from "kui/button";
 import { UserRound, UsersRound } from "lucide-react";
 import { useState } from "react";
-import { useCoreI18n, useCoreLocale } from "../../../i18n";
+import { useCoreLocale } from "../../../i18n";
 import { reviewerMessages, whyThisReviewer } from "../../../i18n/reviewers";
+import { PersonFace, PersonName } from "../../people/components/person-name";
 import { type Asked, PersonPicker } from "../../tasks/components/person-picker";
-import { formatUserRefLabel } from "../helpers/format";
-import { UserAvatar } from "./identity";
 import { SidebarPanel } from "./primitives";
 
 type Choice = { reviewer: string | null } | { team: string } | { take: true };
@@ -29,7 +28,6 @@ interface FieldProps {
 
 function ReviewerField(props: FieldProps) {
   const { clearLabel, content, hasFailed, isPending, onChoose, orpc, reviewer } = props;
-  const messages = useCoreI18n();
   const copy = reviewerMessages[useCoreLocale()];
   const [isChoosing, setIsChoosing] = useState(false);
   const { canChange, canTake, person, team } = reviewer;
@@ -43,7 +41,7 @@ function ReviewerField(props: FieldProps) {
     <div className="grid gap-3" data-reviewer={(person ?? team)?.id ?? ""}>
       <div className="flex min-w-0 items-center gap-2.5">
         {person ? (
-          <UserAvatar className="size-7" fallbackId={person.id} user={person} />
+          <PersonFace className="size-7" user={person} />
         ) : (
           <span
             aria-hidden
@@ -54,7 +52,7 @@ function ReviewerField(props: FieldProps) {
         )}
         <div className="min-w-0">
           <p className="truncate font-medium text-sm">
-            {person ? formatUserRefLabel(person, person.id, messages) : (team?.name ?? copy.nobody)}
+            {person ? <PersonName user={person} /> : (team?.name ?? copy.nobody)}
           </p>
           {why ? <p className="truncate text-muted-foreground text-xs">{why}</p> : null}
         </div>

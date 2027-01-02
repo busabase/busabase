@@ -9,6 +9,7 @@ export const copy: PagePromptCopy = {
     "change-request": "yêu cầu thay đổi này",
     task: "công việc này",
     "task-group": "các công việc được giao cùng lúc này",
+    person: "trang của thành viên này",
     "personal-tasks": "công việc cá nhân của tôi",
     asset: "tệp này",
     agent: "tác nhân AI này",
@@ -26,6 +27,7 @@ export const copy: PagePromptCopy = {
     "change-request": "yêu cầu thay đổi “{title}”",
     task: "công việc “{title}”",
     asset: "tệp “{title}”",
+    person: "trang của thành viên “{title}”",
   },
   prompts: {
     home: {
@@ -159,6 +161,16 @@ export const copy: PagePromptCopy = {
       remind: [
         "Nhắc những người còn lại",
         "Viết một lời nhắc ngắn cho những người chưa xong và chỉ gửi khi tôi đồng ý.",
+      ],
+    },
+    person: {
+      busy: [
+        "Xem người này đang làm gì",
+        "Cho tôi biết người này còn những công việc nào chưa xong, việc nào gấp nhất và gần đây đã thay đổi gì. Chỉ đọc.",
+      ],
+      ask: [
+        "Nhờ người này một việc",
+        "Tôi sẽ nói cần nhờ người này việc gì. Viết thành một công việc có ngày và điều kiện hoàn thành, cho tôi xem trước và chỉ gửi khi tôi đồng ý.",
       ],
     },
     "personal-tasks": {

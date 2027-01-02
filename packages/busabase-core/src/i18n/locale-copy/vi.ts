@@ -2,6 +2,8 @@
 // a vi visitor downloads only vi strings. Registered by ../vi.ts when that
 // catalog loads (see ./registry.ts). Edit translations here; English stays in the module.
 
+import type { AgentChatMessages } from "../agent-chat";
+import type { agentComputerMessages } from "../agent-computers";
 import type { copy as agentPromptContextCopy_copy } from "../agent-prompt-context-copy";
 import type { airAppToolbarMessages as airappToolbar_airAppToolbarMessages } from "../airapp-toolbar";
 import type { attachedFileMessages } from "../attached-files";
@@ -16,6 +18,8 @@ import type { folderModeMessages as folderMode_folderModeMessages } from "../fol
 import type { gridGroupSummaryMessages as gridGroupSummary_gridGroupSummaryMessages } from "../grid-group-summary";
 import type { gridRowHeightMessages as gridRowHeight_gridRowHeightMessages } from "../grid-row-height";
 import type { inlineCellEditMessages as inlineCellEdit_inlineCellEditMessages } from "../inline-cell-edit";
+import type { listFilterMessages } from "../list-filters";
+import type { peopleMessages } from "../people";
 import type { recordEditMessages } from "../record-edit";
 import type { recordFindMessages as recordFind_recordFindMessages } from "../record-find";
 import type { recordReadingMessages } from "../record-reading";
@@ -33,14 +37,18 @@ import type { viewRecordHintMessages as viewRecordHints_viewRecordHintMessages }
 import type { waitingMessages } from "../waiting";
 
 export const localeCopyVi: {
+  "agent-chat:agentChatMessages": AgentChatMessages;
   "site-environment:siteEnvironmentMessages": (typeof siteEnvironment_siteEnvironmentMessages)["en"];
   "record-edit:recordEditMessages": (typeof recordEditMessages)["en"];
   "record-reading:recordReadingMessages": (typeof recordReadingMessages)["en"];
   "tasks:taskMessages": (typeof taskMessages)["en"];
   "waiting:waitingMessages": (typeof waitingMessages)["en"];
+  "agent-computers:agentComputerMessages": (typeof agentComputerMessages)["en"];
   "attached-files:attachedFileMessages": (typeof attachedFileMessages)["en"];
   "discussions:discussionMessages": (typeof discussionMessages)["en"];
+  "list-filters:listFilterMessages": (typeof listFilterMessages)["en"];
   "reviewers:reviewerMessages": (typeof reviewerMessages)["en"];
+  "people:peopleMessages": (typeof peopleMessages)["en"];
   "record-revert:recordRevertMessages": (typeof recordRevert_recordRevertMessages)["en"];
   "grid-group-summary:gridGroupSummaryMessages": (typeof gridGroupSummary_gridGroupSummaryMessages)["en"];
   "folder-mode:folderModeMessages": (typeof folderMode_folderModeMessages)["en"];
@@ -61,6 +69,121 @@ export const localeCopyVi: {
   "detail-values:detailValuesMessages": (typeof detailValues_detailValuesMessages)["en"];
   "view-record-hints:viewRecordHintMessages": (typeof viewRecordHints_viewRecordHintMessages)["en"];
 } = {
+  "agent-chat:agentChatMessages": {
+    ui: {
+      raw: "Dữ liệu gốc",
+      showRaw: "Xem đầu vào và đầu ra gốc",
+      showFormatted: "Xem bản đã định dạng",
+      parameters: "Tham số",
+      result: "Kết quả",
+      error: "Lỗi",
+      command: "Lệnh",
+      output: "Đầu ra",
+      running: "Đang chạy…",
+      commandFailed: "Lệnh thất bại",
+      reading: "Đang đọc…",
+      readFailed: "Đọc thất bại",
+      writing: "Đang ghi…",
+      writeFailed: "Ghi thất bại",
+      searching: "Đang tìm…",
+      searchFailed: "Tìm kiếm thất bại",
+      listing: "Đang liệt kê…",
+      listingFailed: "Liệt kê thất bại",
+      fetching: "Đang tải…",
+      fetchFailed: "Tải thất bại",
+      empty: "Trống",
+      noMatches: "Không có kết quả khớp",
+      path: "đường dẫn",
+      pattern: "mẫu",
+      glob: "phạm vi tệp",
+      mode: "chế độ",
+      ignore: "bỏ qua",
+      toolResultShowMore: "Hiện thêm",
+      toolResultCopyAll: "Sao chép tất cả",
+      toolResultCopied: "Đã sao chép",
+      toolResultShowPreview: "Hiện bản xem trước",
+      toolResultImageAlt: "Hình ảnh do công cụ trả về",
+      imagePreview: "Xem trước hình ảnh",
+      zoomIn: "Phóng to",
+      zoomOut: "Thu nhỏ",
+      resetZoom: "Đặt lại kích thước",
+      close: "Đóng",
+      copy: "Sao chép tin nhắn",
+      copied: "Đã sao chép",
+      showFullMessage: "Hiện toàn bộ tin nhắn",
+      collapseMessage: "Thu gọn",
+      copyCode: "Sao chép mã",
+      send: "Gửi",
+      stop: "Dừng",
+      openSource: "Mở nguồn",
+    },
+    counts: {
+      matches: "Khớp: {count}",
+      entries: "Mục: {count}",
+      more: "… thêm {count}",
+      moreCharacters: "… (còn {count} ký tự)",
+      bytes: "{count} byte",
+      offset: "từ dòng {count}",
+      limit: "{count} dòng",
+      toolResultShowing: "Đang hiện {shown} / {total} ký tự",
+      toolResultImageLabel: "Hình {format} · {size}",
+    },
+    kinds: {
+      read: "Đọc",
+      edit: "Sửa",
+      delete: "Xóa",
+      move: "Di chuyển",
+      search: "Tìm",
+      execute: "Lệnh",
+      think: "Suy nghĩ",
+      fetch: "Tải",
+      switch_mode: "Chế độ",
+      other: "Công cụ",
+    },
+    tool: {
+      command: "Lệnh",
+      path: "Đường dẫn",
+      query: "Truy vấn",
+      pattern: "Mẫu",
+      url: "URL",
+      input: "Đầu vào",
+      output: "Đầu ra",
+      error: "Lỗi",
+      raw: "Dữ liệu gốc",
+      title: "Tiêu đề",
+      content: "Nội dung",
+      searchResults: "Kết quả tìm kiếm",
+      structuredResult: "Kết quả có cấu trúc. Mở “Dữ liệu gốc” để xem.",
+    },
+    sessions: {
+      search: "Tìm phiên",
+      noMatches: "Không có phiên nào khớp",
+      empty: "Chưa có phiên nào",
+      today: "Hôm nay",
+      yesterday: "Hôm qua",
+      earlier: "Trước đó",
+      rename: "Đổi tên",
+      renameField: "Tên phiên",
+      save: "Lưu",
+      cancel: "Hủy",
+      loadMore: "Tải thêm",
+      loading: "Đang tải…",
+      waiting: "Chờ bạn quyết định",
+      running: "Đang chạy",
+      failed: "Thất bại",
+    },
+    page: {
+      fresh: "Phiên mới",
+      untitled: "Phiên lúc {time}",
+      switchSession: "Chuyển phiên",
+      pin: "Ghim danh sách bên trái",
+      unpin: "Ẩn danh sách",
+      resize: "Kéo để đổi độ rộng danh sách",
+      renameFailed: "Không đổi được tên phiên.",
+      openFailed: "Không mở được phiên mới.",
+      retry: "Thử lại",
+    },
+  },
   "site-environment:siteEnvironmentMessages": {
     unboundTitle: "Đã lưu nhưng chưa dùng cho website này",
     unboundDescription:
@@ -767,6 +890,25 @@ export const localeCopyVi: {
     alreadyTaken: "{name} nhanh hơn và đã nhận việc này.",
     alreadyHandedOver: "Bạn đã làm xong hoặc giao việc này rồi, nên không ai được nhờ lại.",
   },
+  "people:peopleMessages": {
+    ask: "Nhờ làm việc gì đó",
+    details: "Xem chi tiết",
+    left: "Đã rời không gian",
+    roleOwner: "Chủ sở hữu",
+    roleAdmin: "Quản trị viên",
+    roleMember: "Thành viên",
+    openTasks: "Công việc đang làm: {count}",
+    noTasks: "Không có công việc đang làm",
+    tasksTitle: "Công việc đang làm",
+    changesTitle: "Thay đổi gần đây",
+    noChanges: "Chưa có thay đổi nào.",
+    onlyYours: "Ở đây chỉ có những gì bạn mở được.",
+    notFound: "Không có người này ở đây",
+    notFoundBody: "Có thể họ ở không gian khác.",
+    loadFailed: "Không tải được thông tin người này.",
+    chat: "Trò chuyện",
+    connectedBy: "{name} đã kết nối",
+  },
   "reviewers:reviewerMessages": {
     title: "Người duyệt",
     defaultTitle: "Người duyệt mặc định",
@@ -794,6 +936,111 @@ export const localeCopyVi: {
     openEmptyBody: "Những gì chưa ai đánh dấu là đã giải quyết sẽ hiện ở đây, bất kể ai viết.",
     loadFailed: "Không tải được bình luận.",
     ended: "Đã kết thúc",
+  },
+  "agent-computers:agentComputerMessages": {
+    title: "Trên máy tính của bạn",
+    intro:
+      "Claude Code, Codex, Cursor và các tác nhân khác bạn đang dùng đều có thể làm việc ở đây. Chúng chạy trên máy tính của bạn bằng tài khoản của chính bạn, và chỉ bạn dùng được.",
+    connectAnother: "Kết nối máy tính khác",
+    pasteToAgent: "Dán đoạn này cho một tác nhân trên máy tính đó, như Claude Code hoặc Codex.",
+    copyPrompt: "Sao chép cho tác nhân",
+    runInTerminal: "Hoặc chạy lệnh này trong terminal của máy đó. Cần có Node.js.",
+    copyCommand: "Sao chép lệnh",
+    copied: "Đã sao chép",
+    copyFailed: "Không sao chép được. Hãy chọn văn bản và tự sao chép.",
+    confirmHint:
+      "Một trang sẽ mở trong trình duyệt của bạn. Xác nhận ở đó, và máy tính sẽ tự xuất hiện tại đây.",
+    waiting: "Đang chờ máy tính của bạn…",
+    connected: "Đã kết nối {name}.",
+    prompt:
+      "Hãy kết nối máy tính này với {product} để tôi dùng được các tác nhân trên máy từ đó. Chạy:\n\n{command}\n\nLệnh sẽ mở một trang trong trình duyệt của tôi và in ra liên kết. Nếu không có trang nào mở, hãy đưa liên kết cho tôi ngay và giữ lệnh chạy trong lúc tôi xác nhận. Khi xong, cho tôi biết lệnh đã tìm thấy những tác nhân nào.",
+    online: "Trực tuyến",
+    offline: "Ngoại tuyến",
+    lastSeen: "Trực tuyến lần cuối: {time}",
+    offlineHint:
+      "Hãy bật máy và kết nối internet. Nếu vẫn ngoại tuyến, hãy chạy lệnh này trên máy đó:",
+    updateHint: "Dịch vụ {product} trên máy tính này đã cũ. Chạy lệnh này trên máy đó để cập nhật:",
+    noAgents:
+      "Không tìm thấy tác nhân nào trên máy tính này. Chọn một tác nhân bên dưới và cài đặt trên máy đó.",
+    startChat: "Bắt đầu trò chuyện",
+    starting: "Đang bắt đầu…",
+    startFailed: "Không bắt đầu được cuộc trò chuyện. Hãy thử lại.",
+    moreAgents: "{count} tác nhân khác",
+    searchAgents: "Tìm tác nhân",
+    noMatch: "Không có tác nhân nào khớp với “{query}”.",
+    notInstalled: "Chưa cài đặt",
+    howToInstall: "Cách cài đặt",
+    installHint: "Chạy lệnh này trên {name}. Tác nhân sẽ xuất hiện ở trên sau khi cài xong.",
+    signInHint: "Sau đó đăng nhập:",
+    setupGuide: "Hướng dẫn cài đặt",
+    renameComputer: "Đổi tên máy tính",
+    computerName: "Tên máy tính",
+    save: "Lưu",
+    disconnectComputer: "Ngắt kết nối máy tính",
+    disconnectTitle: "Ngắt kết nối {name}?",
+    disconnectBody:
+      "Các tác nhân trên máy sẽ ngừng làm việc ở đây ngay, kể cả việc đang làm. Các cuộc trò chuyện cũ được giữ lại, và bạn có thể kết nối lại sau.",
+    disconnected: "Đã ngắt kết nối {name}.",
+    removeTitle: "Gỡ {name}?",
+    removeBody:
+      "Tác nhân vẫn ở trên máy tính của bạn, và các cuộc trò chuyện cũ được giữ lại. Bạn có thể thêm lại trong Thêm tác nhân.",
+    remove: "Gỡ",
+    removed: "Đã gỡ {name}.",
+    failed: "Không thành công. Hãy thử lại.",
+    otherWays: "Cách khác để kết nối tác nhân",
+    loadFailed: "Không tải được danh sách máy tính của bạn.",
+    yourComputer: "Máy tính của bạn",
+    runsOn: "Chạy trên",
+    startIssues: {
+      sign_in:
+        "{agent} chưa đăng nhập trên {computer}. Hãy đăng nhập ở đó, cuộc trò chuyện này sẽ tự tiếp tục.",
+      usage_limit:
+        "Tài khoản mà {agent} dùng trên {computer} đã đạt giới hạn. Cuộc trò chuyện này sẽ tự tiếp tục khi giới hạn được đặt lại.",
+      failed:
+        "{agent} không khởi động được trên {computer}. Hãy chạy thử một lần trong terminal trên máy đó để xem cần gì, rồi bắt đầu cuộc trò chuyện mới.",
+      never_asks:
+        "{agent} đang được đặt để chạy mọi thứ trên {computer} mà không hỏi. Hãy đổi điều đó trong cài đặt của tác nhân trên máy đó, rồi bắt đầu cuộc trò chuyện mới.",
+    },
+    waitingForAgent: "Đang chờ {agent}",
+    signInCommand: "Chạy lệnh này trên {computer} để đăng nhập:",
+    replyIssues: {
+      sign_in: "Tác nhân này chưa đăng nhập trên máy tính của bạn. Hãy đăng nhập ở đó rồi gửi lại.",
+      usage_limit:
+        "Tài khoản mà tác nhân này dùng trên máy tính của bạn đã đạt giới hạn. Hãy chờ đặt lại hoặc nâng giới hạn ở đó.",
+      failed: "Tác nhân đã dừng vì lỗi trước khi xong. Những gì đã làm vẫn được giữ.",
+      interrupted:
+        "Mất kết nối với máy tính của bạn trong lúc trả lời, nên phần cuối có thể bị thiếu. Hãy xem đã làm được gì trước khi yêu cầu lại.",
+    },
+  },
+  "list-filters:listFilterMessages": {
+    label: "Bộ lọc",
+    person: "Người",
+    everybody: "Mọi người",
+    findPerson: "Tìm một người",
+    noPerson: "Không có ai phù hợp.",
+    type: "Loại",
+    allTypes: "Tất cả loại",
+    changes: "Thay đổi",
+    tasks: "Công việc",
+    comments: "Bình luận",
+    views: "Bản ghi đã xem",
+    agents: "Tác nhân và quy trình",
+    access: "Thành viên và quyền truy cập",
+    settings: "Cài đặt và tích hợp",
+    time: "Thời gian",
+    anyTime: "Mọi lúc",
+    today: "Hôm nay",
+    week: "7 ngày qua",
+    month: "30 ngày qua",
+    status: "Trạng thái",
+    allStatuses: "Mọi trạng thái",
+    open: "Chưa xong",
+    closed: "Đã xong",
+    clear: "Xóa bộ lọc",
+    noMatch: "Không có gì phù hợp",
+    noMatchBody: "Hãy chọn điều kiện khác hoặc xóa bộ lọc.",
+    theirTurn: "Việc {name} đang phụ trách",
+    theirPart: "Mọi việc có {name} tham gia",
   },
   "attached-files:attachedFileMessages": {
     attach: "Đính kèm tệp",
@@ -858,7 +1105,7 @@ export const localeCopyVi: {
     agentChanges: "Tác nhân của bạn đề xuất thay đổi",
     agentChangesVia: "{agent} đề xuất thay đổi thay bạn",
     changesCount: "{count} thay đổi cần xem",
-    openReviews: "{count} thay đổi chưa có người duyệt. Bạn có thể nhận.",
+    openReviews: "{count} thay đổi chưa có ai phụ trách. Bạn có thể nhận.",
     records: "Bản ghi",
     nodes: "Nút",
     storage: "Dung lượng lưu trữ",

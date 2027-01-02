@@ -5,8 +5,9 @@ import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-quer
 import type { TaskDetailVO, TaskVO } from "busabase-contract/domains/tasks/types";
 import { useRef, useState } from "react";
 import { useCoreI18n } from "../../../i18n";
-import { UserAvatar } from "../../dashboard/components/identity";
 import { ConfirmActionDialog } from "../../dashboard/components/primitives";
+import { PeopleInText, PersonFace } from "../../people/components/person-name";
+import { markPeople } from "../../people/utils/people-in-text";
 import { useMarkTaskSeen, useTaskActions } from "../hooks/use-task-actions";
 import { useTaskCopy } from "../hooks/use-task-copy";
 import {
@@ -90,7 +91,8 @@ export function TaskCard({ expanded, hidePlace, onToggle, orpc, task: listed }: 
   useMarkTaskSeen(orpc, task, expanded);
 
   const { finishesToo, main, passesOn } = taskButtonsOf(task, expanded);
-  const together = describeTogether(task, copy, nameOf, locale);
+  const people = markPeople(nameOf);
+  const together = describeTogether(task, copy, people.nameOf, locale);
   const explanation = explainTaskState(task, copy);
   // An open card ends with the question and the box to answer it in.
   const asked =
@@ -121,7 +123,7 @@ export function TaskCard({ expanded, hidePlace, onToggle, orpc, task: listed }: 
       data-task-card={task.id}
     >
       <header className="flex items-start gap-3">
-        <UserAvatar className="size-7" fallbackId={person.id} user={person} />
+        <PersonFace className="size-7" user={person} />
         <div className="min-w-0 flex-1">
           <div className="flex items-start gap-2">
             <h3 className="min-w-0 flex-1 break-words font-medium text-sm leading-6">
@@ -158,7 +160,7 @@ export function TaskCard({ expanded, hidePlace, onToggle, orpc, task: listed }: 
               className="break-words text-muted-foreground text-xs leading-5"
               data-task-together=""
             >
-              {together}
+              <PeopleInText parts={people.split(together)} />
             </p>
           ) : null}
           <div className="mt-1.5 -ml-0.5 flex flex-wrap items-center gap-1.5">

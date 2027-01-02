@@ -3,6 +3,11 @@ const DEFAULT_COMMIT_MESSAGES: ReadonlySet<string> = new Set([
   "Initial change request",
   "Initial changeRequest",
   "Update node tree",
+  "Update content",
+  "Update file tree",
+  "Edit file content",
+  "Bulk create records",
+  "Bulk update records",
   "Delete record",
   "Revise operation",
   "Update skill",
@@ -12,6 +17,10 @@ const DEFAULT_COMMIT_MESSAGES: ReadonlySet<string> = new Set([
   "Update view",
   "Delete view",
   "Restore view",
+  "Create record layout",
+  "Update record layout",
+  "Archive record layout",
+  "Restore record layout",
   "Add field",
 ]);
 

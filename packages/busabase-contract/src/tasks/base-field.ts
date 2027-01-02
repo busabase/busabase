@@ -1,3 +1,4 @@
+import { changeMessage } from "../contract/create-message";
 import type { BusabaseTaskClient, TaskDefinition } from "./types";
 
 /**
@@ -170,7 +171,11 @@ export const baseFieldChangeTask: TaskDefinition<BaseFieldChangeInput> = {
       appliesWhen: { param: "operation", values: ["reorder"] },
       description: "Complete field order (reorder only). Repeat the flag per field.",
     },
-    { name: "message", kind: "string", description: "Explanation for the reviewer." },
+    {
+      name: "message",
+      kind: "string",
+      description: changeMessage("Add a due date so that late orders can be sorted"),
+    },
     { name: "submittedBy", kind: "string", description: "Producer label recorded on the change." },
     {
       name: "autoMerge",

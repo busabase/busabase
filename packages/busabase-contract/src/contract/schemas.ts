@@ -19,7 +19,7 @@ import { type NodeIcon, NodeIconSchema } from "../types/node-icon";
 import { AgentClientVOSchema } from "./agent-client";
 import { AUDIT_ACTIONS, REPORTABLE_AUDIT_ACTIONS } from "./audit-actions";
 import { destructiveAutoMerge } from "./auto-merge";
-import { FORMATTED_TEXT, MORE_BELOW } from "./create-message";
+import { changeMessage, FORMATTED_TEXT, MORE_BELOW } from "./create-message";
 import { customAgentPromptsSchema } from "./node-agent-prompt-schemas";
 import { PlaybookAttributionVOSchema } from "./playbook-schemas";
 
@@ -736,6 +736,12 @@ const listMentionInboxInputSchema = z.object({
     .optional()
     .default(50)
     .describe("Mentions per page. Capped at 100."),
+  authorId: z
+    .string()
+    .min(1)
+    .max(320)
+    .optional()
+    .describe("Only where this member mentioned the caller. `unreadCount` still counts them all."),
 });
 
 const markMentionsReadInputSchema = z.object({
@@ -764,6 +770,12 @@ const listDiscussionsInputSchema = z.object({
     .optional()
     .default(25)
     .describe("Discussions per page, at most 50."),
+  authorId: z
+    .string()
+    .min(1)
+    .max(320)
+    .optional()
+    .describe("Only discussions this member wrote in."),
 });
 
 const discussionCommentSchema = z.object({
@@ -1185,7 +1197,7 @@ const createNodeChangeRequestInputSchema = z.object({
     .optional()
     .default("Update node tree")
     .describe(
-      `Explanation shown to the human reviewer. Write a conventional-commit style subject — imperative verb + what + why, e.g. "Reorganize marketing docs under a Campaigns folder". ${MORE_BELOW}`,
+      `${changeMessage("Reorganize marketing docs under a Campaigns folder")} ${MORE_BELOW}`,
     ),
   submittedBy: z.string().optional().default("local-producer"),
   autoMerge: z
@@ -1208,7 +1220,10 @@ const moveNodeInputSchema = z.object({
     .int()
     .optional()
     .describe("New position among the target parent's children."),
-  message: z.string().optional().describe("Reviewer-facing Change Request message."),
+  message: z
+    .string()
+    .optional()
+    .describe(changeMessage("Move the price list under Sales, where the team looks for it")),
   submittedBy: z.string().optional(),
 });
 
@@ -1218,7 +1233,7 @@ const createDeleteChangeRequestInputSchema = z.object({
     .optional()
     .default("Delete record")
     .describe(
-      `Explanation shown to the human reviewer. Say what is being removed and why, e.g. "Archive duplicate contact — merged into Acme Corp". ${MORE_BELOW}`,
+      `${changeMessage("Archive duplicate contact — merged into Acme Corp")} ${MORE_BELOW}`,
     ),
   submittedBy: z.string().optional().default("local-producer"),
   // Only "archive" is supported — hard delete after retention was never
@@ -1240,7 +1255,7 @@ const reviseOperationInputSchema = z.object({
     .optional()
     .default("Revise operation")
     .describe(
-      `Explanation shown to the human reviewer. Write a conventional-commit style subject — imperative verb + what + why, e.g. "Update deal stage to qualified — demo booked for July 8". ${MORE_BELOW}`,
+      `${changeMessage("Update deal stage to qualified — demo booked for July 8")} ${MORE_BELOW}`,
     ),
   author: z.string().optional().default("local-producer"),
   baseCommitId: z.string().optional(),
@@ -1371,6 +1386,15 @@ const waitingIdSchema = z
       "entry, or `unassigned` for what `openReviews` counts. Always the caller's own list.",
   );
 
+const submittedBySchema = z
+  .string()
+  .min(1)
+  .max(320)
+  .optional()
+  .describe(
+    "Only change requests this member submitted, also through their agents. A member's id.",
+  );
+
 // Keyset-paginated change request listing. `status` narrows to specific
 // statuses (e.g. the inbox "rejected" tab passes ["rejected","abandoned"]);
 // `mine` narrows to change requests submitted by the acting user (the
@@ -1403,6 +1427,7 @@ const listChangeRequestsPagedInputSchema = z
       .describe(
         "Only change requests CREATED by the acting user — not ones awaiting their review.",
       ),
+    submittedBy: submittedBySchema,
     affectsNodeId: z
       .string()
       .min(1)
@@ -1445,6 +1470,7 @@ const changeRequestPageInputShape = {
     .boolean()
     .optional()
     .describe("Only change requests CREATED by the acting user — not ones awaiting their review."),
+  submittedBy: submittedBySchema,
   waitingId: waitingIdSchema,
 };
 
@@ -1468,6 +1494,7 @@ const listChangeRequestsPageInputSchema = z
 // the list has to equal the number on the tab. A resource-scope filter would
 // narrow the page but not the badges, so `affectsNodeId` is unavailable here —
 // a node-scoped query belongs on `list` / `listPage`, which return no badges.
+// `submittedBy` is there because the badges by status are narrowed along with it.
 const inboxSnapshotInputSchema = z
   .object(changeRequestPageInputShape)
   .optional()

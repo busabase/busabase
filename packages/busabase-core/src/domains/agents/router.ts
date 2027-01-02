@@ -4,7 +4,11 @@ import { busabaseContract } from "busabase-contract/contract/busabase";
 import { getContextActorId, getContextSpaceId } from "../../context";
 import { assertWorkspacePermission } from "../../logic/node-acl";
 import { listCatalog } from "./logic/agent-catalog";
-import { deleteAgentHistory, disconnectAgentConnection } from "./logic/agent-connection";
+import {
+  deleteAgentHistory,
+  disconnectAgentConnection,
+  disconnectComputer,
+} from "./logic/agent-connection";
 import { getAgentConnectionDetail, renameAgentConnection } from "./logic/agent-connection-detail";
 import { listAgentConnections } from "./logic/agent-connection-list";
 import {
@@ -28,9 +32,11 @@ import {
   startAgentSessionPrompt,
   subscribeAgentSession,
 } from "./logic/agent-session-manager";
+import { renameAgentSession } from "./logic/agent-session-title";
 import { askAgent, getAgentAnswer, listAgents, stopAgent } from "./logic/ask-agent";
 import { connectBudaAcp } from "./logic/buda-acp-connection";
 import { getBudaConnectionIssue } from "./logic/buda-connection-issue";
+import { addComputerAgent, listAgentComputers, renameAgentComputer } from "./logic/computer-agents";
 import {
   cancelRouterEnrollment,
   listRouterGrants,
@@ -186,6 +192,39 @@ const agentsRouterImpl = {
     ),
   },
 
+  computers: {
+    list: os.agents.computers.list.handler(async () => {
+      try {
+        return await listAgentComputers();
+      } catch (error) {
+        return fail(error);
+      }
+    }),
+    addAgent: os.agents.computers.addAgent.handler(async ({ input }) => {
+      try {
+        return await addComputerAgent(input.computerId, input.agentSlug);
+      } catch (error) {
+        return fail(error);
+      }
+    }),
+    rename: os.agents.computers.rename.handler(async ({ input }) => {
+      try {
+        await renameAgentComputer(input.computerId, input.name);
+        return { ok: true };
+      } catch (error) {
+        return fail(error);
+      }
+    }),
+    disconnect: os.agents.computers.disconnect.handler(async ({ input }) => {
+      try {
+        await disconnectComputer(input.computerId);
+        return { ok: true };
+      } catch (error) {
+        return fail(error);
+      }
+    }),
+  },
+
   disconnect: os.agents.disconnect.handler(async ({ input }) => {
     try {
       return await disconnectAgentConnection(input.slug);
@@ -276,6 +315,14 @@ const agentsRouterImpl = {
       try {
         await closeAgentSession(input.sessionId, input.commandId);
         return { ok: true };
+      } catch (error) {
+        return fail(error);
+      }
+    }),
+
+    rename: os.agents.sessions.rename.handler(async ({ input }) => {
+      try {
+        return await renameAgentSession(input.sessionId, input.title);
       } catch (error) {
         return fail(error);
       }

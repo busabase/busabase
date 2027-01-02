@@ -27,7 +27,9 @@ import { fmt, useCoreI18n, useCoreLocale } from "../../../i18n";
 import { fileVersionsMessages } from "../../../i18n/file-versions";
 import { presentCoreError } from "../../../i18n/localize-error";
 import { useAssetDownloadUrlBuilder } from "../../assets/hooks/asset-content-url-context";
-import { formatAttachmentSize, formatFullTime, formatUserRefLabel } from "../helpers/format";
+import { PersonName } from "../../people/components/person-name";
+import { toUserRef } from "../../people/utils/person-ref";
+import { formatAttachmentSize, formatFullTime } from "../helpers/format";
 import { useFileTreeAssetUpload } from "../hooks/use-file-tree-asset-upload";
 import { useNodePermissionLevel } from "../hooks/use-node-permission-level";
 import { useIsAnonymousVisitor } from "../visitor-context";
@@ -55,22 +57,9 @@ function VersionRow({
   pending: boolean;
   onMakeCurrent: (version: FileVersionVO) => void;
 }) {
-  const messages = useCoreI18n();
   const locale = useCoreLocale();
   const copy = useFileVersionsCopy();
   const buildDownloadUrl = useAssetDownloadUrlBuilder();
-  const author = version.author
-    ? formatUserRefLabel(
-        { ...version.author, email: null, role: null },
-        version.author.id,
-        messages,
-      )
-    : null;
-  const details = [
-    formatAttachmentSize(version.size),
-    author,
-    formatFullTime(version.createdAt, locale),
-  ].filter(Boolean);
   return (
     <li
       className="flex items-start justify-between gap-3 px-3 py-2.5"
@@ -95,7 +84,17 @@ function VersionRow({
             </Badge>
           ) : null}
         </div>
-        <div className="mt-0.5 text-muted-foreground text-xs">{details.join(" · ")}</div>
+        <div className="mt-0.5 text-muted-foreground text-xs">
+          {formatAttachmentSize(version.size)}
+          {version.author ? (
+            <>
+              {" · "}
+              <PersonName className="" user={toUserRef(version.author)} />
+            </>
+          ) : null}
+          {" · "}
+          {formatFullTime(version.createdAt, locale)}
+        </div>
         {version.message ? (
           <div
             className="mt-0.5 truncate text-muted-foreground text-xs"

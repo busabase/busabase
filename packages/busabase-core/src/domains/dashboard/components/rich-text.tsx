@@ -16,6 +16,8 @@ import {
   type ReactNode,
   useContext,
 } from "react";
+import { AgentLink } from "../../people/components/agent-name";
+import { PersonLink } from "../../people/components/person-name";
 import { MARK_TAG } from "../helpers/markdown-plugins";
 import { attachedAssetId } from "../utils/attached-files";
 import { AttachedFileLink } from "./attached-file-link";
@@ -35,17 +37,24 @@ const Mentions = createContext<readonly MentionedWords[]>([]);
  * catalog name like "Claude Code" contains a space and collides with prose, so
  * "ask claude code about this" must render as ordinary words.
  */
-function MentionChip({ mention, text }: MentionedWords) {
+function MentionChip({ mention: { label, targetId, type }, text }: MentionedWords) {
+  const isAgent = type === "agent";
   return (
     <span
       className={`rounded px-0.5 font-medium ${
-        mention.type === "agent"
-          ? "bg-ai/17 text-ai-strong dark:text-ai-soft"
-          : "bg-primary/10 text-primary"
+        isAgent ? "bg-ai/17 text-ai-strong dark:text-ai-soft" : "bg-primary/10 text-primary"
       }`}
-      title={mention.label}
+      data-mention={type}
     >
-      {text}
+      {isAgent ? (
+        <AgentLink agent={{ name: label, slug: targetId }} className="no-underline!">
+          {text}
+        </AgentLink>
+      ) : (
+        <PersonLink className="no-underline!" person={{ id: targetId, name: label }}>
+          {text}
+        </PersonLink>
+      )}
     </span>
   );
 }

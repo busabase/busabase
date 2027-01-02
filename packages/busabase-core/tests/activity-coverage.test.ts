@@ -11,6 +11,7 @@ import { type BusabaseContext, runWithBusabaseContext } from "../src/context";
 import { getDb } from "../src/db";
 import { busabaseAuditEvents, busabaseNodes, busabaseRecords } from "../src/db/schema";
 import { saveBudaConnection } from "../src/domains/agents/logic/buda-connection";
+import type { ComputerAgentsHost } from "../src/domains/agents/logic/computer-agents";
 import { busabaseAgentSessions } from "../src/domains/agents/schema/agent-sessions";
 import type { AirAppSiteHost, AirAppSiteRecord } from "../src/domains/airapp/utils/site-host";
 import { busabaseWorkflowRuns } from "../src/domains/workflow/schema/workflow-runs";
@@ -101,6 +102,18 @@ const recording = <T>(target: T, at: string[] = []): T =>
       return result;
     },
   }) as T;
+
+const fakeComputerAgents = (): ComputerAgentsHost => ({
+  list: async () => ({ enabled: true, connectCommand: null, computers: [] }),
+  addAgent: async () => ({ name: "Codex" }),
+  removeAgent: async () => true,
+  rename: async () => undefined,
+  disconnect: async () => undefined,
+  resolve: async () => {
+    throw new Error("No agent is started here.");
+  },
+  isLimitedToReading: async () => false,
+});
 
 const fakeSiteHost = (): AirAppSiteHost => {
   const live: AirAppSiteRecord = {
@@ -698,6 +711,17 @@ describe("what a write leaves in the activity feed", () => {
       await client.agents.connections.rename({ slug, name: "Research" });
       await client.agents.disconnect({ slug });
     }));
+
+  it("the agents on a person's computer", () =>
+    owner(
+      async () => {
+        const computerId = "lac_1";
+        const { slug } = await client.agents.computers.addAgent({ computerId, agentSlug: "codex" });
+        await client.agents.disconnect({ slug });
+        await client.agents.computers.disconnect({ computerId });
+      },
+      { computerAgents: fakeComputerAgents() },
+    ));
 
   it("a restore", async () => {
     const { rows } = await owner(() => client.dump.exportTables({ table: "nodes" }));

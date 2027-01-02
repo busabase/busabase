@@ -66,6 +66,7 @@ import { AirAppKeepAliveHost } from "../airapp/components/AirAppKeepAliveHost";
 import { AppsListView } from "../airapp/components/apps-list-view";
 import type { AirAppEnginePlanGate } from "../airapp/utils/engine-plan-gate";
 import { getPrimaryField } from "../base/utils/primary-field";
+import { readPersonPath } from "../people/utils/person-ref";
 import { TemplateCenter } from "../templates/components/template-center";
 import type { AgentIntegrationTarget } from "./components/agent-install-panel";
 import { ArchivedBasesView } from "./components/archived-bases";
@@ -229,6 +230,11 @@ const AgentDetailView = lazy(async () => ({
 const BaseGraphView = lazy(() =>
   import("./components/graph-view").then((module) => ({ default: module.BaseGraphView })),
 );
+
+// Somebody's page, only for the visit that opens `/members/<id>`.
+const PersonPage = lazy(async () => ({
+  default: (await import("../people/components/person-page")).PersonPage,
+}));
 
 // The Schedules page and its form (agent picker, code editor, field pickers)
 // are only for the visit that opens `/schedules`.
@@ -827,6 +833,17 @@ function BusabaseDashboardContent({
           enabled: false,
         },
   );
+  const agentDetailSlug = isAgentDetailRoute
+    ? decodeAgentRouteSlug(agentDetailParams?.agentSlug ?? "")
+    : null;
+  const agentConnectionsQuery = useQuery({
+    ...orpc.agents.connections.list.queryOptions({ input: { scope: "space" } }),
+    enabled: !isAnon && agentDetailSlug !== null,
+    staleTime: 60_000,
+  });
+  const agentDetailName =
+    agentConnectionsQuery.data?.find((connection) => connection.slug === agentDetailSlug)
+      ?.agentName ?? agentDetailSlug;
   const activeDetailNode = useMemo(() => {
     if (!nodeDetailRoute) return null;
     const treeNode = flattenNodesForCache(nodeTree).find(
@@ -1720,6 +1737,10 @@ function BusabaseDashboardContent({
       return [{ label: messages.nav.tasks }];
     }
 
+    if (readPersonPath(locationPath)) {
+      return [{ label: messages.identity.memberDetail }];
+    }
+
     if (locationPath === "/schedules") {
       return [{ label: messages.nav.schedules }];
     }
@@ -1735,7 +1756,7 @@ function BusabaseDashboardContent({
     if (isAgentDetailRoute) {
       return [
         { href: "/agents", label: messages.nav.agents },
-        { label: agentDetailParams?.agentSlug ?? messages.nav.agents },
+        { label: agentDetailName ?? messages.nav.agents },
       ];
     }
 
@@ -1888,7 +1909,7 @@ function BusabaseDashboardContent({
     breadcrumbAncestors,
     carriedViewSlug,
     search,
-    agentDetailParams,
+    agentDetailName,
     isAgentDetailRoute,
     isArchivedRoute,
     isBaseSetupRoute,
@@ -3532,6 +3553,15 @@ function BusabaseDashboardContent({
       return (
         <Suspense fallback={<NodeDetailSkeleton variant="doc" />}>
           <TasksView id={tasksPath[1] ?? null} orpc={orpc} />
+        </Suspense>
+      );
+    }
+
+    const personId = readPersonPath(locationPath);
+    if (personId) {
+      return (
+        <Suspense fallback={<NodeDetailSkeleton variant="doc" />}>
+          <PersonPage id={personId} key={personId} orpc={orpc} />
         </Suspense>
       );
     }

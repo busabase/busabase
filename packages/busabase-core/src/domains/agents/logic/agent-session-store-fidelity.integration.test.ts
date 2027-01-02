@@ -53,6 +53,7 @@ describe("ACP event journal — real PGlite", () => {
       createdAt: new Date().toISOString(),
       lastActivityAt: new Date().toISOString(),
       error: null,
+      title: null,
       modelOption: null,
     });
   });
@@ -192,6 +193,7 @@ describe("ACP event journal — real PGlite", () => {
       createdAt: new Date().toISOString(),
       lastActivityAt: new Date().toISOString(),
       error: null,
+      title: null,
       modelOption: null,
     });
     expect((await loadSessionRuntime("other-mode-session"))?.session.modeOption).toBeNull();

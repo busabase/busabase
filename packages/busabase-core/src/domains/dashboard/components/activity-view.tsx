@@ -1,11 +1,31 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import type { BusabaseQueryUtils } from "busabase-contract/api-client/react-query";
+import { ACTIVITY_TYPES } from "busabase-contract/contract/activity-types";
 import { ChevronDown, Loader2 } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
 import { useCoreI18n, useCoreLocale } from "../../../i18n";
 import { presentCoreError } from "../../../i18n/localize-error";
-import { type ActivityEvent, buildActivityEventFromItem } from "../helpers/activity-events";
+import {
+  type ActivityEvent,
+  buildActivityEventFromItem,
+  withoutRepeats,
+} from "../helpers/activity-events";
+import {
+  ACTIVITY_PARAMS,
+  ACTIVITY_PERIODS,
+  groupByDay,
+  readActivityFilters,
+  startOfPeriod,
+} from "../helpers/activity-filters";
+import { useSearchParams } from "../hooks/use-search-params";
 import { ActivityRow } from "./activity";
+import {
+  ChoiceFilter,
+  FilterBar,
+  NothingMatches,
+  PersonFilter,
+  useFilterCopy,
+} from "./list-filters";
 import { EmptyState } from "./primitives";
 import { InboxListSkeleton } from "./skeletons";
 
@@ -22,37 +42,37 @@ export function ActivityView({
   const locale = useCoreLocale();
   // Keyset-paginated feed (activity.listPaged) — the whole CR/record/audit tables
   // are no longer pulled into the browser; each page is rendered from descriptors.
+  const copy = useFilterCopy();
+  const { params, setParams } = useSearchParams();
+  const { period, person, type } = readActivityFilters(params);
+  const isNarrowed = Boolean(period || person || type);
+  const clear = () =>
+    setParams(Object.fromEntries(Object.values(ACTIVITY_PARAMS).map((key) => [key, null])));
+  const filters = {
+    actorId: person ?? undefined,
+    from: period ? startOfPeriod(period) : undefined,
+    type: type ?? undefined,
+  };
   const listQuery = useInfiniteQuery({
     ...orpc.activity.listPaged.infiniteOptions({
-      input: (pageParam: string | undefined) => ({ cursor: pageParam, limit: ACTIVITY_PAGE_SIZE }),
+      input: (pageParam: string | undefined) => ({
+        ...filters,
+        cursor: pageParam,
+        limit: ACTIVITY_PAGE_SIZE,
+      }),
       initialPageParam: undefined as string | undefined,
       getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     }),
   });
   const events = useMemo(
     () =>
-      (listQuery.data?.pages.flatMap((page) => page.items) ?? [])
+      withoutRepeats(listQuery.data?.pages.flatMap((page) => page.items) ?? [])
         .map((item) => buildActivityEventFromItem(item, messages))
         .filter((event): event is ActivityEvent => event !== null),
     [listQuery.data, messages],
   );
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const recentEvents = events.filter((event) => new Date(event.timestamp) >= today);
-  const earlierEvents = events.filter((event) => new Date(event.timestamp) < today);
-  const activityGroups = [
-    {
-      count: recentEvents.length,
-      items: recentEvents.map((event) => <ActivityRow event={event} key={event.id} />),
-      title: messages.activity.today,
-    },
-    {
-      count: earlierEvents.length,
-      items: earlierEvents.map((event) => <ActivityRow event={event} key={event.id} />),
-      title: messages.activity.earlier,
-    },
-  ].filter((group) => group.count > 0);
+  const days = groupByDay(events, locale);
   const loadError = presentCoreError(
     messages,
     locale,
@@ -62,6 +82,31 @@ export function ActivityView({
 
   return (
     <section className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden">
+      <div className="border-b px-4 py-2 sm:px-5">
+        <FilterBar onClear={isNarrowed ? clear : null}>
+          <PersonFilter
+            onChange={(next) => setParams({ [ACTIVITY_PARAMS.person]: next })}
+            orpc={orpc}
+            value={person}
+          />
+          <ChoiceFilter
+            all={copy.allTypes}
+            label={copy.type}
+            name="type"
+            onChange={(next) => setParams({ [ACTIVITY_PARAMS.type]: next })}
+            options={ACTIVITY_TYPES.map((key) => ({ key, label: copy[key] }))}
+            value={type}
+          />
+          <ChoiceFilter
+            all={copy.anyTime}
+            label={copy.time}
+            name="time"
+            onChange={(next) => setParams({ [ACTIVITY_PARAMS.period]: next })}
+            options={ACTIVITY_PERIODS.map((key) => ({ key, label: copy[key] }))}
+            value={period}
+          />
+        </FilterBar>
+      </div>
       <div
         className="min-h-0 flex-1 overflow-auto px-4 py-4 sm:px-5"
         data-dashboard-scroll="activity"
@@ -82,18 +127,19 @@ export function ActivityView({
             body={loadError}
             title={messages.inbox.loadFailedTitle}
           />
-        ) : activityGroups.length > 0 ? (
+        ) : days.length > 0 ? (
           <div className="w-full space-y-6">
-            {activityGroups.map((group) => (
-              <div key={group.title}>
-                <div className="mb-1.5 flex items-center gap-2 px-2 text-muted-foreground text-xs">
-                  <span className="font-medium">{group.title}</span>
-                  <span className="font-mono">{group.count}</span>
-                </div>
-                <div>{group.items}</div>
-              </div>
+            {days.map(({ day, items }) => (
+              <section data-activity-day="" key={day}>
+                <h2 className="mb-1.5 px-2 font-medium text-muted-foreground text-xs">{day}</h2>
+                {items.map((event) => (
+                  <ActivityRow event={event} key={event.id} />
+                ))}
+              </section>
             ))}
           </div>
+        ) : isNarrowed ? (
+          <NothingMatches onClear={clear} />
         ) : (
           <div className="w-full">
             <EmptyState

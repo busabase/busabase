@@ -55,6 +55,7 @@ export const PROCEDURE_ACTIVITY: ActivityPolicy = {
   grep: reads,
   "live.subscribe": reads,
   "spaces.members": reads,
+  "spaces.person": reads,
   "spaces.teams": reads,
 
   // Content
@@ -206,6 +207,10 @@ export const PROCEDURE_ACTIVITY: ActivityPolicy = {
   "agents.connections.list": reads,
   "agents.connections.detail": reads,
   "agents.connections.rename": records("agent.renamed"),
+  "agents.computers.list": reads,
+  "agents.computers.addAgent": records("agent.connected"),
+  "agents.computers.rename": personal,
+  "agents.computers.disconnect": records("agent.disconnected"),
   "agents.routerEnrollment.grants": reads,
   "agents.routerEnrollment.mint": enrollmentStep,
   "agents.routerEnrollment.status": reads,
@@ -221,6 +226,7 @@ export const PROCEDURE_ACTIVITY: ActivityPolicy = {
   "agents.sessions.prompt": conversation,
   "agents.sessions.cancel": conversation,
   "agents.sessions.close": conversation,
+  "agents.sessions.rename": conversation,
   "agents.sessions.respondToPermission": conversation,
   "agents.sessions.respondToInput": conversation,
   "agents.sessions.setConfigOption": conversation,
