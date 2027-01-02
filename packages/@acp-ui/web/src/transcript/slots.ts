@@ -8,38 +8,41 @@ import type {
 } from "@acp-ui/core/reduce";
 import type { ToolPart } from "kui/ai-elements/tool";
 import type { ComponentType, ReactNode } from "react";
+import type { ChatCitation } from "../chat/citation-markdown";
+import type { ChatThinkingLabels } from "../chat/thinking";
 import type { AcpResourceLabels, AcpResourceResolver } from "./resource-view";
 import type { AcpToolDetailLabels } from "./tool-call-view";
 import type { AcpToolRunLabels } from "./tool-run-view";
 
-export interface AcpReasoningLabels {
-  thinking: string;
-  brief: string;
-  duration: (seconds: number) => string;
-}
+export type AcpReasoningLabels = ChatThinkingLabels;
 
 /**
- * The markdown renderer. Defaults to `kui`'s `Response` (Streamdown).
+ * The markdown renderer. Defaults to `ChatProse` (kui's Streamdown with the
+ * shared chat typography).
  *
  * Injectable because the *engine* is a binding concern, not a core one: buda
  * ships a heavily customised Streamdown with its own link/code/image overrides,
  * and a consumer that wants that look passes it here rather than forking this
  * package.
  */
-export type AcpMarkdownComponent = ComponentType<{ children: string }>;
-
-export interface AcpCitationLabels {
-  sources: string;
-  partial: string;
-}
+export type AcpMarkdownComponent = ComponentType<{
+  children: string;
+  /** Sources cited in exactly this text; a renderer that rewrites it must drop them. */
+  citations?: readonly ChatCitation[];
+}>;
 
 export interface AcpMessageViewProps {
   block: AcpMessageBlock;
   /** True while this block is the tail of a still-streaming turn. */
   streaming?: boolean;
+  /** Text for the message's copy button; no footer without it. */
+  copyText?: string;
+  /** When it was sent or finished; shown next to the copy button. */
+  at?: string;
+  /** Fold the message: it is long, and no longer the latest one. */
+  collapsible?: boolean;
   Markdown: AcpMarkdownComponent;
   reasoningLabel?: AcpReasoningLabels;
-  citationLabels?: Partial<AcpCitationLabels>;
   resolveResource?: AcpResourceResolver;
   resourceLabels?: Partial<AcpResourceLabels>;
   /** Host-specific resource cards; undefined retains the default attachment view. */

@@ -48,6 +48,15 @@ describe("@acp-ui/web boundary", () => {
     expect(offenders).toEqual([]);
   });
 
+  // `./chat` is what a product on another protocol builds on (Buda's native
+  // agent speaks the AI SDK). One ACP import in it and only ACP hosts can use it.
+  it("keeps the shared chat components free of any protocol", () => {
+    const offenders = sourceFiles
+      .filter((file) => file.startsWith(join(srcRoot, "chat")))
+      .filter((file) => /from ["'](@acp-ui\/|\.\.\/)/.test(readFileSync(file, "utf8")));
+    expect(offenders).toEqual([]);
+  });
+
   it("declares no dependency on the AI SDK", () => {
     const pkg = JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8"));
     const declared = { ...pkg.dependencies, ...pkg.peerDependencies };

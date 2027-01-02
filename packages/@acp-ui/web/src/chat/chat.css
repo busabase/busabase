@@ -1,0 +1,155 @@
+/*
+ * Motion and scrollbars for the shared chat components.
+ *
+ * Import once in the host stylesheet, after Tailwind:
+ *   @import "@acp-ui/web/chat.css";
+ * Without it the components still read correctly; they only stand still.
+ */
+
+@layer components {
+  .acp-work-pulse-text {
+    color: transparent;
+    background: linear-gradient(
+      90deg,
+      color-mix(in oklch, var(--muted-foreground) 78%, transparent),
+      color-mix(in oklch, var(--primary) 80%, var(--foreground)),
+      var(--foreground),
+      color-mix(in oklch, var(--muted-foreground) 78%, transparent)
+    );
+    background-clip: text;
+    background-size: 320% 100%;
+    -webkit-background-clip: text;
+    animation: acp-work-pulse-shimmer 10.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
+
+  .acp-work-pulse-dot {
+    box-shadow: 0 0 0 0 color-mix(in oklch, var(--primary) 18%, transparent);
+    animation: acp-work-pulse-dot 8.4s ease-in-out infinite;
+  }
+
+  .acp-agent-presence {
+    position: relative;
+    box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--primary) 16%, transparent);
+  }
+
+  .acp-agent-presence::after {
+    position: absolute;
+    inset: -3px;
+    content: "";
+    border-radius: inherit;
+    border: 1px solid color-mix(in oklch, var(--primary) 18%, transparent);
+    opacity: 0.55;
+    animation: acp-agent-presence 10.4s ease-in-out infinite;
+  }
+
+  .acp-work-pulse-enter {
+    animation: acp-work-pulse-enter 180ms ease-out both;
+  }
+
+  .acp-message-enter {
+    animation: acp-message-enter 180ms ease-out both;
+  }
+
+  /* For what is only true if nothing else arrives; kept under reduced motion. */
+  .acp-appear-late {
+    animation: acp-appear-late 200ms 600ms ease-out both;
+  }
+
+  .acp-tool-running {
+    background: color-mix(in oklch, var(--primary) 6%, transparent);
+  }
+
+  /* Defaults for `chatComposerFrameClass`; a utility on the same element wins. */
+  .acp-chat-composer {
+    --chat-composer-bg: var(--card);
+    --chat-composer-shadow: 0 8px 30px rgb(0 0 0 / 0.04), 0 0 0 1px rgb(0 0 0 / 0.04);
+    --chat-composer-shadow-active: 0 12px 40px rgb(0 0 0 / 0.07), 0 0 0 1px rgb(0 0 0 / 0.06);
+  }
+
+  .acp-chat-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklch, var(--foreground) 28%, transparent) transparent;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .acp-work-pulse-text,
+    .acp-work-pulse-dot,
+    .acp-agent-presence::after,
+    .acp-work-pulse-enter,
+    .acp-message-enter,
+    .acp-agent-presence svg,
+    .acp-work-pulse-dot svg {
+      animation: none;
+    }
+
+    .acp-work-pulse-text {
+      color: var(--muted-foreground);
+      background: none;
+    }
+  }
+}
+
+@keyframes acp-work-pulse-shimmer {
+  0% {
+    background-position: 145% 0;
+  }
+  18% {
+    background-position: 145% 0;
+  }
+  88% {
+    background-position: -145% 0;
+  }
+  100% {
+    background-position: -145% 0;
+  }
+}
+
+@keyframes acp-work-pulse-dot {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in oklch, var(--primary) 18%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 5px color-mix(in oklch, var(--primary) 0%, transparent);
+  }
+}
+
+@keyframes acp-agent-presence {
+  0%,
+  100% {
+    opacity: 0.28;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 0.62;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes acp-work-pulse-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes acp-appear-late {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes acp-message-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

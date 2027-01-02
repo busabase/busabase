@@ -5,6 +5,8 @@ import { defineConfig } from "tsdown";
 // for both; there is nothing here that needs `noExternal`.
 export default defineConfig({
   entry: {
+    "chat/index": "src/chat/index.ts",
+    "chat/citation-markdown": "src/chat/citation-markdown.ts",
     "transcript/index": "src/transcript/index.ts",
     "composer/index": "src/composer/index.ts",
     "session-meta/index": "src/session-meta/index.ts",

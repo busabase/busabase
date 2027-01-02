@@ -28,30 +28,106 @@ const [blocks, setBlocks] = useState(() => reduceAcpEvents([], persistedEvents))
 <AcpComposer disabled={!sessionId || sending} onSend={sendPrompt} sending={sending} />;
 ```
 
-Two subpaths, each with two entry points, so a migration can be split into independently
-verifiable steps:
+The entry points are separate, so a migration can be split into independently verifiable steps:
 
 | | |
 | --- | --- |
+| `./chat` | The chat UI itself, for any protocol: messages, process and thinking, tool rows and their bodies, prose, sources, answer options, the look of the input box, session list. See "One chat UI for two protocols". |
 | `./transcript`'s `AcpTranscript` | Just the block list. Drops into an existing scroll container. |
 | `./transcript`'s `AcpConversation` | `AcpTranscript` inside kui's stick-to-bottom `Conversation`, with the scroll-to-latest button and an empty state. Needs a height-bounded parent. |
-| `./composer`'s `AcpComposer` | The prompt box: `onSend`/`disabled`/`sending`/`placeholder` only — a host computes `disabled`/`placeholder` from its own richer session state. |
+| `./composer`'s `AcpComposer` | The prompt box. A host computes `disabled`/`placeholder` from its own richer session state. See "One composer per conversation". |
 
 ## What each block becomes
 
 | Block | Rendered as | Notably |
 | --- | --- | --- |
 | `message` | `Message` + `MessageContent` + `Response` | **Markdown.** Both implementations this replaces rendered raw text. |
-| `message` (`variant: "thought"`) | `Reasoning` / `ReasoningTrigger` / `ReasoningContent` | Collapsible "Thought for N seconds", not an italic paragraph. |
-| `tool_call` (solo) | `Tool` + `ToolHeader` | One row per call, status updating in place. |
+| `message` (`variant: "thought"`) | `ChatThinking` from `./chat` | Open while it streams, then one quiet line: "Thought for N seconds". |
+| `tool_call` (solo) | `ChatToolRow` + `ChatToolDetails` from `./chat` | One row per call, status updating in place; commands, reads, searches and fetches get their own body, with Raw one click away. |
 | `tool_call` (2+ consecutive) | `AcpToolRunView` — a `Collapsible` wrapping the same per-call rows | buda's "Explored 3 files, ran 2 commands" pattern — see below. |
 | `permission` | `Alert` + `Button` per option | The one block that does **not** reuse an `ai-elements` component — see below. |
 | `note` | `Alert` (`destructive` when `ended`) | Session-level messages. |
 | `plan` | Full checklist snapshot | Shows actual pending/in-progress/completed entries. |
-| `turn` / `step` | Process summary and step rows | Running processes expand; completed processes collapse while all final answer blocks stay visible. |
+| `turn` / `step` | `ChatProcess` from `./chat`, and step rows | Running processes expand; completed processes collapse while all final answer blocks stay visible. |
 | `resource` | Named preview/download card | A host resolves remote URIs into authorized URLs; remote `file://` paths never become browser links. |
 | `job` | Background job status card | Updates one card by stable identity. |
-| `input_request` | Primitive structured form | Supports single/multiple choices and free text; confirmed answers and cancelled requests are read-only. |
+| `input_request` | Primitive structured form, answers as `ChatOptionItem` rows from `./chat` | Supports single/multiple choices and free text; confirmed answers and cancelled requests are read-only. |
+
+## One chat UI for two protocols
+
+Buda's own agent streams AI SDK `UIMessage` parts; Busabase, ACP Router and Buda's Codex and
+Claude Code sessions stream ACP. The data stays apart (see "On the AI SDK"), but what the user
+sees is the same chat, so it is written once, in `src/chat/`:
+
+| Who | Turns | Into |
+| --- | --- | --- |
+| `src/transcript/` here | ACP blocks | props of the `./chat` components |
+| `buda-core/src/components/agents/task/` | `UIMessage` parts | props of the same components |
+
+Three rules keep it shareable:
+
+1. **Plain values in.** A `./chat` component takes strings, dates and callbacks, never a protocol
+   type. `src/__tests__/boundary.test.ts` fails when `src/chat/` imports ACP code.
+2. **No words of its own.** English defaults live in `labels.tsx`; a product passes its
+   translations once through `<ChatUiProvider labels={…} locale={…}>`.
+3. **What a product adds, it slots in.** Buda's file cards, forwarding and deletion are passed as
+   children or actions; they do not become flags here.
+
+What is shared, so that nobody writes it a second time:
+
+| Part | Component |
+| --- | --- |
+| Message frame, folding, copy, time | `ChatMessageFrame`, `ChatMessageCollapse`, `ChatMessageActions` |
+| "Working for 12s", waiting, stopped, failed | `ChatProcess` |
+| Thoughts, and the line shown before anything arrives | `ChatThinking`, `WorkPulseStatus` |
+| Tool rows, grouped rows, command / file / search / fetch bodies | `ChatToolRow`, `ChatToolRunRow`, `ChatToolDetails` |
+| Answers and the sources in their sentences | `ChatProse`, `ChatCitationPill` |
+| A question's answers, one or several | `ChatOptionItem` |
+| Input box: frame, text, footer, send / queue / stop | `chatComposer*Class`, `ChatComposerFooter`, `ChatSendControls` |
+| Sessions: list with search, days and folders, menu behind the title, rename | `ChatSessionList`, `ChatSessionSwitcher`, `ChatSessionRenameField`, `ChatSessionRenameInput` |
+| Whether a chat that just opened may take the caret | `shouldAutoFocusComposer` |
+
+React Native cannot render these, but reads the same sources from an answer:
+`@acp-ui/web/chat/citation-markdown` has no React in it.
+
+To change how chats look, change `src/chat/`. If a change only makes sense for one product, it
+belongs in that product's adapter.
+
+```tsx
+import { ChatSessionSwitcher, ChatUiProvider } from "@acp-ui/web/chat";
+
+<ChatUiProvider labels={translated} locale="zh-CN">
+  <ChatSessionSwitcher
+    title={current.title}
+    sessions={sessions}
+    activeId={current.id}
+    onSelect={open}
+    onRename={rename}
+  />
+</ChatUiProvider>;
+```
+
+Hosts also import the animations and scrollbar once, in their global stylesheet:
+`@import "@acp-ui/web/chat.css";` (or by relative path inside this monorepo).
+
+`AcpConversation` puts a copy button and the time under a message; `AcpTranscript` leaves them out
+(`messageActions`), because its host usually draws its own.
+
+A session list shows what the host has loaded. When there are more, the host passes `folders` for
+groups of its own (Buda's projects), `onQueryChange` to search on its server, and `searchResults`
+for what came back; the list merges them with the loaded ones and keeps filtering by what is typed.
+
+## One composer per conversation
+
+Give `AcpComposer` a `key` per conversation, so that one session's text never lands in another:
+
+- `onUnsent(text)` hands over what was not sent when it goes away, and `initialText` puts it back.
+- `holdSend` keeps the field open while the agent works: the next message can be written, not sent.
+- `autoFocus` puts the caret in it, except on touch devices and when the user is already in a menu
+  or another field.
+
+A new session should open at the click, not at the server's answer. Keep the `key` when it gets its
+real id, or the composer is replaced while the user types; Busabase's `useOpeningSession` does this.
 
 ## Tool-run grouping
 
@@ -76,14 +152,15 @@ stay in the panel; opening or downloading uses only allowed URLs. A failed resol
 retryable without exposing the agent credential to the browser.
 
 The isolated citation adapter accepts only matching versioned source bindings and code-point
-ranges. It projects links into Markdown prose, preserves code/HTML/existing links and keeps
-canonical text unchanged. Bound source excerpts remain available when a span crosses
-formatting or content boundaries. Unsupported metadata falls back to the original content.
+ranges. It turns them into `ChatCitation`s, and `./chat` draws those as pills in the sentence they
+support; code, HTML, existing links and the canonical text stay as they are. Unsupported metadata
+falls back to the original content.
 
 `onAnswerInput` handles elicitation responses (`accept`, `decline`, `cancel`) separately from
 `onAnswerPermission`. During delivery, fields and options are disabled. If acknowledgement
 is uncertain, retry uses the recorded answer/option rather than offering a different decision.
-Process, resource, input, permission and citation labels are configurable by the host.
+Process, resource, input and permission labels are configurable by the host; source labels come
+from `ChatUiProvider`.
 
 ## Why permission is hand-built
 
@@ -135,8 +212,7 @@ dependency appears here.
 
 `src/transcript/tool-status.ts` is the sanctioned seam: ACP's four tool statuses map onto four
 kui states whose labels already read correctly, declared as a structural subset rather than an
-`ai` import. Assignability is still checked for real by the compiler at the `<ToolHeader>` call
-site, so a rename in `kui` breaks the build rather than silently mislabelling a status.
+`ai` import.
 
 ## Status
 

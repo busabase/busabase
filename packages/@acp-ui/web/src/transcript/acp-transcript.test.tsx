@@ -11,13 +11,6 @@ import { describe, expect, it, vi } from "vitest";
 import { AcpConversation, AcpTranscript } from "./acp-transcript";
 import { AcpMessageView } from "./message-view";
 
-class ResizeObserverStub {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-}
-globalThis.ResizeObserver ??= ResizeObserverStub as unknown as typeof ResizeObserver;
-
 const noop = () => undefined;
 
 const renderBlocks = (
@@ -514,5 +507,63 @@ describe("slots", () => {
     });
     expect(screen.getByTestId("raw")).toHaveTextContent("# Heading");
     expect(screen.queryByRole("heading")).not.toBeInTheDocument();
+  });
+});
+
+describe("what can be done with a message", () => {
+  const turn = (over: Partial<AcpBlock> = {}): AcpBlock =>
+    ({ kind: "turn", id: "t1", status: "completed", ...over }) as AcpBlock;
+  const tool = (over: Partial<AcpBlock> = {}): AcpBlock =>
+    ({
+      kind: "tool_call",
+      id: "c1",
+      title: "Read",
+      status: "completed",
+      turnId: "t1",
+      ...over,
+    }) as AcpBlock;
+  const copied = () => {
+    const written: string[] = [];
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: async (text: string) => void written.push(text) },
+      configurable: true,
+    });
+    return written;
+  };
+  const show = (
+    blocks: AcpBlock[],
+    props: Partial<React.ComponentProps<typeof AcpTranscript>> = {},
+  ) => renderBlocks(blocks, noop, { messageActions: true, ...props });
+  const exchange = [
+    message({ id: "u1", role: "user", text: "fix it", turnId: "t1" }),
+    turn({ endedAt: "2020-01-01T00:00:00Z" } as Partial<AcpBlock>),
+    message({ id: "a1", text: "Looking first.", turnId: "t1" }),
+    tool(),
+    message({ id: "a2", text: "Fixed.", turnId: "t1" }),
+    message({ id: "a3", text: "Tests pass.", turnId: "t1" }),
+  ];
+
+  it("copies the question, and the answer without the talk that came before the work", async () => {
+    const written = copied();
+    show(exchange);
+    const buttons = screen.getAllByRole("button", { name: "Copy message" });
+    expect(buttons).toHaveLength(2);
+    for (const button of buttons) await userEvent.click(button);
+    expect(written).toEqual(["fix it", "Fixed.\n\nTests pass."]);
+  });
+
+  it("dates the answer by when the turn ended", () => {
+    const { container } = show(exchange);
+    expect(container.querySelector("time")).toHaveAttribute("datetime", "2020-01-01T00:00:00Z");
+  });
+
+  it("offers nothing on an answer that is still being written", () => {
+    show(exchange.slice(0, 5), { streaming: true });
+    expect(screen.getAllByRole("button", { name: "Copy message" })).toHaveLength(1);
+  });
+
+  it("adds nothing in a host that draws its own", () => {
+    show(exchange, { messageActions: false });
+    expect(screen.queryByRole("button", { name: "Copy message" })).not.toBeInTheDocument();
   });
 });

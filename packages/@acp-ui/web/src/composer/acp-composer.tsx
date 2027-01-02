@@ -7,14 +7,13 @@ import {
   PromptInputActionMenuContent,
   PromptInputActionMenuTrigger,
   PromptInputBody,
-  PromptInputFooter,
   type PromptInputMessage,
-  PromptInputSubmit,
   PromptInputTextarea,
   PromptInputTools,
   usePromptInputAttachments,
 } from "kui/ai-elements/prompt-input";
 import { DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from "kui/dropdown-menu";
+import { cn } from "kui/utils";
 import { AppWindowIcon, FileIcon, PaperclipIcon, Wand2 } from "lucide-react";
 import {
   type ChangeEvent,
@@ -25,11 +24,19 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
-import { AcpComposerFooter } from "./composer-footer";
+import {
+  ChatComposerFooter,
+  ChatSendControls,
+  chatComposerFrameClass,
+  chatComposerTextClass,
+  chatComposerToolClass,
+  shouldAutoFocusComposer,
+} from "../chat/composer";
 import { AcpContextChip, AcpResourceContextChip } from "./context-chip";
 
 export { AcpContextChip } from "./context-chip";
@@ -166,6 +173,18 @@ export interface AcpComposerProps {
    * from its richer session status (busy / waiting_permission / ended /
    * failed). The composer stays dumb on purpose — see @acp-ui/web's README. */
   disabled: boolean;
+  /**
+   * Nothing can be sent right now, but the next message can already be written:
+   * the agent is still answering, or waits for a decision. Keeps the field open
+   * and the caret in it, where `disabled` would throw both away.
+   */
+  holdSend?: boolean;
+  /** Puts the caret in the field when it first appears. Not on touch devices. */
+  autoFocus?: boolean;
+  /** What `onUnsent` reported last time, put back in the field. */
+  initialText?: string;
+  /** The text still in the field when the composer goes away ("" when none is). */
+  onUnsent?: (text: string) => void;
   /** Drives the submit button's spinner. */
   sending?: boolean;
   /**
@@ -330,7 +349,7 @@ function AttachButton({
       <PromptInputActionMenu onOpenChange={setMenuOpen} open={menuOpen}>
         <PromptInputActionMenuTrigger
           aria-label={labels?.attachFile ?? "Attach a file"}
-          className="size-8 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+          className={chatComposerToolClass}
           disabled={disabled}
         />
         <PromptInputActionMenuContent
@@ -439,6 +458,10 @@ function StagedAttachments({
 export function AcpComposer({
   onSend,
   disabled,
+  holdSend = false,
+  autoFocus = false,
+  initialText,
+  onUnsent,
   sending = false,
   onStop,
   placeholder,
@@ -471,6 +494,19 @@ export function AcpComposer({
   // this cannot be done from outside the composer without reaching through it.
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const appliedDraftIds = useRef(new Set<string>());
+  const arrival = useRef({ autoFocus, initialText });
+  const unsent = useRef(onUnsent);
+  unsent.current = onUnsent;
+  useLayoutEffect(() => {
+    const field = textareaRef.current;
+    if (!field) return;
+    if (arrival.current.initialText && !field.value) field.value = arrival.current.initialText;
+    if (arrival.current.autoFocus && shouldAutoFocusComposer(field)) {
+      field.focus();
+      field.setSelectionRange(field.value.length, field.value.length);
+    }
+    return () => unsent.current?.(field.value);
+  }, []);
   const [resourceContext, setResourceContext] = useState<AcpResourceContext[]>([]);
   const resourceContextRef = useRef<AcpResourceContext[]>([]);
   const changeContexts = useCallback((contexts: AcpResourceContext[]) => {
@@ -564,6 +600,7 @@ export function AcpComposer({
     if (
       (!text && attachments.length === 0 && contexts.length === 0 && !hasAdditionalContent) ||
       disabled ||
+      holdSend ||
       submittingRef.current
     ) {
       return;
@@ -577,7 +614,12 @@ export function AcpComposer({
     const restoreDraft = () => {
       // PromptInput resets an uncontrolled field before calling us. A failed
       // acceptance must restore it, while preserving anything inserted later.
-      if (!submittedField || textareaRef.current !== submittedField) return;
+      if (!submittedField) return;
+      if (textareaRef.current !== submittedField) {
+        // The user has moved on; the host keeps the text for their return.
+        unsent.current?.(message.text);
+        return;
+      }
       submittedField.value = submittedField.value
         ? mergeDraft(message.text, submittedField.value)
         : message.text;
@@ -646,7 +688,12 @@ export function AcpComposer({
       event.preventDefault();
       return;
     }
-    if (!showCommandPalette || !activeItem) return;
+    if (!showCommandPalette || !activeItem) {
+      // kui would submit, and with Stop in place of Send nothing tells it not to.
+      if (event.key === "Enter" && !event.shiftKey && (holdSend || submitting))
+        event.preventDefault();
+      return;
+    }
     if (event.key === "ArrowDown") {
       event.preventDefault();
       setActiveItemKey(filteredItems[(activeItemIndex + 1) % filteredItems.length].key);
@@ -664,12 +711,7 @@ export function AcpComposer({
     }
   };
 
-  // `disabled` is usually true DURING a send (both hosts fold `sending` into
-  // it), which would otherwise make a freshly-shown stop button unclickable
-  // the instant it appears. Carve out exactly that one case.
-  const canStop = sending && Boolean(onStop);
   const inputDisabled = disabled || submitting;
-  const submitDisabled = inputDisabled && !canStop;
   const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
     if (inputDisabled || !decodePaste) return;
     let contexts: AcpResourceContext[] | undefined;
@@ -692,7 +734,7 @@ export function AcpComposer({
       // into that stacking order; a z-index on the child alone cannot escape a
       // sibling transcript's stacking context and leaves visible options
       // unclickable in the real Operate panel.
-      className={["relative z-20", className].filter(Boolean).join(" ")}
+      className={cn(chatComposerFrameClass, "z-20", className)}
       maxFileSize={maxFileSize}
       maxFiles={maxFiles}
       // Without this the hidden `<input type="file">` has no `multiple`
@@ -787,7 +829,9 @@ export function AcpComposer({
             }
             aria-autocomplete="list"
             aria-controls={showCommandPalette ? commandListId : undefined}
-            disabled={inputDisabled}
+            className={chatComposerTextClass}
+            disabled={disabled}
+            readOnly={submitting}
             onChange={handleTextareaChange}
             onCompositionEndCapture={() => {
               commandImeComposingRef.current = false;
@@ -802,44 +846,35 @@ export function AcpComposer({
           />
         </div>
       </PromptInputBody>
-      <PromptInputFooter>
-        <AcpComposerFooter
-          leading={
-            <AttachButton
-              disabled={inputDisabled}
-              footerControls={
-                <>
-                  {permissionControls}
-                  {footerControls}
-                </>
-              }
-              labels={labels}
-              hasCommands={availableCommands.length > 0 || workspaceSkills.length > 0}
-              onChooseSkill={handleChooseSkill}
-              addContextAction={addContextAction}
+      <ChatComposerFooter
+        leading={
+          <AttachButton
+            disabled={inputDisabled}
+            footerControls={
+              <>
+                {permissionControls}
+                {footerControls}
+              </>
+            }
+            labels={labels}
+            hasCommands={availableCommands.length > 0 || workspaceSkills.length > 0}
+            onChooseSkill={handleChooseSkill}
+            addContextAction={addContextAction}
+          />
+        }
+        trailing={
+          <>
+            {modelControls}
+            <ChatSendControls
+              busy={sending}
+              disabled={inputDisabled || holdSend}
+              onStop={onStop}
+              sendLabel={labels?.submitPrompt}
+              stopLabel={labels?.stopPrompt}
             />
-          }
-          trailing={
-            <>
-              {modelControls}
-              <PromptInputSubmit
-                aria-label={
-                  sending ? (labels?.stopPrompt ?? "Stop") : (labels?.submitPrompt ?? "Submit")
-                }
-                disabled={submitDisabled}
-                className={
-                  sending
-                    ? "border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                    : undefined
-                }
-                onStop={onStop}
-                status={sending ? "streaming" : undefined}
-                variant={sending ? "outline" : "default"}
-              />
-            </>
-          }
-        />
-      </PromptInputFooter>
+          </>
+        }
+      />
     </PromptInput>
   );
 }

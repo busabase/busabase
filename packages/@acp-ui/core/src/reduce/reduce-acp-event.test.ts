@@ -238,6 +238,16 @@ describe("tool calls", () => {
     ]);
   });
 
+  it("does not show Codex's call to a connected tool as a command on the computer", () => {
+    const connected = { kind: "execute", _meta: { is_mcp_tool_call: true } } as const;
+    const kinds = fold([
+      toolCall("t1", { ...connected, status: "in_progress" }),
+      toolCallUpdate("t1", { status: "completed" }),
+      toolCall("t2", { kind: "execute" }),
+    ]).map((block) => (block as { toolKind: string }).toolKind);
+    expect(kinds).toEqual(["other", "execute"]);
+  });
+
   it("defaults a status-less call to pending", () => {
     expect((fold([toolCall("t1")])[0] as { status: string }).status).toBe("pending");
   });

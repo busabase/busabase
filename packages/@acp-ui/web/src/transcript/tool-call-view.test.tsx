@@ -19,6 +19,22 @@ describe("compact by default", () => {
     expect(screen.getByText("Read file")).toBeVisible();
     expect(screen.queryByText("Parameters")).not.toBeInTheDocument();
     expect(screen.queryByText("Result")).not.toBeInTheDocument();
+    // Opening it would only repeat the title, so there is nothing to open.
+    expect(screen.queryByTestId("acp-tool-call-trigger")).not.toBeInTheDocument();
+  });
+
+  it("can still open a call whose title is too long for one line", async () => {
+    const title = "Read the quarterly revenue workbook and every sheet it links to";
+    render(<AcpToolCallView block={block({ title })} />);
+    await userEvent.click(screen.getByTestId("acp-tool-call-trigger"));
+    expect(screen.getByTestId("acp-tool-details")).toHaveTextContent(title);
+  });
+
+  it("becomes openable once the running call reports something", () => {
+    const { rerender } = render(<AcpToolCallView block={block({ status: "in_progress" })} />);
+    expect(screen.queryByTestId("acp-tool-call-trigger")).not.toBeInTheDocument();
+    rerender(<AcpToolCallView block={block({ rawOutput: "done" })} />);
+    expect(screen.getByTestId("acp-tool-call-trigger")).toBeVisible();
   });
 
   it("preserves a present null raw value when a saved block supplies one", async () => {
@@ -82,12 +98,20 @@ describe("compact by default", () => {
       "output-error": "失败",
     };
     const { rerender } = render(
-      <AcpToolCallView block={block({ status: "in_progress" })} statusLabels={labels} />,
+      <AcpToolCallView
+        block={block({ status: "in_progress", rawInput: "a.ts" })}
+        statusLabels={labels}
+      />,
     );
     expect(screen.getByRole("status", { name: "执行中" })).toBeVisible();
-    rerender(<AcpToolCallView block={block()} statusLabels={labels} />);
+    rerender(<AcpToolCallView block={block({ rawInput: "a.ts" })} statusLabels={labels} />);
     expect(screen.getByRole("status", { name: "已完成" })).toBeVisible();
-    rerender(<AcpToolCallView block={block({ status: "failed" })} statusLabels={labels} />);
+    rerender(
+      <AcpToolCallView
+        block={block({ status: "failed", rawInput: "a.ts" })}
+        statusLabels={labels}
+      />,
+    );
     expect(screen.getByRole("status", { name: "失败" })).toBeVisible();
     expect(screen.getByTestId("acp-tool-call-trigger")).toHaveAttribute("aria-expanded", "false");
   });
@@ -117,9 +141,7 @@ describe("expanding a completed call reveals its result", () => {
       />,
     );
     await userEvent.click(screen.getByTestId("acp-tool-call-trigger"));
-    expect(screen.getByRole("heading", { name: "Path" })).toBeVisible();
     expect(screen.getByTestId("acp-tool-input")).toHaveTextContent("README.md");
-    expect(screen.getByRole("heading", { name: "Output" })).toBeVisible();
     expect(screen.getByTestId("acp-tool-output")).toHaveTextContent("Hello");
   });
 
@@ -128,8 +150,8 @@ describe("expanding a completed call reveals its result", () => {
       <AcpToolCallView block={block({ status: "in_progress", rawInput: { path: "a.ts" } })} />,
     );
     await userEvent.click(screen.getByTestId("acp-tool-call-trigger"));
-    expect(screen.getByRole("heading", { name: "Path" })).toBeVisible();
-    expect(screen.queryByRole("heading", { name: "Output" })).not.toBeInTheDocument();
+    expect(screen.getByTestId("acp-tool-input")).toHaveTextContent("a.ts");
+    expect(screen.queryByTestId("acp-tool-output")).not.toBeInTheDocument();
   });
 });
 

@@ -52,6 +52,8 @@ export interface AcpMessageBlock extends AcpBlockContext {
   role: "user" | "agent";
   variant: "message" | "thought";
   text: string;
+  /** When the message began, if the host reports event times. */
+  at?: string;
   attachments?: AcpAttachment[];
   /** Ordered ACP content, including resources and content annotations. */
   content?: ContentBlock[];
@@ -210,7 +212,8 @@ export interface AcpNoteBlock extends AcpBlockContext {
 }
 
 export type AcpUiEvent =
-  | { type: "session_update"; update: SessionUpdate }
+  /** `at` is when the host recorded the update; ACP itself carries no time. */
+  | { type: "session_update"; update: SessionUpdate; at?: string }
   | { type: "lifecycle"; event: AcpLifecycleEvent }
   /** The host lost the current observation; this does not end the session. */
   | { type: "interrupted"; at: string }

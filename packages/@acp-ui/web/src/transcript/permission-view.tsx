@@ -96,7 +96,8 @@ export function AcpPermissionView({
               <Button
                 key={option.optionId}
                 size="sm"
-                variant={option.kind?.startsWith("reject") ? "destructive" : "default"}
+                // Declining is the safe choice, not a dangerous one: quiet, never red.
+                variant={option.kind?.startsWith("reject") ? "outline" : "default"}
                 // Disabled while the answer is in flight so a second click
                 // cannot race the first.
                 disabled={hostDisabled || resolution === "answering"}

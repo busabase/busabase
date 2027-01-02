@@ -1,17 +1,13 @@
 "use client";
 
 import type { AcpToolCallBlock } from "@acp-ui/core/reduce";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "kui/collapsible";
-import {
-  CheckIcon,
-  ChevronDownIcon,
-  CircleAlertIcon,
-  CircleIcon,
-  LoaderCircleIcon,
-  SquareIcon,
-  XCircleIcon,
-} from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useMemo } from "react";
+import { ChatUiProvider } from "../chat/labels";
+import { chatToolBody } from "../chat/tool-bodies";
+import { ChatToolInputCard } from "../chat/tool-cards";
+import { ChatToolDetails } from "../chat/tool-details";
+import { type ChatToolStatus, readCommand } from "../chat/tool-fields";
+import { ChatToolRow } from "../chat/tool-row";
 import { AcpToolContentView } from "./content-view";
 import { extractAcpSearchPresentation } from "./search-results";
 import type { AcpToolCallViewProps } from "./slots";
@@ -68,6 +64,8 @@ const defaultDetailLabels: AcpToolDetailLabels = {
   structuredResult: "Structured result — expand Raw to inspect.",
 };
 const previewLength = 240;
+/** What still fits on one line of a phone-width chat. */
+const rowTitleLength = 32;
 const inputFields = [
   ["command", "command"],
   ["cmd", "command"],
@@ -79,12 +77,17 @@ const inputFields = [
   ["url", "url"],
 ] as const;
 const surfaceClass =
-  "max-h-68 overflow-auto whitespace-pre-wrap break-words rounded-md border-0 bg-muted/40 px-3 py-2 font-mono text-xs leading-relaxed shadow-none";
+  "acp-chat-scrollbar max-h-68 overflow-auto whitespace-pre-wrap break-words rounded-md border border-foreground/10 bg-foreground/[0.04] p-3 font-mono text-xs leading-relaxed dark:bg-foreground/[0.08]";
+const sectionLabelClass =
+  "mb-1 font-medium text-[10px] text-muted-foreground uppercase tracking-wide";
+const partTestIds = { input: "acp-tool-input", output: "acp-tool-output" };
 
 /** Read only a bounded scalar preview; never stringify a closed tool's payload. */
 function toolSummary(block: AcpToolCallBlock): string {
   const input = block.rawInput;
   if (typeof input === "string") return preview(input);
+  const command = readCommand(input);
+  if (command) return preview(command);
   if (input && typeof input === "object" && !Array.isArray(input)) {
     const fields = input as Record<string, unknown>;
     for (const [key] of inputFields)
@@ -97,7 +100,67 @@ function preview(value: string): string {
   return `${bounded.replace(/\s+/gu, " ").trim()}${value.length > previewLength ? "…" : ""}`;
 }
 
-/** A compact, closed row; opening it mounts the original native details on demand. */
+const statusByAcp: Record<AcpToolCallBlock["status"], ChatToolStatus> = {
+  pending: "pending",
+  in_progress: "running",
+  completed: "done",
+  failed: "failed",
+};
+
+/** Bodies by ACP's own tool kinds, for agents that report a kind but no familiar name. */
+const bodyByKind: Partial<Record<NonNullable<AcpToolCallBlock["toolKind"]>, string>> = {
+  execute: "shell",
+  read: "read",
+  search: "grep",
+  fetch: "web_fetch",
+};
+
+/** A result that is one fenced block is the fence's content; the fence is markup, not output. */
+function unfence(text: string): string {
+  return /^\s*```[^\n`]*\n([\s\S]*?)\n?```\s*$/.exec(text)?.[1] ?? text;
+}
+
+/** The call's plain-text result, or undefined when it holds anything richer. */
+function plainOutput(block: AcpToolCallBlock): { text: string | undefined } | undefined {
+  if (!block.content?.length) return { text: outputText(block.rawOutput) };
+  const texts: string[] = [];
+  for (const item of block.content) {
+    if (item.type !== "content" || item.content.type !== "text") return undefined;
+    texts.push(unfence(item.content.text));
+  }
+  return { text: texts.join("\n") };
+}
+
+/** The body both products share for this kind of tool, when the call fits it. */
+function sharedBody(block: AcpToolCallBlock): ReactNode | undefined {
+  const kind = block.toolKind ? bodyByKind[block.toolKind] : undefined;
+  const body = (block.name && chatToolBody(block.name)) || (kind && chatToolBody(kind));
+  const output = body && plainOutput(block);
+  if (!output) return undefined;
+  // A structured result without readable text belongs in the generic view.
+  if (output.text === undefined && block.rawOutput != null) return undefined;
+  return body({
+    status: block.outcome ?? statusByAcp[block.status],
+    input: block.rawInput,
+    output: output.text,
+    ...(block.status === "failed" && output.text ? { errorText: output.text } : {}),
+    testIds: partTestIds,
+  });
+}
+
+/** Whether opening the row shows anything the row itself does not already say. */
+function hasDetails(block: AcpToolCallBlock): boolean {
+  return (
+    block.rawInput !== undefined ||
+    block.rawOutput !== undefined ||
+    Boolean(block.content?.length) ||
+    Boolean(block.locations?.length) ||
+    // A long title is cut short in the row, so the full text needs somewhere to go.
+    (block.title?.length ?? 0) > rowTitleLength
+  );
+}
+
+/** A compact, closed row; opening it mounts the call's details on demand. */
 export function AcpToolCallView({
   block,
   statusLabels,
@@ -106,7 +169,6 @@ export function AcpToolCallView({
   resourceLabels,
   detailLabels,
 }: AcpToolCallViewProps) {
-  const [open, setOpen] = useState(false);
   const state = kuiToolState(block.status);
   const statusLabel =
     block.outcome === "cancelled"
@@ -114,85 +176,27 @@ export function AcpToolCallView({
       : block.outcome === "interrupted"
         ? (outcomeLabels?.interrupted ?? "Interrupted")
         : (statusLabels?.[state] ?? defaultStatusLabels[state]);
-  const StatusIcon =
-    block.outcome === "cancelled"
-      ? SquareIcon
-      : block.outcome === "interrupted"
-        ? CircleAlertIcon
-        : block.status === "in_progress"
-          ? LoaderCircleIcon
-          : block.status === "completed"
-            ? CheckIcon
-            : block.status === "failed"
-              ? XCircleIcon
-              : CircleIcon;
   const kind = block.toolKind ?? "other";
-  const kindLabel = block.name
-    ? preview(block.name)
-    : (detailLabels?.kinds?.[kind] ?? kindLabels[kind]);
-  const summary = toolSummary(block);
   return (
-    <Collapsible
-      open={open}
-      onOpenChange={setOpen}
-      className="group/tool-call not-prose w-full min-w-0 max-w-full"
-      data-testid="acp-tool-call"
-      data-tool-call-id={block.id}
-      data-parent-tool-call-id={parentToolCallId(block)}
+    <ChatToolRow
+      testIdPrefix="acp-tool"
+      data={{ "data-tool-call-id": block.id, "data-parent-tool-call-id": parentToolCallId(block) }}
+      name={block.name ? preview(block.name) : (detailLabels?.kinds?.[kind] ?? kindLabels[kind])}
+      detail={toolSummary(block)}
+      status={block.outcome ?? statusByAcp[block.status]}
+      statusLabel={statusLabel}
     >
-      <CollapsibleTrigger
-        data-testid="acp-tool-call-trigger"
-        className="inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-left outline-none transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-      >
-        <span
-          data-testid="acp-tool-status"
-          role="status"
-          aria-label={statusLabel}
-          title={statusLabel}
-          className={`flex size-4 shrink-0 items-center justify-center ${block.status === "failed" && !block.outcome ? "text-destructive" : "text-muted-foreground"}`}
-        >
-          <StatusIcon
-            aria-hidden="true"
-            className={
-              block.status === "in_progress" && !block.outcome
-                ? "size-3 animate-spin motion-reduce:animate-none"
-                : "size-3"
-            }
-          />
-          <span className="sr-only">{statusLabel}</span>
-        </span>
-        <span
-          data-testid="acp-tool-kind"
-          className="max-w-24 shrink-0 truncate font-medium text-[13px] text-muted-foreground"
-        >
-          {kindLabel}
-          {summary ? ":" : ""}
-        </span>
-        <span
-          data-testid="acp-tool-summary"
-          className="min-w-0 truncate font-mono text-[11px] text-muted-foreground/70"
-        >
-          {summary}
-        </span>
-        <ChevronDownIcon
-          aria-hidden="true"
-          className="size-3 shrink-0 text-muted-foreground/60 transition-transform group-data-[state=open]/tool-call:rotate-180 motion-reduce:transition-none"
-        />
-      </CollapsibleTrigger>
-      {open && (
-        <CollapsibleContent
-          data-testid="acp-tool-details"
-          className="min-w-0 max-w-full space-y-3 py-2 pl-6 pr-1 text-sm [overflow-wrap:anywhere] [&_pre]:max-w-full [&_pre]:whitespace-pre-wrap [&_pre]:[overflow-wrap:anywhere]"
-        >
-          <ToolDetails
-            block={block}
-            resolveResource={resolveResource}
-            resourceLabels={resourceLabels}
-            detailLabels={detailLabels}
-          />
-        </CollapsibleContent>
-      )}
-    </Collapsible>
+      {hasDetails(block)
+        ? () => (
+            <ToolDetails
+              block={block}
+              resolveResource={resolveResource}
+              resourceLabels={resourceLabels}
+              detailLabels={detailLabels}
+            />
+          )
+        : undefined}
+    </ChatToolRow>
   );
 }
 
@@ -203,41 +207,100 @@ function ToolDetails({
   detailLabels,
 }: AcpToolCallViewProps) {
   const labels = { ...defaultDetailLabels, ...detailLabels };
-  const [rawOpen, setRawOpen] = useState(false);
+  const chatLabels = useMemo(() => {
+    const { command, output, error, raw, path, pattern } = detailLabels ?? {};
+    return Object.fromEntries(
+      Object.entries({ command, output, error, raw, path, pattern }).filter(([, text]) => text),
+    );
+  }, [detailLabels]);
   const hasContent = Boolean(block.content?.length);
   const hasInput = block.rawInput !== undefined;
+  const hasOutput = block.rawOutput !== undefined;
+  const hasLocations = Boolean(block.locations?.length);
+  const formatted =
+    hasContent || hasInput || hasOutput || hasLocations ? (
+      <>
+        {hasLocations && (
+          <ul
+            className="space-y-1 pr-16 font-mono text-muted-foreground text-xs"
+            data-testid="acp-tool-locations"
+          >
+            {block.locations?.map((location) => (
+              <li key={`${location.path}:${location.line ?? ""}`}>
+                {location.path}
+                {location.line != null ? `:${location.line}` : ""}
+              </li>
+            ))}
+          </ul>
+        )}
+        {sharedBody(block) ?? (
+          <GenericBody
+            block={block}
+            labels={labels}
+            resolveResource={resolveResource}
+            resourceLabels={resourceLabels}
+          />
+        )}
+      </>
+    ) : undefined;
+  return (
+    <ChatUiProvider labels={chatLabels}>
+      <ChatToolDetails
+        testId="acp-tool-raw"
+        formatted={formatted}
+        raw={() => (
+          <>
+            {block.title && (
+              <ChatToolInputCard className="pr-16" label={labels.title} input={block.title} />
+            )}
+            {hasInput && (
+              <div data-testid="acp-tool-raw-input">
+                <ChatToolInputCard label={labels.input} input={block.rawInput} />
+              </div>
+            )}
+            {hasOutput && (
+              <div data-testid="acp-tool-raw-output">
+                <ChatToolInputCard label={labels.output} input={block.rawOutput} />
+              </div>
+            )}
+            {hasContent && (
+              <div data-testid="acp-tool-raw-content">
+                <ChatToolInputCard label={labels.content} input={block.content} />
+              </div>
+            )}
+          </>
+        )}
+      />
+    </ChatUiProvider>
+  );
+}
+
+/** Tools without a dedicated body: search hits, diffs, resources, or plain text. */
+function GenericBody({
+  block,
+  labels,
+  resolveResource,
+  resourceLabels,
+}: Pick<AcpToolCallViewProps, "block" | "resolveResource" | "resourceLabels"> & {
+  labels: AcpToolDetailLabels;
+}) {
+  const hasContent = Boolean(block.content?.length);
   const hasOutput = block.rawOutput !== undefined;
   const isError = block.status === "failed";
   const input = inputDetail(block.rawInput, block.toolKind === "execute", labels);
   const output = outputText(block.rawOutput);
   const search = extractAcpSearchPresentation(block);
-  const hasSearchResults = search.results.length > 0;
   return (
     <>
-      {Boolean(block.locations?.length) && (
-        <ul
-          className="space-y-1 font-mono text-xs text-muted-foreground"
-          data-testid="acp-tool-locations"
-        >
-          {block.locations?.map((location) => (
-            <li key={`${location.path}:${location.line ?? ""}`}>
-              {location.path}
-              {location.line != null ? `:${location.line}` : ""}
-            </li>
-          ))}
-        </ul>
-      )}
       {input && <TextDetail label={input.label} testId="acp-tool-input" value={input.value} />}
-      {hasSearchResults ? (
+      {search.results.length > 0 ? (
         <section data-testid="acp-search-results" className="min-w-0 space-y-2">
-          <h4 className="font-medium text-[10px] text-muted-foreground uppercase tracking-wide">
-            {labels.searchResults}
-          </h4>
-          {search?.query ? (
-            <p className="break-words text-xs text-muted-foreground">{search.query}</p>
+          <h4 className={sectionLabelClass}>{labels.searchResults}</h4>
+          {search.query ? (
+            <p className="break-words text-muted-foreground text-xs">{search.query}</p>
           ) : null}
           <ul className="min-w-0 space-y-3">
-            {search?.results.map((result, index) => (
+            {search.results.map((result, index) => (
               <li key={`${result.url}:${index}`} className="min-w-0 space-y-0.5">
                 <a
                   href={result.url}
@@ -256,10 +319,8 @@ function ToolDetails({
         </section>
       ) : (
         (hasContent || hasOutput) && (
-          <section data-testid="acp-tool-output" className="min-w-0 space-y-1">
-            <h4 className="font-medium text-[10px] text-muted-foreground uppercase tracking-wide">
-              {isError ? labels.error : labels.output}
-            </h4>
+          <section data-testid="acp-tool-output" className="min-w-0">
+            <h4 className={sectionLabelClass}>{isError ? labels.error : labels.output}</h4>
             {hasContent ? (
               <div className="min-w-0 space-y-2">
                 {block.content?.map((content, index) => (
@@ -277,46 +338,10 @@ function ToolDetails({
                 {output === "" ? '""' : output}
               </pre>
             ) : (
-              <p className="text-xs text-muted-foreground">{labels.structuredResult}</p>
+              <p className="text-muted-foreground text-xs">{labels.structuredResult}</p>
             )}
           </section>
         )
-      )}
-      {(hasInput || hasOutput || hasContent || block.title) && (
-        <details
-          className="min-w-0 text-xs"
-          data-testid="acp-tool-raw"
-          open={rawOpen}
-          onToggle={(event) => setRawOpen(event.currentTarget.open)}
-        >
-          <summary className="cursor-pointer text-muted-foreground">{labels.raw}</summary>
-          {rawOpen && (
-            <div className="mt-2 space-y-2">
-              {block.title && <RawDetail label={labels.title} value={block.title} />}
-              {hasInput && (
-                <RawDetail
-                  label={labels.input}
-                  testId="acp-tool-raw-input"
-                  value={block.rawInput}
-                />
-              )}
-              {hasOutput && (
-                <RawDetail
-                  label={labels.output}
-                  testId="acp-tool-raw-output"
-                  value={block.rawOutput}
-                />
-              )}
-              {hasContent && (
-                <RawDetail
-                  label={labels.content}
-                  testId="acp-tool-raw-content"
-                  value={block.content}
-                />
-              )}
-            </div>
-          )}
-        </details>
       )}
     </>
   );
@@ -370,31 +395,9 @@ function outputText(value: unknown, depth = 0): string | undefined {
 
 function TextDetail({ label, testId, value }: { label: string; testId: string; value: string }) {
   return (
-    <section data-testid={testId} className="min-w-0 space-y-1">
-      <h4 className="font-medium text-[10px] text-muted-foreground uppercase tracking-wide">
-        {label}
-      </h4>
+    <section data-testid={testId} className="min-w-0">
+      <h4 className={sectionLabelClass}>{label}</h4>
       <pre className={surfaceClass}>{value === "" ? '""' : value}</pre>
     </section>
   );
-}
-
-function RawDetail({ label, testId, value }: { label: string; testId?: string; value: unknown }) {
-  return (
-    <div data-testid={testId} className="min-w-0 space-y-1">
-      <h4 className="font-medium text-xs text-muted-foreground">{label}</h4>
-      <pre className="max-h-68 overflow-auto whitespace-pre-wrap break-words border-0 font-mono text-xs shadow-none">
-        {describeRaw(value)}
-      </pre>
-    </div>
-  );
-}
-
-function describeRaw(value: unknown): string {
-  if (typeof value === "string") return value === "" ? '""' : value;
-  try {
-    return JSON.stringify(value, null, 2) ?? String(value);
-  } catch {
-    return String(value);
-  }
 }

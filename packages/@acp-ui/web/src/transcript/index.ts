@@ -4,8 +4,8 @@ export type {
   AcpTranscriptProps,
 } from "./acp-transcript";
 export { AcpConversation, AcpTranscript } from "./acp-transcript";
-export type { AcpCitation, AcpCitationPresentation } from "./citations";
-export { citationMarkdown, citationPresentation } from "./citations";
+export type { AcpCitationPresentation } from "./citations";
+export { citationPresentation } from "./citations";
 export { AcpContentView, AcpToolContentView, resourceFromContent } from "./content-view";
 export type { AcpInputLabels } from "./input-view";
 export { AcpInputView } from "./input-view";
@@ -19,7 +19,6 @@ export { AcpResourceView, safeResourceUrl } from "./resource-view";
 export type { AcpSearchPresentation, AcpSearchResult } from "./search-results";
 export { extractAcpSearchPresentation } from "./search-results";
 export type {
-  AcpCitationLabels,
   AcpMarkdownComponent,
   AcpMessageViewProps,
   AcpNoteViewProps,

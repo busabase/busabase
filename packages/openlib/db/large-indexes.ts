@@ -11,6 +11,8 @@ import type { Sql } from "postgres";
  * To add one: write `IF NOT EXISTS` into the generated migration and list the index in the
  * app's `LARGE_INDEXES`, which its deploy hands to `preparePostgres`.
  * An index on a column the same release adds cannot be listed; its column is not there yet.
+ * Time it on values as long as the longest ones first. A build that is not done when
+ * `giveUpAfterMs` is over starts from nothing at the next start, and no new version gets live.
  */
 export interface LargeIndex {
   name: string;
@@ -155,4 +157,58 @@ export const buildLargeIndexes = async (
   }: Options,
 ): Promise<void> => {
   for (const index of indexes) await buildOne(sql, index, { giveUpAfterMs, lookAgainMs, log });
+};
+
+/**
+ * Takes an index away that an earlier version listed, before the migrations would: theirs
+ * waits for whoever works on the table, and everybody who reads it then waits behind them.
+ *
+ * That earlier version may still be building it, or PostgreSQL may be for a container that
+ * is gone: it does not notice. Whoever builds holds the name's lock, so its builds are
+ * ended until the lock is ours, and nobody starts another one.
+ */
+export const dropRetiredIndexes = async (
+  sql: Sql,
+  {
+    names,
+    log = (line) => console.log(line),
+    giveUpAfterMs = 30 * 60_000,
+    lookAgainMs = 1_000,
+  }: Omit<Options, "indexes"> & { names: string[] },
+): Promise<void> => {
+  for (const name of names) {
+    const until = Date.now() + giveUpAfterMs;
+    let ourTurn = false;
+    try {
+      while (!ourTurn) {
+        const [lock] = await sql<{ ours: boolean }[]>`
+          select pg_try_advisory_lock(hashtextextended(${`build index ${name}`}, 0)) as "ours"
+        `;
+        ourTurn = lock?.ours === true;
+        if (ourTurn) break;
+        if (Date.now() > until) {
+          throw new Error(`${name} is not used any more, but somebody goes on building it.`);
+        }
+        await sql`
+          select pg_cancel_backend(pid) from pg_stat_activity
+          where datname = current_database() and usename = current_user
+            and pid <> pg_backend_pid() and backend_type = 'client backend' and state = 'active'
+            and query like ${`CREATE INDEX CONCURRENTLY%"${name}"%`}
+        `;
+        await wait(lookAgainMs);
+      }
+      if (!(await find(sql, name))) continue;
+      log(`${name}: not used any more, taking it away.`);
+      await sql.unsafe("SET lock_timeout = 0");
+      await sql.unsafe(`SET statement_timeout = ${Math.max(1, until - Date.now())}`);
+      await sql.unsafe(`DROP INDEX CONCURRENTLY IF EXISTS "${name}"`);
+    } finally {
+      await sql.unsafe("RESET statement_timeout; RESET lock_timeout").catch(() => {});
+      if (ourTurn) {
+        await sql`
+          select pg_advisory_unlock(hashtextextended(${`build index ${name}`}, 0))
+        `.catch(() => {});
+      }
+    }
+  }
 };

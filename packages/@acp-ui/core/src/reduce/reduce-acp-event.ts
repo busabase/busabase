@@ -14,7 +14,7 @@ import type {
 export function reduceAcpEvent(blocks: readonly AcpBlock[], event: AcpUiEvent): AcpBlock[] {
   switch (event.type) {
     case "session_update":
-      return reduceSessionUpdate(blocks, event.update);
+      return reduceSessionUpdate(blocks, event.update, event.at);
     case "lifecycle":
       return reduceLifecycle(blocks, event.event);
     case "interrupted": {
@@ -168,7 +168,11 @@ export function reduceAcpEvents(
   );
 }
 
-function reduceSessionUpdate(blocks: readonly AcpBlock[], update: SessionUpdate): AcpBlock[] {
+function reduceSessionUpdate(
+  blocks: readonly AcpBlock[],
+  update: SessionUpdate,
+  at?: string,
+): AcpBlock[] {
   switch (update.sessionUpdate) {
     case "user_message_chunk":
       return appendChunk(
@@ -178,6 +182,7 @@ function reduceSessionUpdate(blocks: readonly AcpBlock[], update: SessionUpdate)
         "message",
         update.messageId ?? undefined,
         update._meta ?? undefined,
+        at,
       );
     case "agent_message_chunk":
       return appendChunk(
@@ -187,6 +192,7 @@ function reduceSessionUpdate(blocks: readonly AcpBlock[], update: SessionUpdate)
         "message",
         update.messageId ?? undefined,
         update._meta ?? undefined,
+        at,
       );
     case "agent_thought_chunk":
       return appendChunk(
@@ -196,6 +202,7 @@ function reduceSessionUpdate(blocks: readonly AcpBlock[], update: SessionUpdate)
         "thought",
         update.messageId ?? undefined,
         update._meta ?? undefined,
+        at,
       );
     case "tool_call":
     case "tool_call_update": {
@@ -209,7 +216,7 @@ function reduceSessionUpdate(blocks: readonly AcpBlock[], update: SessionUpdate)
         ...currentContext(blocks),
         ...previous,
         title: update.title ?? previous?.title ?? update.toolCallId,
-        toolKind: update.kind ?? previous?.toolKind ?? null,
+        toolKind: toolKindOf(update) ?? previous?.toolKind ?? null,
         status: update.status ?? previous?.status ?? "pending",
         ...toolFields(update),
       };
@@ -228,6 +235,19 @@ function reduceSessionUpdate(blocks: readonly AcpBlock[], update: SessionUpdate)
       // host's durable event log without becoming unreadable transcript JSON.
       return blocks as AcpBlock[];
   }
+}
+
+/**
+ * Codex reports a call to a connected tool (MCP) as `execute`, the kind of a command on the
+ * computer, and says so in `_meta`. Shown as a command, it reads as something that ran there.
+ */
+function toolKindOf(update: {
+  kind?: AcpToolCallBlock["toolKind"];
+  _meta?: Record<string, unknown> | null;
+}): AcpToolCallBlock["toolKind"] | undefined {
+  return update.kind === "execute" && update._meta?.is_mcp_tool_call === true
+    ? "other"
+    : update.kind;
 }
 
 /** V1 tool updates are partial; null optional fields mean no new value. */
@@ -323,6 +343,7 @@ function appendChunk(
   variant: AcpMessageBlock["variant"],
   messageId?: string,
   metadata?: Record<string, unknown>,
+  at?: string,
 ): AcpBlock[] {
   if (metadata) content = { ...content, _meta: { ...content._meta, ...metadata } };
   const text = content.type === "text" ? content.text : null;
@@ -355,6 +376,7 @@ function appendChunk(
       variant,
       text: text ?? "",
       content: [content],
+      ...(at ? { at } : {}),
       ...(metadata ? { _meta: metadata } : {}),
       ...context,
       ...(attachment ? { attachments: [attachment] } : {}),
