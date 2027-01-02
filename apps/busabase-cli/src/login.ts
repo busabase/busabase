@@ -197,10 +197,12 @@ const DEVICE_ID_KEY = "BUSABASE_DEVICE_ID";
 const DEVICE_ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
 const DEVICE_NAME_MAX_LENGTH = 64;
 
-interface DeviceHints {
+export interface DeviceHints {
   deviceId: string;
   /** Omitted when the hostname is empty after cleanup. */
   deviceName?: string;
+  /** The approval page then says what connecting a computer means. */
+  purpose?: "computer";
 }
 
 /**
@@ -247,6 +249,7 @@ function resolveDeviceHints(): DeviceHints {
 function setDeviceHintParams(url: URL, hints: DeviceHints): void {
   if (hints.deviceName) url.searchParams.set("device_name", hints.deviceName);
   url.searchParams.set("device_id", hints.deviceId);
+  if (hints.purpose) url.searchParams.set("purpose", hints.purpose);
 }
 
 /**
@@ -440,8 +443,42 @@ interface DeviceAuthorization {
   intervalSeconds: number;
 }
 
+/** Long enough for a slow connection, short enough that a stuck one does not hold the login up. */
+const KNOWN_DEVICE_TIMEOUT_MS = 5_000;
+
+/**
+ * Show the server that gave it out the key this computer's last login left here. While that key
+ * still works, the approval page need not ask the user to confirm who they are again: they are
+ * only renewing a sign-in this computer already had. Only ever a shortcut, so a server that does
+ * not know the step, or any failure, changes nothing.
+ */
+async function proveKnownDevice(
+  baseUrl: string,
+  deviceCode: string,
+  deviceId: string,
+): Promise<void> {
+  const saved = loadDotEnvFile();
+  const apiKey = saved.BUSABASE_API_KEY;
+  if (!apiKey?.startsWith("sk_") || !matchesCredentialHost(baseUrl)) return;
+  try {
+    await fetch(`${baseUrl}/api/v1/device/known`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ deviceCode, apiKey, deviceId }),
+      // Never carry the key on to wherever a redirect points.
+      redirect: "error",
+      signal: AbortSignal.timeout(KNOWN_DEVICE_TIMEOUT_MS),
+    });
+  } catch {
+    // The approval page asks, as it does for a new computer.
+  }
+}
+
 /** Step 1 of RFC 8628: ask the server for a device code + verification URL. */
-async function requestDeviceAuthorization(baseUrl: string): Promise<DeviceAuthorization> {
+async function requestDeviceAuthorization(
+  baseUrl: string,
+  hints?: DeviceHints,
+): Promise<DeviceAuthorization> {
   const origin = new URL(baseUrl).origin;
   let codeResponse: Response;
   try {
@@ -471,7 +508,9 @@ async function requestDeviceAuthorization(baseUrl: string): Promise<DeviceAuthor
   // Tell the server which device this is, so it can replace this device's
   // previous login key. Persisted before the URL is built, so the `--no-wait`
   // and `--resume` turns share one id.
-  const deviceHints = resolveDeviceHints();
+  const deviceHints = hints ?? resolveDeviceHints();
+  // Only this CLI's own sign-in takes the place of its earlier one; any other leaves it alone.
+  if (!hints) await proveKnownDevice(baseUrl, code.device_code, deviceHints.deviceId);
   return {
     deviceCode: code.device_code,
     userCode: code.user_code,
@@ -487,6 +526,9 @@ async function requestDeviceAuthorization(baseUrl: string): Promise<DeviceAuthor
 
 /** The server could not be reached; the sign-in itself may still be approved and finished. */
 class DeviceNetworkError extends Error {}
+
+/** Nobody approved in the time given to this wait. */
+class DeviceNotApprovedError extends Error {}
 
 /**
  * Step 2 of RFC 8628: poll until the user approves, then finalize into an API
@@ -594,7 +636,9 @@ async function pollDeviceApiKey(
     }
   }
 
-  throw new Error(`The device code expired. Run \`${restartCommand}\` to request a new one.`);
+  throw new DeviceNotApprovedError(
+    `The device code expired. Run \`${restartCommand}\` to request a new one.`,
+  );
 }
 
 /** RFC 8628 login: no local callback and no credential ever written to output. */
@@ -696,6 +740,71 @@ async function resumeDeviceLogin(
     if (!(error instanceof DeviceNetworkError)) clearPendingLogin(target);
     throw error;
   }
+}
+
+export interface OneTimeSignIn {
+  baseUrl: string;
+  /** Shown on the approval page. Not this CLI's own device, whose saved sign-in it would replace. */
+  device: DeviceHints;
+  /** Where a sign-in waiting for approval is kept between two runs of the command. */
+  waitingIn: string;
+  /** The command that needs it; running it again picks up where it was. */
+  command: string;
+}
+
+/** How long a second run waits before it gives the link back once more. */
+const APPROVAL_CHECK_SECONDS = 30;
+
+/**
+ * Sign in for one command, without saving anything as this CLI's account. A
+ * terminal waits for the approval. An agent gets the link back at once, to show
+ * the person, and runs the same command again after they approved.
+ */
+export async function signInOnce(
+  options: OneTimeSignIn,
+): Promise<{ token: string } | { waiting: { url: string; code: string } }> {
+  const { baseUrl, command } = options;
+  const target = { config: options.waitingIn };
+  const waiting = readPendingLogin(target);
+  const secondsLeft = Math.floor(((waiting?.expiresAt ?? 0) - Date.now()) / 1000);
+  if (waiting?.baseUrl === baseUrl && waiting.approval && secondsLeft > 0) {
+    say("Checking whether the sign-in was approved…");
+    const expiresInSeconds = Math.min(secondsLeft, APPROVAL_CHECK_SECONDS);
+    try {
+      const { token } = await pollDeviceApiKey(baseUrl, { ...waiting, expiresInSeconds }, command);
+      clearPendingLogin(target);
+      return { token };
+    } catch (error) {
+      if (error instanceof DeviceNotApprovedError && secondsLeft > expiresInSeconds)
+        return { waiting: waiting.approval };
+      if (!(error instanceof DeviceNetworkError)) clearPendingLogin(target);
+      throw error;
+    }
+  }
+  const auth = await requestDeviceAuthorization(baseUrl, options.device);
+  const approval = { url: auth.verificationUrl, code: auth.userCode };
+  if (!isInteractive()) {
+    savePendingLogin(
+      {
+        baseUrl,
+        deviceCode: auth.deviceCode,
+        intervalSeconds: auth.intervalSeconds,
+        expiresAt: Date.now() + auth.expiresInSeconds * 1000,
+        approval,
+      },
+      target,
+    );
+    return { waiting: approval };
+  }
+  say("");
+  say("Confirm it is you, in any browser:");
+  say(`  Open: ${approval.url}`);
+  say(`  Code: ${approval.code}`);
+  say("");
+  openBrowser(approval.url);
+  say("Waiting for you to approve…");
+  const { token } = await pollDeviceApiKey(baseUrl, auth, command);
+  return { token };
 }
 
 /** Exchange a rotating refresh token for a new OAuth token set. */
@@ -921,7 +1030,8 @@ export async function runLogin(options: LoginOptions): Promise<Record<string, st
       expires_in: String(auth.expiresInSeconds),
       hint:
         "Show verification_url to the user EXACTLY as returned — it is an opaque string; never " +
-        "re-encode, trim, or re-wrap it — then END THIS TURN so they can approve it on any device " +
+        "re-encode, trim, or re-wrap it — with user_code beside it, since the page asks them to check " +
+        "that the two match. Then END THIS TURN so they can approve it on any device " +
         "(a QR code helps: `busabase-cli qrcode <verification_url> --out-file qr.png`). After the " +
         `user confirms, run \`${resume}\` to finish signing in. Do NOT start a new login in the ` +
         "meantime — a fresh login invalidates this link.",

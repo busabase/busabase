@@ -113,6 +113,9 @@ export const INDEX_INTERNAL: ReadonlySet<string> = new Set([
   "app-users session",
   "app-users sign-out",
   "app-users query-records",
+  // What `daemon start` sets up to run by itself.
+  "daemon run",
+  "daemon launch",
 ]);
 
 export const isLeftOutOfIndex = (path: string): boolean =>

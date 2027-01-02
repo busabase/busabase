@@ -1,0 +1,100 @@
+{
+  "name": "@acprouter/cli",
+  "description": "ACP Router local bridge — dials out to a Router and puts this machine's agents on the network.",
+  "version": "0.2.12",
+  "private": false,
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      "./bridge-agent": {
+        "types": "./dist/bridge-agent.d.ts",
+        "default": "./dist/bridge-agent.js"
+      },
+      "./bridge-connection": {
+        "types": "./dist/bridge-connection.d.ts",
+        "default": "./dist/bridge-connection.js"
+      },
+      "./codex-app-server-proxy": {
+        "types": "./dist/codex-app-server-proxy.d.ts",
+        "default": "./dist/codex-app-server-proxy.js"
+      },
+      "./background-service": {
+        "types": "./dist/background-service.d.ts",
+        "default": "./dist/background-service.js"
+      },
+      "./pinned-runtime": {
+        "types": "./dist/pinned-runtime.d.ts",
+        "default": "./dist/pinned-runtime.js"
+      },
+      "./package.json": "./package.json"
+    }
+  },
+  "type": "module",
+  "exports": {
+    "./bridge-agent": {
+      "types": "./src/daemon/bridge-agent.ts",
+      "default": "./src/daemon/bridge-agent.ts"
+    },
+    "./bridge-connection": {
+      "types": "./src/daemon/bridge-connection.ts",
+      "default": "./src/daemon/bridge-connection.ts"
+    },
+    "./codex-app-server-proxy": {
+      "types": "./src/daemon/codex-app-server-proxy.ts",
+      "default": "./src/daemon/codex-app-server-proxy.ts"
+    },
+    "./background-service": {
+      "types": "./src/daemon/background-service.ts",
+      "default": "./src/daemon/background-service.ts"
+    },
+    "./pinned-runtime": {
+      "types": "./src/daemon/pinned-runtime.ts",
+      "default": "./src/daemon/pinned-runtime.ts"
+    },
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "cli": "./bin/acprouter.mjs",
+    "acprouter": "./bin/acprouter.mjs",
+    "acprouter-codex-app-server": "./bin/codex-app-server.mjs"
+  },
+  "files": [
+    "bin",
+    "dist"
+  ],
+  "scripts": {
+    "dev": "tsx src/cli.ts",
+    "build": "tsdown",
+    "prepack": "pnpm run build",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome format . --write && biome check . --write",
+    "lint:err": "biome format . --write && biome check . --write --diagnostic-level=error",
+    "test": "vitest run",
+    "verify:package": "node scripts/verify-package.mjs"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "1.3.0",
+    "commander": "^14.0.0",
+    "cross-spawn": "7.0.6",
+    "ws": "^8.18.1"
+  },
+  "devDependencies": {
+    "@acprouter/contract": "workspace:*",
+    "@acprouter/core": "workspace:*",
+    "@types/node": "^26.3.0",
+    "@types/ws": "^8.18.1",
+    "tsdown": "^0.22.14",
+    "tsx": "^4.20.5",
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.11"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/acprouter/acprouter.git",
+    "directory": "apps/acprouter-cli"
+  }
+}

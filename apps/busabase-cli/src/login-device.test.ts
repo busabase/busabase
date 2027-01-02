@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadDotEnvFile, writeDotEnvFile } from "./config-file";
-import { deviceNameFromHostname, runLogin, runLogout, runRefresh } from "./login";
+import { deviceNameFromHostname, runLogin, runLogout, runRefresh, signInOnce } from "./login";
 import { pendingLoginPath, savePendingLogin } from "./pending-login";
 
 const { spawnMock, hostnameMock } = vi.hoisted(() => ({
@@ -705,6 +705,50 @@ describe("device hints (device_name / device_id)", () => {
     expect(`${printed.origin}${printed.pathname}`).toBe(`${CLOUD}/device`);
     expect(printed.searchParams.get("user_code")).toBeNull();
     expect(printed.searchParams.get("device_id")).toMatch(DEVICE_ID_RE);
+  });
+
+  const proofsSent = () =>
+    vi
+      .mocked(global.fetch)
+      .mock.calls.filter(([input]) => String(input).endsWith("/api/v1/device/known"))
+      .map(([, init]) => JSON.parse(String(init?.body)));
+
+  it("shows the server the key it gave this computer, and signs in even if that step fails", async () => {
+    global.fetch = approvingServer(completeCode);
+    await deviceLoginPrintedUrl();
+    expect(proofsSent()).toEqual([]);
+
+    // `approvingServer` does not know the step, like a server from before it existed.
+    await deviceLoginPrintedUrl();
+    expect(proofsSent()).toEqual([
+      {
+        deviceCode: "private-device-code",
+        apiKey: API_KEY,
+        deviceId: expect.stringMatching(DEVICE_ID_RE),
+      },
+    ]);
+    expect(stderr.join("")).not.toContain(API_KEY);
+  });
+
+  it("keeps another server's key to itself", async () => {
+    writeDotEnvFile({ BUSABASE_BASE_URL: "https://other.example.com", BUSABASE_API_KEY: API_KEY });
+    global.fetch = approvingServer(completeCode);
+    await deviceLoginPrintedUrl();
+    expect(proofsSent()).toEqual([]);
+  });
+
+  it("leaves this CLI's own sign-in out of one made for a single command", async () => {
+    global.fetch = approvingServer(completeCode);
+    await deviceLoginPrintedUrl();
+    await signInOnce({
+      baseUrl: CLOUD,
+      device: { deviceId: "computer_0123456789abcdef", purpose: "computer" },
+      waitingIn: join(home, "one-time-sign-in"),
+      command: "busabase-cli daemon start",
+    });
+    // Shown, that key would be replaced, and the CLI signed out.
+    expect(proofsSent()).toEqual([]);
+    expect(loadDotEnvFile().BUSABASE_API_KEY).toBe(API_KEY);
   });
 
   it("persists the device id, reuses it on the next login, and keeps it through logout", async () => {
