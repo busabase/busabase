@@ -12,7 +12,12 @@ import { defineConfig } from "tsdown";
 // straight into dist instead — same pattern and same reasoning as
 // apps/busabase-sdk/tsdown.config.ts.
 export default defineConfig({
-  entry: { cli: "src/cli.ts", index: "src/index.ts" },
+  entry: {
+    cli: "src/cli.ts",
+    index: "src/index.ts",
+    // Backs `bin/codex-app-server.mjs`, which Codex is started through on a connected computer.
+    "codex-app-server-proxy": "src/daemon/codex-app-server-proxy.ts",
+  },
   format: ["esm"],
   target: "node20",
   platform: "node",
@@ -25,7 +30,9 @@ export default defineConfig({
   // here — both are pure (template literals; one MIME check), so bundling them costs text and
   // nothing else. Importing any other
   // busabase-core path would silently pull the server graph into a published npm CLI.
+  // `daemon` reuses ACP Router's own CLI, which is workspace source as well.
   noExternal: [
+    /^@acprouter\//,
     /^busabase-contract/,
     /^busabase-core/,
     /^busabase-package/,

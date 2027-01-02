@@ -28,6 +28,8 @@ export interface PendingLogin {
   intervalSeconds: number;
   /** Epoch milliseconds. */
   expiresAt: number;
+  /** What the person opens, to be shown again while they have not approved. */
+  approval?: { url: string; code: string };
 }
 
 /** What `resume_code` reads now: "the one saved on this machine", not a secret. */

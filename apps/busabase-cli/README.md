@@ -264,6 +264,26 @@ explicit `--space-id` always wins over the default.
 not refreshable; if a key expires or is revoked, run `busabase-cli login` again and
 approve a new one. Credentials are saved with restricted file permissions.
 
+## Use the agents on this computer from Busabase
+
+`daemon` connects this computer to Busabase Cloud, so you can start a chat with the agents
+installed on it (Claude Code, Codex, and others) from **Agents → Add agent** in the browser:
+
+```bash
+busabase-cli daemon start                    # connect, and stay connected in the background
+busabase-cli daemon start --folder ~/work    # where the agents work (default ~/busabase-agents)
+busabase-cli daemon start --no-autostart     # do not start again after a restart of the computer
+busabase-cli daemon status                   # what it is connected to, and which agents it has
+busabase-cli daemon logs
+busabase-cli daemon stop                     # offline until the next start
+busabase-cli daemon remove                   # disconnect this computer
+```
+
+The first `start` asks you to confirm in the browser. Only you can use the agents of a computer
+you connected. In Busabase they read what you can read and propose changes for review. The
+sign-in is used once to connect and is not kept; `login` is not needed first. Details:
+[Use the agents on your computer](https://busabase.com/docs/local-agents).
+
 ## Space instructions
 
 The workspace's shared vision, mission, values, and design style are available to

@@ -63,6 +63,6 @@ describe("the short root help", () => {
   it("stays short enough to read", () => {
     // 51 KB before this list existed. Growing past this means new endpoints arrived:
     // add the ones that duplicate a listed command to help-index.ts, or raise it knowingly.
-    expect(Buffer.byteLength(HELP)).toBeLessThan(29_500);
+    expect(Buffer.byteLength(HELP)).toBeLessThan(30_000);
   });
 });

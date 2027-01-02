@@ -1,0 +1,2 @@
+ALTER TABLE "acprouter_agent_sessions" ADD COLUMN "event_head_seq" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "acprouter_agent_sessions" ADD COLUMN "retained_from_seq" integer DEFAULT 1 NOT NULL;

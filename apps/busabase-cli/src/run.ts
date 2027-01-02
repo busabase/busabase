@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename } from "node:path";
 import type { MemberInviteLink } from "busabase-contract/contract/cloud";
+import { changeMessage } from "busabase-contract/contract/create-message";
 import { expandGrepGroups } from "busabase-contract/contract/grep-schemas";
 import { customAgentPromptsSchema } from "busabase-contract/contract/node-agent-prompt-schemas";
 import {
@@ -71,6 +72,7 @@ import {
   kebab,
   matchRoute,
 } from "./contract-catalog.js";
+import { registerDaemonCommand } from "./daemon-command.js";
 import {
   DOCTOR_BLIND_SPOTS,
   type DoctorCheck,
@@ -2507,6 +2509,15 @@ that server serves. For the offline, no-credential version of the everyday manua
 
   registerSkillCommand(program, state);
   registerDoctorCommand(program, state);
+  registerDaemonCommand(program, {
+    addGlobalFlags,
+    version: pkgVersion,
+    connection: (opts) => {
+      const config = resolveConfig(opts, { account: true });
+      state.config = config;
+      return config;
+    },
+  });
 
   const spaceInstructions = program
     .command("space-instructions")
@@ -2921,7 +2932,7 @@ To rename any node (folder, file, form, Base, Doc, Skill, …) use \`nodes renam
     .description("Propose a node description update via a Change Request")
     .requiredOption("--node-id <id>", "node id")
     .requiredOption("--description <text>", "new description")
-    .option("--message <text>", "reviewer-facing Change Request message")
+    .option("--message <text>", changeMessage("Say what the price list covers, people kept asking"))
     .option("--submitted-by <name>", "producer label")
     .option("--dry-run", "print the request this would send and send nothing")
     .addHelpText(
@@ -2952,7 +2963,10 @@ To rename any node (folder, file, form, Base, Doc, Skill, …) use \`nodes renam
     .option("--name <text>", "new display name")
     .option("--slug <slug>", "new URL slug (a-z, 0-9, -); omit to keep the current one")
     .option("--description <text>", "also replace the description; omit to keep it")
-    .option("--message <text>", "reviewer-facing Change Request message")
+    .option(
+      "--message <text>",
+      changeMessage("Rename Campaign to Q3 Campaign, now that there are two"),
+    )
     .option("--submitted-by <name>", "producer label")
     .option("--dry-run", "print the request this would send and send nothing")
     .addHelpText(
@@ -3027,7 +3041,10 @@ This submits a Change Request: it merges with write access, otherwise it waits f
     .option("--position <n>", "new position among the target parent's children", (v) =>
       Number.parseInt(v, 10),
     )
-    .option("--message <text>", "Change Request message")
+    .option(
+      "--message <text>",
+      changeMessage("Move the price list under Sales, where the team looks for it"),
+    )
     .option("--submitted-by <name>", "producer label")
     .addHelpText(
       "after",
@@ -3207,7 +3224,7 @@ Examples:
       "attachment option: allowed MIME type, repeatable",
       collectValues,
     )
-    .option("--message <text>", "reviewer-facing Change Request message")
+    .option("--message <text>", changeMessage("Make the due date required, late orders had none"))
     .option("--submitted-by <name>", "producer label")
     .addHelpText(
       "after",
@@ -3251,7 +3268,10 @@ Examples:
     )
     .requiredOption("--base-id <id>", "target Base id")
     .requiredOption("--fields-json <json|@file>", "record fields as JSON, or @file.json")
-    .option("--message <text>", "reviewer-facing Change Request message")
+    .option(
+      "--message <text>",
+      changeMessage("Add Acme Corp — qualified lead from the June webinar"),
+    )
     .option("--submitted-by <name>", "producer label")
     .option(
       "--auto-merge",
@@ -4239,7 +4259,7 @@ API directly, print a value, or read credential files such as ~/.busabase/.env.`
       .requiredOption("--file <path>", "local file to upload as the new version")
       .option("--file-name <name>", "stored file name (default: basename of --file)")
       .option("--mime-type <mime>", "MIME type (default: inferred from extension)")
-      .option("--message <text>", "change message shown in the version history and review")
+      .option("--message <text>", changeMessage("Replace the price list with the July prices"))
       .option("--require-review", "submit for review even when you could write directly")
       .addHelpText(
         "after",
